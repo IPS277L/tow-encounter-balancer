@@ -188,8 +188,23 @@ def _confirmed_death_source(history,actor):
     from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof,pc_kernel_resolution
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof,cleaving_wave_receipt
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.injury_models import ProfileInjuryState,injury_is_defeated
     for index in range(len(history)-1,-1,-1):
         proof=history[index]
+        if type(proof) is PcMagicEffectProof and proof.task.target_id==actor:
+            if (proof.task.kind is PcMagicTaskKind.DEATH and proof.previous_injury is not None
+                    and not injury_is_defeated(proof.previous_injury)):
+                # PG159 is explicit death; it needs no imaginary attacker or Wound.
+                return proof.task.id
+            result_state=getattr(proof.result,'state',None)
+            if type(result_state) is ProfileInjuryState and result_state.defeated:
+                decision=proof.decision
+                approved=(proof.gm_disposition is NpcDefeatDisposition.KILLED or
+                    type(decision) is MinionDefeatDecision and decision.target_id==actor
+                    and decision.gm_approved is True and decision.disposition is NpcDefeatDisposition.KILLED)
+                if approved:return proof.task.id+':defeat'
         if type(proof) is PcCleavingProfileProof:
             decision=proof.decision
             if (type(decision) is MinionDefeatDecision and decision.target_id==actor

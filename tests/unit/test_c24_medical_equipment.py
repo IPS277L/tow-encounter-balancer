@@ -12,7 +12,7 @@ from towr.domain.pc_melee_models import PcMeleePolicy,PcMeleeWeapon
 from towr.domain.pc_melee_result_models import initial_pc_melee_state
 from towr.domain.pc_medical_tactics import (
     MedicalActionChoice,MedicalActionKind,PcMedicalIntentProof,expected_medical_intent,
-    committed_medical_intent,current_medical_choice,
+    committed_medical_intent,current_medical_choice,medical_actions,
 )
 from towr.domain.pc_medical_equipment_models import (
     expected_medical_preparation,project_medical_equipment,build_medical_tool_recover,
@@ -43,16 +43,30 @@ def source(*,shield=True,automatic=True):
         if automatic else member.policy)),))
 
 
+def treatment_intent(state,*,pickup=False):
+    """Commit attainable physical work; tactical recommendation is tested separately."""
+    actor=state.round_state.active_turn.actor_id
+    choices=tuple(choice for choice in medical_actions(state,actor)
+        if choice.kind is MedicalActionKind.TREATMENT and choice.target_id==actor
+        and choice.wound_sequence==1 and choice.pickup_tool is pickup)
+    if len(choices)!=1:
+        raise AssertionError('equipment fixture requires one lawful matching treatment choice')
+    from towr.domain.pc_melee_result_models import pc_melee_action_id
+    return PcMedicalIntentProof(actor,pc_melee_action_id(state,actor),choices[0])
+
+
 def prepared_state(*,shield=True,required=1,automatic=True):
     state=initial_pc_melee_state(source(shield=shield,automatic=automatic))
     state=replace(state,party=(replace(state.party[0],injury=untreated_state()),))
     clock=start_combat_turn(CombatTurnStartRequest('turn',state.round_state,'pc')).state
     state=replace(state,round_state=clock)
-    choice=(expected_medical_intent(state).choice if required==1 and automatic else
-        MedicalActionChoice(MedicalActionKind.SURGERY,'pc',1,2,True,0,
-            state.party[0].tool_inventory.items[0].id))
-    from towr.domain.pc_melee_result_models import pc_melee_action_id
-    intent=PcMedicalIntentProof('pc',pc_melee_action_id(state,'pc'),choice)
+    if required==1 and automatic:
+        intent=treatment_intent(state)
+    else:
+        from towr.domain.pc_melee_result_models import pc_melee_action_id
+        choice=MedicalActionChoice(MedicalActionKind.SURGERY,'pc',1,2,True,0,
+            state.party[0].tool_inventory.items[0].id)
+        intent=PcMedicalIntentProof('pc',pc_melee_action_id(state,'pc'),choice)
     return replace(state,history=(*state.history,intent))
 
 
@@ -113,7 +127,7 @@ class MedicalEquipmentTests(unittest.TestCase):
         member=state.party[0];kit=member.tool_inventory.items[0]
         dropped=replace(kit,location=WeaponItemLocation.DROPPED,dropped_zone_id='arena')
         before=view(state,party=(replace(member,tool_inventory=replace(member.tool_inventory,items=(dropped,))),),history=())
-        intent=expected_medical_intent(before)
+        intent=treatment_intent(before,pickup=True)
         self.assertTrue(intent.choice.pickup_tool)
         before=view(before,history=(intent,))
         self.assertIsNone(expected_medical_preparation(before))
@@ -144,7 +158,7 @@ class MedicalEquipmentTests(unittest.TestCase):
         dropped=replace(kit,location=WeaponItemLocation.DROPPED,dropped_zone_id='arena')
         before=view(state,party=(replace(member,injury=injury,
             tool_inventory=replace(member.tool_inventory,items=(dropped,))),),history=())
-        intent=expected_medical_intent(before);before=view(before,history=(intent,))
+        intent=treatment_intent(before,pickup=True);before=view(before,history=(intent,))
         clock=reserve_combat_action_slot(CombatActionSlotRequest('reserve',before.round_state,'pc',
             CombatActionDeclaration(CombatActionKind.RECOVER),ActionSlotGrant.STANDARD)).state
         ready=view(before,round_state=clock)

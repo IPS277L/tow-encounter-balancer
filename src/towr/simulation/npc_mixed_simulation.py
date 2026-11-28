@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from random import Random
+from dataclasses import replace
 
 from towr.domain.npc_mixed_scenario_result_models import NpcMixedScenarioResult
 from towr.engine.npc_mixed_scenario_runner import run_npc_mixed_scenario
@@ -17,6 +18,7 @@ def run_npc_mixed_trial(
     """Run one indexed trial from the same immutable initial scenario with a fresh RNG."""
     if not isinstance(request, NpcMixedSimulationRequest):
         raise TypeError("trial requires a typed simulation request")
+    replace(request)
     seed = request.seed_for(trial_index)
     result = run_npc_mixed_scenario(request.scenario, rng_factory(seed))
     if not isinstance(result, NpcMixedScenarioResult):
@@ -39,6 +41,7 @@ def run_npc_mixed_simulation(
     """
     if not isinstance(request, NpcMixedSimulationRequest):
         raise TypeError("simulation requires a typed request")
+    replace(request)
     return NpcMixedSimulationResult(request, tuple(
         run_npc_mixed_trial(request, index, rng_factory=rng_factory) for index in range(request.trials)
     ))

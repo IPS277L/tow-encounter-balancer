@@ -90,7 +90,7 @@ class NpcDefinition:
             if type(self.talent_facts) is not TalentOwnerFacts:
                 raise TypeError('NPC Talent prerequisites require exact typed owner facts')
             replace(self.talent_facts)
-        if self.generated_components is None:
+        if self.generated_components is None and (self.talents or self.talent_facts is not None):
             facts = TalentOwnerFacts() if self.talent_facts is None else self.talent_facts
             if facts.toughness is not None and facts.toughness != self.resilience.toughness:
                 raise ValueError('NPC Talent facts differ from its original Toughness')

@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from towr.domain.charge_models import ChargeMovementResult
+    from towr.domain.dispeller_countercasting_models import DispellerCountercastingResult, DispellerCountercastingProjection
+    from towr.domain.fate_models import FateGloriousSpendResult
 
 from towr.domain.magic_models import (
     CastingDecisionRequest,
@@ -290,6 +292,9 @@ class CastingAttemptExecutionResult:
     slot: CombatActionSlot
     casting: CastingTestResult
     applied_rule_ids: tuple[str, ...]
+    countercasting: DispellerCountercastingResult | DispellerCountercastingProjection | None = field(default=None, kw_only=True)
+    source_request: CastingAttemptExecutionRequest | None = field(default=None, kw_only=True)
+    fate_glorious: FateGloriousSpendResult | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.request_id, "execution request_id")
@@ -320,6 +325,10 @@ class CastingAttemptExecutionResult:
             applied_rule_ids=self.applied_rule_ids,
         )
         object.__setattr__(self, "applied_rule_ids", rule_ids)
+        if self.countercasting is not None:
+            _validate_countered_casting_execution(self)
+        elif self.source_request is not None or self.fate_glorious is not None:
+            raise ValueError('countercasting action provenance requires an actual opposition receipt')
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +352,8 @@ class CastingActionPostTestRequest:
         ):
             raise TypeError("decision must be a CastingDecisionRequest")
         _validate_non_empty_string(self.rule_id, "rule_id")
+        if self.execution.countercasting is not None:
+            _countered_casting_post_pool(self.execution, self.wizard_level, self.id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,6 +365,17 @@ class CastingActionPostTestResult:
     miscast_pool: MiscastPoolResolutionResult | None
     decision: CastingDecisionResult | None
     applied_rule_ids: tuple[str, ...]
+
+    @property
+    def reactor_miscast_requests(self):
+        """C28 retains reactor obligations while the initiator is prepared first.
+
+        These requests are not executed or cleared by Casting post-Test. The
+        native owner must finish them before another reactor/action can run.
+        """
+        counter = self.execution.countercasting
+        return (() if counter is None else tuple(receipt.roll_request
+            for receipt in counter.reactor_receipts if receipt.roll_request is not None))
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.request_id, "post-Test request_id")
@@ -403,6 +425,8 @@ class CastingActionPostTestResult:
 
         rule_ids = _validate_rule_ids(self.applied_rule_ids)
         object.__setattr__(self, "applied_rule_ids", rule_ids)
+        if self.execution.countercasting is not None:
+            _validate_countered_casting_post_result(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,6 +449,8 @@ class CastingActionMiscastPreparationRequest:
             raise TypeError(
                 "preparation must be a MiscastPreparationRequest"
             )
+        if self.post_test.execution.countercasting is not None:
+            replace(self.post_test)
         _validate_non_empty_string(self.rule_id, "rule_id")
 
 
@@ -445,6 +471,8 @@ class CastingActionMiscastPreparationResult:
             raise TypeError(
                 "post_test must be a CastingActionPostTestResult"
             )
+        if self.post_test.execution.countercasting is not None:
+            replace(self.post_test)
         if not isinstance(self.preparation, MiscastPreparationResult):
             raise TypeError(
                 "preparation must be a MiscastPreparationResult"
@@ -569,3 +597,108 @@ def _validate_non_empty_string(value: str, name: str) -> None:
         raise TypeError(f"{name} must be a string")
     if not value.strip():
         raise ValueError(f"{name} must not be empty")
+
+
+def _validate_countered_casting_execution(execution):
+    """Close the counterreceipt over the original action and final funded Test."""
+    from towr.domain.dispeller_countercasting_models import (DispellerCountercastingResult,
+        DispellerCountercastingProjection, _same)
+    from towr.domain.fate_models import FateGloriousSpendResult
+    from towr.domain.test_models import QualityModifierSource
+    from towr.rules.casting_action_execution import _validate_casting_attempt
+    from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
+    counter = execution.countercasting
+    if type(counter) not in (DispellerCountercastingResult, DispellerCountercastingProjection) or not _same(replace(counter), counter):
+        raise ValueError('casting action requires its complete canonical countercasting receipt')
+    source = execution.source_request
+    if type(source) is not CastingAttemptExecutionRequest:
+        raise TypeError('countered casting action requires its complete original action source')
+    replace(source)
+    _validate_casting_attempt(source)
+    if (source.id != execution.request_id or source.actor_id != execution.actor_id
+            or source.slot_index != execution.slot_index or not _same(source.state, execution.previous_state)):
+        raise ValueError('countered casting replaced its actual action source or clock')
+    if counter.source.round_number != execution.previous_state.round_number:
+        raise ValueError('countercasting belongs to another combat round')
+    if not _same(counter.source.casting_result, execution.casting):
+        raise ValueError('countercasting replaced the actual raw Casting result')
+    caster = execution.previous_state.participant_for(execution.actor_id)
+    for reaction in counter.source.reactions:
+        reactor = execution.previous_state.participant_for(reaction.willpower.source.actor_id)
+        if reactor.side is caster.side:
+            raise ValueError('countercasting reactor is not an actual enemy in this action clock')
+    base = source.casting_request
+    guarded = replace(base.test, reroll_locks=(*base.test.reroll_locks, rule_of_nine_reroll_lock()))
+    if any(modifier.source is QualityModifierSource.FATE for modifier in base.test.quality_modifiers):
+        raise ValueError('countered action base must precede its explicit Fate funding window')
+    expected = base
+    fate = execution.fate_glorious
+    if fate is not None:
+        if type(fate) is not FateGloriousSpendResult:
+            raise TypeError('countered casting requires its actual typed Fate spend')
+        replace(fate.source_request.state)
+        replace(fate.source_request)
+        if not _same(replace(fate), fate):
+            raise ValueError('countered casting Fate spend is not canonical')
+        if fate.source_request.state.actor_id != execution.actor_id or not _same(fate.source_request.test, guarded):
+            raise ValueError('countered casting Fate spend belongs to another actor or prepared Test')
+        if fate.source_request.initial_roll is not None:
+            initial = fate.source_request.initial_roll
+            replace(initial)
+            if initial.initial_values != execution.casting.test.trace.initial_values:
+                raise ValueError('countered casting changed the actual pre-Fate initial roll')
+        final_test = replace(fate.test, reroll_locks=base.test.reroll_locks)
+        expected = replace(base, test=final_test)
+    if not _same(expected, counter.source.casting_source):
+        raise ValueError('countercasting requires the exact final funded Casting source; foreign modifiers are forbidden')
+
+
+def _countered_casting_post_pool(execution, wizard_level, request_id):
+    """Project a canonical complete exchange without adding its dice twice.
+
+    C28 allows the first comparison to complete when initial raw9 overflowed.
+    That exchange owns its atomic pool receipt: replaying individual increases
+    against an already-triggered pool would incorrectly create another event.
+    Reactor pools remain separate, retained obligations of the native owner.
+    """
+    from towr.domain.dispeller_countercasting_models import _same
+    _validate_countered_casting_execution(execution)
+    counter = execution.countercasting
+    if type(wizard_level) is not int or wizard_level != counter.source.caster_wizard_level:
+        raise ValueError('countered post-Test uses another Wizard Level')
+    pool = next((step.caster_pool_resolution for step in reversed(counter.steps)
+                 if step.caster_pool_resolution is not None), counter.casting_pool_resolution)
+    state = replace(execution.casting.state if pool is None else pool.state,
+                    casting_successes=counter.state.casting_successes)
+    if not _same(state, counter.state):
+        raise ValueError('countered Casting pool and net progress differ from their complete source')
+    if pool is not None:
+        pool = replace(pool, state=state)
+    return state, pool
+
+
+def _validate_countered_casting_post_result(result):
+    from towr.domain.dispeller_countercasting_models import _same
+    from towr.domain.magic_models import CastingChoice, CastingSpellSelection
+    from towr.rules.casting_decision_resolution import resolve_casting_decision
+    state, pool = _countered_casting_post_pool(result.execution, result.wizard_level, result.request_id)
+    if not _same(result.miscast_pool, pool):
+        raise ValueError('countered post-Test replaced its canonical caster-only pool receipt')
+    if pool is not None and pool.outcome is MiscastPoolOutcome.MISCAST_TRIGGERED:
+        if result.decision is not None or not _same(result.state, state):
+            raise ValueError('countered Miscast must retain its net CV and raw Potency before preparation')
+        return
+    decision = result.decision
+    if type(decision) is not CastingDecisionResult or type(decision.applied_rule_ids) is not tuple or len(decision.applied_rule_ids) != 1:
+        raise ValueError('countered post-Test requires a canonical normal decision')
+    selected = None
+    if decision.choice is CastingChoice.CAST:
+        if type(decision.follow_ups) is not tuple or len(decision.follow_ups) != 1:
+            raise ValueError('countered CAST requires one actual spell follow-up')
+        spell = decision.follow_ups[0]
+        selected = CastingSpellSelection(spell.spell_rule_id, spell.lore_id, spell.casting_value)
+    expected = resolve_casting_decision(CastingDecisionRequest(decision.request_id,
+        result.execution.actor_id, state, result.wizard_level, decision.choice,
+        selected, decision.applied_rule_ids[0]))
+    if not _same(expected, decision) or not _same(result.state, expected.state):
+        raise ValueError('countered normal decision changed its net CV, raw Potency or complete spell source')

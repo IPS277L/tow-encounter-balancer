@@ -55,9 +55,10 @@ CHECK = r'''<script>
   byId('request').value=beforeThrowing;byId('request').dispatchEvent(new Event('input'));byId('request-visual-tab').click();check(canonical(read())===beforeThrowing,'Throwing UI exercise restores the original source');
   const beforeWizard=canonical(read());
   let wizardEntry=document.querySelector('[data-role="talent-entry"][data-member="0"]');wizardEntry.value='wizard';wizardEntry.dispatchEvent(new Event('input'));document.querySelector('#talent-options-0 [role="option"]').click();
-  check(read().party[0].talents.some(value=>value.id==='wizard') && read().party[0].magic.wizard_level===1 && read().party[0].magic.memorised_spells.join(',')==='lightning_blast','Wizard tag creates explicit visible magic facts');
+  check(read().party[0].talents.some(value=>value.id==='wizard') && read().party[0].magic.wizard_level===1 && read().party[0].magic.memorised_spells.length===0 && read().party[0].magic.arcane_paraphernalia===false,'Wizard tag creates explicit knowledge without granting spells or kit');
   const reason=document.querySelector('[data-path="party/0/characteristics/reason"]'),willpower=document.querySelector('[data-path="party/0/skills/willpower"]');check(reason && !reason.disabled && willpower && !willpower.disabled && reason.title.includes('(Reason)') && willpower.title.includes('(Willpower)'),'wizard activates real Reason and Willpower fields');
   let wizardLevel=document.querySelector('[data-path="party/0/magic/wizard_level"]');wizardLevel.value='4';wizardLevel.dispatchEvent(new Event('change'));
+  const lightning=document.querySelector('[data-spell="lightning_blast"][data-member="0"]');lightning.checked=true;lightning.dispatchEvent(new Event('change'));
   let breath=document.querySelector('[data-spell="fire_breath"][data-member="0"]');breath.checked=true;breath.dispatchEvent(new Event('change'));check(read().party[0].magic.wizard_level===4 && read().party[0].talents.find(value=>value.id==='wizard').acquisitions.length===4 && read().party[0].magic.memorised_spells.length===2,'wizard rank and known spells are editable facts');
   const coherentWizard=canonical(read()),mismatchedWizard=read();
   mismatchedWizard.party[0].magic.wizard_level=2;byId('request').value=pretty(mismatchedWizard);byId('request').dispatchEvent(new Event('input'));byId('request-visual-tab').click();
@@ -65,7 +66,8 @@ CHECK = r'''<script>
   wizardLevel=document.querySelector('[data-path="party/0/magic/wizard_level"]');wizardLevel.value='4';wizardLevel.dispatchEvent(new Event('change'));check(canonical(read())===coherentWizard,'explicit Wizard level edit restores both coherent source fields');
   let kit=document.querySelector('[data-path="party/0/magic/arcane_paraphernalia"]');kit.checked=false;kit.dispatchEvent(new Event('change'));check(!read().party[0].magic.arcane_paraphernalia && byId('request-visual').textContent.includes('импровизированный комплект пока не поддержан'),'missing magical kit remains an explicit unsupported draft');
   const wizardDraft=canonical(read());byId('request-json-tab').click();byId('request-visual-tab').click();check(canonical(read())===wizardDraft,'wizard facts survive JSON and card switching');
-  document.querySelector('[aria-label="Удалить талант Маг (Wizard)"]').click();check(canonical(read())===beforeWizard && !document.querySelector('[data-path="party/0/characteristics/reason"]') && !document.querySelector('[data-path="party/0/skills/willpower"]'),'removing Wizard restores nonmagical input without hidden magic fields');
+  const afterWizardRemoval=JSON.parse(beforeWizard);if(!Object.hasOwn(afterWizardRemoval.party[0].characteristics,'reason'))afterWizardRemoval.party[0].characteristics.reason=3;if(!Object.hasOwn(afterWizardRemoval.party[0].skills,'willpower'))afterWizardRemoval.party[0].skills.willpower=3;
+  document.querySelector('[aria-label="Удалить талант Маг (Wizard)"]').click();check(canonical(read())===canonical(afterWizardRemoval) && !Object.hasOwn(read().party[0],'magic') && document.querySelector('[data-path="party/0/characteristics/reason"]') && document.querySelector('[data-path="party/0/skills/willpower"]'),'removing Wizard preserves actual shared Reason and Willpower without hidden magic state');
   const beforeCombatTalents=canonical(read());
   const addCombatTag=value=>{const entry=document.querySelector('[data-role="talent-entry"][data-member="0"]');entry.value=value;entry.dispatchEvent(new Event('input'));document.querySelector('#talent-options-0 [role="option"]').click();};
   addCombatTag('wild_attack');check(read().party[0].talents.some(value=>value.id==='wild_attack') && read().party[0].talents.find(value=>value.id==='wild_attack').acquisitions[0].funding==='xp' && byId('request-visual').textContent.toLowerCase().includes('не выполнены требования'),'paid Wild Attack preserves missing Strength requirement without an automatic waiver');
@@ -155,8 +157,8 @@ CHECK = r'''<script>
   check([...byId('request-visual').querySelectorAll('h4')].some(h=>h.textContent==='Характеристики (Characteristics)') && [...byId('request-visual').querySelectorAll('h4')].some(h=>h.textContent==='Навыки (Skills)'),'separate character and skill sections restored');
   const allCharacteristics=['weapon_skill','ballistic_skill','strength','toughness','initiative','agility','reason','fellowship'],allSkills=['melee','defence','shooting','throwing','brawn','toil','survival','endurance','awareness','dexterity','athletics','stealth','willpower','recall','leadership','charm'];
   const statInputs=[...document.querySelectorAll('#request-visual .character-stats input')];check(statInputs.length===24*read().party.length && statInputs.every(input=>Math.abs(input.getBoundingClientRect().width-input.parentElement.getBoundingClientRect().width)<1 && input.getBoundingClientRect().height===36),'stat inputs fill their grid columns');
-  const placeholders=statInputs.filter(input=>input.classList.contains('stat-placeholder'));check(placeholders.length===15*read().party.length && placeholders.every(input=>input.disabled && input.value==='—' && !input.hasAttribute('data-path')),'unsupported request stats are disabled placeholders without source bindings');
-  check(Object.keys(read().party[0].characteristics).length===4 && Object.keys(read().party[0].skills).length===4,'placeholders do not add unsupported fields to request JSON');
+  const placeholders=statInputs.filter(input=>input.classList.contains('stat-placeholder'));check(placeholders.length===9*read().party.length && placeholders.every(input=>input.disabled && input.value==='—' && !input.hasAttribute('data-path')),'unsupported request stats are disabled placeholders without source bindings');
+  check(read().party.every(member=>!['ballistic_skill','fellowship'].some(key=>Object.hasOwn(member.characteristics,key)) && !['shooting','throwing','toil','survival','stealth','leadership','charm'].some(key=>Object.hasOwn(member.skills,key))),'placeholders do not add unsupported fields to request JSON');
   const singleLineLabels=parent=>[...parent.querySelectorAll('.character-stats label')].every(label=>{const range=document.createRange();range.selectNodeContents(label.firstChild);return range.getClientRects().length===1 && range.getBoundingClientRect().width<=label.getBoundingClientRect().width+1;});
   check(singleLineLabels(byId('request-visual')),'all Characteristic and Skill names fit on one line');
   const narrowPlayer=document.querySelector('.player-card');narrowPlayer.style.width='260px';check([...narrowPlayer.querySelectorAll('.character-stats input')].every(input=>input.getBoundingClientRect().right<=narrowPlayer.getBoundingClientRect().right),'book pairs fit narrow cards without horizontal overflow');narrowPlayer.style.width='';
@@ -165,7 +167,7 @@ CHECK = r'''<script>
   check(characteristicNames.weapon_skill.endsWith('(WS)') && characteristicNames.ballistic_skill.endsWith('(BS)'),'established original abbreviations are used');
   check(characteristicNames.strength.endsWith('(S)') && characteristicNames.agility.endsWith('(Ag)') && characteristicNames.reason.endsWith('(Re)') && characteristicNames.fellowship.endsWith('(Fel)') && statLabels.melee.endsWith('(Melee)') && statLabels.endurance.endsWith('(Endurance)'),'official Characteristic abbreviations and unabridged Skills');
   const reversed=JSON.parse(JSON.stringify(read()));for(const section of ['characteristics','skills'])reversed.party[0][section]=Object.fromEntries(Object.entries(reversed.party[0][section]).reverse());byId('request').value=pretty(reversed);syncForm();
-  check([...document.querySelectorAll('.player-card:first-child .character-stats input[data-path]')].map(input=>input.dataset.path.split('/').at(-1)).join(',')==='weapon_skill,strength,toughness,agility,melee,defence,brawn,endurance,athletics','separate fields retain book order despite reordered JSON keys');
+  check([...document.querySelectorAll('.player-card:first-child .character-stats input[data-path]')].map(input=>input.dataset.path.split('/').at(-1)).join(',')==='weapon_skill,strength,toughness,initiative,agility,reason,melee,defence,brawn,endurance,awareness,dexterity,athletics,willpower,recall','separate fields retain book order despite reordered JSON keys');
   check([...document.querySelectorAll('.player-card:first-child .character-stats input')].map(input=>input.dataset.stat||input.dataset.path.split('/').at(-1)).join(',')===[...allCharacteristics,...allSkills].join(','),'all request placeholders follow book order');
   check(document.querySelector('[data-path="party/0/characteristics/strength"]').title.includes('(Strength)') && document.querySelector('[data-path="party/0/skills/defence"]').getAttribute('aria-label').includes('(Defence)'),'full originals remain in tooltips and accessible labels');
   const playerCards=[...byId('request-visual').querySelectorAll('.player-card')],partyBefore=canonical(read().party);
@@ -216,7 +218,7 @@ CHECK = r'''<script>
   check(suggestions.getBoundingClientRect().top>=talent.getBoundingClientRect().bottom && suggestions.getBoundingClientRect().width>=talent.getBoundingClientRect().width-1 && Number.parseFloat(getComputedStyle(suggestion).fontSize)>=13,'readable talent menu anchored below input');
   talent.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));check(talent.getAttribute('aria-expanded')==='false','Escape closes suggestions');
   talent.value='missing';talent.dispatchEvent(new Event('input'));check(suggestions.classList.contains('hidden') && !suggestions.querySelector('[role="option"]'),'unknown Talent IDs cannot be added from the closed catalog');
-  talent.value='';talent.dispatchEvent(new Event('input'));suggestions.querySelector('[role="option"]').click();
+  talent.value='lucky';talent.dispatchEvent(new Event('input'));suggestions.querySelector('[role="option"]').click();
   check(!document.querySelector('[data-action="add-talent"]') && read().party[0].talents.map(value=>value.id).join(',')==='lucky','dropdown click adds talent without a separate button');
   check(read().party[0].talents.map(value=>value.id).join(',')==='lucky' && document.querySelector('.talent-tag'),'talent becomes a tag');
   const talentTag=document.querySelector('.talent-tag');check(!talentTag.hasAttribute('title') && talentTag.dataset.tooltip.includes('Судьбы'),'talent tag uses custom hint');talentTag.focus({preventScroll:true});check(!byId('tag-tooltip').hidden && byId('tag-tooltip').textContent===talentTag.dataset.tooltip && talentTag.getAttribute('aria-describedby')==='tag-tooltip','keyboard focus opens an accessible tag tooltip');document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));check(byId('tag-tooltip').hidden,'Escape dismisses tag tooltip');talentTag.blur();
@@ -234,9 +236,9 @@ CHECK = r'''<script>
   for(const [button,color] of [[addButtons[0],'rgb(70, 102, 82)'],[deleteButtons[0],'rgb(150, 89, 89)']]){button.classList.add('ui-test-hover');const style=getComputedStyle(button);check(style.color===color,'green add and red delete hover');const a=luminance(style.color),b=luminance(background(button));check((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,'colored hover remains readable');button.classList.remove('ui-test-hover');}
   check(addButtons.every(button=>getComputedStyle(button).borderStyle==='solid' && getComputedStyle(button).borderColor==='rgb(204, 212, 223)' && getComputedStyle(button).backgroundColor==='rgb(255, 255, 255)'),'compact add buttons have a visible light border and white surface');
   talent=document.querySelector('[data-role="talent-entry"][data-member="0"]');talent.value='lucky';talent.dispatchEvent(new Event('input'));talent.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));check(read().party[0].talents.length===1,'duplicate tag prevented');
-  talent.value='Acrobatic';talent.dispatchEvent(new Event('input'));document.querySelector('#talent-options-0 [role="option"]').click();check(document.querySelector('.talent-tag.pending'),'unsupported talent stays visible in draft');
-  document.querySelector('[aria-label="Удалить талант Могучий удар (Mighty Blow)"]').click();document.querySelector('[aria-label="Удалить талант Удачливый (Lucky)"]').click();check(read().party[0].talents.length===0,'talent tags removable');
-  talent=document.querySelector('[data-role="talent-entry"][data-member="0"]');talent.focus();talent.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown'}));talent.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));check(read().party[0].talents.map(value=>value.id).join(',')==='lucky','keyboard selection adds immediately');document.querySelector('[aria-label="Удалить талант Удачливый (Lucky)"]').click();
+  talent.value='Feigned Flight';talent.dispatchEvent(new Event('input'));document.querySelector('#talent-options-0 [role="option"]').click();check(document.querySelector('.talent-tag.pending'),'unsupported talent stays visible in draft');
+  document.querySelector('.talent-tag.pending .action-remove').click();document.querySelector('[aria-label="Удалить талант Удачливый (Lucky)"]').click();check(read().party[0].talents.length===0,'talent tags removable');
+  talent=document.querySelector('[data-role="talent-entry"][data-member="0"]');talent.value='lucky';talent.dispatchEvent(new Event('input'));talent.focus();talent.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown'}));talent.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));check(read().party[0].talents.map(value=>value.id).join(',')==='lucky','keyboard selection adds immediately');document.querySelector('[aria-label="Удалить талант Удачливый (Lucky)"]').click();
   talent=document.querySelector('[data-role="talent-entry"][data-member="0"]');talent.value='luck';talent.dispatchEvent(new Event('input'));talent.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));check(read().party[0].talents.map(value=>value.id).join(',')==='lucky','Enter selects matching talent instead of creating a partial tag');document.querySelector('[aria-label="Удалить талант Удачливый (Lucky)"]').click();
   document.querySelector('[data-action="add-consumables"]').click();
   kind=document.querySelector('[data-path="party/0/consumables/0/kind"]');kind.value='enhancement_potion';kind.dispatchEvent(new Event('change'));
@@ -265,8 +267,9 @@ CHECK = r'''<script>
   check(['ballistic_skill','initiative','shooting','dexterity','awareness','throwing','brawn','endurance'].every(key=>document.querySelector('[data-path="search_space/'+key+'"]')),'manual Shooting, Aim, Throwing, Brawn and Endurance facts are editable');
   check(planningSearchSpace(automaticSource).weapon.length===39 && ['greatsword','foot_spear','polearm','longbow','repeater_handgun','weighted_net','sling','knuckledusters','cavalry_spear','lance'].every(weapon=>planningSearchSpace(automaticSource).weapon.includes(weapon)) && !planningSearchSpace(automaticSource).weapon.includes('unarmed') && planningSearchSpace(automaticSource).shield.join(',')===',shield','client automatic envelope includes physical weapons without inventing an Unarmed item');
   check(document.querySelectorAll('[data-path^="search_space/mount/"]').length===7 && document.querySelectorAll('[data-path^="search_space/weapon_grip/"]').length===2,'all six mount kinds and variable grips are explicit optional search constraints');
-  check(document.querySelectorAll('[data-path^="search_space/allowed_talents/"]').length===7 && planningSearchSpace(automaticSource).allowed_talents.join(',')==='magic_resistance,defensive_stance,wild_attack,mighty_blow,rapid_reload,armour_bane,allies_in_arms','generated talents are permitted components, not prewritten subsets');
-  for(const talent of ['magic_resistance','defensive_stance','wild_attack','mighty_blow','rapid_reload','armour_bane','allies_in_arms']){const box=document.querySelector('[data-path="search_space/allowed_talents/'+talent+'"]');box.checked=false;box.dispatchEvent(new Event('change'));}check(read().search_space.allowed_talents.length===0 && automaticSearchPlan(read()).max_candidates>=1,'empty permitted talents is a valid search space');
+  const permittedTalentIds=['magic_resistance','defensive_stance','wild_attack','mighty_blow','rapid_reload','armour_bane','allies_in_arms','bash_attack','acrobatic','back_in_the_saddle','battlefield_musician','careful_aim','cleaving_blow','combat_surgeon','deep_formation'];
+  check(document.querySelectorAll('[data-path^="search_space/allowed_talents/"]').length===permittedTalentIds.length && planningSearchSpace(automaticSource).allowed_talents.join(',')===permittedTalentIds.join(','),'generated talents are permitted components, not prewritten subsets');
+  for(const talent of permittedTalentIds){const box=document.querySelector('[data-path="search_space/allowed_talents/'+talent+'"]');box.checked=false;box.dispatchEvent(new Event('change'));}check(read().search_space.allowed_talents.length===0 && automaticSearchPlan(read()).max_candidates>=1,'empty permitted talents is a valid search space');
   byId('request-json-tab').click();check(!byId('request').classList.contains('hidden'),'JSON request tab');
   const edited=read();edited.party[0].characteristics.toughness+=1;byId('request').value=pretty(edited);byId('request').dispatchEvent(new Event('input'));
   byId('request-visual-tab').click();check(document.querySelector('[data-path="party/0/characteristics/toughness"]').value===String(edited.party[0].characteristics.toughness),'JSON edit visible in card');
@@ -289,7 +292,11 @@ CHECK = r'''<script>
   data.search.top_k=1;data.search.finalist_trials=1;
   // The browser verifies editing, transport and actual execution, not a long
   // balance estimate. Retain multi-item NPC coverage in a one-round encounter.
-  data.npc_count={minimum:1,maximum:1};data.max_rounds=1;data.search_space.weapon_count=[2];
+  data.npc_count={minimum:1,maximum:1};data.max_rounds=1;
+  // Keep real dual-item generation; the transport/layout check does not need
+  // random mounted, area or magic weapons and repeated Fate/wound branches.
+  Object.assign(data.search_space,{weapon:['staff','dagger'],weapon_count:[2],weapon_skill:[1],strength:[1],toughness:[10],melee:[2],athletics:[2],defence:[2],armour:[null],secondary_armour:[null],helmet:[null],shield:[null],barding:[false],mount:[null]});
+  for(const member of data.party)member.resources.fate=0;
   data.targets.started_rounds={numerator:1,denominator:1};
   byId('request').value=pretty(data);byId('request').dispatchEvent(new Event('input'));
   check(byId('candidates').value==='2','edited JSON to form');
@@ -477,12 +484,96 @@ CHECK = r'''<script>
 })();
 </script>'''
 
+INITIAL_SPELL_CHECK = r'''<script>
+(async()=>{
+ if(window.parent!==window)return;
+ function check(value,message){if(!value)throw Error(message);document.body.setAttribute('data-ui-stage',message);}
+ try{
+  document.body.setAttribute('data-ui-check','running');
+  while(!byId('request').value)await new Promise(resolve=>setTimeout(resolve,50));
+  const original=read();
+  const initialSpellRequest=__INITIAL_SPELL_REQUEST__;
+  byId('request').value=pretty(initialSpellRequest);byId('request').dispatchEvent(new Event('input'));byId('request-visual-tab').click();
+  const initialSpellFacts=canonical(read().ongoing_spells);
+  const initialSpellMelee=document.querySelector('[data-path="party/0/skills/melee"]');initialSpellMelee.value=String(read().party[0].skills.melee+1);initialSpellMelee.dispatchEvent(new Event('change'));
+  byId('request-json-tab').click();byId('request-visual-tab').click();
+  check(canonical(read().ongoing_spells)===initialSpellFacts && read().party[0].skills.melee===initialSpellRequest.party[0].skills.melee+1,'GM initial spell facts survive actual card edits and JSON view switching');
+  const hammerhand=document.querySelector('[data-spell="hammerhand"][data-member="0"]');check(hammerhand && !hammerhand.checked,'Hammerhand is an explicit available memorised spell');hammerhand.checked=true;hammerhand.dispatchEvent(new Event('change'));
+  byId('request-json-tab').click();byId('request-visual-tab').click();check(read().party[0].magic.memorised_spells.join(',')==='hammerhand' && canonical(read().ongoing_spells)===initialSpellFacts && read().party[0].magic.lores.join(',')==='battle_magic','Hammerhand and its actual Lore survive UI edits without changing initial GM effects');
+
+  byId('request').value=pretty(original);byId('request').dispatchEvent(new Event('input'));byId('request-visual-tab').click();
+  document.body.setAttribute('data-ui-check','passed');
+ }catch(error){document.body.setAttribute('data-ui-check','failed');document.body.setAttribute('data-ui-error',error.stack);}
+})();
+</script>'''
+INITIAL_SPELL_CHECK = INITIAL_SPELL_CHECK.replace('__INITIAL_SPELL_REQUEST__',
+    Path('docs/examples/dynamic/initial-spells.request.json').read_text(encoding='utf-8'))
+
 
 @unittest.skipUnless(BROWSER, 'installed Edge/Chromium required')
 class LocalUiBrowserTests(unittest.TestCase):
+    def test_exceptional_hearing_uses_editable_initiative_without_inventing_it(self):
+        self._check_in_browser(r'''<script>
+(async()=>{
+ if(window.parent!==window)return;
+ function check(value,message){if(!value)throw Error(message);}
+ try{
+  await new Promise(resolve=>setTimeout(resolve,50));
+  const draft=JSON.parse(JSON.stringify(read())),member=draft.party[0];
+  member.talents=[];delete member.characteristics.initiative;
+  byId('request').value=pretty(draft);byId('request').dispatchEvent(new Event('input'));setRequestView('visual');
+  check(talentMetadata.exceptional_hearing.pc_executable && generatedExecutableTalentIds.includes('exceptional_hearing'),'Hearing is admitted for PC and generator');
+  setPlayerTalents(0,[{id:'exceptional_hearing',acquisitions:[{phase:'creation',funding:'free'}]}]);
+  check(!Object.hasOwn(read().party[0].characteristics,'initiative'),'creation-free Hearing does not invent Initiative');
+  check(!document.querySelector('.talent-tag.pending'),'Hearing is not marked unimplemented');
+  const input=document.querySelector('[data-path="party/0/characteristics/initiative"]');
+  check(input && !input.disabled,'actual Initiative is editable');
+  input.value='4';input.dispatchEvent(new Event('change'));
+  byId('request-json-tab').click();byId('request-visual-tab').click();
+  check(read().party[0].characteristics.initiative===4,'actual I survives card/JSON switching');
+  check(read().party[0].talents[0].acquisitions[0].funding==='free','provenance is retained');
+  check(pcCombatTalentHints.exceptional_hearing.includes('Deafened'),'hint preserves the hearing condition');
+  document.body.setAttribute('data-ui-check','passed');
+ }catch(error){document.body.setAttribute('data-ui-check','failed');document.body.setAttribute('data-ui-error',error.stack);}
+})();
+</script>''')
+
+    def test_dispeller_requires_actual_numeric_stats_without_creating_wizard(self):
+        self._check_in_browser(r'''<script>
+(async()=>{
+ if(window.parent!==window)return;
+ function check(value,message){if(!value)throw Error(message);}
+ try{
+  await new Promise(resolve=>setTimeout(resolve,50));
+  const draft=JSON.parse(JSON.stringify(read())),member=draft.party[0];
+  member.talents=[];delete member.magic;delete member.characteristics.reason;delete member.skills.willpower;
+  byId('request').value=pretty(draft);byId('request').dispatchEvent(new Event('input'));setRequestView('visual');
+  setPlayerTalents(0,[{id:'dispeller',acquisitions:[{phase:'creation',funding:'free'}]}]);
+  const actual=read().party[0];
+  check(talentMetadata.dispeller.pc_executable && generatedExecutableTalentIds.includes('dispeller'),'Dispeller metadata is admitted for PC and generator');
+  check(!actual.magic && actual.characteristics.reason===3 && actual.skills.willpower===3,'Dispeller initializes editable numeric stats without Wizard knowledge');
+  for(const path of ['party/0/characteristics/reason','party/0/skills/willpower']){
+   const field=document.querySelector('[data-path="'+path+'"]');check(field && field.required && !field.disabled,'actual reaction statistic is required');
+   field.value='4';field.dispatchEvent(new Event('change'));
+  }
+  check(!document.querySelector('.talent-tag.pending'),'Dispeller is not marked as an unimplemented tag');
+  byId('request-json-tab').click();byId('request-visual-tab').click();
+  const restored=read().party[0];check(!restored.magic && restored.characteristics.reason===4 && restored.skills.willpower===4 && restored.talents[0].acquisitions[0].funding==='free','source numbers and creation-free provenance survive card/JSON switching');
+  setPlayerTalents(0,[]);check(read().party[0].characteristics.reason===4 && read().party[0].skills.willpower===4,'removing the Talent keeps explicitly edited statistics');
+  document.body.setAttribute('data-ui-check','passed');
+ }catch(error){document.body.setAttribute('data-ui-check','failed');document.body.setAttribute('data-ui-error',error.stack);}
+})();
+</script>''')
+
+    def test_initial_spell_facts_survive_card_and_json_edits_in_browser(self):
+        self._check_in_browser(INITIAL_SPELL_CHECK)
+
     def test_form_json_and_actual_generation_in_browser(self):
+        self._check_in_browser(CHECK)
+
+    def _check_in_browser(self, check):
         initial = Path('docs/examples/dynamic/search.request.json').read_bytes()
-        with patch('towr.adapters.local_ui.PAGE', PAGE.replace('</html>', CHECK + '</html>')):
+        with patch('towr.adapters.local_ui.PAGE', PAGE.replace('</html>', check + '</html>')):
             with LocalUiServer(0, initial) as server:
                 thread = Thread(target=server.serve_forever, daemon=True)
                 thread.start()

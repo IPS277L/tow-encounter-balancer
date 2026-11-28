@@ -53,6 +53,8 @@ def view(*, shield=ShieldKind.SHIELD, weapon=GeneratedWeapon.PISTOL,
     enemy = facts.participant('enemy')
     policy = pc_npc_ranged_policy_for_generated(facts, 'enemy')
     source = SimpleNamespace(id='shield-fixture', enemies=(enemy,),
+        npc_sources=(enemy,),npc_allies=(),npc_activation_order=('enemy',),
+        player_activation_order=('pc',),ongoing_spells=(),
         pc_activation_order=('pc',), enemy_activation_order=('enemy',),
         npc_ranged_policies=(policy,), enemy=lambda actor: enemy,
         facts=SimpleNamespace(zone_id='arena', all_opponents_close=True))
@@ -66,6 +68,7 @@ def view(*, shield=ShieldKind.SHIELD, weapon=GeneratedWeapon.PISTOL,
             RangedWeaponRange.LONG), ('pc',), ('enemy',), 'shield-fixture') if battlefield else None,
         npc_shields=initial_npc_shields(source),
         mounts=() if mount is None else (PcMountedState('enemy',mount,True),))
+    state.companions=()
     state.enemy = lambda actor: next(value for value in state.enemies if value.state.actor_id == actor)
     if not loaded:
         weapon_state = pc_npc_ranged_weapon(state,'enemy')

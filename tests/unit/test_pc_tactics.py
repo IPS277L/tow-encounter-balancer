@@ -4,6 +4,8 @@ import unittest
 
 from tests.support.pc_tactics_fixtures import automatic_source, weak_helper_source, tactical_snapshot
 from tests.support.pc_melee_scripted import ScriptedD10
+from tests.support.talent_sources import free_talent
+from towr.domain.talent_catalog import TalentId
 from towr.domain.condition_models import Condition, ConditionState
 from towr.domain.pc_melee_models import PcMeleePolicy, PcHelpTarget, PcFatePolicy, PcGloriousPolicy
 from towr.domain.pc_melee_result_models import PcHelpProof, PcAttackProof, PcRecoverProof, PcMeleeOutcome
@@ -146,6 +148,7 @@ class AutomaticMeleeTacticsTests(unittest.TestCase):
         source = weak_helper_source()
         helper = source.party[0]
         helper = replace(helper,fate=replace(helper.fate,rating=0,session_spend_limit=0,has_lucky=True),
+            talents=(free_talent(TalentId.LUCKY),),
             fate_policy=PcFatePolicy.CONFIGURED,glorious_policy=PcGloriousPolicy((Skill.MELEE,),0,0))
         source = replace(source,party=(helper,source.party[1]))
         rng = ScriptedD10([10,1]+[1]*8+[10]*6)

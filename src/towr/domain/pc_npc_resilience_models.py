@@ -93,6 +93,7 @@ def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=
 
 
 def npc_current_resilience(state, actor_id, *, shield_held=None, mounted=None):
+    from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_armour_bane_models import armour_bane_resilience
-    return armour_bane_resilience(state, actor_id, npc_base_equipment_resilience(state, actor_id,
-        shield_held=shield_held, mounted=mounted))
+    physical=npc_base_equipment_resilience(state,actor_id,shield_held=shield_held,mounted=mounted)
+    return armour_bane_resilience(state,actor_id,ongoing_armour_resilience(state,actor_id,physical))

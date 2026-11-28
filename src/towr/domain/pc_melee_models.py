@@ -1,6 +1,7 @@
 """Immutable authored input for the first PC melee encounter (ADR-0065)."""
 from dataclasses import dataclass, field, replace
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
+from towr.domain.faith_battle_source_models import FaithBattleSource
 from enum import Enum
 from towr.domain.pc_combat_equipment_models import PcWeaponItem
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
@@ -13,6 +14,7 @@ from towr.domain.attack_models import ConditionImpactSpec, DamageProfile, Resili
 from towr.domain.condition_models import Condition,ConditionState
 from towr.domain.potion_models import ConsumableItem, ConsumableKind
 from towr.domain.pc_magic_source_models import PcWizardProfile
+from towr.domain.pc_ongoing_spell_models import PcInitialOngoingSpell
 from towr.domain.talent_models import AcquiredTalent, TalentOwnerFacts, has_talent
 from towr.domain.tool_inventory_models import ToolItemSource, initial_tool_inventory, validate_tool_equipment_hands
 from towr.domain.medical_preparation_models import MedicalPreparationFacts
@@ -305,6 +307,7 @@ class PcMeleeDefinition:
     awareness: int | None = field(default=None, kw_only=True)
     reason: int | None = field(default=None, kw_only=True)
     recall: int | None = field(default=None, kw_only=True)
+    willpower: int | None = field(default=None, kw_only=True)
     dexterity: int | None = field(default=None, kw_only=True)
     throwing: int | None = field(default=None,kw_only=True)
     brawn: int | None = field(default=None,kw_only=True)
@@ -332,6 +335,8 @@ class PcMeleeDefinition:
             self.awareness_profile
         if self.reason is not None:
             _integer(self.reason, 'Reason', minimum=1)
+        if self.willpower is not None:
+            self.willpower_profile
         if self.recall is not None:
             self.recall_profile
         if self.dexterity is not None:
@@ -405,6 +410,12 @@ class PcMeleeDefinition:
             raise ValueError('Dexterity requires actual Initiative and Dexterity')
         _integer(self.dexterity,'Dexterity',minimum=1)
         return TestProfile(self.initiative, self.dexterity)
+
+    @property
+    def willpower_profile(self) -> TestProfile:
+        if self.reason is None or self.willpower is None:
+            raise ValueError('Willpower requires actual Reason and Willpower')
+        return TestProfile(self.reason, self.willpower)
 
     @property
     def recall_profile(self) -> TestProfile:
@@ -507,6 +518,7 @@ class PcMeleeParticipant:
     talents: tuple[AcquiredTalent,...] = field(default=(),kw_only=True)
     talent_facts: TalentOwnerFacts | None = field(default=None,kw_only=True)
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
+    faith: FaithBattleSource | None = field(default=None,kw_only=True)
     combat_equipment: tuple[PcWeaponItem,...] | None = field(default=None,kw_only=True)
     mount: CombatMount | None = field(default=None,kw_only=True)
     armour: ArmourLoadout | None = field(default=None,kw_only=True)
@@ -697,9 +709,7 @@ class PcMeleeParticipant:
 
     @property
     def willpower_profile(self) -> TestProfile:
-        if self.wizard is None or self.pc.reason is None:
-            raise ValueError('Wizard Willpower requires the actual owner Reason and Wizard skill')
-        return TestProfile(self.pc.reason,self.wizard.willpower)
+        return self.pc.willpower_profile
 
     def defeat_decision(self, target_id: str) -> MinionDefeatDecision:
         _identifier(target_id, "defeat target")
@@ -798,6 +808,7 @@ class PcMeleeScenario:
     npc_allies: tuple[NpcParticipantSnapshot,...] = field(default=(),kw_only=True)
     player_side_activation_order: tuple[str,...] | None = field(default=None,kw_only=True)
     npc_defeat_decisions: tuple[MinionDefeatDecision,...] = field(default=(),kw_only=True)
+    ongoing_spells: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
 
     def __post_init__(self) -> None:
         for name in ("id", "day_id"):
@@ -901,6 +912,8 @@ class PcMeleeScenario:
                 raise ValueError('acoustic barrier references an absent battlefield Zone')
         from towr.domain.pc_scene_feature_models import validate_scene_visibility_actors
         validate_scene_visibility_actors(self.battlefield,all_ids)
+        if self.battlefield is not None and self.battlefield.faith_context is not None:
+            self.battlefield.faith_context.validate_actors(all_ids)
         if len(set(all_ids)) != len(all_ids):
             raise ValueError("PC and Minion actor IDs must be distinct")
         for name, ids in (("pc_activation_order", pc_ids),
@@ -987,6 +1000,8 @@ class PcMeleeScenario:
         validate_weapon_area_scene(self)
         from towr.domain.pc_armour_models import validate_agilulf_defeat_policies
         validate_agilulf_defeat_policies(self)
+        from towr.domain.pc_ongoing_spell_models import validate_initial_ongoing_spells
+        validate_initial_ongoing_spells(self)
 
     def participant(self, actor_id: str) -> PcMeleeParticipant:
         _identifier(actor_id, "PC actor")
@@ -1080,12 +1095,28 @@ def _validate_short_range_opening(scenario: PcMeleeScenario) -> None:
             raise ValueError('Short opening requires simple authored Close Melee Minions and Athletics')
 
 
-def validate_pc_melee_scenario_admission(scenario: PcMeleeScenario) -> None:
-    """Re-admit canonical full input before execution, including nested values."""
+def validate_pc_melee_scenario_source(scenario: PcMeleeScenario) -> None:
+    """Readmit the complete legal description without claiming effect coverage."""
     _typed(scenario, PcMeleeScenario, "PC melee scenario")
     for name in ("party", "enemies", "npc_allies", "pc_activation_order", "enemy_activation_order", "enemy_target_priority"):
         _canonical_tuple(getattr(scenario, name), name)
     replace(scenario)
+
+
+def validate_pc_melee_scenario_admission(scenario: PcMeleeScenario) -> None:
+    """Readmit full source and require all effects before whole-battle execution."""
+    validate_pc_melee_scenario_source(scenario)
+    validate_pc_melee_scenario_execution_scope(scenario)
+
+
+def validate_pc_melee_scenario_execution_scope(scenario: PcMeleeScenario) -> None:
+    """Require effect coverage after a boundary readmitted the complete source."""
+    from towr.domain.talent_actor_models import validate_pc_talent_execution,validate_generated_talent_execution
+    for member in scenario.party:
+        validate_pc_talent_execution(member)
+    for enemy in scenario.npc_sources:
+        if enemy.definition.generated_components is not None:
+            validate_generated_talent_execution(enemy.definition.generated_components)
 
 
 def _readmit_fate(fate: FateSessionState, actor_id: str) -> None:

@@ -1189,6 +1189,14 @@
               "$ref": "#/$defs/medical_preparation"
             }
           ]
+        },
+        "willpower": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10
         }
       },
       "required": [
@@ -1398,6 +1406,28 @@
                 "type": "integer"
               },
               "dexterity": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "willpower"
+            ],
+            "properties": {
+              "willpower": {
+                "type": "integer"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
                 "type": "integer"
               }
             }
@@ -1981,6 +2011,12 @@
               "gm_approved"
             ],
             "additionalProperties": false
+          }
+        },
+        "ongoing_spells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/initialOngoingSpell"
           }
         }
       },
@@ -3127,6 +3163,16 @@
         },
         "oath_context": {
           "$ref": "urn:towr:talent:common:1#/$defs/oath_context"
+        },
+        "faith": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/faith_battle_source"
+            }
+          ]
         }
       },
       "required": [
@@ -4298,10 +4344,14 @@
             "properties": {
               "pc": {
                 "required": [
-                  "reason"
+                  "reason",
+                  "willpower"
                 ],
                 "properties": {
                   "reason": {
+                    "type": "integer"
+                  },
+                  "willpower": {
                     "type": "integer"
                   }
                 }
@@ -5130,37 +5180,21 @@
     },
     "magicSummaryPresence": {
       "if": {
-        "properties": {
-          "request": {
-            "properties": {
-              "scenario": {
-                "properties": {
-                  "party": {
-                    "contains": {
-                      "properties": {
-                        "wizard": {
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "wizard"
-                      ]
-                    }
-                  }
-                },
-                "required": [
-                  "party"
-                ]
-              }
-            },
-            "required": [
-              "scenario"
-            ]
-          }
-        },
         "required": [
           "request"
-        ]
+        ],
+        "properties": {
+          "request": {
+            "required": [
+              "scenario"
+            ],
+            "properties": {
+              "scenario": {
+                "$ref": "#/$defs/scenarioHasMagic"
+              }
+            }
+          }
+        }
       },
       "then": {
         "properties": {
@@ -5349,7 +5383,12 @@
         "lores": {
           "type": "array",
           "items": {
-            "const": "elementalism"
+            "enum": [
+              "battle_magic",
+              "elementalism",
+              "illusion",
+              "necromancy"
+            ]
           },
           "minItems": 1,
           "uniqueItems": true
@@ -5359,19 +5398,14 @@
           "items": {
             "enum": [
               "lightning_blast",
-              "fire_breath"
+              "fire_breath",
+              "hammerhand"
             ]
           },
-          "minItems": 1,
           "uniqueItems": true
         },
         "arcane_paraphernalia": {
-          "const": true
-        },
-        "willpower": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 10
+          "type": "boolean"
         }
       },
       "required": [
@@ -5379,8 +5413,7 @@
         "wizard_level",
         "lores",
         "memorised_spells",
-        "arcane_paraphernalia",
-        "willpower"
+        "arcane_paraphernalia"
       ],
       "additionalProperties": false
     },
@@ -5584,6 +5617,27 @@
             },
             {
               "$ref": "#/$defs/medical_preparation"
+            }
+          ]
+        },
+        "willpower": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10
+        },
+        "magic": {
+          "$ref": "#/$defs/wizard_profile"
+        },
+        "faith": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/faith_battle_source"
             }
           ]
         }
@@ -6407,6 +6461,49 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "required": [
+              "willpower"
+            ],
+            "properties": {
+              "willpower": {
+                "type": "integer"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "reason": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "magic"
+            ]
+          },
+          "then": {
+            "required": [
+              "reason",
+              "willpower"
+            ],
+            "properties": {
+              "reason": {
+                "type": "integer"
+              },
+              "willpower": {
+                "type": "integer"
+              }
+            }
+          }
         }
       ]
     },
@@ -6426,7 +6523,9 @@
         "careful_aim",
         "cleaving_blow",
         "combat_surgeon",
-        "deep_formation"
+        "deep_formation",
+        "dispeller",
+        "exceptional_hearing"
       ]
     },
     "generated_ranged_facts": {
@@ -7082,6 +7181,16 @@
         },
         "dismounted_mounts_are_combatants": {
           "type": "boolean"
+        },
+        "faith_context": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/faith_scene_context"
+            }
+          ]
         }
       },
       "required": [
@@ -8829,6 +8938,469 @@
           }
         }
       }
+    },
+    "scenarioHasMagic": {
+      "anyOf": [
+        {
+          "required": [
+            "party"
+          ],
+          "properties": {
+            "party": {
+              "contains": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "wizard"
+                    ],
+                    "properties": {
+                      "wizard": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "talents"
+                    ],
+                    "properties": {
+                      "talents": {
+                        "contains": {
+                          "required": [
+                            "id"
+                          ],
+                          "properties": {
+                            "id": {
+                              "const": "dispeller"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "enemies"
+          ],
+          "properties": {
+            "enemies": {
+              "contains": {
+                "required": [
+                  "definition"
+                ],
+                "properties": {
+                  "definition": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "generated_components"
+                        ],
+                        "properties": {
+                          "generated_components": {
+                            "required": [
+                              "magic"
+                            ],
+                            "properties": {
+                              "magic": {
+                                "type": "object"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "talents"
+                        ],
+                        "properties": {
+                          "talents": {
+                            "contains": {
+                              "required": [
+                                "id"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "const": "dispeller"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "npc_allies"
+          ],
+          "properties": {
+            "npc_allies": {
+              "contains": {
+                "required": [
+                  "npc"
+                ],
+                "properties": {
+                  "npc": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "magic"
+                        ],
+                        "properties": {
+                          "magic": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "talents"
+                        ],
+                        "properties": {
+                          "talents": {
+                            "contains": {
+                              "required": [
+                                "id"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "const": "dispeller"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "initialOngoingSpell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instance_id",
+        "spell",
+        "caster_id",
+        "potency",
+        "recipient_ids",
+        "gm_confirmation_id",
+        "accessible_actor_ids"
+      ],
+      "properties": {
+        "instance_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "spell": {
+          "const": "oaken_shield"
+        },
+        "caster_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "potency": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "recipient_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accessible_actor_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "bound_object": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/initialBoundWeapon"
+            }
+          ]
+        }
+      }
+    },
+    "initialBoundWeapon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "owner_actor_id",
+        "source_item_id",
+        "unit_index",
+        "gm_confirmation_id",
+        "method",
+        "required_successes",
+        "hands_required"
+      ],
+      "properties": {
+        "kind": {
+          "const": "weapon"
+        },
+        "owner_actor_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_item_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unit_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "method": {
+          "enum": [
+            "obvious",
+            "brawn",
+            "exacting_brawn"
+          ]
+        },
+        "required_successes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "hands_required": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "obvious"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "properties": {
+              "required_successes": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "required_successes": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "faith_battle_source": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "strictures_observed": {
+          "type": "boolean"
+        },
+        "miracles_spent": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "strictures_observed",
+        "miracles_spent"
+      ],
+      "additionalProperties": false
+    },
+    "faith_consciousness_fact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actor_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conscious": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "actor_id",
+        "conscious"
+      ],
+      "additionalProperties": false
+    },
+    "faith_terminal_wound_facts": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entry_id": {
+          "enum": [
+            "appalling_strike",
+            "bisection",
+            "pierced_heart",
+            "decapitation"
+          ]
+        },
+        "crushed_limbs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "left_arm",
+              "right_arm",
+              "left_leg",
+              "right_leg"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "severed_limbs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "left_arm",
+              "right_arm",
+              "left_leg",
+              "right_leg"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "torso": {
+          "enum": [
+            "none",
+            "bisected",
+            "crushed_bones",
+            "chest_ruined"
+          ]
+        },
+        "conscious": {
+          "type": "boolean"
+        },
+        "usable_hands": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "voluntary_actions_allowed": {
+          "type": "boolean"
+        },
+        "voluntary_movement_allowed": {
+          "type": "boolean"
+        },
+        "body_destroyed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "target_id",
+        "entry_id",
+        "crushed_limbs",
+        "severed_limbs",
+        "torso",
+        "conscious",
+        "usable_hands",
+        "voluntary_actions_allowed",
+        "voluntary_movement_allowed",
+        "body_destroyed"
+      ],
+      "additionalProperties": false
+    },
+    "faith_scene_context": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "consciousness": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_consciousness_fact"
+          },
+          "uniqueItems": true
+        },
+        "terminal_wounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_terminal_wound_facts"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "consciousness",
+        "terminal_wounds"
+      ],
+      "additionalProperties": false
     }
   }
 }

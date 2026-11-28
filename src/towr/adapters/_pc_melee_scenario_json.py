@@ -1,8 +1,10 @@
 """Pure source-preserving PC scenario codec, without execution or RNG."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from enum import Enum
 from functools import partial
 from towr.adapters._oath_json import parse_oath_context, oath_context_document
+from towr.adapters._faith_json import (parse_faith_battle_source,faith_battle_source_document,
+    parse_faith_scene_context,faith_scene_context_document)
 
 from towr.adapters._json_common import build_value, resilience_document
 from towr.adapters.pc_melee_json_errors import PcMeleeInputError
@@ -41,7 +43,7 @@ from towr.domain.pc_npc_ranged_source_models import (
 )
 from towr.domain.pc_melee_models import (
     PcFatePolicy, PcNearMissPolicy, PcGloriousPolicy, PcHelpPolicy, PcHelpTarget, PcAllyRecoverPolicy, PcMeleeDefinition, PcMeleeFacts, PcMeleeParticipant, PcMeleePolicy, PcMeleeScenario,
-    PcMeleeWeapon, PcRandomSidePolicy, PcHeavyWoundPolicy, PcWeaponHand, PcTwoHandedGrip, PcBackupWeaponPolicy, PcAdjacentNpcExitPolicy, validate_pc_melee_scenario_admission,
+    PcMeleeWeapon, PcRandomSidePolicy, PcHeavyWoundPolicy, PcWeaponHand, PcTwoHandedGrip, PcBackupWeaponPolicy, PcAdjacentNpcExitPolicy, validate_pc_melee_scenario_admission,validate_pc_melee_scenario_source,
     PcShieldLoadout, PcShieldHandConflictPolicy, PcShieldRecoveryPolicy,
     PC_RANGED_WEAPONS, PcRangedProfile, PcRangedReloadHandPolicy, PcRepeaterBonusPolicy,
     PcShortRangeOpening, PcBlunderbussNearby, PcAimSecondActionPolicy,
@@ -147,10 +149,52 @@ def generated_medical_sources_document(sources):
         for source in sources]
 
 
+def parse_wizard_profile(raw, *, path, error_type):
+    if raw is None:
+        return None
+    required={'origin','wizard_level','lores','memorised_spells','arcane_paraphernalia'}
+    if type(raw) is not dict or set(raw)!=required:
+        raise error_type(Code.INVALID_INPUT,'Wizard requires its closed knowledge/preparation source.',path=path)
+    if type(raw['lores']) is not list or type(raw['memorised_spells']) is not list:
+        raise error_type(Code.INVALID_INPUT,'Wizard knowledge requires explicit ordered arrays.',path=path)
+    return build_value(error_type,path,PcWizardProfile,
+        **dict(raw,lores=tuple(raw['lores']),
+            memorised_spells=tuple(build_value(error_type,path+'/memorised_spells/'+str(index),PcSpellId,value)
+                for index,value in enumerate(raw['memorised_spells']))))
+
+
+def parse_generated_magic_sources(raw, *, path, error_type):
+    from towr.application.generated_magic_sources import GeneratedMagicSource
+    if type(raw) is not list:
+        raise error_type(Code.INVALID_INPUT,'Allowed Magic sources require an explicit array.',path=path)
+    result=[]
+    for index,item in enumerate(raw):
+        entry=path+'/'+str(index)
+        if type(item) is not dict or set(item) != {'magic','talent','talent_facts'}:
+            raise error_type(Code.INVALID_INPUT,'Magic source requires complete knowledge/acquisition facts.',path=entry)
+        talents=parse_acquired_talents([item['talent']],path=entry+'/talent',error_type=error_type)
+        result.append(build_value(error_type,entry,GeneratedMagicSource,
+            parse_wizard_profile(item['magic'],path=entry+'/magic',error_type=error_type),talents[0],
+            parse_talent_owner_facts(item['talent_facts'],path=entry+'/talent_facts',error_type=error_type)))
+    return tuple(result)
+
+
+def generated_magic_sources_document(sources):
+    from towr.application.generated_magic_sources import GeneratedMagicSource
+    if type(sources) is not tuple or any(type(source) is not GeneratedMagicSource for source in sources):
+        raise TypeError('Magic export requires its exact immutable allowed sources')
+    for source in sources:
+        replace(source)
+    return [dict(magic=_plain(asdict(source.wizard)),
+        talent=acquired_talents_document((source.talent,))[0],
+        talent_facts=talent_owner_facts_document(source.talent_facts)) for source in sources]
+
+
 def parse_generated_components(raw, *, path_prefix, error_type):
     """Readmit the complete generated source without rebuilding or dropping facts."""
     return build_value(error_type, path_prefix, GeneratedNpc,
-        **dict(raw, weapons=tuple(parse_weapon_item_source(item,
+        **dict({name:value for name,value in raw.items() if name!='magic'},
+            wizard=parse_wizard_profile(raw.get('magic'),path=path_prefix+'/magic',error_type=error_type), weapons=tuple(parse_weapon_item_source(item,
                 path_prefix=f'{path_prefix}/weapons/{index}',error_type=error_type)
             for index,item in enumerate(raw['weapons'])),
             tools=parse_tool_item_sources(raw.get('tools', []),
@@ -165,6 +209,7 @@ def parse_generated_components(raw, *, path_prefix, error_type):
             injury_policy=TargetInjuryPolicy(raw.get('injury_policy','minion')),
             abilities=tuple(GeneratedAbility(value) for value in raw['abilities']),
             oath_context=parse_oath_context(raw.get('oath_context'), path=path_prefix+'/oath_context',error_type=error_type),
+            faith=build_value(error_type,path_prefix+'/faith',parse_faith_battle_source,raw.get('faith')),
             talents=parse_acquired_talents(raw['talents'],path=path_prefix+'/talents',error_type=error_type),
             talent_facts=None if raw.get('talent_facts') is None else parse_talent_owner_facts(
                 raw['talent_facts'],path=path_prefix+'/talent_facts',error_type=error_type)))
@@ -196,12 +241,19 @@ def weapon_item_source_document(item):
 
 def generated_components_document(npc):
     document=_plain(asdict(npc))
+    wizard=document.pop('wizard')
+    if wizard is not None:
+        document['magic']=wizard
     document['weapons']=[weapon_item_source_document(item) for item in npc.weapons]
     if npc.tools:
         document['tools'] = tool_item_sources_document(npc.tools)
     else:
         del document['tools']
     document['talents']=acquired_talents_document(npc.talents)
+    if npc.faith is None:
+        del document['faith']
+    else:
+        document['faith']=faith_battle_source_document(npc.faith)
     if npc.oath_context is None:
         del document['oath_context']
     else:
@@ -286,7 +338,7 @@ def _parse_battlefield(data, *, path_prefix, error_type):
         return None
     path = path_prefix + '/battlefield'
     if (type(raw) is not dict or not {'initial_range','two_handed_max_range'} <= raw.keys()
-            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants'}):
+            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context'}):
         raise error_type(Code.INVALID_INPUT, 'Battlefield requires its complete scene ranges', path=path)
     return build_value(error_type, path, PcBattlefieldSpec,
         RangedWeaponRange(raw['initial_range']), RangedWeaponRange(raw['two_handed_max_range']),
@@ -312,7 +364,8 @@ def parse_scene_features(raw,*,path,error_type):
             for index,fact in enumerate(raw.get('visibility',()))),darkness=raw.get('darkness',False),
         enemy_zone_blocking=raw.get('enemy_zone_blocking',False),
         dismounted_mount_policy=DismountedMountPolicy(raw.get('dismounted_mount_policy','wait_and_recover')),
-        dismounted_mounts_are_combatants=raw.get('dismounted_mounts_are_combatants',False))
+        dismounted_mounts_are_combatants=raw.get('dismounted_mounts_are_combatants',False),
+        faith_context=build_value(error_type,path+'/faith_context',parse_faith_scene_context,raw.get('faith_context')))
 
 
 def parse_airspace(raw,*,path,error_type):
@@ -443,12 +496,7 @@ def _parse_participant(data, *, path_prefix, error_type):
             **dict(data["backup_weapon_policy"],
                 weapon=PcMeleeWeapon(data["backup_weapon_policy"]["weapon"]),
                 preferred_hand=PcWeaponHand(data["backup_weapon_policy"]["preferred_hand"]))))
-    wizard = None
-    if 'wizard' in data:
-        raw = data['wizard']
-        wizard = build(path_prefix + '/wizard', PcWizardProfile,
-            **dict(raw, lores=tuple(raw['lores']), memorised_spells=tuple(PcSpellId(value)
-                for value in raw['memorised_spells'])))
+    wizard = parse_wizard_profile(data.get('wizard'),path=path_prefix+'/wizard',error_type=error_type)
     return build(path_prefix, PcMeleeParticipant, data["actor_id"], pc, fate,
         PcMeleePolicy(data["policy"]), PcFatePolicy(data["fate_policy"]),
         PcRandomSidePolicy(data["random_side_policy"]), PcHeavyWoundPolicy(data["heavy_wound_policy"]),
@@ -469,6 +517,7 @@ def _parse_participant(data, *, path_prefix, error_type):
         combat_equipment=combat_equipment,
         talents=parse_acquired_talents(data.get('talents',[]),path=path_prefix+'/talents',error_type=error_type),
         oath_context=parse_oath_context(data.get('oath_context'),path=path_prefix+'/oath_context',error_type=error_type),
+        faith=build_value(error_type,path_prefix+'/faith',parse_faith_battle_source,data.get('faith')),
         talent_facts=None if data.get('talent_facts') is None else parse_talent_owner_facts(
             data['talent_facts'],path=path_prefix+'/talent_facts',error_type=error_type),
         consumables=tuple(build(f'{path_prefix}/consumables/{index}', ConsumableItem,
@@ -746,7 +795,7 @@ def _parse_scenario(data, *, path_prefix, error_type):
     from towr.domain.pc_npc_ranged_source_models import pc_npc_ranged_policy_for_generated
     ranged_policies.extend(pc_npc_ranged_policy_for_generated(ally.definition.generated_components,ally.state.actor_id)
         for ally in allies if ally.definition.generated_components.ranged is not None)
-    return build(path_prefix, PcMeleeScenario, data["id"], party,
+    scenario=build(path_prefix, PcMeleeScenario, data["id"], party,
         data["day_id"], tuple(enemies), build(path_prefix + "/facts", PcMeleeFacts, **data["facts"]),
         tuple(data["pc_activation_order"]), tuple(data["enemy_activation_order"]),
         tuple(data["enemy_target_priority"]), data["max_rounds"],
@@ -784,10 +833,16 @@ def _parse_scenario(data, *, path_prefix, error_type):
                 MinionDefeatDecision,**dict(decision,disposition=NpcDefeatDisposition(decision['disposition'])))
                 for decision_index,decision in enumerate(policy['npc_defeat_decisions'])))
             for index,policy in enumerate(data['npc_warped_form_policies'])))
+    if data.get('ongoing_spells'):
+        from towr.adapters._ongoing_spell_json import parse_initial_ongoing_spells
+        rows=parse_initial_ongoing_spells(data['ongoing_spells'],scenario,
+            path=path_prefix+'/ongoing_spells',error_type=error_type)
+        scenario=build(path_prefix,replace,scenario,ongoing_spells=rows)
+    return scenario
 
 
 def scenario_document(scenario: PcMeleeScenario) -> dict:
-    validate_pc_melee_scenario_admission(scenario)
+    validate_pc_melee_scenario_source(scenario)
     party = _plain([asdict(member) for member in scenario.party])
     for member, source in zip(party, scenario.party, strict=True):
         if source.pc.tools:
@@ -812,6 +867,10 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
             del member['oath_context']
         else:
             member['oath_context']=oath_context_document(source.oath_context)
+        if source.faith is None:
+            del member['faith']
+        else:
+            member['faith']=faith_battle_source_document(source.faith)
         if member['armour_worn'] is None:
             del member['armour_worn']
         if member['wizard'] is None:
@@ -887,6 +946,9 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         "npc_broken_exit_policy": None if scenario.npc_broken_exit_policy is None else asdict(scenario.npc_broken_exit_policy)}
     if scenario.npc_defeat_decisions:
         document['npc_defeat_decisions']=_plain([asdict(decision) for decision in scenario.npc_defeat_decisions])
+    if scenario.ongoing_spells:
+        from towr.adapters._ongoing_spell_json import initial_ongoing_spells_document
+        document['ongoing_spells']=initial_ongoing_spells_document(scenario.ongoing_spells)
     if scenario.npc_allies:
         document['npc_allies']=npc_allies_document(scenario.npc_allies)
     if scenario.player_side_activation_order is not None:
@@ -900,6 +962,10 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         document['short_range_opening'] = asdict(scenario.short_range_opening)
     if scenario.battlefield is not None:
         document['battlefield'] = _plain(asdict(scenario.battlefield))
+        if scenario.battlefield.faith_context is None:
+            del document['battlefield']['faith_context']
+        else:
+            document['battlefield']['faith_context']=faith_scene_context_document(scenario.battlefield.faith_context)
     if scenario.music_acoustics is not None:
         document['music_acoustics'] = _plain(asdict(scenario.music_acoustics))
     if scenario.surgery_risk is not None:

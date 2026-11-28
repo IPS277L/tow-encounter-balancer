@@ -107,7 +107,12 @@ class K1MiscastPoolResolutionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             WizardMagicState(miscast_dice=-1)
         with self.assertRaises(ValueError):
-            request(current=0, level=0)
+            request(current=0, level=-1)
+
+    def test_no_wizard_acquisitions_leave_zero_safe_miscast_capacity(self) -> None:
+        result = resolve_miscast_pool_increase(request(current=0, amount=1, level=0))
+        self.assertIs(result.outcome, MiscastPoolOutcome.MISCAST_TRIGGERED)
+        self.assertEqual(result.roll_request.pool_dice_count, 1)
 
     def test_rule_of_nine_excludes_nine_from_glorious_choices(self) -> None:
         result = resolve_test(

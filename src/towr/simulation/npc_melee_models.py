@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from hashlib import sha256
 
-from towr.domain.npc_melee_scenario_models import NpcMeleeScenario
+from towr.domain.npc_melee_scenario_models import NpcMeleeScenario, validate_npc_melee_scenario_talent_execution
 from towr.domain.npc_melee_scenario_result_models import NpcMeleeScenarioOutcome
 
 
@@ -36,6 +36,7 @@ class NpcMeleeSimulationRequest:
     def __post_init__(self) -> None:
         if not isinstance(self.scenario, NpcMeleeScenario):
             raise TypeError("simulation requires an admitted NpcMeleeScenario")
+        validate_npc_melee_scenario_talent_execution(self.scenario)
         _uint64(self.master_seed, "master_seed")
         _uint64(self.trials, "trials")
         if self.trials == 0:

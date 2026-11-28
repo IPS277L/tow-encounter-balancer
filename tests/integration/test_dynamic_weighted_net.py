@@ -109,7 +109,10 @@ class DynamicWeightedNetTests(unittest.TestCase):
         result=run_pc_melee_scenario(scenario,Ones())
         self.assertIsNone(result.unsupported)
         swaps=[step.proof for step in result.steps if type(step.proof) is PcWeaponSwapProof]
-        self.assertEqual([proof.state.active_item_id for proof in swaps],['backup:1'])
+        self.assertEqual(len(swaps),1)
+        self.assertEqual(swaps[0].state.active.source_item_id,'backup:1')
+        self.assertEqual(swaps[0].state.active_item_id,next(unit.id for unit in swaps[0].previous.items
+            if unit.source_item_id=='backup:1'))
         attacks=[step.proof for step in result.steps if type(step.proof) is PcAttackProof
             and step.proof.request.actor_id==scenario.party[0].actor_id]
         from towr.domain.attack_models import DamageImpactSpec

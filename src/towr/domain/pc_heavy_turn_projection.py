@@ -13,6 +13,18 @@ from towr.domain.pc_melee_result_models import (
 )
 
 
+def pc_wound_expiry_independent_conditions(state,actor):
+    from towr.domain.pc_magic_models import external_magic_conditions
+    from towr.domain.pc_armour_models import external_armour_conditions
+    from towr.domain.pc_briarroot_models import external_briarroot_conditions
+    from towr.domain.pc_inventory_conditions import external_inventory_conditions
+    member=state.participant(actor)
+    return (external_magic_conditions(state,actor) | external_armour_conditions(state,actor)
+        | external_briarroot_conditions(state,actor) | external_inventory_conditions(state,actor)
+        | (frozenset((Condition.DRAINED,)) if member.hit_condition_sources else frozenset())
+        | (frozenset((Condition.BURDENED,)) if member.net_condition_sources else frozenset()))
+
+
 def project_heavy_turn_end(state,proof,finish):
     combat = state.round_state
     turn = combat.active_turn
@@ -29,10 +41,13 @@ def project_heavy_turn_end(state,proof,finish):
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         defenceless=is_pc and state.participant(turn.actor_id).injury.conditions.has(Condition.DEFENCELESS)
         blocked=pc_broken_turn_blocked(state)
-        if turn.action_slots or not (defenceless or blocked):
-            raise ValueError('actionless end requires actual Defenceless or a source-bound blocked Broken turn')
+        from towr.domain.pc_terminal_body_models import terminal_body_allows_actions
+        terminal=is_pc and not terminal_body_allows_actions(state.participant(turn.actor_id))
+        if turn.action_slots or not (defenceless or blocked or terminal):
+            raise ValueError('actionless end requires actual incapacity or a source-bound blocked Broken turn')
         rules = ('RULE-COMBAT-001:rounds-sides-turns',
-            'RULE-HEALTH-008:defenceless-turn' if defenceless else 'RULE-HEALTH-008:broken-blocked-turn')
+            'RULE-HEALTH-008:defenceless-turn' if defenceless else
+            'RULE-FAITH-003:terminal-incapacity-turn' if terminal else 'RULE-HEALTH-008:broken-blocked-turn')
     else:
         if not turn.action_slots or any(not slot.executed for slot in turn.action_slots):
             raise ValueError('ordinary turn end requires all its reserved actions to be executed')
@@ -79,19 +94,22 @@ def project_heavy_turn_end(state,proof,finish):
     expired = tuple(t.effect for t in member.timed_wounds if t.deadline_round == combat.round_number)
     if any(t.deadline_round < combat.round_number for t in member.timed_wounds):
         raise ValueError('PC expiry clock is stale')
-    effects = tuple(effect for effect in injury.active_wound_effects if effect not in expired)
-    conditions = injury.conditions
-    for effect in expired:
-        from towr.domain.pc_magic_models import external_magic_conditions
-        from towr.domain.pc_armour_models import external_armour_conditions
-        from towr.domain.pc_briarroot_models import external_briarroot_conditions
-        from towr.domain.pc_inventory_conditions import external_inventory_conditions
-        if (not any(isinstance(other,WoundConditionEffect) and other.condition is effect.condition for other in effects)
-                and effect.condition not in (external_magic_conditions(state,turn.actor_id)
-                    | external_armour_conditions(state,turn.actor_id)
-                    | external_briarroot_conditions(state,turn.actor_id)
-                    | external_inventory_conditions(state,turn.actor_id))):
-            conditions = conditions.without_condition(effect.condition)
-    injury = replace(injury,active_wound_effects=effects,conditions=conditions)
+    independent=frozenset()
+    if expired:
+        independent=pc_wound_expiry_independent_conditions(state,turn.actor_id)
+    from towr.domain.wound_expiry_models import (
+        WoundEffectExpiryRequest,resolve_wound_effect_expiry,expired_wound_body,
+    )
+    if expired and not incapable:
+        from towr.domain.turn_models import CombatTurnEndRequest
+        expiry=resolve_wound_effect_expiry(WoundEffectExpiryRequest(
+            proof.result.request_id+':wound-expiry',turn.actor_id,injury,member.timed_wounds,
+            CombatTurnEndRequest(proof.result.request_id,combat,turn.actor_id),proof.result,
+            independent_conditions=independent))
+        injury=expiry.state
+    else:
+        # Genuinely actionless end phases keep their existing owner. The same
+        # body projection does not pretend to witness an ordinary paid turn.
+        injury=expired_wound_body(injury,expired,independent)
     return finish(round_state=expected_clock,party=_party_update(state,turn.actor_id,injury=injury,fate=fate,
         timed_wounds=tuple(t for t in member.timed_wounds if t.effect not in expired)))

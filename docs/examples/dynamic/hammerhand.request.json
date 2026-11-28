@@ -1,0 +1,253 @@
+{
+  "schema_version": "1",
+  "kind": "dynamic_encounter_search",
+  "request_id": "dynamic:hammerhand",
+  "ruleset": "towr-pg1.4-gmg1.1",
+  "party": [
+    {
+      "actor_id": "pc",
+      "characteristics": {
+        "weapon_skill": 1,
+        "strength": 3,
+        "toughness": 3,
+        "agility": 3,
+        "reason": 3
+      },
+      "skills": {
+        "melee": 1,
+        "defence": 5,
+        "athletics": 4,
+        "endurance": 4,
+        "willpower": 6,
+        "brawn": 5
+      },
+      "equipment": {
+        "weapons": [],
+        "armour": []
+      },
+      "talents": [
+        {
+          "id": "wizard",
+          "acquisitions": [
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            }
+          ]
+        }
+      ],
+      "resources": {
+        "fate": 0
+      },
+      "consumables": [],
+      "magic": {
+        "origin": "human",
+        "wizard_level": 4,
+        "lores": [
+          "battle_magic"
+        ],
+        "memorised_spells": [
+          "hammerhand"
+        ],
+        "arcane_paraphernalia": true
+      }
+    }
+  ],
+  "search_space": {
+    "weapon_skill": [
+      2,
+      3,
+      4
+    ],
+    "strength": [
+      2,
+      3,
+      4
+    ],
+    "toughness": [
+      2,
+      3,
+      4
+    ],
+    "agility": [
+      2,
+      3,
+      4
+    ],
+    "melee": [
+      3,
+      4,
+      5
+    ],
+    "athletics": [
+      3,
+      4,
+      5
+    ],
+    "weapon": [
+      "staff",
+      "dagger"
+    ],
+    "abilities": [
+      []
+    ],
+    "defence": [
+      3,
+      4,
+      5
+    ],
+    "shield": [
+      null
+    ],
+    "allowed_talents": [],
+    "ballistic_skill": [
+      2,
+      3,
+      4
+    ],
+    "initiative": [
+      2,
+      3,
+      4
+    ],
+    "shooting": [
+      3,
+      4,
+      5
+    ],
+    "dexterity": [
+      3,
+      4,
+      5
+    ],
+    "armour": [
+      null,
+      "light_armour"
+    ],
+    "weapon_count": [
+      0
+    ],
+    "initial_loaded": [
+      true
+    ],
+    "brawn": [
+      3,
+      4,
+      5
+    ],
+    "endurance": [
+      3,
+      4,
+      5
+    ],
+    "reason": [
+      3,
+      4,
+      5
+    ],
+    "willpower": [
+      4,
+      5,
+      6
+    ],
+    "allowed_magic_sources": [
+      {
+        "magic": {
+          "origin": "human",
+          "wizard_level": 4,
+          "lores": [
+            "battle_magic"
+          ],
+          "memorised_spells": [
+            "hammerhand"
+          ],
+          "arcane_paraphernalia": true
+        },
+        "talent": {
+          "id": "wizard",
+          "acquisitions": [
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            }
+          ]
+        },
+        "talent_facts": {}
+      }
+    ]
+  },
+  "npc_count": {
+    "minimum": 1,
+    "maximum": 1
+  },
+  "targets": {
+    "win_rate": {
+      "numerator": 3,
+      "denominator": 5
+    },
+    "started_rounds": {
+      "numerator": 3,
+      "denominator": 1
+    }
+  },
+  "search": {
+    "master_seed": "42",
+    "max_candidates": 1,
+    "exploration_trials": 1,
+    "finalist_trials": 1,
+    "top_k": 1,
+    "max_total_trials": 2
+  },
+  "max_rounds": 3,
+  "defeat_disposition": "killed",
+  "execution": {
+    "mode": "sequential"
+  },
+  "scene": {
+    "range": "close",
+    "ambush": "none",
+    "terrain": "open",
+    "session_start": "fresh",
+    "two_handed_max_range": "long"
+  }
+}

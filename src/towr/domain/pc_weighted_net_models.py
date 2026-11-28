@@ -43,6 +43,7 @@ class PcNetLocation(str,Enum):
     CARRIED = 'carried'
     FREE = 'free'
     BOUND = 'bound'
+    SPENT = 'spent'
 
 
 def _identifier(value):
@@ -837,13 +838,36 @@ def complete_weighted_net_equipment_proof(state,proof):
     return replace(proof,weighted_net_drops=expected)
 
 
+def _bound_net_destruction_bank(bank,proof):
+    """Retain a destroyed Net as the same unavailable physical source unit."""
+    from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof
+    from towr.domain.bound_spell_object_models import BoundSpellWeaponObjectSource
+    from towr.domain.weapon_inventory_models import WeaponItemLocation
+    if type(proof) is not PcBoundWeaponDestructionProof:
+        return bank
+    replace(proof)
+    physical=proof.result.source.permission.object_source
+    if type(physical) is not BoundSpellWeaponObjectSource or physical.weapon.kind is not WeaponKind.WEIGHTED_NET:
+        return bank
+    unit=physical.weapon
+    item=next((item for item in bank if item.item_id==unit.id),None)
+    if item is None or item.owner_id!=proof.actor_id:
+        raise ValueError('Net destruction requires its actual source item and current owner')
+    expected=(PcNetLocation.HELD if unit.location is WeaponItemLocation.HELD else
+        PcNetLocation.CARRIED if unit.location is WeaponItemLocation.CARRIED else None)
+    if expected is None or item.location is not expected:
+        raise ValueError('Net destruction lost its actual held/carried physical prefix')
+    return (_replace_item(bank,replace(item,location=PcNetLocation.SPENT))
+        if proof.result.destroyed else bank)
+
+
 def weighted_nets_after_equipment(state,proof,updates):
     """Atomic final inventory/bank synchronisation after a validated owner step."""
     from towr.domain.pc_net_models import PcNpcNetDrawProof
     from towr.domain.pc_combat_equipment_models import PcItemLocation
     from towr.domain.pc_melee_models import PcMeleeWeapon
     values = dict(updates)
-    bank = values.get('weighted_nets',state.weighted_nets)
+    bank = _bound_net_destruction_bank(values.get('weighted_nets',state.weighted_nets),proof)
     if hasattr(proof,'weighted_net_drops'):
         expected = _expected_net_drops(state,proof)
         _same(proof.weighted_net_drops,expected)
@@ -872,7 +896,10 @@ def weighted_nets_after_equipment(state,proof,updates):
             if weapon_item.weapon is not PcMeleeWeapon.WEIGHTED_NET:
                 continue
             physical = next(item for item in bank if item.item_id == weapon_item.id)
-            if physical.location in (PcNetLocation.FREE,PcNetLocation.BOUND):
+            if physical.location is PcNetLocation.SPENT:
+                if weapon_item.location is not PcItemLocation.SPENT or weapon_item.grip is not None:
+                    raise ValueError('destroyed physical Net cannot return to usable inventory')
+            elif physical.location in (PcNetLocation.FREE,PcNetLocation.BOUND):
                 if weapon_item.location is PcItemLocation.HELD:
                     original = weighted_net_item(state,physical.item_id)
                     if original.location in (PcNetLocation.FREE,PcNetLocation.BOUND):
@@ -896,7 +923,10 @@ def weighted_nets_after_equipment(state,proof,updates):
                 for unit in inventory.items:
                     if unit.kind.value!='weighted_net':continue
                     physical=next(item for item in bank if item.item_id==unit.id)
-                    if physical.location in (PcNetLocation.FREE,PcNetLocation.BOUND):
+                    if physical.location is PcNetLocation.SPENT:
+                        if unit.location is not PcItemLocation.SPENT or unit.grip is not None:
+                            raise ValueError('destroyed NPC Net cannot return to usable inventory')
+                    elif physical.location in (PcNetLocation.FREE,PcNetLocation.BOUND):
                         inventory=inventory.with_item(replace(unit,location=PcItemLocation.DEPLOYED,grip=None))
                     elif unit.location in (PcItemLocation.HELD,PcItemLocation.CARRIED):
                         physical=replace(physical,location=PcNetLocation.HELD
@@ -951,14 +981,21 @@ def validate_weighted_net_bank(state):
         if actual.location is PcNetLocation.BOUND:
             from towr.domain.pc_actor_models import pc_actor_side
             pc_actor_side(state,actual.bound_target_id)
+        inventory=None
         if actual.owner_id in state.source.pc_activation_order:
             inventory = state.participant(actual.owner_id).weapon_inventory
             if type(inventory) is not WeaponInventoryState:
                 raise TypeError('PC physical Net requires its actual source inventory state')
+        elif state.enemy(actual.owner_id).definition.generated_components is not None:
+            inventory=state.enemy(actual.owner_id).state.weapon_inventory
+            if type(inventory) is not WeaponInventoryState:
+                raise TypeError('generated NPC Net requires its actual source inventory state')
+        if inventory is not None:
             weapon = next((item for item in inventory.items
                 if item.id == actual.item_id),None)
             expected_location = (PcItemLocation.HELD if actual.location is PcNetLocation.HELD else
-                PcItemLocation.CARRIED if actual.location is PcNetLocation.CARRIED else PcItemLocation.DEPLOYED)
+                PcItemLocation.CARRIED if actual.location is PcNetLocation.CARRIED else
+                PcItemLocation.SPENT if actual.location is PcNetLocation.SPENT else PcItemLocation.DEPLOYED)
             if weapon is None or weapon.location is not expected_location:
                 raise ValueError('PC equipment changed the location of its actual physical Net')
         if state.battlefield is not None:
@@ -986,9 +1023,13 @@ def _weighted_net_history_bank(state,source):
     from towr.domain.pc_npc_weapon_inventory import PcNpcWeaponEquipProof
     from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
     from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
+    from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
     from towr.domain.pc_combat_equipment_models import PcItemLocation
     from towr.domain.pc_melee_models import PcMeleeWeapon
+    from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof,PcBoundWeaponPreparationProof
     bank = source
+    destruction_actions=set()
+    destruction_slots=set()
 
     def current(item_id):
         item = next((item for item in bank if item.item_id == item_id),None)
@@ -1004,7 +1045,14 @@ def _weighted_net_history_bank(state,source):
         _same(proof.item,after(item))
         return _replace_item(bank,proof.item)
 
-    for proof in state.history:
+    for index,proof in enumerate(state.history):
+        if type(proof) is PcBoundWeaponDestructionProof:
+            result=proof.result
+            slot=(result.actor_id,result.action.round_number,result.action.slot_index)
+            if result.action.id in destruction_actions or slot in destruction_slots:
+                raise ValueError('physical destruction action was already consumed')
+            destruction_actions.add(result.action.id);destruction_slots.add(slot)
+        bank=_bound_net_destruction_bank(bank,proof)
         for drop in getattr(proof,'weighted_net_drops',()):
             if type(drop) is not PcNetDrop:
                 raise TypeError('Net drop history requires its exact physical receipt')
@@ -1051,9 +1099,19 @@ def _weighted_net_history_bank(state,source):
                 bank = _replace_item(bank,replace(item,location=PcNetLocation.HELD))
             elif item.location is PcNetLocation.HELD:
                 bank = _replace_item(bank,replace(item,location=PcNetLocation.CARRIED))
-        elif type(proof) in (PcWeaponSwapProof,PcNpcWeaponEquipProof,PcMusicianEquipmentProof,PcMusicianRecoverProof):
-            if type(proof) in (PcMusicianEquipmentProof,PcMusicianRecoverProof):
-                equipment=proof.equipment if type(proof) is PcMusicianRecoverProof else proof
+        elif type(proof) in (PcWeaponSwapProof,PcNpcWeaponEquipProof,PcMusicianEquipmentProof,PcMusicianRecoverProof,
+                PcMedicalEquipmentProof,PcMedicalToolRecoverProof,PcBoundWeaponPreparationProof):
+            if type(proof) in (PcMusicianEquipmentProof,PcMusicianRecoverProof,
+                    PcMedicalEquipmentProof,PcMedicalToolRecoverProof,PcBoundWeaponPreparationProof):
+                wrapped=type(proof) is not PcMusicianEquipmentProof
+                if wrapped:
+                    replace(proof)
+                equipment=proof.equipment if wrapped else proof
+                if equipment is None:
+                    continue
+                replace(equipment)
+                if wrapped and equipment.history_index!=index:
+                    raise ValueError('physical preparation changed its actual Net journal position')
                 previous,following=equipment.previous_weapons,equipment.weapons
             else:
                 previous=proof.previous if type(proof) is PcWeaponSwapProof else proof.transition.before
@@ -1062,6 +1120,10 @@ def _weighted_net_history_bank(state,source):
                 if before.weapon is not PcMeleeWeapon.WEIGHTED_NET:
                     continue
                 item = current(before.id)
+                if before.location is PcItemLocation.SPENT:
+                    _same(item.location,PcNetLocation.SPENT)
+                    _same(before,after)
+                    continue
                 if before.location in (PcItemLocation.HELD,PcItemLocation.CARRIED):
                     _same(item.location,PcNetLocation(before.location.value))
                 elif item.location not in (PcNetLocation.FREE,PcNetLocation.BOUND):

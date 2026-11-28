@@ -50,6 +50,10 @@ def _npc_source(source, actor):
 
 
 def _action(proof):
+    from towr.domain.pc_countercasting_models import PcCastingTestProof,PcCastingCommitProof
+    from towr.domain.pc_magic_models import PcCastingProof
+    if type(proof) is PcCastingCommitProof:
+        return None
     from towr.domain.pc_aim_source_models import other_aim_action_receipt
     extra = other_aim_action_receipt(proof)
     if extra is not None:
@@ -72,6 +76,8 @@ def _action(proof):
         return proof.result.slot.execution
     if type(proof) is PcAttackProof:
         return proof.execution.state.active_turn.action_slots[proof.execution.slot_index - 1].execution
+    if type(proof) in (PcCastingProof,PcCastingTestProof):
+        return proof.execution.slot.execution
     if type(proof) in (PcNpcRangedReloadProof, PcBattlefieldRecoverProof,
             PcNetReleaseProof, PcNetPickupProof):
         return proof.result.slot.execution
@@ -230,8 +236,6 @@ def _awareness_test(state, actor, target, test_id):
     body_dice,body_quality=npc_champion_test_modifiers(state,actor,Skill.AWARENESS)
     modifiers=(*modifiers,*body_dice)
     qualities=tuple(dict.fromkeys((*magic_qualities,*body_quality)))
-    if injury.conditions.has(Condition.BLINDED):
-        qualities = (*qualities, QualityModifier('RULE-HEALTH-008:blinded', TestQuality.GRIM))
     if injury.conditions.has(Condition.DRAINED):
         modifiers = tuple(modifier for modifier in modifiers if modifier.amount <= 0)
         # An NPC cannot spend PC Fate to preserve Glorious through Drained.

@@ -72,7 +72,8 @@ def companion_profile(state, actor: str) -> MountCompanionProfile:
     return mount_companion_profile(original.mount, barding=barding)
 
 
-def companion_test_request(state, actor: str, test_id: str, skill: Skill) -> TestRequest:
+def companion_test_request(state, actor: str, test_id: str, skill: Skill,*,
+        attack:bool=False,oppose_attack:bool=False) -> TestRequest:
     """A creature's printed Characteristic/Skill plus its own actual effects."""
     if type(test_id) is not str or not test_id.strip():
         raise TypeError('companion Test requires its exact nonempty identifier')
@@ -98,6 +99,10 @@ def companion_test_request(state, actor: str, test_id: str, skill: Skill) -> Tes
     injury = pc_actor_injury(state, actor)
     if injury.conditions.has(Condition.DRAINED):
         modifiers = tuple(modifier for modifier in modifiers if modifier.amount <= 0)
-    if injury.conditions.has(Condition.BLINDED) and skill not in (Skill.ENDURANCE, Skill.WILLPOWER):
+    from towr.domain.exceptional_hearing_models import exceptional_hearing_ignores_blinded
+    talents=pc_actor_npc_snapshot(state,actor).definition.talents
+    if (injury.conditions.has(Condition.BLINDED) and skill not in (Skill.ENDURANCE, Skill.WILLPOWER)
+            and not exceptional_hearing_ignores_blinded(talents,injury.conditions,skill=skill,
+                attack=attack,oppose_attack=oppose_attack)):
         qualities = (*qualities, QualityModifier('RULE-HEALTH-008:blinded', TestQuality.GRIM))
     return TestRequest(test_id, request_profile, modifiers, qualities)

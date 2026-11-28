@@ -15,10 +15,11 @@ from tests.support.pc_tactics_fixtures import automatic_source
 from tests.support.talent_sources import free_talent, paid_talent
 from towr.domain.armour_models import ArmourLoadout
 from towr.domain.generated_npc_models import GeneratedNpc, GeneratedRangedFacts, GeneratedWeapon
-from towr.domain.pc_magic_models import PcCastingProof
+from towr.domain.pc_countercasting_models import completed_casting_proofs
 from towr.domain.pc_magic_source_models import PcSpellId
 from towr.domain.pc_melee_result_models import initial_pc_melee_state
 from towr.domain.talent_catalog import TalentId as T, TalentOrigin
+from towr.domain.talent_actor_models import validate_pc_talent_execution,validate_generated_talent_execution
 from towr.domain.talent_models import (
     AcquiredTalent, TalentAcquisition, TalentAcquisitionPhase as P,
     TalentFunding as F, TalentLoreFact, TalentOwnerFacts,
@@ -171,8 +172,8 @@ class TalentActorSourceTests(unittest.TestCase):
         self.assertFalse(hasattr(creature, 'fate'))
         self.assertFalse(hasattr(participant.state, 'fate'))
         with self.assertRaisesRegex(ValueError, 'NPC Talent execution is not connected'):
-            replace(creature, talents=(paid_talent(T.LUCKY),))
-        with self.assertRaisesRegex(ValueError, 'NPC Talent execution is not connected'):
+            validate_generated_talent_execution(replace(creature, talents=(paid_talent(T.LUCKY),)))
+        with self.assertRaisesRegex(ValueError, 'NPC Wizard source must match'):
             replace(creature, talents=(paid_talent(T.WIZARD),),
                 talent_facts=TalentOwnerFacts(origin=TalentOrigin.HUMAN,
                     lores=(TalentLoreFact('elementalism', True),)))
@@ -181,12 +182,13 @@ class TalentActorSourceTests(unittest.TestCase):
         for owner in (player(), npc()):
             with self.subTest(owner=type(owner).__name__):
                 with self.assertRaisesRegex(ValueError, 'execution is not connected'):
-                    replace(owner, talents=(free_talent(T.FEIGNED_FLIGHT),))
+                    description=replace(owner, talents=(free_talent(T.FEIGNED_FLIGHT),))
+                    (validate_pc_talent_execution if hasattr(owner,'pc') else validate_generated_talent_execution)(description)
                 for malformed in (('wild_attack',), (T.WILD_ATTACK,), [paid_talent(T.WILD_ATTACK)]):
                     with self.subTest(malformed=malformed), self.assertRaises(TypeError):
                         replace(owner, talents=malformed)
         with self.assertRaisesRegex(ValueError, 'PC Talent execution is not connected'):
-            replace(player(), talents=(paid_talent(T.MAGIC_RESISTANCE),))
+            validate_pc_talent_execution(replace(player(), talents=(paid_talent(T.MAGIC_RESISTANCE),)))
 
     def test_free_dwarf_wizard_casts_and_replays_one_real_native_battle(self):
         source = magic_scenario(reason=2, willpower=10, level=1, rounds=1, enemies=1,
@@ -199,7 +201,7 @@ class TalentActorSourceTests(unittest.TestCase):
         result = run_pc_melee_scenario(source, rng)
         rng.assert_exhausted()
         self.assertIsNone(result.unsupported)
-        casts = [step.proof for step in result.steps if type(step.proof) is PcCastingProof]
+        casts = completed_casting_proofs(tuple(step.proof for step in result.steps))
         self.assertEqual(len(casts), 1)
         self.assertIs(casts[0].spell_id, PcSpellId.LIGHTNING_BLAST)
         self.assertEqual(result.source.party[0].wizard.origin, 'dwarf')

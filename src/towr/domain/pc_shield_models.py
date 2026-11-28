@@ -144,8 +144,9 @@ def pc_shield_resilience(state: PcMeleeState, actor: str) -> ResilienceProfile:
         armoured=True if worn and bonus == 0 else None,
         mundane_armour_ward=(source.armour is not None
             and source.armour.benefit is BodyArmour.METEORIC_IRON))
+    from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_armour_bane_models import armour_bane_resilience
-    return armour_bane_resilience(state,actor,base)
+    return armour_bane_resilience(state,actor,ongoing_armour_resilience(state,actor,base))
 
 
 def pc_defence_hand(member: PcMeleeParticipantState, attack_skill: Skill) -> PcWeaponHand | PcTwoHandedGrip | None:
@@ -530,9 +531,20 @@ def validate_pc_shields(state):
     from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
     from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
+    from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     expected = {actor: None for actor in state.source.pc_activation_order}
+    from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
+    terminal=native_terminal_equipment_changes(state)
     for index, proof in enumerate(state.history):
-        if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof):
+        if index in terminal:
+            actor,equipment=terminal[index]
+            shield=equipment.member_updates.get('shield')
+            if shield is not None:
+                if expected[actor] is not None:
+                    raise ValueError('terminal Shield loss cannot duplicate a grounded Shield')
+                expected[actor]=shield.ground
+        if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
+                PcBoundWeaponPreparationProof):
             replace(proof)
             proof=proof.equipment
         if type(proof) is PcMusicianEquipmentProof and proof.actor_id in expected:

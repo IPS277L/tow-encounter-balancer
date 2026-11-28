@@ -528,15 +528,49 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
 
 
 def project_pc_step(state, proof):
+    """Project ordinary combat only after its full execution admission."""
     if not isinstance(state,PcMeleeState):
         raise TypeError('PC transition requires complete typed owner')
     validate_pc_melee_state_shape(state)
+    return _project_pc_step(state,proof,
+        lambda **updates:replace(state,**updates),lambda projector,*args:projector(*args))
+
+
+def _project_pc_step_updates(state,proof):
+    """Return canonical changes for an already admitted concrete component.
+
+    The caller binds the complete actual before frame to its validated prefix
+    and selects its implemented proof family. This helper does not authorise
+    a battle, bypass ordinary admission or construct an intermediate frame.
+    """
+    if type(state) is not PcMeleeState:
+        raise TypeError('PC changes require their exact complete before owner')
+    # Champion's separate consequence owner returns full frames. Refuse only
+    # its applicable branches before calling it, retaining ordinary dispatch.
+    from towr.domain.pc_npc_champion_models import is_npc_champion,PcNpcChampionRecoverProof
+    turn=state.round_state.active_turn
+    actor=state.pending_actor_id if state.pending_actor_id is not None else (None if turn is None else turn.actor_id)
+    champion_consequences=(PcWoundCompletionProof,PcEnduranceProof,PcWoundChoiceProof,
+        PcHandDropProof,PcBodyConsequenceProof)
+    if is_npc_champion(state,actor) and (type(proof) in champion_consequences
+            or turn is not None and turn.actor_id==actor
+            and type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,PcNpcChampionRecoverProof)):
+        raise ValueError('Champion continuation needs its own canonical update projector')
+    def no_frame_projector(projector,*args):
+        raise ValueError('this component has no canonical updates for '+projector.__name__)
+    updates=_project_pc_step(state,proof,lambda **changes:changes,no_frame_projector)
+    if type(updates) is not dict or updates.get('history')!=(*state.history,proof):
+        raise TypeError('PC update projection must retain its exact actual proof history')
+    return updates
+
+
+def _project_pc_step(state,proof,materialize,delegate):
     # These receipts only settle the completed action's one-use Aim. They
     # precede its physical consequences and do not roll or spend an action.
     if type(proof) is PcAimConsumptionProof:
-        return project_pc_aim_step(state, proof)
+        return delegate(project_pc_aim_step,state,proof)
     if type(proof) is PcNpcAimConsumptionProof:
-        return project_npc_aim_step(state, proof)
+        return delegate(project_npc_aim_step,state,proof)
     from towr.domain.pc_medical_models import (MEDICAL_PROOFS,pending_medical_work,
         PcMedicalTreatmentProof,PcMedicalSurgeryProof)
     medical=pending_medical_work(state)
@@ -557,7 +591,7 @@ def project_pc_step(state, proof):
         from towr.domain._pc_medical_projection import project_medical_step
         updates=project_medical_step(state,proof)
         updates.setdefault('magic_modifiers',consume_magic_modifiers(state.magic_modifiers,proof))
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,updates))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
     from towr.domain.pc_medical_tactics import (PcMedicalIntentProof,committed_medical_intent,medical_actions)
     from towr.domain.pc_medical_equipment_models import (PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
         project_medical_equipment,project_medical_tool_recover,expected_medical_preparation)
@@ -569,48 +603,48 @@ def project_pc_step(state, proof):
                 or proof.choice not in medical_actions(state,turn.actor_id)):
             raise ValueError('medical commitment must retain a real attainable action, patient and Wound')
         replace(proof)
-        return replace(state,history=(*state.history,proof))
+        return materialize(history=(*state.history,proof))
     if type(proof) in (PcMedicalEquipmentProof,PcMedicalToolRecoverProof):
         _ready(state)
         updates=(project_medical_equipment(state,proof) if type(proof) is PcMedicalEquipmentProof
             else project_medical_tool_recover(state,proof))
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,updates))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
     if committed_medical_intent(state) is not None and expected_medical_preparation(state) is not None:
         raise ValueError('medical hands must be physically prepared before reserving its action')
     from towr.domain.pc_magic_weapon_models import expected_scarab_charge,project_scarab_charge,PcScarabChargeProof
     charge=expected_scarab_charge(state)
     if charge is not None or type(proof) is PcScarabChargeProof:
-        return replace(state,history=(*state.history,proof),**project_scarab_charge(state,proof))
+        return materialize(history=(*state.history,proof),**project_scarab_charge(state,proof))
     from towr.domain.pc_terrain_models import expected_pc_terrain_traversal,PcTerrainTraversalProof,project_pc_terrain
     terrain=expected_pc_terrain_traversal(state)
     if terrain is not None or type(proof) is PcTerrainTraversalProof:
         updates=project_pc_terrain(state,proof)
         updates['magic_modifiers']=consume_magic_modifiers(state.magic_modifiers,proof)
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,updates))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
     from towr.domain.pc_give_ground_models import expected_pc_give_ground,GIVE_GROUND_PROOFS,project_pc_give_ground
     ground=expected_pc_give_ground(state)
     if ground is not None or type(proof) in GIVE_GROUND_PROOFS:
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,project_pc_give_ground(state,proof)))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,project_pc_give_ground(state,proof)))
     from towr.domain.pc_brawn_displacement_models import expected_pc_brawn_shove,PcBrawnShoveProof,project_pc_brawn_shove
     shove=expected_pc_brawn_shove(state)
     if shove is not None or type(proof) is PcBrawnShoveProof:
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,project_pc_brawn_shove(state,proof)))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,project_pc_brawn_shove(state,proof)))
     from towr.domain.pc_broken_battlefield_models import (expected_pc_broken_battlefield_step,
         PC_BROKEN_BATTLEFIELD_PROOFS,project_pc_broken_battlefield)
     broken=expected_pc_broken_battlefield_step(state)
     if broken is not None or type(proof) in PC_BROKEN_BATTLEFIELD_PROOFS:
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,project_pc_broken_battlefield(state,proof)))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,project_pc_broken_battlefield(state,proof)))
     from towr.domain.pc_shield_models import (expected_pc_shield_drop, pc_shield_drop_updates,
         PcShieldDropProof, PcShieldApproachProof, expected_pc_shield_approach,
         pc_shield_approach_updates, pc_shield_pickup_updates)
     shield_drop = expected_pc_shield_drop(state)
     if shield_drop is not None or type(proof) is PcShieldDropProof:
         _same(proof, shield_drop, 'actual Shield loss must retain its physical ground receipt')
-        return replace(state, history=(*state.history, proof), **pc_shield_drop_updates(state, proof))
+        return materialize(history=(*state.history, proof), **pc_shield_drop_updates(state, proof))
     lost_weapon=expected_briarroot_weapon_loss(state)
     if lost_weapon is not None:
         _same(proof,lost_weapon,'actual Wound weapon loss must retain its physical ground receipt')
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,apply_briarroot_weapon_drop(state,proof)))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,apply_briarroot_weapon_drop(state,proof)))
     dismount=expected_pc_dismount(state)
     if (dismount is not None and expected_pc_aim_consumption(state) is None
             and expected_npc_aim_consumption(state) is None):
@@ -628,7 +662,7 @@ def project_pc_step(state, proof):
         if proof.brawn_drag is not None:
             updates['pending']=state.pending[1:]
             updates['pending_actor_id']=state.pending_actor_id if updates['pending'] else None
-        return replace(state,history=(*state.history,proof),**updates)
+        return materialize(history=(*state.history,proof),**updates)
     if type(proof) is PcDismountProof:
         raise ValueError('no actual settled Prone injury permits this dismount')
     from towr.domain.pc_mount_retention_models import (
@@ -636,35 +670,35 @@ def project_pc_step(state, proof):
     )
     retention = expected_pc_mount_retention(state)
     if retention is not None or type(proof) is PcMountRetentionProof:
-        return replace(state, history=(*state.history, proof), **project_pc_mount_retention(state, proof))
+        return materialize(history=(*state.history, proof), **project_pc_mount_retention(state, proof))
     falling_ack=falling_acknowledgement_source(state)
     if falling_ack is not None or type(proof) is PcFallingAcknowledgementProof:
         if type(proof) is not PcFallingAcknowledgementProof:
             raise ValueError('falling must acknowledge its actual Wound completion before follow-ups')
-        return replace(state,history=(*state.history,proof),**project_pc_falling_step(state,proof))
+        return materialize(history=(*state.history,proof),**project_pc_falling_step(state,proof))
     falling=expected_pc_falling_request(state)
     if falling is not None or type(proof) is PcFallingProof:
         if type(proof) is not PcFallingProof:
             raise ValueError('a midair dismount must settle its actual fall before continuation')
-        return replace(state,history=(*state.history,proof),**project_pc_falling_step(state,proof))
+        return materialize(history=(*state.history,proof),**project_pc_falling_step(state,proof))
     from towr.domain.pc_companion_departure_models import (
         PcCompanionDepartureProof,expected_companion_departure,project_companion_departure)
     departure=expected_companion_departure(state)
     if departure is not None or type(proof) is PcCompanionDepartureProof:
-        return replace(state,history=(*state.history,proof),**project_companion_departure(state,proof))
+        return materialize(history=(*state.history,proof),**project_companion_departure(state,proof))
     from towr.domain.pc_companion_landing_models import (
         PcCompanionLandingProof,expected_companion_landing,project_companion_landing)
     landing=expected_companion_landing(state)
     if landing is not None or type(proof) is PcCompanionLandingProof:
-        return replace(state,history=(*state.history,proof),**project_companion_landing(state,proof))
+        return materialize(history=(*state.history,proof),**project_companion_landing(state,proof))
     from towr.domain.pc_back_in_saddle_models import (PcBackInSaddleMoveProof, expected_back_in_saddle_move,
         project_back_in_saddle_move, PcBackInSaddleRecoverProof, expected_back_in_saddle_recover, project_back_in_saddle_recover)
     paid_remount = expected_back_in_saddle_recover(state)
     if paid_remount is not None or type(proof) is PcBackInSaddleRecoverProof:
-        return replace(state, history=(*state.history, proof), **project_back_in_saddle_recover(state, proof))
+        return materialize(history=(*state.history, proof), **project_back_in_saddle_recover(state, proof))
     remount = expected_back_in_saddle_move(state)
     if remount is not None or type(proof) is PcBackInSaddleMoveProof:
-        return replace(state, history=(*state.history, proof), **project_back_in_saddle_move(state, proof))
+        return materialize(history=(*state.history, proof), **project_back_in_saddle_move(state, proof))
     from towr.domain.pc_weapon_area_models import (WEAPON_AREA_PROOFS,weapon_hazard_completion,
         expected_weapon_area_step,expected_ablaze_hazard,project_weapon_area_step)
     weapon_phase=weapon_hazard_completion(state) or expected_weapon_area_step(state) or expected_ablaze_hazard(state)
@@ -674,34 +708,45 @@ def project_pc_step(state, proof):
         updates=project_weapon_area_step(state,proof)
         if not updates.get('pending',state.pending) and updates.get('pending_wound',state.pending_wound) is None:
             updates['pending_actor_id']=None
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,updates))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
     from towr.domain.pc_briarroot_models import PcBriarrootProof,expected_briarroot_update,apply_briarroot_update
     briarroot=expected_briarroot_update(state)
     if briarroot is not None or type(proof) is PcBriarrootProof:
         _same(proof,briarroot,'Briarroot transition must settle its actual source before continuation')
-        return replace(state,history=(*state.history,proof),**apply_briarroot_update(state,proof))
+        return materialize(history=(*state.history,proof),**apply_briarroot_update(state,proof))
     from towr.domain.pc_npc_shield_models import (PcNpcShieldDropProof,PcNpcShieldRecoverProof,
         expected_npc_shield_drop,npc_shield_drop_updates,npc_shield_pickup_updates)
+    from towr.domain.pc_bound_object_models import (PcBoundWeaponPreparationProof,PcBoundWeaponDestructionProof,
+        PcBoundSpellCompletionProof,expected_bound_weapon_preparation,project_pc_bound_weapon,
+        expected_bound_spell_completion,project_bound_spell_completion)
+    completion=expected_bound_spell_completion(state)
+    if completion is not None or type(proof) is PcBoundSpellCompletionProof:
+        return materialize(history=(*state.history,proof),**project_bound_spell_completion(state,proof))
+    preparation=expected_bound_weapon_preparation(state)
+    if preparation is not None or type(proof) is PcBoundWeaponPreparationProof:
+        updates=project_pc_bound_weapon(state,proof)
+        updates=weighted_nets_after_equipment(state,proof,updates)
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
     npc_shield_drop=expected_npc_shield_drop(state)
     if npc_shield_drop is not None or type(proof) is PcNpcShieldDropProof:
         _same(proof,npc_shield_drop,'NPC Shield drop must precede its actual needed Reload')
-        return replace(state,history=(*state.history,proof),**npc_shield_drop_updates(state,proof))
+        return materialize(history=(*state.history,proof),**npc_shield_drop_updates(state,proof))
     from towr.domain.pc_npc_weapon_inventory import PcNpcWeaponEquipProof,expected_npc_weapon_equip,apply_npc_weapon_equip
     npc_equip=expected_npc_weapon_equip(state)
     if npc_equip is not None or type(proof) is PcNpcWeaponEquipProof:
         _same(proof,npc_equip,'NPC equipment must retain the selected physical source and own turn')
         updates=weighted_nets_after_equipment(state,proof,dict(enemies=apply_npc_weapon_equip(state,proof)))
-        return replace(state,history=(*state.history,proof),**updates)
+        return materialize(history=(*state.history,proof),**updates)
     from towr.domain.pc_melee_result_models import (pc_melee_briarroot_weapon_drop,
         pc_melee_briarroot_weapon_recovery)
     weapon_drop=pc_melee_briarroot_weapon_drop(state)
     if weapon_drop is not None or type(proof) is PcBriarrootWeaponDropProof:
         _same(proof,weapon_drop,'Briarroot weapon abandonment changed its actual selected item')
-        return replace(state,history=(*state.history,proof),**_inventory_conditions(state,apply_briarroot_weapon_drop(state,proof)))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,apply_briarroot_weapon_drop(state,proof)))
     demigryph_intent=expected_pc_demigryph_intent(state)
     if demigryph_intent is not None or type(proof) is PcDemigryphIntentProof:
         _same(proof,demigryph_intent,'Demigryph must commit its actual Grim leg before the first Test')
-        return replace(state,history=(*state.history,proof))
+        return materialize(history=(*state.history,proof))
     from towr.domain.pc_generated_talents import (PcWildAttackProof,PcDefensiveStanceProof,
         expected_wild_attack,pending_wild_attack,expected_defensive_stance)
     wild = expected_wild_attack(state)
@@ -726,27 +771,39 @@ def project_pc_step(state, proof):
         raise ValueError('selected Defensive Stance must replace this pending miss Staggered')
     if pc_melee_unsupported(state) is not None:
         raise ValueError('unsupported PC consequence cannot be silently continued')
+    from towr.domain.pc_countercasting_models import (CASTING_WINDOW_PROOFS,project_pc_casting_window,
+        expected_countercasting_miscast)
+    from towr.domain.pc_ongoing_spell_models import ONGOING_PROOFS,project_ongoing_step,expected_ongoing_miscast
+    if type(proof) in ONGOING_PROOFS:
+        return delegate(project_ongoing_step,state,proof)
+    if type(proof) in CASTING_WINDOW_PROOFS:
+        return delegate(project_pc_casting_window,state,proof)
     if type(proof) in MAGIC_PROOFS:
-        return project_pc_magic_step(state,proof)
+        return delegate(project_pc_magic_step,state,proof)
+    if type(proof) is PcBoundWeaponDestructionProof:
+        updates=weighted_nets_after_equipment(state,proof,project_pc_bound_weapon(state,proof))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
     if not state.pending and state.pending_wound is None and (
-            state.magic_pending is not None or expected_magic_interruption(state) is not None):
+            state.magic_pending is not None or state.casting_window is not None
+            or state.ongoing_dispel_window is not None or expected_ongoing_miscast(state) is not None
+            or expected_countercasting_miscast(state) is not None or expected_magic_interruption(state) is not None):
         raise ValueError('mandatory magic or skipped Casting must precede ordinary continuation')
     if type(proof) is PcAimConsumptionProof:
-        return project_pc_aim_step(state,proof)
+        return delegate(project_pc_aim_step,state,proof)
     if expected_pc_aim_consumption(state) is not None:
         raise ValueError('actual Aim consumption must precede another transition')
     if type(proof) is PcNpcAimConsumptionProof:
-        return project_npc_aim_step(state,proof)
+        return delegate(project_npc_aim_step,state,proof)
     if expected_npc_aim_consumption(state) is not None:
         raise ValueError('actual NPC Aim consumption must precede another transition')
     if type(proof) in (PcAimProof,PcAimSecondActionProof):
-        return project_pc_aim_step(state,proof)
+        return delegate(project_pc_aim_step,state,proof)
     if build_pc_aim_second_action(state) is not None:
         raise ValueError('selected funded Aim Second Action must precede turn end or another transition')
     if type(proof) is PcBlunderbussNearbyProof:
-        return project_pc_blunderbuss_nearby(state,proof)
+        return delegate(project_pc_blunderbuss_nearby,state,proof)
     if type(proof) in BATTLEFIELD_NEARBY_PROOFS:
-        return project_pc_battlefield_nearby(state,proof)
+        return delegate(project_pc_battlefield_nearby,state,proof)
     if (current_pc_blunderbuss_wave(state) is not None and not state.pending
             and state.pending_wound is None):
         raise ValueError('nearby impacts and target lifecycles must complete before ordinary continuation')
@@ -756,7 +813,7 @@ def project_pc_step(state, proof):
     from towr.domain.pc_cleaving_blow_models import CLEAVING_PROOFS,current_cleaving_wave,expected_cleaving_start
     if type(proof) in CLEAVING_PROOFS:
         from towr.domain._pc_cleaving_blow_projection import project_cleaving_step
-        return project_cleaving_step(state,proof)
+        return delegate(project_cleaving_step,state,proof)
     if not state.pending and state.pending_wound is None and (
             current_cleaving_wave(state) is not None or expected_cleaving_start(state) is not None):
         raise ValueError('the actual Cleaving Blow wave must precede ordinary continuation')
@@ -769,7 +826,7 @@ def project_pc_step(state, proof):
     bash_decision=expected_bash_decision(state)
     if bash_decision is not None or type(proof) is PcBashDecisionProof:
         _same(proof,bash_decision,'Bash must settle its actual first-Stagger permission once')
-        return replace(state,history=(*state.history,proof))
+        return materialize(history=(*state.history,proof))
     bash_pending=pending_bash_decision(state)
     bash_strike=build_pc_bash_strike(state)
     if bash_strike is not None and type(proof) is not PcImmediateStrikeProof:
@@ -789,7 +846,7 @@ def project_pc_step(state, proof):
     if (combat.active_turn is not None and pc_companion(state, combat.active_turn.actor_id) is not None
             and not pc_broken_run_selected(state)):
         from towr.domain.pc_companion_turn_models import project_companion_turn
-        return project_companion_turn(state, proof)
+        return delegate(project_companion_turn,state,proof)
     approach = expected_pc_npc_approach(state)
     if approach is not None and type(proof) is not PcNpcApproachProof:
         raise ValueError('NPC free approach must precede its ordinary action')
@@ -811,7 +868,7 @@ def project_pc_step(state, proof):
     from towr.domain._pc_warped_form_projection import WARPED_PROOFS, project_warped_form_step
     from towr.domain.pc_warped_form_models import current_warped_form, expected_pc_warped_form_activation
     if type(proof) in WARPED_PROOFS:
-        return project_warped_form_step(state, proof)
+        return delegate(project_warped_form_step,state,proof)
     if type(proof) is not PcNpcDistractionExpiredProof and not state.pending and state.pending_wound is None and (current_warped_form(state) is not None
             or expected_pc_warped_form_activation(state) is not None):
         raise ValueError('own end phase cannot skip the selected Warped Form wave')
@@ -888,7 +945,7 @@ def project_pc_step(state, proof):
     if movement is not None and type(proof) is not PcBattlefieldMoveProof:
         raise ValueError('selected battlefield positioning must precede the ordinary action')
     if type(proof) is PcNpcAimProof:
-        return project_npc_aim_step(state,proof)
+        return delegate(project_npc_aim_step,state,proof)
 
     def finish(**updates):
         from towr.domain.pc_tool_models import reconcile_native_tool_losses
@@ -902,7 +959,7 @@ def project_pc_step(state, proof):
             updates['pending_actor_id'] = None
         elif 'pending_actor_id' not in updates:
             updates['pending_actor_id'] = pc_actor
-        return replace(state,history=(*state.history,proof),**updates)
+        return materialize(history=(*state.history,proof),**updates)
     from towr.domain.pc_musician_effect_models import PcMusicianActionProof, PcMusicianSignalProof
     from towr.domain.pc_musician_tactics import PcMusicianIntentProof,expected_musician_intent
     from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof,project_musician_equipment
@@ -1739,15 +1796,23 @@ def project_pc_step(state, proof):
         expected = expected_companion_wait(state)
         _same(proof, expected, 'companion wait changed its actual policy, turn or recover availability')
         return finish(round_state=proof.result.state)
-    if isinstance(proof,CombatRoundAdvanceResult):
-        validate_pc_melee_combat_shape(proof.state)
-        _same(proof.applied_rule_ids,('RULE-COMBAT-001:rounds-sides-turns',),'round-advance rule trace changed')
+    from towr.domain.pc_ongoing_lifetime_models import PcSpellRoundAdvanceProof,has_native_spell_lifetimes
+    if isinstance(proof,(CombatRoundAdvanceResult,PcSpellRoundAdvanceProof)):
+        advance=proof.result if type(proof) is PcSpellRoundAdvanceProof else proof
+        if has_native_spell_lifetimes(state) and type(proof) is not PcSpellRoundAdvanceProof:
+            raise ValueError('live spell clocks require the full native round-advance source')
+        validate_pc_melee_combat_shape(advance.state)
+        _same(advance.applied_rule_ids,('RULE-COMBAT-001:rounds-sides-turns',),'round-advance rule trace changed')
         _ready(state)
         if not combat.round_complete or combat.round_number >= scenario.max_rounds:
             raise ValueError('PC round cannot advance before completion or beyond its budget')
         participants = pc_melee_round_participants(state)
+        if type(proof) is PcSpellRoundAdvanceProof:
+            from towr.domain.turn_models import CombatRoundAdvanceRequest
+            _same(proof.request,CombatRoundAdvanceRequest(f'{scenario.id}:r{combat.round_number}:advance',combat,participants),
+                'spell round advance changed its real closing clock or next participant source')
         expected = CombatRoundState(combat.round_number+1,participants)
-        _same((proof.request_id,proof.state),(f'{scenario.id}:r{combat.round_number}:advance',expected),
+        _same((advance.request_id,advance.state),(f'{scenario.id}:r{combat.round_number}:advance',expected),
             'PC round advance changed its live participants, order or clock')
         from towr.rules.spatial_resolution import start_next_spatial_round
         battlefield = (None if state.battlefield is None else

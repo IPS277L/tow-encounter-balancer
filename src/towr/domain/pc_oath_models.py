@@ -326,6 +326,22 @@ _EVIDENCE_PATHS = frozenset(('request', 'source_request', 'kernel_request', 'res
 
 def oath_step_evidence(proof):
     """Only actual Test/Wound result paths, never arbitrary source-state graphs."""
+    from towr.domain.pc_bound_object_models import (PcBoundWeaponPreparationProof,
+        PcBoundWeaponDestructionProof,PcBoundSpellCompletionProof)
+    if type(proof) in (PcBoundWeaponPreparationProof,PcBoundSpellCompletionProof):return ()
+    if type(proof) is PcBoundWeaponDestructionProof:
+        return (() if proof.request is None or proof.request.test is None else
+            (proof.request.test,proof.result.test_result))
+    from towr.domain.pc_countercasting_models import (PcCastingCommitProof,
+        PcCountercastingProof,PcCountercastingMiscastProof)
+    from towr.domain.pc_ongoing_spell_models import (PcOngoingDispelTestProof,PcOngoingMaintenanceProof,
+        PcOngoingDispelCommitProof,PcOngoingMiscastProof)
+    if type(proof) in (PcOngoingDispelCommitProof,PcOngoingMiscastProof):return ()
+    if type(proof) in (PcOngoingDispelTestProof,PcOngoingMaintenanceProof):return (proof.request.test,proof.result.test)
+    if type(proof) in (PcCastingCommitProof,PcCountercastingMiscastProof):
+        return ()  # The frozen Casting Test was consumed by its actual start.
+    if type(proof) is PcCountercastingProof:
+        return (proof.request.test,proof.result.test)
     from towr.domain.injury_models import CharacterWoundResult, ProfileWoundResult
     found, visited = [], set()
     def visit(value):
@@ -346,6 +362,9 @@ def oath_step_evidence(proof):
 
 
 def native_test_actor(state, proof, test_id):
+    from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof
+    if type(proof) is PcBoundWeaponDestructionProof:
+        return proof.actor_id if proof.result.test_result is not None and proof.result.test_result.trace.request_id==test_id else None
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
     if type(proof) in pc_kernel_attack_types():
         attack = pc_kernel_resolution(proof).attack
@@ -366,8 +385,16 @@ def native_test_actor(state, proof, test_id):
 
 
 def oath_test_request(proof, request):
+    from towr.domain.pc_ongoing_spell_models import PcOngoingDispelTestProof,PcOngoingMaintenanceProof
+    if type(proof) in (PcOngoingDispelTestProof,PcOngoingMaintenanceProof) and request.id==proof.request.test.id:
+        from towr.domain.magic_willpower_models import guarded_magic_willpower_test
+        return guarded_magic_willpower_test(proof.request)
     from towr.domain.pc_magic_models import PcCastingProof, guarded_casting_test
-    if type(proof) is PcCastingProof and request.id == proof.request.casting_request.test.id:
+    from towr.domain.pc_countercasting_models import PcCastingTestProof,PcCountercastingProof
+    if type(proof) is PcCountercastingProof and request.id==proof.request.test.id:
+        from towr.domain.magic_willpower_models import guarded_magic_willpower_test
+        return guarded_magic_willpower_test(proof.request)
+    if type(proof) in (PcCastingProof,PcCastingTestProof) and request.id == proof.request.casting_request.test.id:
         return guarded_casting_test(proof.request.casting_request)
     return request
 

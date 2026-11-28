@@ -59,13 +59,14 @@ def musician_music_lore(state, actor):
 
 
 def musician_usable_hands(state, actor):
-    if pc_actor_is_pc(state, actor):
-        from towr.domain.pc_heavy_wound_models import usable_hands, injured_hands
-        member = state.participant(actor)
-        hands = usable_hands(member)
-        injured = injured_hands(member)
-        return tuple(WeaponGrip(hand.value) for hand in sorted(hands, key=lambda hand: hand in injured))
-    return WeaponGrip.LEFT, WeaponGrip.RIGHT
+    from towr.domain.pc_hand_use_models import pc_actor_usable_hands
+    from towr.domain.pc_medical_models import medical_effective_body
+    from towr.domain.pc_heavy_wound_models import injured_hands
+    from towr.domain.injury_models import CharacterInjuryState
+    hands=pc_actor_usable_hands(state,actor)
+    injured=({WeaponGrip(hand.value) for hand in injured_hands(medical_effective_body(state,actor))}
+        if type(pc_actor_injury(state,actor)) is CharacterInjuryState else set())
+    return tuple(sorted(hands,key=lambda hand:hand in injured))
 
 
 def held_musician_source(state, actor, item_id=None):
@@ -174,7 +175,7 @@ def musician_listener_risk(state, musician, ally):
                 continue
             if use.skill in (Skill.MELEE, Skill.BRAWN) and distance is not RangedWeaponRange.CLOSE:
                 continue
-            attack = _pc_test(state, enemy_id, 'tactics:music:attack', use.skill, weapon_use=use)
+            attack = _pc_test(state, enemy_id, 'tactics:music:attack', use.skill, weapon_use=use,attack=True)
             skill = use.skill
             damage = state.source.participant(enemy_id).pc.strength
         else:
@@ -185,9 +186,12 @@ def musician_listener_risk(state, musician, ally):
             if skill in (Skill.MELEE, Skill.BRAWN) and distance is not RangedWeaponRange.CLOSE:
                 continue
             from towr.domain.pc_npc_ability_models import pc_npc_attack_modifiers
+            from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
+            body_dice,body_quality=npc_champion_test_modifiers(state,enemy_id,skill,attack=True)
             attack = TestRequest('tactics:music:attack', profile.test_profile,
-                pc_npc_attack_modifiers(enemy.definition, enemy.state.injury.conditions,
-                    target_conditions=injury.conditions, attacker_wounds=injury_wound_count(enemy.state.injury)))
+                (*pc_npc_attack_modifiers(enemy.definition, enemy.state.injury.conditions,
+                    target_conditions=injury.conditions, attacker_wounds=injury_wound_count(enemy.state.injury)),*body_dice),
+                body_quality)
             damage = profile.damage.base if profile.damage is not None else 0
         if pc_actor_is_pc(state, ally):
             from towr.domain.pc_shield_models import pc_shield_resilience

@@ -75,6 +75,7 @@ class PcTacticalChoice:
     hammer_item_id: str | None = field(default=None,kw_only=True)
     music_item_id: str | None = field(default=None,kw_only=True)
     music_pickup: bool = field(default=False,kw_only=True)
+    dispel_instance_id: str | None = field(default=None,kw_only=True)
 
 
 @lru_cache(maxsize=4096)
@@ -222,7 +223,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
     help_continuations={}
 
     def test(actor: str, skill: Skill) -> TestRequest:
-        return _pc_test(state, actor, pc_melee_action_id(state, actor)+':attack', skill)
+        return _pc_test(state, actor, pc_melee_action_id(state, actor)+':attack', skill,attack=True)
 
     def best_attack(actor: str, extra: int = 0, enhancement: str | None = None,
                     wild: bool = False, weapon_item_id=None, ranged_bonus=False) -> tuple[float, str | None]:
@@ -277,7 +278,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 target_mounted=pc_is_mounted(view,enemy_id)))
             if extra:
                 modifiers.append(DiceModifier('tactics:prospective-help', extra))
-            request = _pc_test(view, actor, pc_melee_action_id(view, actor)+':attack', Skill.MELEE, tuple(modifiers),weapon_use=use)
+            request = _pc_test(view, actor, pc_melee_action_id(view, actor)+':attack', Skill.MELEE, tuple(modifiers),weapon_use=use,attack=True)
             if enhancement is not None:
                 request = replace(request, profile=pc.melee_profile)
             request, _ = build_pc_test_help(state, actor, Skill.MELEE, request)
@@ -352,7 +353,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     modifiers.append(DiceModifier('RULE-HEALTH-008:prone-shooting',-1))
                 modifiers.extend(pc_npc_distraction_test_modifiers(forecast,enemy_id,target))
                 dice,qualities=magic_test_modifiers(forecast,enemy_id,Skill.SHOOTING)
+                from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
+                body_dice,body_quality=npc_champion_test_modifiers(forecast,enemy_id,Skill.SHOOTING,attack=True)
                 modifiers.extend(dice)
+                modifiers.extend(body_dice)
+                qualities=tuple(dict.fromkeys((*qualities,*body_quality)))
                 if enemy.state.injury.conditions.has(Condition.DRAINED):
                     modifiers=[m for m in modifiers if m.amount <= 0]
                 attacker=TestRequest('tactics:incoming-shooting',attack.test_profile,
@@ -399,9 +404,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             if enemy.state.injury.conditions.has(Condition.DRAINED):
                 modifiers = [modifier for modifier in modifiers if modifier.amount <= 0]
             from towr.domain.pc_magic_models import magic_test_modifiers
+            from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
+            body_dice,body_quality=npc_champion_test_modifiers(forecast,enemy_id,attack.skill,attack=True)
             attacker = TestRequest('tactics:incoming', attack.test_profile,
-                (*modifiers,*magic_test_modifiers(forecast,enemy_id,attack.skill)[0]),
-                (QualityModifier(WILD_ATTACK_RULE_ID,TestQuality.GLORIOUS),) if wild else ())
+                (*modifiers,*magic_test_modifiers(forecast,enemy_id,attack.skill)[0],*body_dice),
+                (*((QualityModifier(WILD_ATTACK_RULE_ID,TestQuality.GLORIOUS),) if wild else ()),*body_quality))
             if attack.skill is Skill.BRAWN and forecast.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT:
                 from towr.domain.pc_generated_ranged_advice import pc_brawn_protection
                 skill,_=pc_brawn_protection(forecast,target,pc_melee_action_id(forecast,enemy_id)+':protection')
@@ -429,6 +436,18 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 defender = replace(defender, dice_modifiers=tuple(modifier for modifier in defender.dice_modifiers
                     if modifier.rule_id not in {item.rule_id for item in old})+new)
             damage = attack.damage if enemy.definition.generated_components is not None else pc_npc_damage_profile(enemy.definition, unopposed=False)
+            from towr.domain.pc_hammerhand_models import selected_hammerhand_effect,hammerhand_impact
+            hammerhand=selected_hammerhand_effect(forecast,enemy_id,npc_use)
+            if hammerhand is not None:
+                resilience=pc_shield_resilience(forecast,target)
+                impact=hammerhand_impact(hammerhand,enemy_id,npc_use,
+                    enemy.definition.generated_components.strength,resilience)
+                value+=_impact_value(_distribution(attacker),
+                    (1.0,) if target_conditions.has(Condition.DEFENCELESS) else pc_test_distribution(forecast,target,skill,defender),
+                    impact.damage.base,resilience.total+int(enhancement=='toughness'),impact.damage.success_multiplier,
+                    target_conditions.has(Condition.STAGGERED),target_conditions.has(Condition.DEFENCELESS),
+                    defender_wins_ties=musician_defends_ties(forecast,target))
+                continue
             if damage is None:
                 if attack.skill is Skill.THROWING and npc_use is not None:
                     from towr.domain.pc_weapon_area_models import throwing_special_value
@@ -825,21 +844,28 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             consider(CombatActionKind.HELP,ally_id,value,'help_allied_npc_attack',policy)
         wizard = state.source.participant(actor).wizard
         if wizard is not None:
-            from towr.domain.pc_magic_models import magic_hand,spell_choice
+            from towr.domain.pc_magic_models import magic_hand,spell_choice,casting_lore_choice
             from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
-            if magic_hand(state,actor) is not None and not actor_bound_to_chivalric_combat(state,actor):
+            if (wizard.arcane_paraphernalia and wizard.memorised_spells
+                    and magic_hand(state,actor) is not None and not actor_bound_to_chivalric_combat(state,actor)):
                 request = _pc_test(state,actor,pc_melee_action_id(state,actor)+':willpower',Skill.WILLPOWER,casting=True)
                 from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
                 request = replace(request,reroll_locks=(*request.reroll_locks,rule_of_nine_reroll_lock()))
                 distribution = _distribution(request)
                 accumulated = member.magic.casting_successes
                 value = 0.0
+                from towr.domain.pc_magic_source_models import pc_spell_definition
+                lore=casting_lore_choice(state,actor)
+                minimum_cv=min(pc_spell_definition(spell).casting_value for spell in wizard.memorised_spells
+                    if pc_spell_definition(spell).lore_id==lore)
                 for successes, probability in enumerate(distribution):
-                    if accumulated+successes >= 2:
-                        value += probability*spell_choice(state,actor,successes)[2]
+                    if accumulated+successes >= minimum_cv:
+                        value += probability*spell_choice(state,actor,successes,
+                            lore_id=lore,available_successes=accumulated+successes)[2]
                     elif state.round_state.round_number < state.source.max_rounds:
-                        value += probability*0.6*sum(chance*spell_choice(state,actor,final)[2]
-                            for final,chance in enumerate(distribution) if accumulated+successes+final>=2)
+                        value += probability*0.6*sum(chance*spell_choice(state,actor,final,
+                            lore_id=lore,available_successes=accumulated+successes+final)[2]
+                            for final,chance in enumerate(distribution) if accumulated+successes+final>=minimum_cv)
                 value *= 1-min(0.4,member.magic.miscast_dice/(wizard.wizard_level+1)*0.2)
                 consider(CombatActionKind.IMPROVISE, actor, value, 'cast_best_available_elemental_spell')
             if member.magic.casting_lore_id is None and member.magic.miscast_dice:
@@ -855,6 +881,10 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
 
 def select_pc_tactic(state: PcMeleeState, actor_id: str | None = None) -> PcTacticalChoice:
     actor = actor_id or state.round_state.active_turn.actor_id
+    from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
+    if (state.round_state.active_turn is not None and state.round_state.active_turn.actor_id==actor
+            and selected_bound_weapon_instance(state) is not None):
+        return PcTacticalChoice(actor,CombatActionKind.IMPROVISE,None,None,1.,'destroy_bound_object')
     from towr.domain.pc_oath_models import lady_prayer_selected
     if state.round_state.active_turn is not None and state.round_state.active_turn.actor_id == actor and lady_prayer_selected(state):
         return PcTacticalChoice(actor, CombatActionKind.IMPROVISE, None, None, 0.0, 'seek_lady_blessing')
@@ -880,4 +910,11 @@ def select_pc_tactic(state: PcMeleeState, actor_id: str | None = None) -> PcTact
     view = music_cleanup_view(state, actor) if current else state
     ordinary = _select_pc_tactic_without_music(view, actor)
     option = best_music_option(state, actor) if current and not turn.action_slots else None
-    return music_tactical_choice(option) if option is not None and option.utility > ordinary.utility+1e-12 else ordinary
+    choice=music_tactical_choice(option) if option is not None and option.utility > ordinary.utility+1e-12 else ordinary
+    if current and not turn.action_slots:
+        from towr.domain.pc_ongoing_spell_models import choose_ongoing_dispel
+        dispel=choose_ongoing_dispel(state,actor)
+        if dispel is not None and dispel.utility>choice.utility+1e-12:
+            return PcTacticalChoice(actor,CombatActionKind.IMPROVISE,None,None,dispel.utility,
+                'dispel_actual_protection',dispel_instance_id=dispel.instance_id)
+    return choice

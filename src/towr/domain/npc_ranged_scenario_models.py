@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from towr.domain.condition_models import StaggerChoice
 from towr.domain.minion_defeat_models import MinionDefeatDecision
@@ -10,7 +10,17 @@ from towr.domain.npc_rounds_models import NpcRoundsRequest
 from towr.domain.ranged_weapon_profiles import RangedWeaponHands, RangedWeaponRange
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.test_models import Skill
+from towr.domain.talent_catalog import TalentId
+from towr.domain.talent_actor_models import validate_npc_definition_talent_scope
 from towr.domain.turn_models import CombatRoundState, CombatSide
+
+
+def validate_npc_ranged_scenario_talent_execution(scenario: NpcRangedScenario) -> None:
+    """Readmit the complete source and this owner's supported Talent effects."""
+    if type(scenario) is not NpcRangedScenario:
+        raise TypeError('ranged execution requires its exact typed scenario')
+    if replace(scenario) != scenario:
+        raise ValueError('ranged execution source must not require normalization')
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +139,7 @@ class NpcRangedScenario:
 
         for participant in roster.participants:
             definition, state = participant.definition, participant.state
+            validate_npc_definition_talent_scope(definition, frozenset((TalentId.HARDY,)))
             if definition.resilience.armoured is not None or state.current_resilience.armoured is not None:
                 raise ValueError("bounded Ranged does not support explicit armoured metadata")
             if definition.injury_policy is not TargetInjuryPolicy.MINION:

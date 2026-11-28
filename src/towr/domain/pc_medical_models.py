@@ -245,21 +245,14 @@ def medical_hand_use(state,actor,*,surgery=False):
 
 def medical_action_injury(state,actor,hand_use,kind,*,consume_test=False):
     """Preserve raw effects while adding consequences of actual selected hand use."""
-    body=medical_effective_body(state,actor)
-    raw=medical_raw_body(state,actor).injury
-    if type(raw) is not CharacterInjuryState: return raw
-    from towr.domain.pc_heavy_wound_models import critical_for_action,critical_for_hand
-    from towr.domain.pc_melee_models import PcWeaponHand
-    after=critical_for_action(body,kind)
-    for hand in hand_use.hands:
-        after=critical_for_hand(replace(body,injury=after),PcWeaponHand(hand.value))
-    added=tuple(effect for effect in after.active_wound_effects if effect not in body.injury.active_wound_effects)
-    effects=tuple(dict.fromkeys((*raw.active_wound_effects,*added)))
+    from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+    injury=pc_injury_after_hand_use(state,actor,kind,hand_use.hands)
+    if type(injury) is not CharacterInjuryState:return injury
     if consume_test:
-        effects=tuple(effect for effect in effects if not (type(effect) is WoundRestrictionEffect
-            and effect.restriction is WoundRestriction.NEXT_TEST_IS_GRIM))
-    return replace(raw,active_wound_effects=effects,
-        conditions=raw.conditions.with_condition(Condition.CRITICALLY_INJURED) if added else raw.conditions)
+        return replace(injury,active_wound_effects=tuple(effect for effect in injury.active_wound_effects
+            if not (type(effect) is WoundRestrictionEffect
+                and effect.restriction is WoundRestriction.NEXT_TEST_IS_GRIM)))
+    return injury
 
 
 def medical_test(state,actor,identifier,skill,*,target=None):

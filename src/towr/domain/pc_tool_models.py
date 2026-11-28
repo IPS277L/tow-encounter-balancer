@@ -38,6 +38,7 @@ def validate_native_tools(state):
     from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
     from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
+    from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     if any(row.snapshot.state.tool_inventory != ToolInventoryState() for row in state.companions):
         raise ValueError('passive mount bodies cannot acquire tool items outside their actual source')
     initial={member.actor_id:initial_tool_inventory(member.actor_id,
@@ -46,8 +47,11 @@ def validate_native_tools(state):
         () if enemy.definition.generated_components is None else enemy.definition.generated_components.tools)
         for enemy in state.enemies})
     bank=dict(initial)
+    from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
+    terminal=native_terminal_equipment_changes(state)
     for index,proof in enumerate(state.history):
-        equipment=(proof.equipment if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof) else
+        equipment=(proof.equipment if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
+                PcBoundWeaponPreparationProof) else
             proof if type(proof) is PcMusicianEquipmentProof else None)
         if equipment is not None:
             replace(proof)
@@ -63,6 +67,13 @@ def validate_native_tools(state):
                 actor=drop.actor_id
                 if actor not in bank or drop.before!=bank[actor]:
                     raise ValueError('tool drop changed its actual owner or previous physical inventory')
+                _tool_origins(drop.after,initial[actor])
+                bank[actor]=drop.after
+        if index in terminal:
+            for drop in _readmit_tool_drops(terminal[index][1].tool_drops):
+                actor=drop.actor_id
+                if actor not in bank or drop.before!=bank[actor]:
+                    raise ValueError('terminal tool loss changed its actual physical prefix')
                 _tool_origins(drop.after,initial[actor])
                 bank[actor]=drop.after
     for body in (*state.party,*(enemy.state for enemy in state.enemies)):

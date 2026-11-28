@@ -159,7 +159,7 @@ def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=
     from towr.domain.pc_companion_effect_models import companion_test_request
     body,_ = _mounted_body(state,actor)
     injury=body.snapshot.state.injury
-    actual=companion_test_request(state,body.snapshot.state.actor_id,identifier,Skill.MELEE)
+    actual=companion_test_request(state,body.snapshot.state.actor_id,identifier,Skill.MELEE,attack=True)
     target_injury=pc_actor_injury(state,target)
     modifiers = [*actual.dice_modifiers,*(pc_charge_attack_modifiers(state,actor,target) if is_charge else ())]
     if state.source.facts.outnumbering_bonus_approved and pc_battlefield_allows_outnumbering(state, actor):

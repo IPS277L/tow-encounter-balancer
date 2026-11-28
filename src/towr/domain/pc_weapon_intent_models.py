@@ -11,6 +11,7 @@ from towr.domain.test_models import Skill
 from towr.domain.weapon_use_models import WeaponUse, WeaponProtectionUse
 from towr.domain.weapon_quality_preparation import WeaponAttackQualityContext
 from towr.domain.brawn_impact_models import BrawnAttackEffect
+from towr.domain.magic_models import SpellEffectApplicationRequest
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +28,7 @@ class PcAttackWeaponIntent:
     magic_context: WeaponAttackQualityContext | None = field(default=None,kw_only=True)
     dragon_fire: bool = field(default=False,kw_only=True)
     brawn_effect: BrawnAttackEffect = field(default=BrawnAttackEffect.STAGGER,kw_only=True)
+    hammerhand_effect: SpellEffectApplicationRequest | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip()
@@ -74,6 +76,11 @@ class PcAttackWeaponIntent:
                 self.attack_use is None or self.attack_use.kind is not WeaponKind.UNARMED
                 or self.attack_use.skill is not Skill.BRAWN or self.attack_use.item_ids):
             raise ValueError('Brawn displacement requires the real itemless Unarmed intent')
+        if self.hammerhand_effect is not None:
+            from towr.domain.pc_hammerhand_models import validate_hammerhand_effect
+            validate_hammerhand_effect(self.hammerhand_effect,self.actor_id,self.attack_use)
+            if self.mount_attack or self.brawn_effect is not BrawnAttackEffect.STAGGER:
+                raise ValueError('Hammerhand cannot replace a mount or Brawn displacement impact')
 
 
 def pc_attack_selection(state):
@@ -197,9 +204,11 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     context, dragon_fire = magic_weapon_intent_facts(state,actor,target,use)
     from towr.domain.pc_brawn_displacement_models import selected_brawn_effect
     brawn=selected_brawn_effect(state,actor,target,use)
+    from towr.domain.pc_hammerhand_models import selected_hammerhand_effect
+    hammerhand=selected_hammerhand_effect(state,actor,use,brawn_effect=brawn)
     return PcAttackWeaponIntent(action_id, actor, target, skill, use,
         protection_skill, protection_use, profile, mounted,
-        magic_context=context,dragon_fire=dragon_fire,brawn_effect=brawn)
+        magic_context=context,dragon_fire=dragon_fire,brawn_effect=brawn,hammerhand_effect=hammerhand)
 
 
 def weapon_use_hand(use):

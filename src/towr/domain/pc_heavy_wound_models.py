@@ -71,7 +71,11 @@ def available_sides(member, excluded_kinds):
 
 def usable_hands(member):
     """Pure anatomical query; encounter callers supply their effective body view."""
-    return available_sides(member,(PcBodyFactKind.UNUSABLE_ARM,PcBodyFactKind.LOST_ARM,PcBodyFactKind.CLUTCH_STOMACH))
+    from towr.domain.pc_terminal_body_models import terminal_body_hands
+    terminal=terminal_body_hands(member)
+    return tuple(side for side in available_sides(member,
+        (PcBodyFactKind.UNUSABLE_ARM,PcBodyFactKind.LOST_ARM,PcBodyFactKind.CLUTCH_STOMACH))
+        if side in terminal)
 
 
 def injured_hands(member):

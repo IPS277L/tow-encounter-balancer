@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from hashlib import sha256
 
-from towr.domain.npc_ranged_scenario_models import NpcRangedScenario
+from towr.domain.npc_ranged_scenario_models import NpcRangedScenario, validate_npc_ranged_scenario_talent_execution
 from towr.domain.npc_ranged_scenario_result_models import NpcRangedScenarioOutcome
 
 
@@ -36,6 +36,7 @@ class NpcRangedSimulationRequest:
     def __post_init__(self) -> None:
         if not isinstance(self.scenario, NpcRangedScenario):
             raise TypeError("simulation requires an admitted NpcRangedScenario")
+        validate_npc_ranged_scenario_talent_execution(self.scenario)
         _uint64(self.master_seed, "master_seed")
         _uint64(self.trials, "trials")
         if self.trials == 0:

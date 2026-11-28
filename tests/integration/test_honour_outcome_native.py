@@ -15,7 +15,8 @@ from towr.domain.pc_melee_result_models import (
 from towr.domain.pc_oath_models import actor_oath, oath_step_evidence, pc_honour_outcome_id
 from towr.domain.pc_ranged_models import PcRangedReloadProof
 from towr.domain.pc_melee_models import PcGloriousPolicy
-from towr.domain.pc_magic_models import PcCastingProof, PcMiscastRollProof
+from towr.domain.pc_magic_models import PcMiscastRollProof
+from towr.domain.pc_countercasting_models import completed_casting_proofs
 from towr.domain.pc_magic_source_models import PcSpellId
 from towr.domain.pc_falling_models import PcFallingProof
 from towr.domain.test_models import TestResult, Skill
@@ -183,7 +184,7 @@ class HonourOutcomeNativeTests(unittest.TestCase):
             spells=(PcSpellId.LIGHTNING_BLAST,)))
         rng=SequenceRandom([9,9,3,4,6]+[10]*100)
         result=run_pc_melee_scenario(source,rng)
-        cast=next(step.proof for step in result.steps if type(step.proof) is PcCastingProof)
+        cast,=completed_casting_proofs(tuple(step.proof for step in result.steps))
         test=cast.execution.casting.test
         self.assert_actual_grant(source,result,test)
         self.assertEqual(test.trace.initial_values,(9,9))

@@ -182,15 +182,19 @@ def npc_champion_updates(state,actor,*,body=None,injury=None,daily_wounds=None,t
     return updates
 
 
-def npc_champion_test_modifiers(state,actor,skill):
-    if not is_npc_champion(state,actor): return (),()
-    from towr.domain.pc_medical_models import medical_effective_body
-    body=medical_effective_body(state,actor)
+def npc_champion_test_modifiers(state,actor,skill,*,attack=False,oppose_attack=False):
+    """Shared NPC Blind context, plus actual Champion-only Wound effects."""
+    from towr.domain.pc_medical_models import effective_medical_injury
+    from towr.domain.exceptional_hearing_models import exceptional_hearing_ignores_blinded
+    injury=effective_medical_injury(state,actor)
+    talents=state.enemy(actor).definition.talents
     qualities=[]
-    if skill not in (Skill.ENDURANCE,Skill.WILLPOWER) and body.injury.conditions.has(Condition.BLINDED):
+    if (skill not in (Skill.ENDURANCE,Skill.WILLPOWER) and injury.conditions.has(Condition.BLINDED)
+            and not exceptional_hearing_ignores_blinded(talents,injury.conditions,skill=skill,
+                attack=attack,oppose_attack=oppose_attack)):
         qualities.append(QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM))
-    if any(isinstance(e,WoundRestrictionEffect) and e.restriction is WoundRestriction.NEXT_TEST_IS_GRIM
-            for e in body.injury.active_wound_effects):
+    if is_npc_champion(state,actor) and any(isinstance(e,WoundRestrictionEffect)
+            and e.restriction is WoundRestriction.NEXT_TEST_IS_GRIM for e in injury.active_wound_effects):
         from towr.domain.crushed_rib_test_models import CRUSHED_RIB_TEST_RULE_ID
         qualities.append(QualityModifier(CRUSHED_RIB_TEST_RULE_ID,TestQuality.GRIM))
     return (),tuple(qualities)
@@ -233,7 +237,6 @@ def npc_champion_wound_completion(state):
 
 
 def validate_npc_champions(state):
-    from towr.domain.pc_melee_result_models import PcWoundCompletionProof
     expected=tuple(e.state.actor_id for e in state.source.npc_sources if e.definition.injury_policy is TargetInjuryPolicy.CHAMPION)
     if type(state.npc_champions) is not tuple or tuple(r.actor_id for r in state.npc_champions)!=expected:
         raise ValueError('Champion metadata bank must match the complete source order')
@@ -241,12 +244,62 @@ def validate_npc_champions(state):
         if type(row) is not NpcChampionMetadata: raise TypeError('Champion metadata bank needs exact typed rows')
         replace(row)
         if row.daily_wounds.day_id!=state.source.day_id: raise ValueError('Champion day source changed')
-        receipts=tuple(p.completion.daily_registration.receipt for p in state.history
-            if type(p) is PcWoundCompletionProof and p.completion.daily_registration is not None
-            and p.completion.source_request.roll.source_request.target_id==row.actor_id)
-        if row.daily_wounds.receipts!=receipts or row.daily_wounds.closed_by_infection_id is not None:
+        if row.daily_wounds!=_champion_daily_wound_history(state,row.actor_id):
             raise ValueError('Champion daily Wounds must retain every actual combat registration')
         npc_champion_body(state,row.actor_id)
+
+
+def _champion_daily_wound_history(state,actor):
+    """Reconstruct ordinary and fixed Miscast registrations in actual order."""
+    from towr.domain.pc_melee_result_models import PcWoundCompletionProof,validate_pc_melee_source_types
+    from towr.domain.pc_magic_models import PcMagicEffectProof,PcMiscastRollProof
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.magic_models import MiscastTableEntryId
+    from towr.domain.injury_models import CharacterWoundType,FixedCharacterWoundRequest,WoundEntryId
+    from towr.domain.wound_lifecycle_models import (FixedCharacterWoundLifecycleCompletionResult,
+        FixedCharacterWoundLifecycleRequest,FixedCharacterWoundLifecycleCompletionRequest)
+    from towr.rules.wound_lifecycle_resolution import (begin_fixed_character_wound_lifecycle,
+        complete_fixed_character_wound_lifecycle)
+    daily=DailyWoundState(state.source.day_id,actor)
+    fixed_ids=[]
+    rolls=[]
+    for proof in state.history:
+        if type(proof) is PcMiscastRollProof:
+            rolls.append(proof)
+        elif type(proof) is PcWoundCompletionProof:
+            completion=proof.completion
+            if completion.source_request.roll.source_request.target_id!=actor:
+                continue
+            if completion.previous_daily_wounds!=daily:
+                raise ValueError('Champion Wound completion changed its actual previous daily state')
+            daily=completion.daily_wounds
+        elif type(proof) is PcMagicEffectProof and type(proof.result) is FixedCharacterWoundLifecycleCompletionResult:
+            completion=proof.result
+            if proof.task.target_id==actor:
+                task=proof.task
+                if task.kind is not PcMagicTaskKind.FIXED_EARS or task.value!=11 or task.note is not MiscastTableEntryId.EAR_DAMAGE:
+                    raise ValueError('Champion fixed Magic Wound requires its actual Ear Damage task')
+                roll=next((roll for roll in reversed(rolls)
+                    if roll.result.entry.id is MiscastTableEntryId.EAR_DAMAGE
+                    and task.id.startswith(roll.result.request_id+':effect:')),None)
+                if roll is None:
+                    raise ValueError('Champion Ear Damage lost its actual preceding Miscast roll')
+                suffix=task.id[len(roll.result.request_id+':effect:'):]
+                ordinal,separator,tail=suffix.partition(':')
+                if not ordinal.isdecimal() or str(int(ordinal))!=ordinal or separator!=':' or tail!='fixed_ears:'+actor:
+                    raise ValueError('Champion Ear Damage changed its actual target task source')
+                before=completion.source_request.pending.source_request.wound.state
+                pending=begin_fixed_character_wound_lifecycle(FixedCharacterWoundLifecycleRequest(task.id,actor,
+                    FixedCharacterWoundRequest(task.id+':wound',before,WoundEntryId.EARS_RINGING,11,
+                        'RULE-MISCAST-TABLE:ear_damage',CharacterWoundType.CHAMPION)))
+                expected=complete_fixed_character_wound_lifecycle(FixedCharacterWoundLifecycleCompletionRequest(
+                    task.id+':complete',pending,pending.wound_result.state,daily,task.id+':daily',tuple(fixed_ids)))
+                if completion!=expected:
+                    raise ValueError('Champion Ear Damage changed its canonical actor or daily registration')
+                validate_pc_melee_source_types(completion,expected)
+                daily=expected.daily_wounds
+            fixed_ids.append(completion.source_request.pending.request_id)
+    return daily
 
 
 def npc_champion_pending_owner(state):
@@ -294,9 +347,11 @@ def npc_champion_recover_request(state):
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     close=state.source.facts.all_opponents_close if state.battlefield is None else any(
         battlefield_range(state.battlefield,actor,enemy) is RangedWeaponRange.CLOSE for enemy in pc_opponent_ids(state,actor))
+    from towr.domain.pc_magic_actor_models import source_actor_magic_capable,actor_magic_state
+    magic=(actor_magic_state(state,actor) if source_actor_magic_capable(state.source,actor) else WizardMagicState())
     return RecoverActionExecutionRequest(pc_melee_action_id(state,actor)+':champion:recover',state.round_state,
         actor,body.injury.conditions,close,1,RecoverMode.STANDARD,
-        RecoverStandardChoice(WizardMagicState(),staggered_target=target(Condition.STAGGERED),prone_target=target(Condition.PRONE)))
+        RecoverStandardChoice(magic,staggered_target=target(Condition.STAGGERED),prone_target=target(Condition.PRONE)))
 
 
 def npc_champion_aftermath(state,after,proof):
@@ -425,7 +480,10 @@ def project_npc_champion_step(state,proof):
         injury=critical_for_action(replace(body,injury=injury),CombatActionKind.RECOVER,
             removes_prone=body.injury.conditions.has(Condition.PRONE) and not injury.conditions.has(Condition.PRONE))
         same((proof.request,proof.result,proof.previous_injury,proof.injury),(request,result,body.injury,injury))
-        return finish(replace(body,injury=injury),round_state=result.round_state)
+        from towr.domain.pc_magic_actor_models import source_actor_magic_capable,actor_magic_update
+        magic_updates=(actor_magic_update(state,actor,result.resolution.magic_state)
+            if source_actor_magic_capable(state.source,actor) else {})
+        return finish(replace(body,injury=injury),round_state=result.round_state,**magic_updates)
     return _project_npc_champion_turn_end(state,proof,body,finish,same)
 
 

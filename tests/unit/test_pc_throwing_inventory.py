@@ -87,7 +87,7 @@ def prepared(kind=W.THROWING_SPEAR, *, actor='pc', shield=False, quantity=2, dis
         PcWeaponItem('pistol',W.PISTOL,L.CARRIED,None,initially_loaded=False),
         PcWeaponItem('sword',W.SWORD,L.CARRIED if shield else L.HELD,None if shield else PcWeaponHand.RIGHT))
     pc=replace(pc,pc=replace(pc.pc,weapon=kind if actor=='pc' else W.STAFF,
-        ballistic_skill=3,throwing=4,brawn=4,toughness=20,strength=4,
+        ballistic_skill=3,throwing=4,brawn=4,toughness=20,strength=4,initiative=3,dexterity=4,
         ranged=ranged_facts() if actor=='pc' else None),
         policy=PcMeleePolicy.AUTOMATIC_COMBAT,combat_equipment=items if actor=='pc' else None,
         shield=(PcShieldLoadout(PcWeaponHand.RIGHT,PcShieldHandConflictPolicy.WEAPON_FIRST,

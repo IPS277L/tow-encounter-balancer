@@ -110,11 +110,9 @@ class WizardMagicState:
             raise ValueError(
                 "Casting successes require an active casting_lore_id"
             )
-        if self.latest_casting_roll_successes > self.casting_successes:
-            raise ValueError(
-                "latest Casting roll successes cannot exceed accumulated "
-                "Casting successes"
-            )
+        # C26A: opposition reduces the current Exacting contribution, not the
+        # raw last Casting roll used for Potency (PG74/110/157). Consequently
+        # the raw latest roll can exceed the net accumulated CV progress.
 
 
 @dataclass(frozen=True, slots=True)
@@ -332,7 +330,9 @@ class MiscastPoolResolutionRequest:
             raise TypeError("source must be a MiscastPoolIncreaseRequest")
         if not isinstance(self.state, WizardMagicState):
             raise TypeError("state must be a WizardMagicState")
-        _validate_positive_int(self.wizard_level, "wizard_level")
+        # PG73 can waive Dispeller's Wizard prerequisite at Character Creation.
+        # Zero acquisitions mean no safe capacity under PG74/81/157, not Level1.
+        _validate_non_negative_int(self.wizard_level, "wizard_level")
         if self.state.miscast_dice > self.wizard_level:
             raise ValueError(
                 "an already-triggered Miscast must be resolved before "

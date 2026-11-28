@@ -38,6 +38,7 @@ from towr.domain.weapon_catalog import weapon_profile
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_npc_champion_models import NpcChampionBody
+    from towr.domain.pc_ongoing_spell_models import PcInitialOngoingSpell
 
 
 NPC_SHIELD_DROP_RULE_ID = 'RULE-EQUIPMENT-006:npc-shield-reload-drop'
@@ -154,7 +155,8 @@ def _pickup_weapon_witness(enemy):
     return unit
 
 
-def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,champion_body=None):
+def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,champion_body=None,
+        ongoing_armour_sources=()):
     if type(enemy) is not NpcParticipantSnapshot or type(held) is not bool:
         raise TypeError('NPC Shield equipment projection requires its exact participant and bool')
     replace(enemy)
@@ -170,11 +172,28 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     if enemy.state.holds_shield is held:
         raise ValueError('NPC Shield equipment is already in the requested state')
     from towr.domain.pc_armour_bane_models import armour_bane_resilience_from_sources
+    from towr.domain.pc_ongoing_spell_models import (
+        PcInitialOngoingSpell,ongoing_armour_resilience_from_sources,
+    )
     from towr.domain.pc_heavy_wound_models import usable_hands
+    if (type(ongoing_armour_sources) is not tuple
+            or any(type(source) is not PcInitialOngoingSpell for source in ongoing_armour_sources)):
+        raise TypeError('NPC Shield spell armour requires its exact full ongoing source tuple')
+    actor=enemy.state.actor_id
+    for source in ongoing_armour_sources:
+        replace(source)
+        if not any(effect.target_id==actor for effect in source.instance.execution.follow_ups):
+            raise ValueError('NPC Shield spell armour retained another actor ongoing effect')
+    components=enemy.definition.generated_components
+    if ongoing_armour_sources and components is None:
+        raise ValueError('NPC Shield spell armour requires its actual physical wearing source')
+    from towr.domain.armour_models import armour_is_worn
+    worn=components is not None and armour_is_worn(components.armour)
     working=enemy.state.holds_shield and (champion_body is None or
         enemy.state.weapon_inventory.shield_hand.value in {side.value for side in usable_hands(champion_body)})
     before_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
         shield_held=working, mount_source=mount_source)
+    before_base=ongoing_armour_resilience_from_sources(before_base,ongoing_armour_sources,worn=worn)
     before = armour_bane_resilience_from_sources(before_base, armour_bane_sources)
     for application in armour_bane_sources:
         if application.target_id != enemy.state.actor_id:
@@ -183,6 +202,7 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
         'NPC Shield source differs from its actual equipment, mount and Armour Bane provenance')
     after_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
         shield_held=held, mount_source=mount_source)
+    after_base=ongoing_armour_resilience_from_sources(after_base,ongoing_armour_sources,worn=worn)
     resilience = armour_bane_resilience_from_sources(after_base, armour_bane_sources)
     inventory = enemy.state.weapon_inventory
     if inventory is None:
@@ -226,6 +246,7 @@ class PcNpcShieldDropProof:
     mount_source: PcMountedState | None = field(kw_only=True)
     armour_bane_sources: tuple[ArmourBaneApplication,...] = field(kw_only=True)
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
+    ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
 
     @property
     def actor_id(self):
@@ -256,7 +277,8 @@ class PcNpcShieldDropProof:
         else:
             _held_weapon_witness(self.previous_enemy,self.weapon)
         _same(self.enemy, _with_shield(self.previous_enemy, False,
-            mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body),
+            mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
+            ongoing_armour_sources=self.ongoing_armour_sources),
             'NPC Shield drop changed something besides held Shield and its Resilience source')
 
 
@@ -297,6 +319,7 @@ class PcNpcShieldRecoverProof:
     mount_source: PcMountedState | None = field(kw_only=True)
     armour_bane_sources: tuple[ArmourBaneApplication,...] = field(kw_only=True)
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
+    ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
 
     @property
     def actor_id(self):
@@ -346,7 +369,8 @@ class PcNpcShieldRecoverProof:
             'NPC Shield pickup changed its actual paid standard Recover receipt')
         _same(self.enemy, _with_shield(self.previous_enemy, True,
             injury=_standard_injury(self.previous_injury,self.result,self.champion_body),
-            mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body),
+            mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
+            ongoing_armour_sources=self.ongoing_armour_sources),
             'NPC Shield pickup changed unrelated equipment, Resilience or injuries')
 
 
@@ -425,8 +449,10 @@ def _drop_id(source, actor, index):
 
 def _resilience_witness(state,actor):
     from towr.domain.pc_armour_bane_models import armour_bane_applications
+    from towr.domain.pc_ongoing_spell_models import ongoing_armour_sources
     return dict(mount_source=npc_mount_resilience_source(state,actor),
-        armour_bane_sources=armour_bane_applications(state,actor),champion_body=_champion_body(state,actor))
+        armour_bane_sources=armour_bane_applications(state,actor),champion_body=_champion_body(state,actor),
+        ongoing_armour_sources=ongoing_armour_sources(state,actor))
 
 
 def _champion_body(state,actor):
@@ -610,6 +636,7 @@ def validate_npc_shields(state):
     from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
     from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
+    from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     for index, proof in enumerate(state.history):
         if type(proof) is PcWoundCompletionProof:
             wound_target=proof.completion.source_request.roll.source_request.target_id
@@ -625,7 +652,8 @@ def validate_npc_shields(state):
                 raise ValueError('Champion Shield loss changed its actual Wound patient or consequence')
             _same(loss.previous,bank[actor],'Champion Shield loss detached from its physical prefix')
             bank[actor]=loss.state
-        if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof):
+        if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
+                PcBoundWeaponPreparationProof):
             replace(proof)
             proof=proof.equipment
         if type(proof) is PcMusicianEquipmentProof and proof.actor_id in bank:
@@ -664,6 +692,9 @@ def validate_npc_shields(state):
         _same(proof.armour_bane_sources,tuple(application for application in ledgers[actor]
             if application.attack_id in preceding_attacks),
             'NPC Shield receipt changed its actual preceding Armour Bane sources')
+        from towr.domain.pc_ongoing_spell_models import ongoing_armour_sources
+        _same(proof.ongoing_armour_sources,ongoing_armour_sources(state,actor,history=state.history[:index]),
+            'NPC Shield receipt changed its actual preceding ongoing spell armour sources')
         _same(proof.mount_source,mount_sources[actor],
             'NPC Shield receipt changed its actual preceding mount source')
         _same(proof.previous, bank[actor], 'NPC Shield receipt detached from its physical item prefix')

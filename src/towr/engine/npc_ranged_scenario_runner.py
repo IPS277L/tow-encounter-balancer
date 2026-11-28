@@ -9,7 +9,7 @@ from towr.domain.injury_models import (
 )
 from towr.domain.minion_defeat_models import MinionDefeatAcknowledgementRequest
 from towr.domain.npc_attack_selection_models import NpcAttackSelectionRequest
-from towr.domain.npc_ranged_scenario_models import NpcRangedScenario
+from towr.domain.npc_ranged_scenario_models import NpcRangedScenario, validate_npc_ranged_scenario_talent_execution
 from towr.domain.npc_ranged_scenario_result_models import (
     NpcRangedScenarioResult, ranged_scenario_candidates, ranged_scenario_terminal_side,
 )
@@ -62,6 +62,7 @@ def run_npc_ranged_scenario(scenario: NpcRangedScenario, rng: RandomSource) -> N
     """Execute the admitted fixed policy until defeat, budget, or an explicit unsupported stop."""
     if not isinstance(scenario, NpcRangedScenario):
         raise TypeError("ranged scenario runner requires a validated NpcRangedScenario")
+    validate_npc_ranged_scenario_talent_execution(scenario)
     current, spatial = scenario.initial.current, scenario.initial.spatial_state
     candidates, decisions = _Candidates(scenario), _Decisions(scenario.repeated_stagger_choice)
     steps: list[NpcRoundsChainStep] = []

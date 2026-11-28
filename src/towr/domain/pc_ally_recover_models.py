@@ -1,6 +1,6 @@
 """Bounded standard Recover choices and exact multi-PC consequences; no RNG."""
 from towr.domain.pc_weapon_inventory import replace_pc_member
-from dataclasses import replace
+from dataclasses import dataclass,replace
 
 from towr.domain.condition_models import Condition
 from towr.domain.injury_models import WoundConditionEffect, WoundEffectDuration, WoundRestriction
@@ -69,7 +69,17 @@ def expected_pc_standard_recover(request):
     return _expected_recover_execution(request,resolution)
 
 
-def pc_after_standard_recover(state, request, result):
+@dataclass(frozen=True,slots=True)
+class PcStandardRecoverProjection:
+    party:tuple
+    used_hands:tuple
+
+
+def pc_after_standard_recover(state,request,result):
+    return project_pc_standard_recover(state,request,result).party
+
+
+def project_pc_standard_recover(state, request, result):
     """Only actual recipients lose effects; receiving aid is not their action."""
     actor = request.actor_id
     updated = {}
@@ -127,8 +137,12 @@ def pc_after_standard_recover(state, request, result):
         removes_prone=(request.choice.prone_target is not None
             and request.choice.prone_target.entity_id==actor),
         used_hand=used_hand)
-    return tuple(replace_pc_member(picked if picked is not None and member.actor_id==actor else member,
+    party=tuple(replace_pc_member(picked if picked is not None and member.actor_id==actor else member,
         injury=updated.get(member.actor_id,member.injury),
         shield=shield if member.actor_id==actor else member.shield,
         magic=result.resolution.magic_state if member.actor_id==actor and member.magic is not None else member.magic)
         for member in state.party)
+    from towr.domain.weapon_inventory_models import WeaponGrip
+    hands=(() if used_hand is None else (WeaponGrip.LEFT,WeaponGrip.RIGHT)
+        if used_hand.value=='both' else (WeaponGrip(used_hand.value),))
+    return PcStandardRecoverProjection(party,hands)

@@ -4,8 +4,10 @@ This is an explicit supported component set, not a rule language. Drained is
 an authored encounter permission, not an automatically acquired book talent.
 """
 from dataclasses import dataclass, field, replace
+from towr.domain.pc_magic_source_models import PcWizardProfile
 from towr.domain.medical_preparation_models import MedicalPreparationFacts
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
+from towr.domain.faith_battle_source_models import FaithBattleSource
 from enum import Enum
 
 from towr.domain.attack_models import ConditionImpactSpec, ConditionOnHitSpec, DamageProfile, HazardImpactSpec, ResilienceProfile
@@ -195,13 +197,24 @@ def generated_talent_acquisition(talent: TalentId) -> AcquiredTalent:
 
 def generated_talent_requirements_met(talent: TalentId, *, weapon_skill: int,
         strength: int,ballistic_skill: int | None = None,fellowship: int | None = None,
-        agility: int | None = None,reason: int | None = None) -> bool:
+        agility: int | None = None,reason: int | None = None,initiative:int|None=None,
+        acquired_talents:tuple[AcquiredTalent,...]=(),talent_facts:TalentOwnerFacts|None=None) -> bool:
     if type(talent) is not TalentId:
         raise TypeError('generated Talent requires its typed supported identifier')
     try:
-        validate_acquired_talents((generated_talent_acquisition(talent),),
-            TalentOwnerFacts(weapon_skill=weapon_skill,strength=strength,
-                ballistic_skill=ballistic_skill,fellowship=fellowship,agility=agility,reason=reason))
+        if type(acquired_talents) is not tuple:
+            raise TypeError('generated prerequisite acquisitions require their exact source tuple')
+        facts=TalentOwnerFacts() if talent_facts is None else replace(talent_facts)
+        if type(facts) is not TalentOwnerFacts:
+            raise TypeError('generated requirements need their actual initial Talent facts')
+        updates={name:value for name,value in (
+            ('weapon_skill',weapon_skill),('strength',strength),('ballistic_skill',ballistic_skill),
+            ('fellowship',fellowship),('agility',agility),('reason',reason),('initiative',initiative)) if value is not None}
+        if any(getattr(facts,name) is not None and getattr(facts,name)!=value
+                for name,value in updates.items()):
+            raise ValueError('generated prerequisites contradict their actual numeric source')
+        validate_acquired_talents((*acquired_talents,generated_talent_acquisition(talent)),
+            replace(facts,**updates))
     except (TypeError,ValueError):
         return False
     return True
@@ -226,6 +239,8 @@ class GeneratedNpc:
     awareness: int | None = field(default=None,kw_only=True)
     reason: int | None = field(default=None,kw_only=True)
     recall: int | None = field(default=None,kw_only=True)
+    willpower: int | None = field(default=None,kw_only=True)
+    wizard: PcWizardProfile | None = field(default=None,kw_only=True)
     dexterity: int | None = field(default=None,kw_only=True)
     injury_policy: TargetInjuryPolicy = field(default=TargetInjuryPolicy.MINION,kw_only=True)
     mount: CombatMount | None = field(default=None,kw_only=True)
@@ -239,9 +254,15 @@ class GeneratedNpc:
     leadership: int | None = field(default=None,kw_only=True)
     tools: tuple[ToolItemSource, ...] = field(default=(),kw_only=True)
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
+    faith: FaithBattleSource | None = field(default=None,kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
+        if self.wizard is not None:
+            if type(self.wizard) is not PcWizardProfile:
+                raise TypeError('NPC Wizard requires its complete typed source')
+            replace(self.wizard)
+            self.willpower_profile
         tools = initial_tool_inventory('generated:source-validation', self.tools)
         if self.medical is not None:
             if type(self.medical) is not MedicalPreparationFacts:
@@ -265,6 +286,8 @@ class GeneratedNpc:
             if type(self.awareness) is not int or not 2 <= self.awareness <= 6:
                 raise ValueError('Awareness must be an exact Skill rating in 2..6 or None')
             self.awareness_profile
+        if self.willpower is not None:
+            self.willpower_profile
         if self.recall is not None:
             self.recall_profile
         if self.dexterity is not None:
@@ -364,6 +387,12 @@ class GeneratedNpc:
         if self.initiative is None or self.awareness is None:
             raise ValueError('Aim requires actual Initiative and Awareness')
         return TestProfile(self.initiative, self.awareness)
+
+    @property
+    def willpower_profile(self) -> TestProfile:
+        if self.reason is None or self.willpower is None:
+            raise ValueError('Willpower requires actual Reason and Willpower')
+        return TestProfile(self.reason,self.willpower)
 
     @property
     def recall_profile(self) -> TestProfile:

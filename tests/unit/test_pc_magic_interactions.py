@@ -12,9 +12,10 @@ from towr.domain.condition_models import Condition
 from towr.domain.injury_models import (CharacterInjuryState, WoundRecord, WoundEntryId,
     WoundRestriction, WoundRestrictionEffect, WoundConditionEffect, WoundEffectDuration)
 from towr.domain.pc_heavy_wound_models import PcBodyFact, PcBodyFactKind
-from towr.domain.pc_magic_models import (PcCastingProof, PcMagicInterruptionProof, PcMagicCleanupProof,
+from towr.domain.pc_magic_models import (PcMagicInterruptionProof, PcMagicCleanupProof,
     PcMiscastRollProof, PcMagicTaskKind, magic_hand, build_pc_casting_request, consume_magic_modifiers,
     expected_magic_interruption)
+from towr.domain.pc_countercasting_models import PcCastingTestProof,PcCastingCommitProof
 from towr.domain.pc_melee_models import (PcFatePolicy, PcGloriousPolicy, PcWeaponHand,
     PcMeleeWeapon, PcTwoHandedGrip, PcBackupWeaponPolicy)
 from towr.domain.pc_melee_result_models import (PcAttackProof, PcRecoverProof, PcMeleeStep,
@@ -116,7 +117,8 @@ class PcMagicInteractionTests(unittest.TestCase):
             source = replace(source,party=(member,))
             with self.subTest(equipment=equipment):
                 result = run_literal(source,[1,9]+[10]*4)
-                cast = next(step.proof for step in result.steps if type(step.proof) is PcCastingProof)
+                casting = next(step for step in result.steps if type(step.proof) is PcCastingTestProof)
+                cast = casting.proof
                 self.assertTrue(any(q.quality is TestQuality.GRIM
                     for q in cast.request.casting_request.test.quality_modifiers))
                 self.assertIsNotNone(cast.glorious)
@@ -126,6 +128,7 @@ class PcMagicInteractionTests(unittest.TestCase):
                 self.assertEqual(cast.execution.casting.test.trace.rerolls,())
                 self.assertEqual(result.state.party[0].magic.miscast_dice,1)
                 self.assertEqual(result.state.party[0].fate.remaining_spends,0)
+                self.assertEqual(casting.state.party[0].fate.remaining_spends,0)
 
     def test_stench_next_test_penalties_are_consumed_by_actual_pc_and_npc_tests_only(self):
         result = run_literal(magic_scenario(),[9,9,6,7]+[10]*4)
@@ -188,7 +191,7 @@ class PcMagicInteractionTests(unittest.TestCase):
             +[1,10,1,1,10,1]+[10]*10+[1]+[10]*3+[4]*4+[10]
             +[1]*10+[10]*8+[1,1]+[1]*10+[10]*4)
         result = run_literal(source,values)
-        cast = next(step for step in result.steps if type(step.proof) is PcCastingProof
+        cast = next(step for step in result.steps if type(step.proof) is PcCastingTestProof
             and step.source.round_state.round_number == 3)
         self.assertEqual(tuple(w.table_total for w in cast.source.party[0].injury.wounds),(1,2,12,16))
         self.assertEqual(cast.proof.execution.casting.test.trace.initial_values,(1,1))
@@ -235,7 +238,7 @@ class PcMagicInteractionTests(unittest.TestCase):
                 initial_weapon_hand=PcTwoHandedGrip.BOTH,backup_weapon_policy=backup),))
             with self.subTest(backup=backup):
                 result = run_literal(source,values)
-                cast = next(step for step in result.steps if type(step.proof) is PcCastingProof
+                cast = next(step for step in result.steps if type(step.proof) is PcCastingTestProof
                     and step.source.round_state.round_number == 2)
                 self.assertIsNone(result.unsupported)
                 self.assertEqual(tuple(w.table_total for w in cast.source.party[0].injury.wounds),(1,2,16))
@@ -246,12 +249,13 @@ class PcMagicInteractionTests(unittest.TestCase):
 
     def test_native_cast_pending_and_full_proof_cannot_be_forged_or_replayed(self):
         result = run_literal(magic_scenario(),[1,1]+[10]*4)
-        cast = next(step for step in result.steps if type(step.proof) is PcCastingProof)
+        cast = next(step for step in result.steps if type(step.proof) is PcCastingCommitProof)
         self.assertEqual(apply_pc_melee_step(cast.source,cast),cast.state)
         with self.assertRaises(ValueError):
             apply_pc_melee_step(cast.state,cast)
-        forged = deepcopy(cast.proof)
-        object.__setattr__(forged.execution.casting.state,'casting_successes',True)
+        forged_casting = deepcopy(cast.proof.casting)
+        object.__setattr__(forged_casting.execution.casting.state,'casting_successes',True)
+        forged = replace(cast.proof,casting=forged_casting)
         with self.assertRaises((TypeError,ValueError)):
             PcMeleeStep(cast.source,forged)
         following = result.steps[result.steps.index(cast)+1]

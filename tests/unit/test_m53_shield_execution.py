@@ -19,6 +19,7 @@ from towr.domain.pc_melee_result_models import (
 )
 from towr.domain.pc_shield_models import PcShieldLocation, PcShieldReleaseProof
 from towr.domain.test_models import Skill
+from towr.domain.weapon_inventory_models import WeaponItemLocation
 from towr.engine.pc_melee_runner import apply_pc_melee_step, run_pc_melee_scenario
 
 
@@ -179,7 +180,10 @@ class PcShieldExecutionTests(unittest.TestCase):
         self.assertEqual(release.source.round_state.active_turn.actor_id, 'pc')
         self.assertIs(release.proof.hand, PcWeaponHand.LEFT)
         self.assertLess(result.steps.index(release), result.steps.index(recover))
-        self.assertEqual(recover.proof.result.source_request.choice.object_interaction.object_id, 'pc:weapon')
+        dropped,=(item for item in recover.source.participant('pc').weapon_inventory.items
+            if item.location is WeaponItemLocation.DROPPED)
+        self.assertEqual(recover.proof.result.source_request.choice.object_interaction.object_id,dropped.id)
+        self.assertIs(recover.state.participant('pc').weapon_inventory.item(dropped.id).location,WeaponItemLocation.HELD)
         self.assertIs(recover.state.participant('pc').weapon_hand, PcWeaponHand.LEFT)
         self.assertIs(result.state.participant('pc').shield.location, PcShieldLocation.DROPPED)
         self.assertFalse(result.state.participant('pc').injury.conditions.has(Condition.CRITICALLY_INJURED))
@@ -265,7 +269,9 @@ class PcShieldExecutionTests(unittest.TestCase):
             +[10]*2+[1]*4+[10]*2+[1]*4
             +[10]*2+[1]*4+[10]*2+[1]*4)
         first, second = steps(result, PcRecoverProof)
-        self.assertEqual(first.proof.result.source_request.choice.object_interaction.object_id, 'pc:weapon')
+        dropped,=(item for item in first.source.participant('pc').weapon_inventory.items
+            if item.location is WeaponItemLocation.DROPPED)
+        self.assertEqual(first.proof.result.source_request.choice.object_interaction.object_id,dropped.id)
         self.assertEqual(second.proof.result.source_request.choice.object_interaction.object_id, 'pc:shield')
         self.assertIs(first.state.participant('pc').weapon_hand, PcWeaponHand.RIGHT)
         self.assertIs(first.state.participant('pc').shield.location, PcShieldLocation.DROPPED)
@@ -351,10 +357,10 @@ class PcShieldExecutionTests(unittest.TestCase):
         # admission must reconstruct the prefix before accepting a step.
         following = result.steps[result.steps.index(drop)+1]
         original = following.source.participant('pc')
-        forged_source = replace(following.source, party=(replace(original,
-            shield=recover.state.participant('pc').shield),))
-        forged_step = PcMeleeStep(forged_source, following.proof)
         with self.assertRaises((TypeError, ValueError)):
+            forged_source = replace(following.source, party=(replace(original,
+                shield=recover.state.participant('pc').shield),))
+            forged_step = PcMeleeStep(forged_source, following.proof)
             apply_pc_melee_step(forged_source, forged_step)
 
 

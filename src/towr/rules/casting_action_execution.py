@@ -88,6 +88,7 @@ def _validate_casting_attempt(request: CastingAttemptExecutionRequest):
 
 def _complete_casting_attempt_after_test(
     request: CastingAttemptExecutionRequest, casting: CastingTestResult,
+    *, countercasting=None, fate_glorious=None,
 ) -> CastingAttemptExecutionResult:
     """Bind one already-resolved Casting Test to its actual action slot."""
     turn, slot = _validate_casting_attempt(request)
@@ -122,7 +123,11 @@ def _complete_casting_attempt_after_test(
         state=updated_state,
         slot=executed_slot,
         casting=casting,
-        applied_rule_ids=(CASTING_IMPROVISE_EXECUTION_RULE_ID,),
+        applied_rule_ids=_unique_rule_ids(CASTING_IMPROVISE_EXECUTION_RULE_ID,
+            *((countercasting.applied_rule_ids) if countercasting is not None else ())),
+        countercasting=countercasting,
+        source_request=request if countercasting is not None else None,
+        fate_glorious=fate_glorious,
     )
 
 
@@ -136,7 +141,10 @@ def resolve_casting_action_post_test(
 
     state = casting.state
     miscast_pool = None
-    if casting.follow_ups:
+    if execution.countercasting is not None:
+        from towr.domain.action_execution_models import _countered_casting_post_pool
+        state, miscast_pool = _countered_casting_post_pool(execution, request.wizard_level, request.id)
+    elif casting.follow_ups:
         miscast_pool = resolve_miscast_pool_increase(
             MiscastPoolResolutionRequest(
                 id=f"{request.id}:miscast-pool",
@@ -185,6 +193,7 @@ def resolve_casting_action_post_test(
         decision=decision,
         applied_rule_ids=_unique_rule_ids(
             request.rule_id,
+            *((execution.countercasting.applied_rule_ids) if execution.countercasting is not None else ()),
             *nested_rule_ids,
             *decision_rule_ids,
         ),
@@ -196,6 +205,8 @@ def prepare_casting_action_miscast(
 ) -> CastingActionMiscastPreparationResult:
     """Bind a triggered casting action to existing Miscast preparation."""
     post_test = request.post_test
+    if post_test.execution.countercasting is not None:
+        replace(post_test)
     pool = post_test.miscast_pool
     if (
         pool is None

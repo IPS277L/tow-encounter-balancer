@@ -46,6 +46,8 @@ def view(items,*,shield=False,ranged=None,initiative=3,dexterity=None):
     enemy=replace(original,state=replace(original.state,
         weapon_inventory=generated_initial_weapon_inventory(components,'enemy')))
     source=SimpleNamespace(id='physical-fixture',enemies=(original,),pc_activation_order=('pc',),
+        npc_sources=(original,),npc_allies=(),npc_activation_order=('enemy',),
+        player_activation_order=('pc',),ongoing_spells=(),
         enemy_activation_order=('enemy',),enemy_target_priority=('pc',),
         npc_ranged_policies=(pc_npc_ranged_policy_for_generated(components,'enemy'),) if ranged else (),
         facts=SimpleNamespace(zone_id='arena',all_opponents_close=True),enemy=lambda actor:original)
@@ -58,6 +60,7 @@ def view(items,*,shield=False,ranged=None,initiative=3,dexterity=None):
         pending=(),pending_wound=None,magic_pending=None,exited_npc_ids=(),history=(),
         battlefield=None,npc_shields=initial_npc_shields(source),mounts=(),
         briarroot_dropped_weapons=(),briarroot_bindings=())
+    state.companions=()
     state.enemy=lambda actor:next(enemy for enemy in state.enemies if enemy.state.actor_id==actor)
     return state
 

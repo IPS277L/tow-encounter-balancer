@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 from towr.adapters._oath_json import parse_oath_context, oath_context_document, parse_generated_oath_sources, generated_oath_sources_document
+from towr.adapters._faith_json import parse_faith_battle_source
 from importlib.resources import files
 import json
 
@@ -10,7 +11,9 @@ from jsonschema import Draft202012Validator, ValidationError
 from referencing import Registry, Resource
 
 from towr.adapters._json_common import build_value, parse_seed, read_request
+from towr.adapters._ongoing_spell_json import parse_initial_spell_seeds
 from towr.adapters._pc_melee_scenario_json import (scenario_document,parse_airspace,generated_components_document,
+    parse_wizard_profile,parse_generated_magic_sources,generated_magic_sources_document,
     parse_medical_preparation,parse_surgery_risk,parse_generated_medical_sources,generated_medical_sources_document,parse_npc_allies)
 from towr.adapters.ranged_json_errors import RangedInputError, RangedInputErrorCode as Code
 from towr.application.dynamic_encounter import (
@@ -237,10 +240,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
             throwing=skills.pop('throwing',None)
             if 'magic' in raw:
                 magic = raw['magic']
-                wizard = build_value(DynamicEncounterInputError, path + '/magic', PcWizardProfile,
-                    **dict(magic, willpower=skills.pop('willpower'),
-                        lores=tuple(magic['lores']), memorised_spells=tuple(PcSpellId(value)
-                            for value in magic['memorised_spells'])))
+                wizard = parse_wizard_profile(magic,path=path+'/magic',error_type=DynamicEncounterInputError)
             character = build_value(DynamicEncounterInputError, f'/party/{index}', EncounterCharacter,
                 throwing=throwing if throwing_inventory else None,
                 ballistic_skill=supplied_bs if throwing_inventory else None,
@@ -251,6 +251,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 talents=talents, fate=raw['resources']['fate'],
                 talent_facts=talent_facts,
                 oath_context=parse_oath_context(raw.get('oath_context'),path=path+'/oath_context',error_type=DynamicEncounterInputError),
+                faith=build_value(DynamicEncounterInputError,path+'/faith',parse_faith_battle_source,raw.get('faith')),
                 mount=None if raw.get('mount') is None else CombatMount(raw['mount']),
                 rider_kind=None if raw.get('rider_kind') is None else RiderKind(raw['rider_kind']),
                 agilulf_code_confirmed=raw.get('agilulf_code_confirmed'),
@@ -278,6 +279,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 tuple(tuple(GeneratedAbility(a) for a in group) for group in values) if name == 'abilities' else
                 tuple(TalentId(v) for v in values) if name == 'allowed_talents' else
                 tuple(TargetInjuryPolicy(v) for v in values) if name == 'injury_policy' else
+                parse_generated_magic_sources(values,path='/search_space/allowed_magic_sources',error_type=DynamicEncounterInputError) if name == 'allowed_magic_sources' else
                 parse_generated_oath_sources(values,path='/search_space/allowed_oath_sources',error_type=DynamicEncounterInputError) if name == 'allowed_oath_sources' else
                 parse_generated_medical_sources(values,path='/search_space/allowed_medical_sources',error_type=DynamicEncounterInputError) if name == 'allowed_medical_sources' else
                 values if name in ('agilulf_code_confirmed','ogre_fit_confirmed') else tuple(values))
@@ -286,6 +288,8 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
         search['master_seed'] = parse_seed(search['master_seed'], DynamicEncounterInputError, '/search/master_seed')
         request = build_value(DynamicEncounterInputError, '/', DynamicEncounterRequest,
             party=tuple(party),npc_allies=npc_allies,
+            ongoing_spells=parse_initial_spell_seeds(document.get('ongoing_spells',()),
+                path='/ongoing_spells',error_type=DynamicEncounterInputError),
             player_side_activation_order=(None if document.get('player_side_activation_order') is None
                 else tuple(document['player_side_activation_order'])), facts=PcMeleeFacts('arena', battlefield.initial_range is RangedWeaponRange.CLOSE, True, True, True,
                 True, True, True, True, True, True,
@@ -371,6 +375,7 @@ def encode_dynamic_encounter_result(command, result):
     validate_dynamic_encounter_result(result)
     document = dict(schema_version='1', kind='dynamic_encounter_search_result', request_id=command.request_id,
         source_request=json.loads(command.source_json), resolved_search_space=dict(asdict(command.request.space),
+            allowed_magic_sources=generated_magic_sources_document(command.request.space.allowed_magic_sources),
             allowed_medical_sources=generated_medical_sources_document(command.request.space.allowed_medical_sources),
             allowed_oath_sources=generated_oath_sources_document(command.request.space.allowed_oath_sources)),
         target_criteria=dict(basis='point_estimates',win_rate_tolerance=WIN_RATE_TOLERANCE,

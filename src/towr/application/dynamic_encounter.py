@@ -9,6 +9,7 @@ from hashlib import sha256
 from math import exp, isfinite, log, sqrt
 from random import Random
 
+from towr.application.generated_magic_sources import GeneratedMagicSource, matches_magic_source
 from towr.application.generated_oath_sources import GeneratedOathSource, OATH_TALENT_IDS, merge_oath_facts, matches_oath_source
 from towr.application.generated_medical_sources import GeneratedMedicalSource, matches_medical_source
 from towr.application.ranged_simulation_models import SimulationExecutionMode,SimulationExecutionOptions
@@ -34,6 +35,7 @@ from towr.domain.talent_actor_models import GENERATED_TALENT_POOL
 from towr.domain.pc_mount_models import CombatMount,RiderKind
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
 from towr.domain.pc_melee_models import PcMeleeFacts, PcMeleeParticipant, PcMeleeScenario, PC_RANGED_WEAPONS
+from towr.domain.pc_initial_spell_models import PcInitialSpellSeed
 from towr.domain.npc_roster_models import NpcParticipantSnapshot
 from towr.domain.turn_models import CombatSide
 from towr.simulation.pc_melee_models import PcMeleeSimulationRequest
@@ -64,6 +66,31 @@ def _sample_numeric_value(values: tuple[int, ...], rng: Random, bias: float) -> 
     return ordered[-1]
 
 
+def _compatible_preparation_sources(magic,medical,oath) -> bool:
+    """Select compatible declared sources before constructing an actor.
+
+    Facts inferred by the shared Wizard owner are used only for admission;
+    neither the selected bundles nor their acquisition provenance are edited.
+    """
+    from towr.domain.talent_actor_models import wizard_talent_facts
+    for source in (magic,medical,oath):
+        if source is not None:
+            replace(source)
+    try:
+        facts=TalentOwnerFacts() if magic is None else magic.talent_facts
+        if oath is not None:
+            facts=merge_oath_facts(facts,oath.talent_facts)
+        if magic is not None:
+            facts=wizard_talent_facts(facts,magic.wizard)
+        if medical is not None:
+            anatomy=next((lore for lore in facts.lores if lore.id=='anatomy'),None)
+            if anatomy is not None and (anatomy.magic or not medical.medical.anatomy_lore):
+                return False
+    except ValueError:
+        return False
+    return True
+
+
 @dataclass(frozen=True, slots=True)
 class NpcSearchSpace:
     """Finite allowed values; no Cartesian grid is materialized."""
@@ -88,6 +115,8 @@ class NpcSearchSpace:
     allowed_talents: tuple[TalentId,...] = GENERATED_TALENT_POOL
     allowed_oath_sources: tuple[GeneratedOathSource,...] = ()
     allowed_medical_sources: tuple[GeneratedMedicalSource,...] = ()
+    allowed_magic_sources: tuple[GeneratedMagicSource,...] = ()
+    willpower: tuple[int, ...] = (3, 4, 5)
     ballistic_skill: tuple[int, ...] = (2, 3, 4)
     shooting: tuple[int, ...] = (3, 4, 5)
     initiative: tuple[int, ...] = (2, 3, 4)
@@ -109,6 +138,12 @@ class NpcSearchSpace:
     agilulf_code_confirmed: bool | None = None
 
     def __post_init__(self):
+        if (type(self.allowed_magic_sources) is not tuple
+                or any(type(source) is not GeneratedMagicSource for source in self.allowed_magic_sources)
+                or len(set(self.allowed_magic_sources)) != len(self.allowed_magic_sources)):
+            raise TypeError('allowed Magic requires distinct complete knowledge/acquisition sources')
+        for source in self.allowed_magic_sources:
+            replace(source)
         if (type(self.allowed_medical_sources) is not tuple
                 or any(type(source) is not GeneratedMedicalSource for source in self.allowed_medical_sources)):
             raise TypeError('allowed medical sources require explicit preparation and physical tools')
@@ -168,18 +203,23 @@ class NpcSearchSpace:
             raise ValueError('allowed_talents requires unique supported Talents; empty disables generation')
         if set(self.allowed_talents) & OATH_TALENT_IDS:
             raise ValueError('Honour Bound/Lady require allowed_oath_sources, not a bare allowed_talents identity')
+        if TalentId.WIZARD in self.allowed_talents:
+            raise ValueError('Wizard requires allowed_magic_sources, not a bare allowed_talents identity')
         from towr.domain.talent_actor_models import NPC_EXECUTABLE_TALENTS
         if not set(self.allowed_talents) <= NPC_EXECUTABLE_TALENTS:
             raise ValueError('allowed_talents includes a Talent without its connected NPC execution owner')
         if any(not {talent.id for talent in source.talents} <= NPC_EXECUTABLE_TALENTS
                 for source in self.allowed_oath_sources):
             raise ValueError('allowed Oath source includes a Talent without its connected NPC execution owner')
-        for name in (*self._ordinary_names(), *self._ranged_names(), 'initiative','awareness','throwing','reason','recall','fellowship','leadership'):
+        for name in (*self._ordinary_names(), *self._ranged_names(), 'initiative','awareness','throwing','reason','recall','fellowship','leadership','willpower'):
             choices = getattr(self,name)
             if type(choices) is not tuple or not choices or len(set(choices)) != len(choices):
                 raise ValueError(f'{name} requires nonempty distinct tuple choices')
             for value in choices:
-                if name in ('weapon_skill','strength','toughness','agility','ballistic_skill','initiative','reason','fellowship'):
+                if name == 'willpower':
+                    if type(value) is not int or not 1 <= value <= 10:
+                        raise ValueError('Willpower choices must be exact ratings in 1..10')
+                elif name in ('weapon_skill','strength','toughness','agility','ballistic_skill','initiative','reason','fellowship'):
                     if type(value) is not int or value < 1:
                         raise ValueError(f'{name} choices must be positive integers')
                 elif name in ('melee','athletics','defence','shooting','dexterity','awareness','throwing','brawn','endurance','leadership','recall'):
@@ -257,7 +297,8 @@ class NpcSearchSpace:
             for item in weapons) or any(entry.id is TalentId.CAREFUL_AIM for entry in talents)
             and (requirements is not None or NpcSearchSpace._has_throwing(weapons)))
         medical=any(entry.id is TalentId.COMBAT_SURGEON for entry in talents)
-        return (('initiative',) if medical or aim or requirements is not None and requirements.exacting else ())+(('awareness',) if aim else ())+(
+        hearing=any(entry.id is TalentId.EXCEPTIONAL_HEARING for entry in talents)
+        return (('initiative',) if hearing or medical or aim or requirements is not None and requirements.exacting else ())+(('awareness',) if aim else ())+(
             ('reason','recall','dexterity') if medical else ())
 
     @staticmethod
@@ -377,7 +418,7 @@ class NpcSearchSpace:
 
     def _build(self,facts,weapons,talents=(),ranged_values=None,*,throwing=None,ballistic_skill=None,rider_kind=None,
                talent_facts=None,tools=(),fellowship=None,leadership=None,oath_context=None,initiative=None,awareness=None,
-               reason=None,recall=None,dexterity=None,injury_policy=TargetInjuryPolicy.MINION,medical=None):
+               reason=None,recall=None,dexterity=None,willpower=None,wizard=None,injury_policy=TargetInjuryPolicy.MINION,medical=None):
         requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
         names=self._ranged_names(weapons)
         values={name:(ranged_values[name] if ranged_values is not None and name in ranged_values
@@ -406,7 +447,7 @@ class NpcSearchSpace:
         return GeneratedNpc(**ordinary,weapons=weapons,armour=armour,talents=talents,ranged=ranged,
             throwing=throwing,ballistic_skill=ballistic_skill,rider_kind=rider_kind,
             initiative=initiative,awareness=awareness,
-            reason=reason,recall=recall,dexterity=dexterity,injury_policy=injury_policy,
+            reason=reason,recall=recall,dexterity=dexterity,willpower=willpower,wizard=wizard,injury_policy=injury_policy,
             medical=medical,
             talent_facts=talent_facts,tools=tools,fellowship=fellowship,leadership=leadership,oath_context=oath_context,
             agilulf_code_confirmed=self.agilulf_code_confirmed if BodyArmour.AGILULF in armour.body else None)
@@ -442,10 +483,13 @@ class NpcSearchSpace:
         return dict(tools=tools,talent_facts=facts,fellowship=fellowship,leadership=leadership)
 
     def sample(self,rng:Random)->GeneratedNpc:
-        medical_source=(rng.choice((None,*self.allowed_medical_sources)) if self.allowed_medical_sources else None)
+        magic_source=(rng.choice((None,*self.allowed_magic_sources)) if self.allowed_magic_sources else None)
+        medical_source=(rng.choice((None,*tuple(source for source in self.allowed_medical_sources
+            if _compatible_preparation_sources(magic_source,source,None)))) if self.allowed_medical_sources else None)
         medical=None if medical_source is None else medical_source.medical
         medical_tools=() if medical_source is None else medical_source.tools
-        oath=(rng.choice((None,*self.allowed_oath_sources)) if self.allowed_oath_sources else None)
+        oath=(rng.choice((None,*tuple(source for source in self.allowed_oath_sources
+            if _compatible_preparation_sources(magic_source,medical_source,source)))) if self.allowed_oath_sources else None)
         facts={name:rng.choice(getattr(self,name)) for name in self._ordinary_names()
             if name not in ('shield','mount','abilities','armour','secondary_armour','barding')}
         if oath is not None:
@@ -525,11 +569,24 @@ class NpcSearchSpace:
             talent_facts=merge_oath_facts(talent_facts,oath.talent_facts)
             if oath.talent_facts.reason is not None:
                 initial_reason=oath.talent_facts.reason
+        if magic_source is not None:
+            talent_facts=merge_oath_facts(talent_facts,magic_source.talent_facts)
+            if initial_reason is None:
+                initial_reason=rng.choice(self.reason)
+            talent_facts=replace(talent_facts,reason=initial_reason)
         if medical is not None and medical.anatomy_lore:
             actual=talent_facts or TalentOwnerFacts()
             anatomy=TalentLoreFact('anatomy',False)
             talent_facts=replace(actual,lores=tuple(dict.fromkeys((*actual.lores,anatomy))))
+        initial_initiative=None
+        if TalentId.EXCEPTIONAL_HEARING in self.allowed_talents:
+            initial_initiative=(talent_facts.initiative
+                if talent_facts is not None and talent_facts.initiative is not None else
+                ranged_values['initiative'] if 'initiative' in ranged_values else rng.choice(self.initiative))
         selected_music=TalentId.BATTLEFIELD_MUSICIAN in self.allowed_talents and bool(rng.randrange(2))
+        from towr.domain.talent_actor_models import wizard_talent_facts
+        prerequisite_facts=wizard_talent_facts(talent_facts,None if magic_source is None else magic_source.wizard)
+        acquired_prerequisites=() if magic_source is None else (magic_source.talent,)
         def requirements_met(talent):
             if talent is TalentId.COMBAT_SURGEON:
                 return medical is not None and medical.anatomy_lore
@@ -537,16 +594,20 @@ class NpcSearchSpace:
                 weapon_skill=facts['weapon_skill'],strength=facts['strength'],agility=facts['agility'],
                 ballistic_skill=ranged_values.get('ballistic_skill'),
                 fellowship=None if talent_facts is None else talent_facts.fellowship,
-                reason=None if talent_facts is None else talent_facts.reason)
+                reason=None if talent_facts is None else talent_facts.reason,
+                initiative=initial_initiative,
+                acquired_talents=acquired_prerequisites,talent_facts=prerequisite_facts)
         talents=tuple(generated_talent_acquisition(t) for t in self.allowed_talents
             if (t is TalentId.BATTLEFIELD_MUSICIAN and selected_music)
             or (t is not TalentId.BATTLEFIELD_MUSICIAN and requirements_met(t) and rng.randrange(2)))
         music=(self._musician_bundle(weapons,tools=medical_tools,talent_facts=talent_facts,rng=rng)
             if selected_music else dict(talent_facts=talent_facts,tools=medical_tools))
-        talents=(*talents,*(oath.talents if oath is not None else ()))
+        talents=(*talents,*(oath.talents if oath is not None else ()),
+            *((magic_source.talent,) if magic_source is not None else ()))
         common_names=tuple(dict.fromkeys((*self._common_test_names(weapons,talents),
             *(('initiative','reason','recall','dexterity') if medical is not None else ()))))
-        common={name:(oath.talent_facts.initiative if name=='initiative' and oath is not None
+        common={name:(initial_initiative if name=='initiative' and initial_initiative is not None else
+            oath.talent_facts.initiative if name=='initiative' and oath is not None
             and oath.talent_facts.initiative is not None else initial_reason if name=='reason' and initial_reason is not None
             else ranged_values['dexterity'] if name=='dexterity' and 'dexterity' in ranged_values
             else rng.choice(getattr(self,name)))
@@ -558,6 +619,8 @@ class NpcSearchSpace:
             **common,
             injury_policy=role,
             medical=medical,
+            wizard=None if magic_source is None else magic_source.wizard,
+            willpower=None if magic_source is None else rng.choice(self.willpower),
             oath_context=None if oath is None else oath.context,
             throwing=rng.choice(self.throwing) if self._has_throwing(weapons) else None,
             ballistic_skill=(ranged_values.get('ballistic_skill',oath.talent_facts.ballistic_skill
@@ -582,7 +645,7 @@ class NpcSearchSpace:
                     throwing=npc.throwing,ballistic_skill=npc.ballistic_skill,rider_kind=npc.rider_kind,
                     initiative=npc.initiative,awareness=npc.awareness,
                     reason=npc.reason,recall=npc.recall,dexterity=npc.dexterity,injury_policy=npc.injury_policy,
-                    medical=npc.medical,
+                    medical=npc.medical,willpower=npc.willpower,wizard=npc.wizard,
                     talent_facts=npc.talent_facts,tools=npc.tools,fellowship=npc.fellowship,
                     leadership=npc.leadership,oath_context=npc.oath_context,**kwargs)
                 if candidate!=npc and self.contains(candidate):
@@ -649,12 +712,15 @@ class NpcSearchSpace:
                             variable.append(replace(npc,**changes))
                         except (ValueError,TypeError):
                             pass
-        for name in ('initiative','awareness','recall'):
+        for name in ('initiative','awareness','recall','willpower'):
             if getattr(npc,name) is not None:
                 for value in getattr(self,name):
                     if value!=getattr(npc,name):
                         try:
-                            variable.append(replace(npc,**{name:value}))
+                            changes={name:value}
+                            if name=='initiative' and npc.talent_facts is not None and npc.talent_facts.initiative is not None:
+                                changes['talent_facts']=replace(npc.talent_facts,initiative=value)
+                            variable.append(replace(npc,**changes))
                         except (ValueError,TypeError):
                             pass
         if self._has_throwing(npc.weapons):
@@ -740,7 +806,7 @@ class NpcSearchSpace:
             owned={entry.id:entry for entry in npc.talents}
             selected=(*tuple(owned.get(t) or generated_talent_acquisition(t)
                 for t in self.allowed_talents if (t in owned)!=(t is talent)),
-                *(entry for entry in npc.talents if entry.id in OATH_TALENT_IDS))
+                *(entry for entry in npc.talents if entry.id in OATH_TALENT_IDS or entry.id is TalentId.WIZARD))
             # Readmit the full acquisitions, including explicit creation-free
             # waivers, rather than reinterpreting an existing source as paid.
             try:
@@ -751,7 +817,15 @@ class NpcSearchSpace:
                     npc.talent_facts.initiative if name=='initiative' and npc.talent_facts is not None
                     and npc.talent_facts.initiative is not None else getattr(self,name)[0])
                     for name in self._common_test_names(npc.weapons,selected)}
-                variable.append(replace(npc,talents=selected,**music,**common))
+                if (talent is TalentId.EXCEPTIONAL_HEARING and talent not in owned and npc.initiative is None
+                        and (npc.talent_facts is None or npc.talent_facts.initiative is None)):
+                    for value in self.initiative:
+                        try:
+                            variable.append(replace(npc,talents=selected,**music,**(common|{'initiative':value})))
+                        except (ValueError,TypeError):
+                            pass
+                else:
+                    variable.append(replace(npc,talents=selected,**music,**common))
             except (ValueError,TypeError):
                 pass
         if self.allowed_oath_sources or npc.oath_context is not None:
@@ -767,6 +841,21 @@ class NpcSearchSpace:
                     pass
             variable=[candidate for candidate in variable if self.contains(candidate)]
         if self.allowed_medical_sources or npc.medical is not None:
+            variable=[candidate for candidate in variable if self.contains(candidate)]
+        if self.allowed_magic_sources or npc.wizard is not None:
+            ordinary=tuple(entry for entry in npc.talents if entry.id is not TalentId.WIZARD)
+            for source in (None,*self.allowed_magic_sources):
+                try:
+                    candidate=replace(npc,
+                        wizard=None if source is None else source.wizard,
+                        talents=(*ordinary,*(() if source is None else (source.talent,))),
+                        reason=npc.reason if npc.reason is not None or source is None else self.reason[0],
+                        willpower=npc.willpower if npc.willpower is not None or source is None else self.willpower[0],
+                        talent_facts=npc.talent_facts if source is None else merge_oath_facts(npc.talent_facts,source.talent_facts))
+                    if candidate!=npc and self.contains(candidate):
+                        variable.append(candidate)
+                except (ValueError,TypeError):
+                    pass
             variable=[candidate for candidate in variable if self.contains(candidate)]
         return rng.choice(variable) if variable else npc
 
@@ -798,6 +887,8 @@ class NpcSearchSpace:
             and (npc.awareness is None or npc.awareness in self.awareness)
             and (npc.reason is None or npc.reason in self.reason)
             and (npc.recall is None or npc.recall in self.recall)
+            and (npc.willpower is None or npc.willpower in self.willpower)
+            and (npc.wizard is None or any(matches_magic_source(npc,source) for source in self.allowed_magic_sources))
             and (npc.dexterity is None or npc.dexterity in self.dexterity)
             and (npc.talent_facts is None or npc.talent_facts.fellowship is None
                 or npc.talent_facts.fellowship in self.fellowship)
@@ -814,7 +905,7 @@ class NpcSearchSpace:
                 or bool(npc.tools) and npc.fellowship is not None and npc.leadership is not None
                 and npc.talent_facts is not None
                 and TalentLoreFact('music',False) in npc.talent_facts.lores)
-            and {entry.id for entry in npc.talents if entry.id not in OATH_TALENT_IDS}<=set(self.allowed_talents)
+            and {entry.id for entry in npc.talents if entry.id not in OATH_TALENT_IDS and entry.id is not TalentId.WIZARD}<=set(self.allowed_talents)
             and ((npc.oath_context is None and not any(entry.id in OATH_TALENT_IDS for entry in npc.talents))
                 or any(matches_oath_source(npc,source) for source in self.allowed_oath_sources)))
 
@@ -835,7 +926,7 @@ class NpcSearchSpace:
             names+=(('throwing',) if self._has_throwing(member.weapons) else ())
             names+=(('ballistic_skill',) if self._has_throwing(member.weapons) and not ranged_names else ())
             names+=ranged_names
-            names+=tuple(name for name in ('initiative','awareness','recall') if getattr(member,name) is not None)
+            names+=tuple(name for name in ('initiative','awareness','recall','willpower') if getattr(member,name) is not None)
             if member.dexterity is not None and 'dexterity' not in names:
                 names+=('dexterity',)
             if member.leadership is not None:
@@ -858,6 +949,9 @@ class NpcSearchSpace:
                             if name=='reason' and current.reason is not None:
                                 changes['reason']=value
                             candidate=replace(current,**changes)
+                        elif name=='initiative' and current.talent_facts is not None and current.talent_facts.initiative is not None:
+                            candidate=replace(current,initiative=value,
+                                talent_facts=replace(current.talent_facts,initiative=value))
                         elif name in ranged_names and name!='dexterity':
                             changes={'ranged':replace(current.ranged,**{name:value})}
                             if name=='ballistic_skill' and current.ballistic_skill is not None:
@@ -904,7 +998,7 @@ def automatic_npc_search_space(party: tuple[PcMeleeParticipant, ...], *,
     toughness = set(choices['toughness'])
     for member in party:
         if member.wizard is not None and PcSpellId.LIGHTNING_BLAST in member.wizard.memorised_spells:
-            pivot = min(10,4+(member.pc.reason*member.wizard.willpower+9)//10)
+            pivot = min(10,4+(member.pc.reason*member.pc.willpower+9)//10)
             toughness.update((max(1,pivot-1),pivot))
     choices['toughness'] = tuple(sorted(toughness))
     for name in ('throwing','brawn'):
@@ -932,9 +1026,9 @@ def automatic_npc_search_space(party: tuple[PcMeleeParticipant, ...], *,
     # explicit starting envelope rather than pretending their WS/Ag are those
     # characteristics. Where an admitted PC source supplies ranged facts,
     # centre each corresponding range around those actual values.
-    for name in ('ballistic_skill','shooting','initiative','dexterity','awareness','recall'):
+    for name in ('ballistic_skill','shooting','initiative','dexterity','awareness','recall','willpower'):
         values=([getattr(profile,name) for profile in profiles if getattr(profile,name) is not None]
-            if name in ('initiative','awareness','dexterity','recall') else [getattr(profile.ranged,name) for profile in profiles
+            if name in ('initiative','awareness','dexterity','recall','willpower') else [getattr(profile.ranged,name) for profile in profiles
                 if profile.ranged is not None and getattr(profile.ranged,name) is not None])
         if name == 'ballistic_skill':
             values.extend(profile.ballistic_skill for profile in profiles
@@ -976,6 +1070,7 @@ class DynamicEncounterRequest:
     surgery_risk: SurgeryRiskPolicy | None = field(default=None,kw_only=True)
     npc_allies: tuple[NpcParticipantSnapshot,...] = field(default=(),kw_only=True)
     player_side_activation_order: tuple[str,...] | None = field(default=None,kw_only=True)
+    ongoing_spells: tuple[PcInitialSpellSeed,...] = field(default=(),kw_only=True)
 
     def __post_init__(self):
         if type(self.party) is not tuple or not self.party or any(type(p) is not PcMeleeParticipant for p in self.party):
@@ -1038,12 +1133,31 @@ class DynamicEncounterRequest:
                 raise ValueError(f'{name} must be a positive integer')
         if self.minimum_npcs > self.maximum_npcs or self.top_k > self.max_candidates:
             raise ValueError('count bounds/top_k are inconsistent')
+        if type(self.ongoing_spells) is not tuple:
+            raise TypeError('dynamic initial spells require an ordered tuple of semantic GM facts')
+        guaranteed_ids=(*player_ids,*(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)))
+        spell_ids=set()
+        for seed in self.ongoing_spells:
+            if type(seed) is not PcInitialSpellSeed:
+                raise TypeError('dynamic initial spells require typed semantic GM facts, not a foreign battle instance')
+            replace(seed)
+            if seed.instance_id in spell_ids:
+                raise ValueError('dynamic initial spell instance IDs must be distinct')
+            spell_ids.add(seed.instance_id)
+            if seed.caster_id not in player_ids or not set(seed.recipient_ids)<=set(player_ids):
+                raise ValueError('dynamic initial spell caster and recipients must belong to the fixed player-side roster')
+            if seed.bound_object is not None and seed.bound_object.owner_actor_id not in player_ids:
+                raise ValueError('dynamic initial bound weapon owner must belong to the fixed player-side roster')
+            if not set(seed.accessible_actor_ids)<=set(guaranteed_ids):
+                raise ValueError('dynamic initial spell access must name actors present in every candidate')
         from towr.domain.pc_melee_models import validate_pc_single_combat_pairs
         validate_pc_single_combat_pairs(self.single_combat_pairs,
             player_ids,tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)))
         from towr.domain.pc_scene_feature_models import validate_scene_visibility_actors
         validate_scene_visibility_actors(self.battlefield,(*player_ids,
             *tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs))))
+        if self.battlefield is not None and self.battlefield.faith_context is not None:
+            self.battlefield.faith_context.validate_actors(guaranteed_ids)
         if type(self.master_seed) is not int or not 0 <= self.master_seed < 2**64:
             raise ValueError('master seed must fit uint64')
         for name in ('target_win_rate', 'target_rounds'):
@@ -1074,7 +1188,7 @@ class DynamicEncounterRequest:
             for attacker in (*enemies,*self.npc_allies) for target in (*enemies,*self.npc_allies)
             if attacker.state.side is not target.state.side
             and target.definition.injury_policy is not TargetInjuryPolicy.CHAMPION)
-        return PcMeleeScenario(candidate_id, party, self.day_id,
+        scenario = PcMeleeScenario(candidate_id, party, self.day_id,
             enemies, actual_facts,
             tuple(p.actor_id for p in party), actors, (*tuple(p.actor_id for p in party),*(a.state.actor_id for a in self.npc_allies)), self.max_rounds,
             None, (), npc_extra_attack_actor_ids=(), npc_grudge_policies=(), npc_blood_rage_actor_ids=(),
@@ -1087,6 +1201,11 @@ class DynamicEncounterRequest:
             surgery_risk=self.surgery_risk,npc_allies=self.npc_allies,npc_defeat_decisions=npc_pairs,
             player_side_activation_order=self.player_side_activation_order,
             single_combat_pairs=self.single_combat_pairs)
+        bound=(replace(scenario,ongoing_spells=tuple(seed.bind(scenario) for seed in self.ongoing_spells))
+            if self.ongoing_spells else scenario)
+        from towr.domain.pc_melee_models import validate_pc_melee_scenario_admission
+        validate_pc_melee_scenario_admission(bound)
+        return bound
 
 
 @dataclass(frozen=True, slots=True)

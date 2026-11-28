@@ -501,6 +501,8 @@ def pc_weapon_pickup_member(state,actor_id,item_id,*,injury=None):
 
 
 def expected_pc_weapon_swap(state):
+    from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
+    if selected_bound_weapon_instance(state) is not None:return None
     from towr.domain.pc_medical_tactics import committed_medical_intent
     if committed_medical_intent(state) is not None:return None
     from towr.domain.pc_bash_attack_models import expected_bash_pc_swap

@@ -114,14 +114,16 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
         modifiers.extend(pc_weapon_target_modifiers(use,enemy.state.injury.conditions,
             target_mounted=pc_is_mounted(state,target)))
         if extra:modifiers.append(DiceModifier('tactics:prospective-help',extra))
-        request=_pc_test(state,actor,pc_melee_action_id(state,actor)+':attack',skill,tuple(modifiers),weapon_use=use)
+        request=_pc_test(state,actor,pc_melee_action_id(state,actor)+':attack',skill,tuple(modifiers),weapon_use=use,attack=True)
         if enhancement is not None and skill in (Skill.MELEE,Skill.BRAWN):
             request=replace(request,profile=pc.brawn_profile if skill is Skill.BRAWN else pc.melee_profile)
         request,_=build_pc_test_help(state,actor,skill,request)
         if wild and not shooting:request=pc_wild_test_variant(request,weapon,member.injury.conditions)
         protection_profile,protection=npc_protection_test(state,target,actor,'tactics:protection',attack_skill=skill)
         defenceless=enemy.state.injury.conditions.has(Condition.DEFENCELESS)
-        if use.primary is None:
+        from towr.domain.pc_hammerhand_models import selected_hammerhand_effect,hammerhand_impact
+        hammerhand=selected_hammerhand_effect(state,actor,use)
+        if use.primary is None and hammerhand is None:
             from towr.domain.pc_tactical_models import stagger_attack_value
             value=stagger_attack_value(pc_test_distribution(state,actor,skill,request,include_policy=True),
                 (1.0,) if defenceless else _distribution(protection),enemy.state.injury.conditions.has(Condition.STAGGERED),
@@ -140,11 +142,15 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
             if value is not None:
                 if best[1] is None or value>best[0]+1e-12:best=value,target
                 continue
-        prepared=weapon_damage_preparation(use,pc.strength,enemy.state.current_resilience)
-        damage=prepared.damage
-        if damage is None:continue
-        impact=DamageImpactSpec(damage,enemy.state.current_resilience,
-            prepared.ignores_armour,prepared.modifiers,magical_source=prepared.magical_source)
+        if hammerhand is not None:
+            impact=hammerhand_impact(hammerhand,actor,use,pc.strength,enemy.state.current_resilience)
+            damage=impact.damage
+        else:
+            prepared=weapon_damage_preparation(use,pc.strength,enemy.state.current_resilience)
+            damage=prepared.damage
+            if damage is None:continue
+            impact=DamageImpactSpec(damage,enemy.state.current_resilience,
+                prepared.ignores_armour,prepared.modifiers,magical_source=prepared.magical_source)
         base=damage.base+sum(m.amount for m in effective_damage_modifiers(impact))
         ignores=effective_ignores_armour(impact)
         resistance=enemy.state.current_resilience.toughness if ignores else enemy.state.current_resilience.total
@@ -336,7 +342,7 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
             from towr.domain.pc_mount_models import pc_is_mounted
             modifiers.extend(pc_weapon_target_modifiers(use,pc_actor_npc_snapshot(state,target).state.injury.conditions,
                 target_mounted=pc_is_mounted(view,target)))
-            request=_pc_test(view,actor,pc_melee_action_id(view,actor)+':attack',skill,tuple(modifiers),weapon_use=use)
+            request=_pc_test(view,actor,pc_melee_action_id(view,actor)+':attack',skill,tuple(modifiers),weapon_use=use,attack=True)
             request,_=build_pc_test_help(view,actor,skill,request)
             shot_rows[item_id,bonus]=request,skill,target
     reload_views={};reload_tests={};current_reload_ids=set()

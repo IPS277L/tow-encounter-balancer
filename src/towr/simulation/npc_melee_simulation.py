@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from random import Random
+from dataclasses import replace
 
 from towr.domain.npc_melee_scenario_result_models import NpcMeleeScenarioResult
 from towr.engine.npc_melee_scenario_runner import run_npc_melee_scenario
@@ -17,6 +18,7 @@ def run_npc_melee_trial(
     """Run one indexed trial from the same immutable initial scenario with a fresh RNG."""
     if not isinstance(request, NpcMeleeSimulationRequest):
         raise TypeError("trial requires a typed simulation request")
+    replace(request)
     seed = request.seed_for(trial_index)
     result = run_npc_melee_scenario(request.scenario, rng_factory(seed))
     if not isinstance(result, NpcMeleeScenarioResult):
@@ -39,6 +41,7 @@ def run_npc_melee_simulation(
     """
     if not isinstance(request, NpcMeleeSimulationRequest):
         raise TypeError("simulation requires a typed request")
+    replace(request)
     return NpcMeleeSimulationResult(request, tuple(
         run_npc_melee_trial(request, index, rng_factory=rng_factory) for index in range(request.trials)
     ))

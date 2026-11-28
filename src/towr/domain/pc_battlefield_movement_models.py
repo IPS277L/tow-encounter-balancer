@@ -118,7 +118,11 @@ def movement_keeps_briarroot_close(state, actor, after):
 
 
 def battlefield_path_available(state, actor, path, *, battlefield=None, close_to_ids=()):
-    """Geometry-only proposal check; does not spend movement or fake owner state."""
+    """Actual route/body permission; does not spend movement or fake owner state."""
+    if actor in state.source.pc_activation_order:
+        from towr.domain.pc_terminal_body_models import terminal_body_allows_movement
+        if not terminal_body_allows_movement(state.participant(actor)):
+            return False
     current = state.battlefield if battlefield is None else battlefield
     if not aerialmovement_permission(state, actor, path, battlefield=current):
         return False
@@ -479,6 +483,12 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
+    from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
+    if type(proof) is PcFaithFreeMoveResult:
+        # Full canonical move/source validation belongs to the Faith owner.
+        if proof.request.source.battlefield!=current:
+            raise ValueError('Faith free movement changed its actual spatial prefix')
+        return proof.battlefield
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
     if type(proof) is PcCompanionLandingProof:
         replace(proof)
@@ -605,7 +615,8 @@ def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefie
         if proof.previous != current:
             raise ValueError('movement must extend the complete actual spatial prefix')
         return proof.state
-    if type(proof) is CombatRoundAdvanceResult:
+    from towr.domain.pc_ongoing_lifetime_models import PcSpellRoundAdvanceProof
+    if type(proof) in (CombatRoundAdvanceResult,PcSpellRoundAdvanceProof):
         return replace(current,spatial=start_next_spatial_round(current.spatial))
     return current
 
@@ -620,8 +631,15 @@ def validate_pc_battlefield_history(state: PcMeleeState) -> None:
     initial = build_pc_battlefield(state.source.battlefield, state.source.player_activation_order,
         state.source.enemy_activation_order, state.source.facts.zone_id)
     expected = initial
-    for proof in state.history:
+    from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
+    terminal=native_terminal_equipment_changes(state)
+    for index,proof in enumerate(state.history):
         expected=pc_battlefield_after_proof(expected,proof)
+        if index in terminal:
+            record=next(row for row in state.faith_combat_steps if row.after_step_count==index)
+            if expected!=record.source.battlefield:
+                raise ValueError('terminal item loss changed its actual spatial prefix')
+            expected=terminal[index][1].state_updates.get('battlefield',expected)
     if expected.air_to_ground != initial.air_to_ground or expected.spatial.graph != initial.spatial.graph:
         raise ValueError('battlefield transition lost or replaced the source airspace geometry')
     if (type(state.battlefield) is not PcBattlefieldState or state.battlefield != expected

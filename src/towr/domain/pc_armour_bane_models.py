@@ -43,6 +43,7 @@ def armour_bane_attack_updates(state,application,updates):
     if application is None or application.target_id in state.source.pc_activation_order:
         return updates
     from towr.domain.pc_npc_resilience_models import npc_base_equipment_resilience
+    from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     actor=application.target_id
     companion=None if actor in state.source.npc_activation_order else pc_companion(state,actor)
@@ -55,7 +56,7 @@ def armour_bane_attack_updates(state,application,updates):
         if (current.snapshot.definition!=actual.definition or current.snapshot.state.actor_id!=actor
                 or current.snapshot.state.side is not actual.state.side):
             raise ValueError('Armour Bane cannot replace the actual mount body, identity or side')
-        base=npc_base_equipment_resilience(state,actor)
+        base=ongoing_armour_resilience(state,actor,npc_base_equipment_resilience(state,actor))
         resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
         body=replace(current,snapshot=replace(current.snapshot,
             state=replace(current.snapshot.state,current_resilience=resilience)))
@@ -63,7 +64,7 @@ def armour_bane_attack_updates(state,application,updates):
     enemies=updates.get('enemies',state.enemies)
     target=next(enemy for enemy in enemies if enemy.state.actor_id==actor)
     shield=(target.state.holds_shield if target.definition.generated_components is not None else None)
-    base=npc_base_equipment_resilience(state,actor,shield_held=shield)
+    base=ongoing_armour_resilience(state,actor,npc_base_equipment_resilience(state,actor,shield_held=shield))
     resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
     return dict(updates,enemies=tuple(replace(enemy,state=replace(enemy.state,current_resilience=resilience))
         if enemy.state.actor_id==actor else enemy for enemy in enemies))

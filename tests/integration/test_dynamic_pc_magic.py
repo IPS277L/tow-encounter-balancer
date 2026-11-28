@@ -37,7 +37,8 @@ class DynamicPcMagicTests(unittest.TestCase):
             source=candidate['replay']['scenario']
             self.assertIs(source['facts']['daylight_confirmed'],True)
             self.assertEqual(source['party'][0]['wizard']['wizard_level'],4)
-            self.assertEqual(source['party'][0]['wizard']['willpower'],6)
+            self.assertEqual(source['party'][0]['pc']['willpower'],6)
+            self.assertNotIn('willpower',source['party'][0]['wizard'])
 
     def test_automatic_envelope_accounts_for_spell_power_without_overriding_manual_space(self):
         resolved=automatic_npc_search_space(self.command.request.party)

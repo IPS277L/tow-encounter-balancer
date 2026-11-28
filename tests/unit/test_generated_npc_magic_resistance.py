@@ -23,6 +23,7 @@ from towr.domain.pc_magic_models import (
     PcCastingProof,PcMagicEffectProof,PcMiscastRollProof,PcMagicCleanupProof,
     generated_spell_potency_modifiers,spell_choice,
 )
+from towr.domain.pc_countercasting_models import completed_casting_proofs,PcCastingCommitProof
 from towr.domain.pc_magic_source_models import PcSpellId,pc_spell_definition
 from towr.domain.pc_melee_result_models import (
     PcMeleeOutcome,PcMeleeStep,initial_pc_melee_state,
@@ -54,6 +55,8 @@ def execute(source,values):
 
 
 def proofs(result,kind):
+    if kind is PcCastingProof:
+        return completed_casting_proofs(tuple(step.proof for step in result.steps))
     return tuple(step.proof for step in result.steps if type(step.proof) is kind)
 
 
@@ -152,16 +155,17 @@ class GeneratedNpcMagicResistanceTests(unittest.TestCase):
         result=execute(source,[1,1,10,10])
         state=initial_pc_melee_state(source)
         for step in result.steps:
-            if type(step.proof) is PcCastingProof:
-                proof=deepcopy(step.proof)
-                target=proof.targets.targets[0]
+            if type(step.proof) is PcCastingCommitProof:
+                casting=deepcopy(step.proof.casting)
+                target=casting.targets.targets[0]
                 altered=replace(target,potency=replace(target.potency,
                     potency_delta=0,effective_potency=2,applied_rule_ids=()))
-                proof=replace(proof,targets=replace(proof.targets,targets=(altered,)))
+                casting=replace(casting,targets=replace(casting.targets,targets=(altered,)))
+                proof=replace(step.proof,casting=casting)
                 with self.assertRaises(ValueError):
                     PcMeleeStep(state,proof)
             state=apply_pc_melee_step(state,step)
-            if type(step.proof) is PcCastingProof:
+            if type(step.proof) is PcCastingCommitProof:
                 with self.assertRaises(ValueError):
                     apply_pc_melee_step(state,step)
         self.assertEqual(state,result.state)

@@ -468,10 +468,62 @@ def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
             if phase.tasks:
                 consume(build_magic_effect(state,rng))
             elif phase.miscast_request is not None:
+                from towr.domain.pc_magic_actor_models import actor_magic_state
                 consume(PcMiscastRollProof(phase.miscast_request,
-                    resolve_miscast_roll(phase.miscast_request,state.participant(phase.caster_id).magic,rng)))
+                    resolve_miscast_roll(phase.miscast_request,actor_magic_state(state,phase.caster_id),rng)))
             else:
                 consume(PcMagicCleanupProof(phase.source_id))
+            continue
+        from towr.domain.pc_countercasting_models import (build_pc_casting_commit,
+            next_pc_countercasting_request,complete_pc_countercasting,expected_countercasting_miscast)
+        counter_miscast=expected_countercasting_miscast(state)
+        if counter_miscast is not None:
+            consume(counter_miscast)
+            continue
+        if state.casting_window is not None and not state.pending and state.pending_wound is None:
+            reaction=next_pc_countercasting_request(state)
+            if reaction is None:
+                consume(build_pc_casting_commit(state))
+            else:
+                from towr.domain.magic_willpower_models import guarded_magic_willpower_test
+                test_request=guarded_magic_willpower_test(reaction)
+                if reaction.actor_id in scenario.pc_activation_order:
+                    test,decline,glorious,_=_resolve_pc_test(state,reaction.actor_id,Skill.WILLPOWER,
+                        test_request,rng,decisions)
+                else:
+                    test=resolve_test(test_request,rng,decisions=decisions)
+                    decline=glorious=None
+                consume(complete_pc_countercasting(state,test,decline,glorious))
+            continue
+        from towr.domain.pc_ongoing_spell_models import (expected_ongoing_miscast,
+            next_ongoing_maintenance,complete_ongoing_maintenance,build_ongoing_dispel_commit,is_ongoing_dispel_action)
+        from towr.domain.pc_bound_object_models import expected_bound_spell_completion,selected_bound_weapon_instance
+        bound_completion=expected_bound_spell_completion(state)
+        if bound_completion is not None:
+            consume(bound_completion)
+            continue
+        ongoing_miscast=expected_ongoing_miscast(state)
+        if ongoing_miscast is not None:
+            consume(ongoing_miscast)
+            continue
+        if state.ongoing_dispel_window is not None:
+            request=next_ongoing_maintenance(state)
+            if request is None:
+                consume(build_ongoing_dispel_commit(state))
+            else:
+                from towr.domain.magic_willpower_models import guarded_magic_willpower_test
+                guarded=guarded_magic_willpower_test(request)
+                if request.actor_id in scenario.pc_activation_order:
+                    test,decline,glorious,_=_resolve_pc_test(state,request.actor_id,Skill.WILLPOWER,guarded,rng,decisions)
+                else:
+                    test=resolve_test(guarded,rng,decisions=decisions)
+                    decline=glorious=None
+                consume(complete_ongoing_maintenance(state,test,decline,glorious))
+            continue
+        from towr.domain.pc_ongoing_spell_models import expected_ongoing_battle_end
+        battle_spell_end=expected_ongoing_battle_end(state)
+        if battle_spell_end is not None:
+            consume(battle_spell_end)
             continue
         grudge_encounter=expected_pc_npc_grudge_encounter(state)
         if grudge_encounter is not None:
@@ -701,9 +753,10 @@ def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
                 if combat.round_number == scenario.max_rounds:
                     return PcMeleeScenarioResult(scenario,tuple(steps),PcMeleeOutcome.ROUND_LIMIT)
                 participants = pc_melee_round_participants(state)
-                result = advance_combat_round(CombatRoundAdvanceRequest(
-                    f'{scenario.id}:r{combat.round_number}:advance',combat,participants))
-                consume(result)
+                request = CombatRoundAdvanceRequest(f'{scenario.id}:r{combat.round_number}:advance',combat,participants)
+                result = advance_combat_round(request)
+                from towr.domain.pc_ongoing_lifetime_models import has_native_spell_lifetimes,PcSpellRoundAdvanceProof
+                consume(PcSpellRoundAdvanceProof(request,result) if has_native_spell_lifetimes(state) else result)
             else:
                 actor = pc_melee_next_actor(state)
                 consume(start_combat_turn(CombatTurnStartRequest(pc_melee_action_id(state,actor)+':start',combat,actor)))
@@ -734,6 +787,15 @@ def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
                 finish_turn()
             continue
         if not combat.active_turn.action_slots:
+            from towr.domain.pc_bound_object_models import expected_bound_weapon_preparation,bound_weapon_preparation
+            bound_preparation=expected_bound_weapon_preparation(state)
+            if bound_preparation is not None:
+                consume(bound_preparation)
+                continue
+            if bound_weapon_preparation(state) is not None:
+                consume(reserve_combat_action_slot(CombatActionSlotRequest(action_id+':reserve',combat,actor,
+                    pc_melee_action_declaration(state),ActionSlotGrant.STANDARD)))
+                continue
             from towr.domain.pc_medical_tactics import expected_medical_intent,committed_medical_intent
             from towr.domain.pc_medical_equipment_models import expected_medical_preparation
             medical_intent=expected_medical_intent(state)
@@ -967,9 +1029,36 @@ def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
                     consume(PcMusicianActionProof(complete_battlefield_musician_action(request,test)))
             elif pc_is_casting_action(state):
                 request = build_pc_casting_request(state)
-                test,decline,glorious,_ = _resolve_pc_test(state,actor,Skill.WILLPOWER,
-                    guarded_casting_test(request.casting_request),rng,decisions)
-                consume(complete_pc_casting(state,test,decline,glorious))
+                if actor in scenario.pc_activation_order:
+                    test,decline,glorious,_ = _resolve_pc_test(state,actor,Skill.WILLPOWER,
+                        guarded_casting_test(request.casting_request),rng,decisions)
+                else:
+                    test=resolve_test(guarded_casting_test(request.casting_request),rng,decisions=decisions)
+                    decline=glorious=None
+                from towr.domain.pc_countercasting_models import complete_pc_casting_test
+                consume(complete_pc_casting_test(state,test,decline,glorious))
+            elif selected_bound_weapon_instance(state) is not None:
+                from towr.domain.pc_bound_object_models import build_pc_bound_weapon_destruction,complete_pc_bound_weapon_destruction
+                request=build_pc_bound_weapon_destruction(state)
+                test=decline=glorious=None
+                if request.test is not None:
+                    if actor in scenario.pc_activation_order:
+                        test,decline,glorious,_=_resolve_pc_test(state,actor,Skill.BRAWN,request.test,rng,decisions)
+                    else:test=resolve_test(request.test,rng,decisions=decisions)
+                consume(complete_pc_bound_weapon_destruction(state,test,decline,glorious))
+            elif is_ongoing_dispel_action(state):
+                from towr.domain.pc_ongoing_spell_models import (selected_ongoing_dispel,build_ongoing_dispel_test,
+                    complete_ongoing_dispel_test)
+                from towr.domain.magic_willpower_models import guarded_magic_willpower_test
+                instance_id=selected_ongoing_dispel(state)
+                request=build_ongoing_dispel_test(state,instance_id)
+                guarded=guarded_magic_willpower_test(request)
+                if actor in scenario.pc_activation_order:
+                    test,decline,glorious,_=_resolve_pc_test(state,actor,Skill.WILLPOWER,guarded,rng,decisions)
+                else:
+                    test=resolve_test(guarded,rng,decisions=decisions)
+                    decline=glorious=None
+                consume(complete_ongoing_dispel_test(state,instance_id,test,decline,glorious))
             elif pc_melee_selected_action(state) is CombatActionKind.AIM:
                 from towr.domain.talent_careful_aim_models import careful_aim_application
                 if actor in scenario.npc_activation_order:
@@ -1099,6 +1188,15 @@ def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
                         injury=critical_for_action(replace(before,injury=injury),CombatActionKind.RECOVER,
                             removes_prone=before.injury.conditions.has(Condition.PRONE) and not injury.conditions.has(Condition.PRONE))
                         consume(PcNpcChampionRecoverProof(request,actual,before.injury,injury))
+                        continue
+                    from towr.domain.pc_magic_models import (npc_magic_recover_request,PcNpcMagicRecoverProof,
+                        _npc_magic_recovered_injury)
+                    magic_recover=npc_magic_recover_request(state)
+                    if magic_recover is not None:
+                        before=state.enemy(actor).state.injury
+                        actual=execute_recover_action(magic_recover,rng)
+                        consume(PcNpcMagicRecoverProof(magic_recover,actual,before,
+                            _npc_magic_recovered_injury(before,actual)))
                         continue
                     if pc_battlefield_npc_recover_selected(state):
                         request = build_pc_battlefield_npc_recover(state)

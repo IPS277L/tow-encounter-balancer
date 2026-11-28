@@ -18,15 +18,15 @@ PC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY, TalentId.WIZARD,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.HARDY,
     TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
-    TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION))
-NPC_EXECUTABLE_TALENTS = frozenset((TalentId.MAGIC_RESISTANCE,
+    TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
+NPC_EXECUTABLE_TALENTS = frozenset((TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
-    TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION))
+    TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
 GENERATED_TALENT_POOL = tuple(talent for talent in (
     TalentId.MAGIC_RESISTANCE,TalentId.DEFENSIVE_STANCE,TalentId.WILD_ATTACK,
     TalentId.MIGHTY_BLOW,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
-    TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION) if talent in NPC_EXECUTABLE_TALENTS)
+    TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING) if talent in NPC_EXECUTABLE_TALENTS)
 
 
 def talent_facts_for_actor(facts: TalentOwnerFacts | None, *, weapon_skill: int,
@@ -61,10 +61,7 @@ def talent_facts_for_actor(facts: TalentOwnerFacts | None, *, weapon_skill: int,
     return replace(facts, **updates)
 
 
-def validate_pc_talent_source(member) -> None:
-    ranged = member.pc.ranged
-    wizard = member.wizard
-    supplied = member.talent_facts
+def wizard_talent_facts(supplied: TalentOwnerFacts | None, wizard) -> TalentOwnerFacts | None:
     if wizard is not None:
         supplied = TalentOwnerFacts() if supplied is None else supplied
         if type(supplied) is not TalentOwnerFacts:
@@ -83,16 +80,35 @@ def validate_pc_talent_source(member) -> None:
                 lores.append(TalentLoreFact(lore_id,True))
         supplied = replace(supplied,origin=origin if supplied.origin is None else supplied.origin,
             lores=tuple(lores))
-    facts = talent_facts_for_actor(supplied,
+    return supplied
+
+
+def pc_talent_owner_facts(member) -> TalentOwnerFacts:
+    """Resolve acquisition facts from the actual character, without backfilling it."""
+    ranged = member.pc.ranged
+    wizard = member.wizard
+    supplied = wizard_talent_facts(member.talent_facts, wizard)
+    return talent_facts_for_actor(supplied,
         weapon_skill=member.pc.weapon_skill, strength=member.pc.strength,
         toughness=member.pc.toughness, agility=member.pc.agility,
         ballistic_skill=member.pc.ballistic_skill if ranged is None else ranged.ballistic_skill,
         initiative=member.pc.initiative,
         reason=member.pc.reason, fellowship=member.pc.fellowship,medical=member.pc.medical)
-    validate_acquired_talents(member.talents, facts)
-    unsupported = {entry.id for entry in member.talents} - PC_EXECUTABLE_TALENTS
-    if unsupported:
-        raise ValueError('PC Talent execution is not connected: ' + ', '.join(sorted(t.value for t in unsupported)))
+
+
+def validate_pc_talent_source(member) -> None:
+    """Validate descriptive acquisitions/current facts, independently of effects."""
+    wizard=member.wizard
+    facts=pc_talent_owner_facts(member)
+    if member.faith is not None or any(type(entry) is AcquiredTalent and entry.id is TalentId.FAITH
+            for entry in member.talents):
+        from towr.domain.faith_battle_source_models import validate_faith_battle_source
+        validate_faith_battle_source(member.talents,member.faith,owner_facts=facts,
+            caster_capable=wizard is not None)
+    else:
+        validate_acquired_talents(member.talents, facts)
+    if has_talent(member.talents,TalentId.DISPELLER):
+        member.pc.willpower_profile
     if member.fate.has_lucky != has_talent(member.talents, TalentId.LUCKY):
         raise ValueError('Lucky funding must match the actual acquired Talent')
     if (wizard is not None) != has_talent(member.talents, TalentId.WIZARD):
@@ -101,16 +117,49 @@ def validate_pc_talent_source(member) -> None:
         raise ValueError('Wizard Level must equal the number of actual Talent acquisitions')
 
 
-def validate_generated_talent_source(npc) -> None:
+def generated_talent_owner_facts(npc) -> TalentOwnerFacts:
+    """Resolve the same source facts for generated actors of either battle side."""
     ranged = npc.ranged
-    facts = talent_facts_for_actor(npc.talent_facts,
+    return talent_facts_for_actor(wizard_talent_facts(npc.talent_facts,npc.wizard),
         weapon_skill=npc.weapon_skill, strength=npc.strength, toughness=npc.toughness,
         agility=npc.agility, ballistic_skill=npc.ballistic_skill if ranged is None else ranged.ballistic_skill,
         initiative=npc.initiative, reason=npc.reason, fellowship=npc.fellowship,medical=npc.medical)
-    validate_acquired_talents(npc.talents, facts)
-    unsupported = {entry.id for entry in npc.talents} - NPC_EXECUTABLE_TALENTS
+
+
+def validate_generated_talent_source(npc) -> None:
+    """Validate a generated description; this does not admit its battle effects."""
+    facts=generated_talent_owner_facts(npc)
+    if npc.faith is not None or any(type(entry) is AcquiredTalent and entry.id is TalentId.FAITH
+            for entry in npc.talents):
+        from towr.domain.faith_battle_source_models import validate_faith_battle_source
+        validate_faith_battle_source(npc.talents,npc.faith,owner_facts=facts,
+            caster_capable=npc.wizard is not None)
+    else:
+        validate_acquired_talents(npc.talents, facts)
+    if (npc.wizard is not None) != has_talent(npc.talents, TalentId.WIZARD):
+        raise ValueError('NPC Wizard source must match actual acquired Talent')
+    if npc.wizard is not None and npc.wizard.wizard_level != talent_purchases(npc.talents,TalentId.WIZARD):
+        raise ValueError('NPC Wizard Level must equal actual Talent acquisitions')
+    if has_talent(npc.talents,TalentId.DISPELLER):
+        npc.willpower_profile
+
+
+def _execution_scope(talents,allowed,owner):
+    if type(talents) is not tuple or any(type(talent) is not AcquiredTalent for talent in talents):
+        raise TypeError('Talent execution scope requires the exact acquisition tuple')
+    unsupported={talent.id for talent in talents}-allowed
     if unsupported:
-        raise ValueError('NPC Talent execution is not connected: ' + ', '.join(sorted(t.value for t in unsupported)))
+        raise ValueError(owner+' Talent execution is not connected: '+', '.join(sorted(t.value for t in unsupported)))
+
+
+def validate_pc_talent_execution(member) -> None:
+    """Check effect coverage after the boundary has readmitted the full source."""
+    _execution_scope(member.talents,PC_EXECUTABLE_TALENTS,'PC')
+
+
+def validate_generated_talent_execution(npc) -> None:
+    """Check effect coverage; constructors separately prove legal acquisitions."""
+    _execution_scope(npc.talents,NPC_EXECUTABLE_TALENTS,'NPC')
 
 
 def npc_definition_acquired_talents(definition) -> tuple[AcquiredTalent, ...]:

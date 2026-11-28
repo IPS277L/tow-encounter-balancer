@@ -769,12 +769,25 @@ class ProfileDecapitationCause:
 
 
 @dataclass(frozen=True, slots=True)
+class ProfileDirectDeathCause:
+    """PG159 direct death is not a fabricated profile Wound or threshold fill."""
+    source_id: str
+    rule_id: str = 'RULE-MISCAST-TABLE:catastrophic_death'
+
+    def __post_init__(self) -> None:
+        if type(self.source_id) is not str or not self.source_id.strip():
+            raise TypeError('direct profile death requires its exact actual effect source')
+        if self.rule_id != 'RULE-MISCAST-TABLE:catastrophic_death' or type(self.rule_id) is not str:
+            raise ValueError('direct profile death requires its printed catastrophic Miscast source')
+
+
+@dataclass(frozen=True, slots=True)
 class ProfileInjuryState:
     wounds: int
     wound_limit: int
     conditions: ConditionState = field(default_factory=ConditionState)
     defeated: bool = False
-    defeat_cause: MinionStaggerDefeatCause | ProfileDecapitationCause | None = None
+    defeat_cause: MinionStaggerDefeatCause | ProfileDecapitationCause | ProfileDirectDeathCause | None = None
 
     def __post_init__(self) -> None:
         _validate_non_negative_int(self.wounds, "wounds")
@@ -785,10 +798,13 @@ class ProfileInjuryState:
             raise TypeError("conditions must be a ConditionState")
         _validate_bool(self.defeated, "defeated")
         if self.defeat_cause is not None:
-            if type(self.defeat_cause) not in (MinionStaggerDefeatCause, ProfileDecapitationCause):
+            if type(self.defeat_cause) not in (MinionStaggerDefeatCause, ProfileDecapitationCause, ProfileDirectDeathCause):
                 raise TypeError("profile defeat requires its exact typed printed cause")
             replace(self.defeat_cause)
-            if type(self.defeat_cause) is ProfileDecapitationCause:
+            if type(self.defeat_cause) is ProfileDirectDeathCause:
+                if type(self.defeated) is not bool or not self.defeated:
+                    raise ValueError('direct profile death requires an actually defeated target')
+            elif type(self.defeat_cause) is ProfileDecapitationCause:
                 if (type(self.wounds) is not int or self.wounds < 1
                         or type(self.defeated) is not bool or not self.defeated):
                     raise ValueError('profile Decapitation requires an actually Wounded defeated target')

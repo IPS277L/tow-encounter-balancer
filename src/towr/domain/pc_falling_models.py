@@ -59,7 +59,9 @@ def _injury(state,actor):
 
 
 def falling_npc_disposition(source,actor):
-    dispositions={decision.disposition for member in source.party for decision in member.defeat_decisions
+    decisions=(*(decision for member in source.party for decision in member.defeat_decisions),
+        *getattr(source,'npc_defeat_decisions',()))
+    dispositions={decision.disposition for decision in decisions
         if decision.target_id==actor and decision.gm_approved}
     if len(dispositions)!=1:
         raise ValueError('a falling NPC requires one unambiguous GM-approved defeat disposition')

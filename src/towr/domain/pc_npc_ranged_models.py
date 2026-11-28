@@ -230,6 +230,17 @@ def npc_ranged_hands_available(state,actor,*,reload=False):
         and not any(other.id!=item.id and other.location is WeaponItemLocation.HELD for other in inventory.items))
 
 
+def npc_can_release_shield_for_reload(state,actor):
+    """Plan a real release; the Reload executor still needs the actual drop."""
+    from towr.domain.pc_npc_shield_models import npc_shield_item,NpcShieldLocation
+    shield=npc_shield_item(state,actor)
+    if shield is None or shield.location is not NpcShieldLocation.HELD:return False
+    inventory=state.enemy(actor).state.weapon_inventory
+    if inventory is None or inventory.shield_hand is None:return False
+    from towr.domain.pc_npc_weapon_inventory import _view
+    return npc_ranged_hands_available(_view(state,actor,replace(inventory,shield_hand=None)),actor,reload=True)
+
+
 def _held_npc_ranged(state: PcMeleeState, actor: str, *, loaded: bool) -> RangedWeaponReloadState:
     if actor not in state.source.npc_activation_order:
         raise ValueError('NPC ranged weapon requires an opposition actor')

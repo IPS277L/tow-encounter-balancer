@@ -172,6 +172,12 @@
           }
         }
       ]
+    },
+    "ongoing_spells": {
+      "type": "array",
+      "items": {
+        "$ref": "urn:towr:pc-melee:common:1#/$defs/initialOngoingSpell"
+      }
     }
   },
   "required": [

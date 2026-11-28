@@ -113,8 +113,8 @@ def pc_miscast_tasks(
     _ordered_ids(party_ids, 'Miscast party IDs')
     _ordered_ids(enemy_ids, 'Miscast enemy IDs')
     actors = (*party_ids, *enemy_ids)
-    if caster_id not in party_ids:
-        raise ValueError('this PC Miscast must retain its living party caster')
+    if caster_id not in actors:
+        raise ValueError('Miscast must retain its actual caster')
     if len(set(actors)) != len(actors):
         raise ValueError('Miscast party and enemy IDs must be distinct')
     if entry in _UNSUPPORTED:

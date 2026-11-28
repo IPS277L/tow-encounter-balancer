@@ -101,6 +101,7 @@ def run_pc_melee_trial(request: PcMeleeSimulationRequest, trial_index: int, *,
     if result.source != request.scenario:
         raise ValueError('PC encounter result belongs to another source')
     from towr.domain.pc_flagellant_models import PcNpcRecoverProof
+    from towr.domain.pc_magic_models import PcNpcMagicRecoverProof
     from towr.domain.pc_npc_champion_models import PcNpcChampionRecoverProof
     from towr.domain.pc_medical_models import PcMedicalTreatmentProof
     from towr.domain.pc_medical_equipment_models import PcMedicalToolRecoverProof
@@ -132,19 +133,23 @@ def run_pc_melee_trial(request: PcMeleeSimulationRequest, trial_index: int, *,
                 for step in result.steps))
             for member in request.scenario.party for item in member.consumables)
     magic_counts = None
-    if any(member.wizard is not None for member in request.scenario.party):
+    from towr.domain.pc_magic_actor_models import magic_count_actors
+    if magic_count_actors(request.scenario):
         from towr.domain.pc_magic_models import PcCastingProof, PcMiscastRollProof, PcMagicUnsupported
-        magic_counts = tuple(PcMagicCount(member.actor_id,
-            sum(type(step.proof) is PcCastingProof and step.proof.actor_id==member.actor_id
-                for step in result.steps),
-            sum(type(step.proof) is PcCastingProof and step.proof.actor_id==member.actor_id
-                and step.proof.spell_id is not None for step in result.steps),
-            sum(type(step.proof) is PcMiscastRollProof and step.proof.actor_id==member.actor_id
+        from towr.domain.pc_countercasting_models import PcCastingTestProof,PcCastingCommitProof
+        casting_starts=tuple(step.proof for step in result.steps
+            if type(step.proof) in (PcCastingProof,PcCastingTestProof))
+        casting_commits=tuple(step.proof.casting if type(step.proof) is PcCastingCommitProof else step.proof
+            for step in result.steps if type(step.proof) in (PcCastingProof,PcCastingCommitProof))
+        magic_counts = tuple(PcMagicCount(actor,
+            sum(proof.actor_id==actor for proof in casting_starts),
+            sum(proof.actor_id==actor and proof.spell_id is not None for proof in casting_commits),
+            sum(type(step.proof) is PcMiscastRollProof and step.proof.actor_id==actor
                 for step in result.steps),
             int(type(result.unsupported) is PcMagicUnsupported
                 and result.unsupported.reason=='pc_magic_miscast_unresolved'
-                and result.unsupported.actor_id==member.actor_id))
-            for member in request.scenario.party if member.wizard is not None)
+                and result.unsupported.actor_id==actor))
+            for actor in magic_count_actors(request.scenario))
     return PcMeleeTrialRecord(request.scenario, trial_index, seed, result.outcome,
         result.executed_actions, result.started_rounds, result.completed_rounds, result.defeated_pc_ids,
         tuple(PcNearMissBurnCount(member.actor_id,
@@ -174,7 +179,7 @@ def run_pc_melee_trial(request: PcMeleeSimulationRequest, trial_index: int, *,
                 and step.proof.request.actor_id==enemy.state.actor_id for step in result.steps))
             for enemy in request.scenario.enemies),
         tuple(PcNpcRecoverActionCount(enemy.state.actor_id,
-            sum(type(step.proof) in (PcMedicalToolRecoverProof,PcNpcChampionRecoverProof,PcMedicalTreatmentProof,PcNpcRecoverProof,PcExtinguishProof,PcBattlefieldRecoverProof,PcNetReleaseProof,PcNetPickupProof,
+            sum(type(step.proof) in (PcMedicalToolRecoverProof,PcNpcChampionRecoverProof,PcMedicalTreatmentProof,PcNpcRecoverProof,PcNpcMagicRecoverProof,PcExtinguishProof,PcBattlefieldRecoverProof,PcNetReleaseProof,PcNetPickupProof,
                 PcNpcShieldRecoverProof,PcBriarrootReleaseProof,PcBriarrootWeaponPickupProof,
                 PcScarabHealingProof,PcHammerRetrievalProof)
                 and (step.proof.actor_id if type(step.proof) is PcMedicalToolRecoverProof else step.proof.request.actor_id)==enemy.state.actor_id

@@ -15,7 +15,9 @@ from towr.adapters.character_files import parse_character_file
 from towr.adapters.dynamic_encounter_json import (
     DynamicEncounterInputError, parse_dynamic_encounter_request, validate_dynamic_encounter_document, _validator,
 )
-from towr.adapters._pc_melee_scenario_json import scenario_document
+from towr.adapters._pc_melee_scenario_json import scenario_document,generated_components_document
+from tests.unit.test_c24_common_actor_sources import space
+from random import Random
 from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
 from towr.adapters.pc_melee_json_errors import PcMeleeInputError
 from towr.domain.pc_magic_source_models import PcSpellId, PcWizardProfile
@@ -39,7 +41,7 @@ class PcMagicSourceJsonTests(unittest.TestCase):
             command = parse_dynamic_encounter_request(json.dumps(document))
         search.assert_not_called()
         wizard = command.request.party[0].wizard
-        self.assertEqual((command.request.party[0].pc.reason,wizard.willpower,wizard.wizard_level),(3,5,1))
+        self.assertEqual((command.request.party[0].pc.reason,command.request.party[0].pc.willpower,wizard.wizard_level),(3,5,1))
         self.assertEqual(wizard.memorised_spells,(PcSpellId.LIGHTNING_BLAST,PcSpellId.FIRE_BREATH))
         self.assertEqual(json.loads(command.source_json),document)
         self.assertIs(command.request.facts.daylight_confirmed,True)
@@ -62,13 +64,12 @@ class PcMagicSourceJsonTests(unittest.TestCase):
         document = wizard_request()
         del document['party'][0]['magic']
         document['party'][0]['talents']=[entry for entry in document['party'][0]['talents'] if entry['id']!='wizard']
-        with self.assertRaises(ValidationError):
-            validate_dynamic_encounter_document(document)
+        validate_dynamic_encounter_document(document)
 
     def test_invalid_prerequisites_are_rejected_before_monte_carlo(self):
-        for field,value in (('origin','dwarf'),('origin','halfling'),('arcane_paraphernalia',False),
+        for field,value in (('origin','dwarf'),('origin','halfling'),('arcane_paraphernalia',1),
                 ('wizard_level',True),('wizard_level',0),('wizard_level',5),
-                ('memorised_spells',[]),('memorised_spells',['fireball']),
+                ('memorised_spells',['fireball']),
                 ('memorised_spells',['lightning_blast','lightning_blast']),('lores',['battle_magic'])):
             document = wizard_request()
             document['party'][0]['magic'][field] = value
@@ -97,7 +98,8 @@ class PcMagicSourceJsonTests(unittest.TestCase):
         wizard = compiled.wizard
         scenario = automatic_source()
         scenario = replace(scenario,party=(replace(scenario.party[0],wizard=wizard,
-            talents=compiled.talents,talent_facts=compiled.talent_facts),scenario.party[1]),
+            talents=compiled.talents,talent_facts=compiled.talent_facts,
+            pc=replace(scenario.party[0].pc,reason=compiled.pc.reason,willpower=compiled.pc.willpower)),scenario.party[1]),
             facts=replace(scenario.facts,daylight_confirmed=True))
         raw = dict(schema_version='1',kind='pc_melee_simulation',request_id='magic-source-roundtrip',
             ruleset='towr-pg1.4-gmg1.1',scenario=scenario_document(scenario),
@@ -106,7 +108,7 @@ class PcMagicSourceJsonTests(unittest.TestCase):
         self.assertNotIn('wizard',raw['scenario']['party'][1])
         self.assertEqual(parse_pc_melee_simulation_request(json.dumps(raw)).request.scenario,scenario)
         invalid = deepcopy(raw)
-        invalid['scenario']['party'][0]['wizard']['arcane_paraphernalia'] = False
+        invalid['scenario']['party'][0]['wizard']['arcane_paraphernalia'] = 1
         with self.assertRaises(PcMeleeInputError):
             parse_pc_melee_simulation_request(json.dumps(invalid))
 
@@ -115,9 +117,11 @@ class PcMagicSourceJsonTests(unittest.TestCase):
         source = automatic_source()
         with self.assertRaises(ValueError):
             replace(source,party=(replace(source.party[0],wizard=wizard,
-                talents=(paid_talent(TalentId.WIZARD),)),source.party[1]))
+                talents=(paid_talent(TalentId.WIZARD),),
+                pc=replace(source.party[0].pc,reason=3,willpower=5)),source.party[1]))
         source = replace(source,party=(replace(source.party[0],wizard=wizard,
-            talents=(paid_talent(TalentId.WIZARD),)),source.party[1]),
+            talents=(paid_talent(TalentId.WIZARD),),
+                pc=replace(source.party[0].pc,reason=3,willpower=5)),source.party[1]),
             facts=replace(source.facts,daylight_confirmed=True))
         raw = dict(schema_version='1',kind='pc_melee_simulation',request_id='daylight',
             ruleset='towr-pg1.4-gmg1.1',scenario=scenario_document(source),
@@ -131,14 +135,11 @@ class DynamicMagicObservationSchemaTests(unittest.TestCase):
     def candidate(self, *, wizard):
         source = automatic_source(pc_count=1)
         if wizard:
-            profile = PcWizardProfile('human',5,1,('elementalism',),(PcSpellId.LIGHTNING_BLAST,),True)
-            source = replace(source,party=(replace(source.party[0],wizard=profile,pc=replace(source.party[0].pc,reason=3),
+            profile = PcWizardProfile('human',1,('elementalism',),(PcSpellId.LIGHTNING_BLAST,),True)
+            source = replace(source,party=(replace(source.party[0],wizard=profile,pc=replace(source.party[0].pc,reason=3,willpower=5),
                 talents=(paid_talent(TalentId.WIZARD),)),),
                 facts=replace(source.facts,daylight_confirmed=True))
-        return dict(npcs=[dict(weapon_skill=3,strength=3,toughness=3,agility=3,
-                melee=3,defence=3,armour=dict(body=[],benefit=None,helmet=None,shield=None,barding=False),
-                athletics=3,weapon='staff',abilities=[],talents=[],ranged=None,weapon_grip=None,
-                mount=None,rider_kind=None,agilulf_code_confirmed=None,throwing=None,brawn=None,ballistic_skill=None)],
+        return dict(npcs=[generated_components_document(space().sample(Random(1)))],
             win_rate=0.5,win_interval_95=[0.1,0.9],mean_started_rounds=1,
             rounds_interval_95=[1,1],outcomes=dict(objective_achieved=1,party_defeated=1,round_limit=0,unsupported_path=0),
             target_assessment=dict(status='within_targets',win_rate_in_range=True,started_rounds_in_range=True,

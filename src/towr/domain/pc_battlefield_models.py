@@ -15,6 +15,7 @@ from itertools import combinations
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.pc_companion_policy_models import DismountedMountPolicy
 from towr.domain.pc_scene_feature_models import (PcZoneFeatures,PcVisibilityFact,validate_scene_feature_source)
+from towr.domain.faith_scene_models import FaithSceneContext
 from towr.domain.spatial_models import (
     SpatialBattleState,
     SpatialEntityPlacement,
@@ -96,8 +97,14 @@ class PcBattlefieldSpec:
     enemy_zone_blocking: bool = field(default=False,kw_only=True)
     dismounted_mount_policy: DismountedMountPolicy = field(default=DismountedMountPolicy.WAIT_AND_RECOVER,kw_only=True)
     dismounted_mounts_are_combatants: bool = field(default=False,kw_only=True)
+    faith_context: FaithSceneContext|None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.faith_context is not None:
+            if type(self.faith_context) is not FaithSceneContext:
+                raise TypeError('Faith scene requires its explicit typed GM context')
+            if replace(self.faith_context)!=self.faith_context:
+                raise ValueError('Faith scene facts differ from their canonical source')
         if type(self.enemy_zone_blocking) is not bool:
             raise TypeError('enemy_zone_blocking requires an exact GM boolean')
         if type(self.dismounted_mount_policy) is not DismountedMountPolicy:

@@ -27,7 +27,8 @@ def summarize_pc_melee_simulation(result: PcMeleeSimulationResult) -> PcMeleeSim
     replace(result)
     inventory = tuple((member.actor_id, item.id)
         for member in result.source_request.scenario.party for item in member.consumables)
-    wizards = tuple(member.actor_id for member in result.source_request.scenario.party if member.wizard is not None)
+    from towr.domain.pc_magic_actor_models import magic_count_actors
+    wizards = magic_count_actors(result.source_request.scenario)
     return PcMeleeSimulationSummary(result.source_request, result.outcome_counts,
         result.total_action_count, result.total_started_round_count, result.total_completed_round_count,
         sum(bool(record.defeated_pc_ids) for record in result.records),

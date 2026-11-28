@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from hashlib import sha256
 
-from towr.domain.npc_mixed_scenario_models import NpcMixedScenario
+from towr.domain.npc_mixed_scenario_models import NpcMixedScenario, validate_npc_mixed_scenario_talent_execution
 from towr.domain.npc_mixed_scenario_result_models import NpcMixedScenarioOutcome
 
 
@@ -36,6 +36,7 @@ class NpcMixedSimulationRequest:
     def __post_init__(self) -> None:
         if not isinstance(self.scenario, NpcMixedScenario):
             raise TypeError("simulation requires an admitted NpcMixedScenario")
+        validate_npc_mixed_scenario_talent_execution(self.scenario)
         _uint64(self.master_seed, "master_seed")
         _uint64(self.trials, "trials")
         if self.trials == 0:

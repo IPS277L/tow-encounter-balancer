@@ -711,7 +711,15 @@ def validate_briarroot_dropped_weapons(state):
     from towr.domain.pc_briarroot_models import PcBriarrootProof,PcBriarrootReleaseProof
     from towr.domain.pc_throwing_inventory_models import PcThrowingInventoryReceipt
     bank=(); bindings=()
+    from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
+    terminal=native_terminal_equipment_changes(state)
     for index,proof in enumerate(state.history):
+        if index in terminal:
+            for item in terminal[index][1].weapon_drops:
+                previous=next((row for row in bank if (row.owner_id,row.weapon_id)==(item.owner_id,item.weapon_id)),None)
+                if previous is not None and previous.ground is not None:
+                    raise ValueError('terminal weapon loss cannot duplicate a grounded item')
+                bank=_set_item(bank,item)
         from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
         if type(proof) is PcHammerRetrievalProof:
             previous=next((item for item in bank if (item.owner_id,item.weapon_id)==(proof.actor_id,proof.weapon_id)),None)

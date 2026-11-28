@@ -5,7 +5,7 @@ import unittest
 from tests.support.magic_weapon_battles import magic_battle,run_native
 from tests.support.pc_magic_scenarios import magic_scenario
 from towr.domain.pc_magic_source_models import PcSpellId
-from towr.domain.pc_magic_models import PcCastingProof
+from towr.domain.pc_countercasting_models import PcCastingCommitProof
 from towr.domain.pc_melee_models import PcHelpPolicy,PcHelpTarget,PcMeleePolicy
 from towr.domain.pc_melee_result_models import PcAttackProof,PcHelpProof,initial_pc_melee_state
 from towr.domain.pc_single_combat_models import PcSingleCombatPair,single_combat_active
@@ -68,8 +68,8 @@ class PcSingleCombatRuntimeTests(unittest.TestCase):
         source=replace(source,single_combat_pairs=(PcSingleCombatPair(member.actor_id,enemy),))
         self.assertTrue(single_combat_active(initial_pc_melee_state(source),member.actor_id,enemy))
         result=run_native(self,source)
-        casting=next(step for step in result.steps if type(step.proof) is PcCastingProof
-            and step.proof.actor_id==mage.actor_id and step.proof.targets is not None)
+        casting=next(step for step in result.steps if type(step.proof) is PcCastingCommitProof
+            and step.proof.actor_id==mage.actor_id and step.proof.casting.targets is not None)
         self.assertFalse(single_combat_active(casting.state,member.actor_id,enemy))
 
 

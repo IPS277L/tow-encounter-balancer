@@ -5,6 +5,7 @@ Choices below are simulator tactics, not additional tabletop rules.
 """
 from dataclasses import dataclass, field, replace
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
+from towr.domain.faith_battle_source_models import FaithBattleSource
 
 from towr.domain.fate_models import FateSessionState
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
@@ -63,12 +64,14 @@ class EncounterCharacter:
     awareness: int | None = field(default=None,kw_only=True)
     reason: int | None = field(default=None,kw_only=True)
     recall: int | None = field(default=None,kw_only=True)
+    willpower: int | None = field(default=None,kw_only=True)
     dexterity: int | None = field(default=None,kw_only=True)
     fellowship: int | None = field(default=None,kw_only=True)
     leadership: int | None = field(default=None,kw_only=True)
     tools: tuple[ToolItemSource, ...] = field(default=(),kw_only=True)
     shield_hand: PcWeaponHand | None = field(default=None,kw_only=True)
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
+    faith: FaithBattleSource | None = field(default=None,kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
@@ -103,11 +106,12 @@ class EncounterCharacter:
         if has_talent(self.talents,TalentId.WIZARD) != (self.wizard is not None):
             raise ValueError('Wizard talent requires explicit matching magic facts')
         validate_oath_context(self.talents, self.oath_context)
-        # Reuse the executor admission, including two-hand/shield restrictions.
+        # Reuse the native descriptor's physical/source validation. Complete
+        # effect admission belongs to the battle request, not a saved character.
         self._participant('admission', NpcDefeatDisposition.KILLED)
 
     def participant(self, session_id: str, disposition: NpcDefeatDisposition) -> PcMeleeParticipant:
-        # Cached native facts must pass the same admission as parsed input.
+        # Cached native facts must retain the same source validation as input.
         replace(self)
         return self._participant(session_id, disposition)
 
@@ -118,7 +122,7 @@ class EncounterCharacter:
             body_resilience_bonus(self.armour)+helmet_resilience_bonus(self.armour),
             ranged=self.ranged,throwing=self.throwing,brawn=self.brawn,ballistic_skill=self.ballistic_skill,
             initiative=self.initiative,awareness=self.awareness,
-            reason=self.reason,recall=self.recall,dexterity=self.dexterity,
+            reason=self.reason,recall=self.recall,willpower=self.willpower,dexterity=self.dexterity,
             fellowship=self.fellowship,leadership=self.leadership,tools=self.tools,medical=self.medical)
         from towr.domain.pc_combat_equipment_models import PcItemLocation
         held=(None if self.combat_equipment is None else
@@ -151,9 +155,9 @@ class EncounterCharacter:
                 *((Skill.AWARENESS,) if self.awareness is not None else ()),
                 *((Skill.THROWING,) if self.throwing is not None else ()),
                 *((Skill.BRAWN,) if self.brawn is not None else ()),
-                *((Skill.WILLPOWER,) if self.wizard is not None else ())), 0, 0),
+                *((Skill.WILLPOWER,) if self.willpower is not None else ())), 0, 0),
             None, None, self.backup_weapon_policy, shield=shield, consumables=self.consumables,
             wizard=self.wizard,armour_worn=self.armour_worn,talents=self.talents,talent_facts=self.talent_facts,
             combat_equipment=self.combat_equipment,mount=self.mount,armour=self.armour,
             rider_kind=self.rider_kind,agilulf_code_confirmed=self.agilulf_code_confirmed,
-            oath_context=self.oath_context)
+            oath_context=self.oath_context,faith=self.faith)

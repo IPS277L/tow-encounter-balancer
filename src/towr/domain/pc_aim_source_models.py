@@ -7,6 +7,10 @@ from towr.domain.test_models import Skill
 
 def other_aim_action_receipt(proof):
     """Additional real Recover owners, never incidental equipment changes."""
+    from towr.domain.pc_ongoing_spell_models import PcOngoingDispelCommitProof
+    if type(proof) is PcOngoingDispelCommitProof:return proof.result.action
+    from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof
+    if type(proof) is PcBoundWeaponDestructionProof:return proof.result.action
     from towr.domain.pc_scarab_recover_models import PcScarabHealingProof
     from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
     from towr.domain.pc_extinguish_models import PcExtinguishProof

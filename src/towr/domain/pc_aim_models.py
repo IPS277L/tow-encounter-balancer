@@ -48,6 +48,9 @@ class PcAimConsumptionProof:
 
 
 def _action(proof):
+    from towr.domain.pc_countercasting_models import PcCastingTestProof,PcCastingCommitProof
+    if type(proof) is PcCastingCommitProof:
+        return None
     from towr.domain.pc_aim_source_models import other_aim_action_receipt
     extra = other_aim_action_receipt(proof)
     if extra is not None:
@@ -75,7 +78,7 @@ def _action(proof):
         return proof.result.slot.execution
     if type(proof) is PcHelpProof:
         return proof.execution.slot.execution
-    if type(proof) is PcCastingProof:
+    if type(proof) in (PcCastingProof,PcCastingTestProof):
         return proof.execution.slot.execution
     if type(proof) is PcPotionRecoverProof:
         return proof.result.slot.execution

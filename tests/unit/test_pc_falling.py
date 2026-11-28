@@ -25,6 +25,28 @@ from towr.rules.hazard_resolution import resolve_hazard
 from towr.rules.test_resolution import resolve_test
 
 
+class FallingDispositionSourceTests(unittest.TestCase):
+    def test_allied_npc_uses_real_npc_gm_decisions_without_pc_attacking_an_ally(self):
+        from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
+        decision=MinionDefeatDecision('enemy','ally',NpcDefeatDisposition.KILLED,True)
+        source=SimpleNamespace(party=(),npc_defeat_decisions=(decision,))
+        self.assertIs(falling_npc_disposition(source,'ally'),NpcDefeatDisposition.KILLED)
+        with self.assertRaises(ValueError):
+            falling_npc_disposition(source,'absent')
+        source.npc_defeat_decisions=(replace(decision,gm_approved=False),)
+        with self.assertRaises(ValueError):
+            falling_npc_disposition(source,'ally')
+
+    def test_conflicting_pc_and_npc_gm_decisions_still_reject_ambiguity(self):
+        from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
+        decision=MinionDefeatDecision('pc','enemy',NpcDefeatDisposition.KILLED,True)
+        other=replace(decision,attacker_id='ally',disposition=NpcDefeatDisposition.KNOCKED_OUT)
+        source=SimpleNamespace(party=(SimpleNamespace(defeat_decisions=(decision,)),),
+            npc_defeat_decisions=(other,))
+        with self.assertRaises(ValueError):
+            falling_npc_disposition(source,'enemy')
+
+
 def view(*,npc=False,body=BodyArmour.HEAVY):
     source=make_pc_melee_scenario()
     loadout=ArmourLoadout((body,),body)

@@ -191,3 +191,69 @@ M8 Broken Run использует тот же existing skipped-Casting reducer,
 
 
 [ADR-0046](../decisions/ADR-0046-opt-in-miscast-runner-and-prone.md) задаёт opt-in Miscast runner/ограниченные Prone adapters. Admission, stand/end, Casting/Curse и Shooting/Protection реализованы; safe Recover и opt-in journal/runner также реализованы; следующий этап — propagation и общий аудит. Источники напрямую перечитаны: PG1.4, гл.V Range114/Free Actions116/Recover118/Attack Modifiers119/Dropping Prone120/Conditions и Broken122/Prone123; гл.VIII Casting156/Miscasts157–159; GM1.1, гл.VII Minions91/Champions92. Self-stand расходует free move только без enemyClose; собственные Tests не получают общего Prone penalty, Shooting по Prone−1d, Give Ground запрещён. Standard Recover и alternative Condition Test не суммируются; ongoing cause guards сохраняются. Unsafe Broken+Prone требует отдельного escape contract и пока остаётся stop. Новых normative Rule IDs/house rules нет; RULE-COMBAT-009/014 переиспользуются.
+
+## Общее магическое состояние PC/NPC и Рассеиватель (Dispeller), C26
+
+Источник: Player’s Guide1.4 III73–74/81, V109–110, VIII155–159; Gamemaster’s Guide1.1 VII91–92/128. Связи: RULE-TALENT-002, RULE-MAGIC-003/004/005. [Решения C26/C27](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#c26-рассеиватель-dispeller-общий-wizard-действующие-заклинания-и-арифметика--принято).
+
+Воля (Willpower) использует настоящий общий Разум (Reason), а не prerequisite facts или рейтинг внутри Wizard. Знания/происхождение/приобретения/подготовка Wizard отделены от числовых характеристик и состояния боя. NPC не получают Судьбу (Fate). Генератор может выбирать допустимые `allowed_magic_sources`, независимо варьируя Re/Willpower; это компоненты знаний, а не готовые статблоки. Сейчас в общем бою исполняются Lightning Blast и Fire Breath; знание другой Lore без исполнимого spell не создаёт новое заклинание.
+
+Магические проверки противодействия (countercasting), рассеивания (dispelling) и поддержания (maintaining) запирают реальные девятки до перебросов, добавляют их в собственный Miscast Pool и проверяют строгое превышение числа приобретений Wizard. Законный бесплатный Dispeller без Wizard имеет ноль таких приобретений; это не выдаёт ему Casting. Эти результаты сохраняют настоящий Test и не очищают Pool без исполнения Miscasts.
+
+По принятому C26 реакторы последовательно уменьшают оставшийся новый вклад Casting к CV. Строгое превышение даёт caster один дополнительный Miscast die; положительное равенство использует книжный tie-break,0v0 остаётся двумя провалами. Ранее накопленные успехи и исходная Potency последнего Casting Test сохраняются. Число единиц не является критерием равенства. Реактор может противодействовать раз за раунд; поддержание действующего spell этим пределом не ограничено. Каждый участник владеет собственными девятками/Miscasts.
+
+Рассеивание действующего заклинания использует настоящий Improvise/Ability и Exacting progress до исходного CV, с фактическим Willpower противодействием первоначального caster при доступности. Связанный предмет не исчезает от одного завершения проверки: требуется настоящее разрушение физического предмета. Подготовленные K1 receipts сами по себе не заменяют native исполнение. Очередь и снятие Oaken Shield подключены ниже; полный destruction owner и остальные зависимости остаются необходимыми для допуска Dispeller в генератор.
+
+Для Duration `Potency turns` пользователь принял C27: срок до конца N-го будущего собственного хода первоначального caster, ход сотворения не считается. N выводится из действительной Potency каждого target effect, включая его modifiers, а не из остатка CV; разные цели могут иметь разные сроки. Смерть/уход не останавливает отсчёт: используется прежнее место в порядке раунда без фиктивных ходов. Специальное правило spell имеет приоритет; Battle/Permanent не получают выдуманного числового срока.
+
+### C28: фазы противодействия и осечек (Countercasting, Miscasts)
+
+PG1.4 III74 и VIII157–158 не задают все взаимные фазы; пользователь принял [C28](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#c28-порядок-магического-противодействия-и-обязательных-miscasts--принято): первая встречная проверка завершается до dispatch Miscast, инициатор текущей пары первым при двух осечках, итог dispel progress/допустимое окончание spell до осечек. C26 arithmetic и C27 Duration не меняются.
+
+Исходные девятки и дополнительный actual countercasting die текущей пары не создают две отдельные осечки caster: исполняется его окончательный Pool. При необходимости прежнее Casting разрешает доступное spell по net CV перед таблицей; +1d относится только к такой desperate spell preparation. Countercasting/Dispelling/Maintaining сами этого бонуса не дают. Native owner обязан закончить обе уже возникшие осечки, даже после смерти/terminal outcome, перед следующими реакциями; K1 выдаёт источники/requests, а не поддельное подтверждение исполнения.
+
+Нативное противодействие подключено через `PcCountercastingProof` и журнал настоящих roll/effects/cleanup: текущие источник таланта, enemy/Long/conditions/once-round проверяются заново перед каждым реактором. Арифметическая проекция сохраняет исходные overflowing receipts, а факт исполнения подтверждает native owner. Это зависимость полного таланта: native ongoing Dispelling/Maintaining и Oaken Shield подключены ниже; начальные spells случайных NPC, runtime paid-dispel access/cleanup и полный bound-object inventory ещё требуются; native C27/Hammerhand подключён ниже.
+
+### Связанный предмет (Bound Object): два необходимых факта
+
+PG1.4 III74 требует также разрушить предмет; метод/доступность/цена конкретизированы GM по принятому C26. Поддержанный K1 метод уничтожает собственный реально переносимый trapping за фактическое обычное действие, без проверки либо через Brawn/Exacting с явной целью. Удаляется только полный совпадающий физический объект; остальные вещи сохраняются. Это ограничение реализованного owner, не правило, запрещающее другие GM-методы или чужие предметы.
+
+Завершённые Exacting dispel и physical destruction независимы по порядку. Ни одно из них отдельно не выпускает bound cleanup. Общий completion сверяет full instance, текущий lifetime, точную object reference/реальный inventory transition и разные оплаченные действия; сохраняет обязательные Miscasts и только source effect IDs. Он не отменяет полученные Wounds и не очищает Pool. Подключение к native bank и existing weapon/armour/tool inventory ещё необходимо.
+
+### Начальные действующие заклинания: native PC JSON1
+
+Источники: Player’s Guide1.4, III74, V109–110, VIII155–159/163. [C29 ADR-0141](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#c29-наложение-дубовых-щитов-oaken-shield--принято) — явная пользовательская трактовка наложения, не общее правило книги.
+
+Дубовый щит (Oaken Shield), Battle Magic: CV3, Target SELF, Range SHORT, Duration BATTLE. Защищает caster и до Potency разных союзников, находившихся в Short при сотворении. Дальнейший выход из Short сам по себе не снимает эффект. Даёт +2 Стойкости к урону (Resilience) без другой носимой брони (Armour), +1 с ней. Щит (Shield) в руке или бонус маунта не означает носимую броню. Магическая защита делает цель armoured для применимых воздействий, но не даёт физический предмет/Defence bonus и не делает Casting Grim. Несколько экземпляров сохраняются отдельно, применяется максимальный бонус (C29).
+
+Текущий native PC JSON1 допускает необязательный массив `scenario.ongoing_spells`. Пример строки (ID должны соответствовать реальному сценарию):
+
+```json
+{
+  "instance_id": "ward:1",
+  "spell": "oaken_shield",
+  "caster_id": "pc:1",
+  "potency": 2,
+  "recipient_ids": ["pc:1", "pc:2"],
+  "gm_confirmation_id": "gm:precast:1",
+  "accessible_actor_ids": ["enemy:1"]
+}
+```
+
+Это подтверждение GM ранее законного сотворения, не выдуманный прошлый Casting Test. Проверяются действительные знания Wizard/Battle Magic, отдельные полные источники целей/их Magic Resistance и текущая физическая броня. Доступность Dispelling подтверждается `accessible_actor_ids` без придуманной универсальной дальности. При отсутствии поля начальных эффектов нет. Сейчас поддержан только Oaken Shield для PC/generated NPC roster; bound object, отдельные маунты и legacy NPC без источника носимой брони не допускаются. Dynamic JSON1 передаёт эти seeds по C30 для постоянного roster партии/npc_allies; UI сохраняет их при правках и переключении JSON. Начальные spells случайных NPC отдельно ещё не подключены; это не расширение полного каталога combat Casting.
+
+Нативный `PcOngoingDispelWindow` фиксирует выбранный instance до настоящего Willpower Test; затем возможен настоящий Maintaining первоначального живого caster в Long. Поддержание не получает countercasting-лимит раз за раунд. Commit оплачивает один Improvise/Ability slot, применяет net Exacting progress до исходного CV и допустимое снятие effect IDs, затем завершает собственные осечки (Miscasts), инициатор первым. Исходная Potency не пересчитывается. Собственные Fate/Honour/одноразовые источники учитываются один раз; прерывание Casting и девятки действия дают один итоговый Miscast Pool с обоими источниками, без desperate-cast бонуса. Источники оставшихся щитов, предметы и потери Armour Bane сохраняются.
+
+Battle заканчивается при отсутствии одной из активных сторон, после обязательных последствий. Лимит раундов не истекает заклинания автоматически. Native Potency-turn clock по C27 подключён для реального Hammerhand ниже; runtime paid-dispel и полный bound-object owner ещё требуются. Весь Dispeller по-прежнему не допущен; проверки — `test_ongoing_dispelling_native`, `test_ongoing_armour_equipment`, `test_ongoing_dispel_interruption`.
+
+### Молотобой (Hammerhand) и нативная длительность Potency turns
+
+Источник: Player’s Guide1.4 VIII163; Gamemaster’s Guide1.1 VII128, описание того же заклинания в гримуаре Court Astronomer. `RULE-SPELL:hammerhand`: Battle Magic, CV1, Self/Self, Potency turns. Безоружные атаки (Unarmed Attacks) наносят Сила (Strength) + фактическая Potency урона (Damage) вместо Пошатывания (Staggered); источник урона магический. Brawn, предел пула и обычный множитель успехов сохраняются. GM128 прямо описывает Unarmed Attacks как magical; новое требование к конечности/числу рук для атаки не вводится. Прежняя согласованная пригодная рука для Casting сохраняется. Физический предмет «кулаки» в инвентарь не добавляется. Отдельно выбранные Brawn displacement эффекты не заменяются ударом.
+
+PC, generated NPC и союзники используют общий источник эффекта в `PcAttackWeaponIntent.hammerhand_effect`; scalar Potency без действующего источника не принимается. По истечении эффект перестаёт применяться, обычный Unarmed impact восстанавливается. Casting сохраняет реальный Lore/CV: Battle Magic/CV1 не подменяется Elementalism/CV2. Lore объявляется до Test и удерживается зарезервированным действием; прогноз исходов не выбирает другую школу по будущему броску. UI и оба актуальных JSON1 принимают `memorised_spells: ["hammerhand"]` при настоящем знании Battle Magic. Для фактического Unarmed нужен явный Brawn; для NPC пустой инвентарь создаётся существующим `weapon_count: [0]`.
+
+C27: native часы выводятся из завершённого Casting source и аутентифицированного журнала. Ход сотворения не входит в срок; при Potency1 эффект действует до конца следующего собственного хода caster. Считается фактическая Potency каждого target effect, а не CV, число приобретений Wizard или намерение до броска. Обычный и actionless Defenceless own End являются реальными границами. После смерти/ухода caster используется его прежнее место, без нового TurnStart, action slot или броска. Exclusion bridge наблюдается до следующего фактического TurnStart; последний исключённый слот сохраняется в полном исходном closing clock перехода раунда. Новые реальные маунты занимают уже согласованное место после всадника (C11). Пространственный журнал признаёт тот же переход раунда.
+
+Автоматика сравнивает ограниченный выигрыш будущих Unarmed атак с текущими действиями и прежним риском Miscast; она не пересотворяет Hammerhand, пока собственный эффект активен. Это тактика, не общий запрет книги на несколько экземпляров. Общий stacking Hammerhand этим не определён. Начальный GM seed Hammerhand не принимается: оставшийся срок ранее сотворённого spell пока не описан; прошлый Casting не выдумывается.
+
+Ограничение полного Dispeller: runtime Hammerhand пока не является целью оплаченного native Dispelling — ещё нужно объединить live bank с начальным банком и явным GM-доступом, сохраняя независимость сроков и снятия. Подготовленные K1 Dispelling/lifetime не заменяют эту связь. Весь талант не открыт. [Пример динамического ввода](../examples/dynamic/hammerhand.request.json), native tests `test_hammerhand_lifetime_native`/`test_hammerhand_npc_native`, source/clock tests `test_hammerhand_sources`/`test_pc_ongoing_lifetime_clock`.

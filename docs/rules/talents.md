@@ -27,8 +27,8 @@ Talent выбирается при создании персонажа либо 
 | 74 | Combat Surgeon | 3 / Anatomy Lore | Recall временно подавляет ongoing Wound effect; battle surgery — Exacting Dexterity 8, Test за action | обе rules-boundaries, suppression aggregate/view и battle-proof healing consumer реализованы |
 | 74 | Deep Formation | 2 / — | Spear/Short weapon даёт `+1d` союзнику в Zone против Charge Melee | PC/generated NPC обеих сторон: actual held source, Zone/Charge, +1d к конкретной защите; Drained получателя подавляет бонус |
 | 74 | Defensive Stance | 2 / WS 3+ | После успешной Defence opposition можно не Stagger атакующего и снять свой Staggered | generated NPC и automatic melee PC: обмен фактически доступного нового Staggered; ongoing Staggered не снимается |
-| 74 | Dispeller | 3 / Wizard | Раз/round Willpower против Casting; превышение даёт врагу Miscast die; Exacting dispel ongoing spell; все такие 9 создают Miscast dice | частично: есть общие opposed/Miscast primitives, Talent lifecycle нет |
-| 75 | Exceptional Hearing | 2 / I 4+ | Расширенные слуховые Awareness; Blinded не штрафует Melee/opposition, если не Deafened | нет |
+| 74 | Dispeller | 3 / Wizard | Раз/round Willpower против Casting; превышение даёт врагу Miscast die; Exacting dispel ongoing spell; все такие 9 создают Miscast dice | C26–C30: native Countercasting и paid Dispelling/Maintaining с настоящими Tests/Miscasts, независимые начальные Oaken Shield и C27 lifetime подключены. C32 native исполняет GM hands0–2, фактический stow/Shield ground, оплаченный obvious/Brawn/Exacting и двухфактный cleanup для PC/ally/enemy; SPENT/Reload/charges сохраняются. Публичный допуск PC/NPC/generation открыт; actual Reason/Willpower и Wizard prerequisite проверяются. Generic bound completion использует настоящее destruction evidence. Отдельное расширение всей брони/инструментов не блокирует талант; следующие конкретные spell/setup consumers отложены до Magic |
+| 75 | Exceptional Hearing | 2 / I 4+ | Расширенные слуховые Awareness; Blinded не штрафует Melee/opposition, если не Deafened | PC/NPC и генератор; actual Attack/Protection, source I/provenance, собственные условия спутника; Help/Aim/Brawn и другие Grim сохранены |
 | 75 | Faith | 4 / Empire Human | Последовательные покупки дают Favour, Prayers, Miracle и новые Miracle uses | нет |
 | 75 | Familiar | 3 / Wizard | Повторные покупки выбирают новый Familiar effect; familiar остаётся Long и восстанавливается Endeavour+Willpower | нет |
 | 76 | Feigned Flight | 2 / — | После успешной opposition можно добровольно Give Ground; принято раз/round по явной трактовке PG76/119 | исполнение пока не подключено; ADR-0141 принят |
@@ -72,7 +72,7 @@ Talent выбирается при создании персонажа либо 
 | 81 | Vanguard | 3 / Ag 4+ | Move Quietly/Carefully в Manoeuvre также перемещает в соседнюю Zone | нет |
 | 81 | Vouch For Them | 3 / Silver/Gold, Fel 4+ | NPC применяет ожидания вашего Status к представленному союзнику; disgrace отражается на вас | нет |
 | 81 | Wild Attack | 3 / S 4+ | Если не Staggered, делает следующую Melee Glorious ценой Staggered до броска | generated NPC и automatic melee PC Attack/Melee Help: source-bound цена, committed intent и one-use Glorious; PC сравнивает пользу/риск/Fate |
-| 81 | Wizard | 4 / не Dwarf/Halfling, Magic Lore | Разрешает improvised/memorised/formalised spells; до четырёх покупок задают Wizard Level | частично: PC ownership/profile Wizard1–4 и две memorised Elementalism spells исполняются; общий источник приобретения/уровня реализован, improvised spell execution ещё нет |
+| 81 | Wizard | 4 / не Dwarf/Halfling, Magic Lore | Разрешает improvised/memorised/formalised spells; до четырёх покупок задают Wizard Level | частично: PC/generated NPC обеих сторон, общие ownership/Reason/Willpower/Wizard1–4 и две memorised Elementalism spells, actual Casting/Miscasts/Recover без NPC Fate. Остальные formal/improvised spell effects ещё не исполнены |
 
 ### Три таланта generated NPC
 
@@ -249,3 +249,27 @@ PG114 оставляет микропозиции и физическое пер
 Прямой урон (Damage), рана по Defenceless и рана от повторного Staggered основной атаки учитываются. Промах (Miss), отменённая через защиту Леди (Blessings of the Lady) или Чудесное спасение (Near Miss) рана, бегство без раны и магия без оружейной атаки источника не дают. Пока реальный lifecycle раны не завершён, срабатывание не предполагается по предварительному состоянию цели.
 
 Обязательные последствия исходной атаки и её свойств завершаются до очереди волн. Волна фиксирует фактических Close-врагов владельца, исключая раненую цель и союзников; самостоятельное тело вражеского маунта учитывается отдельно. Нахождение в одной зоне (Zone) не доказывает Close. Цели обрабатываются по существующему приоритету и порядку исходных участников. Каждая проходит настоящий Staggered/Wound/Fate и последствия ран; нынешняя тактика сценария выбирает получение раны при повторном Staggered. Источники первой раны NPC, бегства, смерти и посадки раненого Пегаса (Pegasus) сохраняются. Волна не расходует действие, не создаёт новую атаку и не обходит очередь последствий. [Исполнение](../../src/towr/domain/pc_cleaving_blow_models.py), [реальные истории и replay](../../tests/unit/test_cleaving_blow_execution.py).
+
+
+## Связанный предмет Рассеивателя (Dispeller)
+
+PG1.4 III74 требует дополнительно уничтожить физический предмет, если действующее заклинание связано с ним. Успешное рассеивание (Dispelling) и уничтожение — независимые факты: первый сам не удаляет предмет, второй сам не выполняет Willpower Test и не заканчивает заклинание. В C26 приняты оба порядка и отдельное платное разрушение по GM-методу obvious/Brawn/Exacting Brawn; это конкретизация цены/способа, не вымышленные HP предмета.
+
+В C32 пользователь2026-11-22 подтвердил явное GM-требование0–2руки. Автоматика предпочитает здоровые руки, действительно убирает конфликтующее оружие/инструменты и оставляет Shield на земле с источником положения. Использование травмированной руки и последствия обычного действия сохраняются. Zero-hands требует явного GM-факта; obvious означает отсутствие Test, а не отсутствие рук. Broken сохраняет обязательную тактику, fixed PC policies не получают незаданный автоматический выбор.
+
+Нативный оружейный consumer сохраняет один настоящий unit и его SPENT/Reload/charges после уничтожения; отказ GM, чужое владение, отсутствующий или наземный предмет не обходятся флагом. Законченный Dispel плюс настоящий destruction receipt порождают только cleanup данного экземпляра, без третьего действия и без повторения Tests/расхода ресурсов. Несколько spells на одном unit используют один physical destruction факт; эффекты и оплаченные рассеивания остаются раздельными. Публичный допуск таланта открыт. Общий контракт требует реальный факт уничтожения; добавление иных concrete inventory sources не меняет правил таланта и не является отдельной текущей вехой.
+
+
+### Допуск и требования Рассеивателя (Dispeller)
+
+Публичное исполнение допускает PC и generated NPC текущего владельца боя. Paid acquisition требует настоящего Wizard; законное бесплатное приобретение при Character Creation может обойти prerequisite, но не создаёт Wizard/Lore/Spells или числовой профиль. Actual Reason/Willpower обязательны. NonWizard имеет Wizard Level0 и независимый Miscast Pool: девятки не игнорируются. NPC Fate не получает. Генератор выбирает paid Dispeller только вместе с выбранным действительным Wizard source и повторно проверяет требования при изменениях.
+
+Связанные предметы используют общий paid-destruction/completion контракт. Непосредственные характеристики и Traits оружия/брони сам талант не меняет; новая самостоятельная реализация всей брони/инструментов не требуется для допуска. Конкретные новые spell/item consumers подключаются при развитии соответствующих областей. В текущем initial bank остаётся Oaken Shield с явным per-instance GM access; C31 и дальнейший runtime setup не вводятся автоматически.
+
+## Исключительный слух (Exceptional Hearing)
+
+Источник: Player’s Guide1.4, III75; Ослеплён (Blinded) и Оглохший (Deafened) — V122–123. Требует исходную Инициативу (Initiative)4+ при платном приобретении; стандартное бесплатное получение при создании (Character Creation) может обойти Requirements. Сам талант не создаёт числовые характеристики.
+
+При доступном слухе снимается только собственный штраф Blinded у настоящей атаки Ближнего боя (Melee) или противостояния атаке, включая законную Melee/Defence/Athletics Protection. Состояние сохраняется, независимые источники Мрачной проверки (Grim) продолжают действовать. Атака Мощью (Brawn), Помощь (Help), визуальное прицеливание (Aim), обычная Внимательность (Awareness) и прочие действия не получают освобождения. При Deafened льгота недоступна.
+
+Талант разрешает Awareness для шёпота, механических щелчков и разговоров через стены, неслышных большинству. Звук и повод проверки определяет GM; подготовленный Test сохраняет свой профиль и модификаторы, без автоматического успеха/бонуса. Это не разрешение видеть цель для стрельбы и не новая универсальная дальность слуха. PC, союзные и вражеские NPC используют один компонент; спутник не наследует талант всадника.

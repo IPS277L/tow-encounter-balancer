@@ -157,15 +157,21 @@ class K1CastingTestResolutionTests(unittest.TestCase):
                 state=WizardMagicState(),
             )
 
-    def test_magic_state_rejects_successes_without_lore_or_invalid_latest_roll(self) -> None:
+    def test_magic_state_rejects_successes_without_lore_or_negative_latest_roll(self) -> None:
         with self.assertRaises(ValueError):
             WizardMagicState(casting_successes=1)
         with self.assertRaises(ValueError):
             WizardMagicState(
                 casting_successes=1,
                 casting_lore_id="lore:beasts",
-                latest_casting_roll_successes=2,
+                latest_casting_roll_successes=-1,
             )
+
+    def test_opposition_can_leave_raw_latest_potency_above_net_cv_progress(self) -> None:
+        state = WizardMagicState(casting_successes=0, casting_lore_id="lore:beasts",
+            latest_casting_roll_successes=2)
+        self.assertEqual(state.latest_casting_roll_successes, 2)
+        self.assertEqual(state.casting_successes, 0)
 
 
 if __name__ == "__main__":

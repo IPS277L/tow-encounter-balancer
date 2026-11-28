@@ -5,6 +5,7 @@ from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from multiprocessing import get_context
 import pickle
 from random import Random
+from dataclasses import replace
 
 from towr.rules.dice import RandomSource
 from towr.simulation.npc_mixed_models import (
@@ -40,6 +41,7 @@ def run_npc_mixed_simulation_parallel(
     """
     if not isinstance(request, NpcMixedSimulationRequest):
         raise TypeError("parallel simulation requires a typed request")
+    replace(request)
     for name, value in (("workers", workers), ("batch_size", batch_size)):
         if type(value) is not int:
             raise TypeError(f"{name} must be an integer")

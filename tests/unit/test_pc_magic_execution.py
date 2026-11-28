@@ -12,6 +12,7 @@ from towr.domain.pc_magic_source_models import PcSpellId
 from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
 from towr.domain.pc_magic_models import (PcCastingProof, PcMiscastRollProof,
     PcMagicEffectProof, PcMagicCleanupProof, PcMagicUnsupported)
+from towr.domain.pc_countercasting_models import completed_casting_proofs
 from towr.domain.pc_melee_result_models import (PcMeleeOutcome, PcAttackProof,
     PcHandDropProof, PcMeleeStep, initial_pc_melee_state)
 from towr.domain.test_models import TestQuality
@@ -54,6 +55,8 @@ def resourced_enemies(source, profiles):
 
 
 def proofs(result, kind):
+    if kind is PcCastingProof:
+        return completed_casting_proofs(tuple(step.proof for step in result.steps))
     return tuple(step.proof for step in result.steps if type(step.proof) is kind)
 
 

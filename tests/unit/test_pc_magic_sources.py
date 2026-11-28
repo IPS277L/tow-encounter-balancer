@@ -9,7 +9,7 @@ from towr.domain.pc_magic_source_models import (
 
 
 def wizard(**changes):
-    values = dict(origin='human', willpower=5, wizard_level=1,
+    values = dict(origin='human', wizard_level=1,
         lores=(ELEMENTALISM_LORE_ID,),
         memorised_spells=(PcSpellId.LIGHTNING_BLAST, PcSpellId.FIRE_BREATH),
         arcane_paraphernalia=True)
@@ -47,15 +47,7 @@ class PcMagicSourceTests(unittest.TestCase):
             self.assertEqual(wizard(wizard_level=level).wizard_level, level)
 
     def test_reason_skill_and_tool_boundaries_are_not_coerced(self):
-        for name, value in (('willpower', 0), ('willpower', 11)):
-            with self.subTest(name=name, value=value), self.assertRaises(ValueError):
-                wizard(**{name: value})
-        for name in ('willpower',):
-            for value in (True, 3.0, '3'):
-                with self.subTest(name=name, value=value), self.assertRaises(TypeError):
-                    wizard(**{name: value})
-        with self.assertRaises(ValueError):
-            wizard(arcane_paraphernalia=False)
+        self.assertFalse(wizard(arcane_paraphernalia=False).arcane_paraphernalia)
         for value in (1, 'yes', None):
             with self.subTest(value=value), self.assertRaises(TypeError):
                 wizard(arcane_paraphernalia=value)
@@ -88,7 +80,7 @@ class PcMagicSourceTests(unittest.TestCase):
         for lores in ((), [], ['elementalism'], ('unknown',), ('elementalism', 'elementalism')):
             with self.subTest(lores=lores), self.assertRaises(ValueError):
                 wizard(lores=lores)
-        for spells in ((), [], [PcSpellId.FIRE_BREATH], (PcSpellId.FIRE_BREATH,)*2):
+        for spells in ([], [PcSpellId.FIRE_BREATH], (PcSpellId.FIRE_BREATH,)*2):
             with self.subTest(spells=spells), self.assertRaises(ValueError):
                 wizard(memorised_spells=spells)
         with self.assertRaises(TypeError):
@@ -97,7 +89,7 @@ class PcMagicSourceTests(unittest.TestCase):
             (PcSpellId.FIRE_BREATH,))
 
     def test_cached_mutations_fail_readmission_instead_of_becoming_sources(self):
-        for field, value in (('wizard_level', True), ('willpower', 11),
+        for field, value in (('wizard_level', True),
                 ('memorised_spells', ['fire_breath']), ('arcane_paraphernalia', 1),
                 ('lores', ('elementalism', 'elementalism'))):
             source = wizard()

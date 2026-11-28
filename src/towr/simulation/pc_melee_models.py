@@ -530,7 +530,8 @@ class PcMagicCount:
 
 def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
                           started_rounds: int, unsupported_trials: int) -> None:
-    actors = tuple(member.actor_id for member in scenario.party if member.wizard is not None)
+    from towr.domain.pc_magic_actor_models import magic_count_actors
+    actors = magic_count_actors(scenario)
     if not actors:
         if counts is not None:
             raise ValueError('magic observations require Wizard source facts')
@@ -540,14 +541,36 @@ def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
     for row in counts:
         replace(row)
     if tuple(row.actor_id for row in counts) != actors:
-        raise ValueError('magic observations must cover every Wizard in source party order')
+        raise ValueError('magic observations must cover every magic actor in complete source order')
     if sum(row.casting_actions for row in counts) > actions:
         raise ValueError('Casting observations exceed the executed action budget')
     if sum(row.unsupported_miscasts for row in counts) > unsupported_trials:
         raise ValueError('unsupported Miscast observations exceed actual unsupported outcomes')
     for row in counts:
         budget = min(started_rounds, trials * scenario.max_rounds)
-        if row.casting_actions > budget or row.miscasts > budget:
+        from towr.domain.talent_models import has_talent
+        from towr.domain.talent_catalog import TalentId
+        talents=(scenario.participant(row.actor_id).talents if row.actor_id in scenario.pc_activation_order
+            else scenario.enemy(row.actor_id).definition.talents)
+        # One accepted countercasting reaction per round is outside the own
+        # turn. It may add one real Miscast, never another Casting action.
+        from towr.domain.pc_magic_actor_models import source_actor_wizard
+        has_wizard=source_actor_wizard(scenario,row.actor_id) is not None
+        has_dispeller=has_talent(talents,TalentId.DISPELLER)
+        can_dispel=has_dispeller and any(row.actor_id in spell.accessible_actor_ids for spell in scenario.ongoing_spells)
+        own_magic_slots=(2 if row.actor_id in scenario.pc_activation_order else 1) if can_dispel else int(has_wizard)
+        miscast_budget=budget*(own_magic_slots+int(has_dispeller))
+        if has_wizard and any(spell.instance.caster_id==row.actor_id for spell in scenario.ongoing_spells):
+            # Maintaining is not once/round: each other actor's actual paid
+            # ability can be opposed. Automatic PC slots are at most2 (Fate),
+            # NPC slots1; the aggregate bound also retains actual action count.
+            eligible=sum((2 if actor in scenario.pc_activation_order else 1)
+                for actor in actors if actor!=row.actor_id and any(spell.instance.caster_id==row.actor_id
+                    and actor in spell.accessible_actor_ids for spell in scenario.ongoing_spells) and has_talent(
+                    scenario.participant(actor).talents if actor in scenario.pc_activation_order
+                    else scenario.enemy(actor).definition.talents,TalentId.DISPELLER))
+            miscast_budget+=min(actions,budget*eligible)
+        if row.casting_actions > budget*int(has_wizard) or row.miscasts > miscast_budget:
             raise ValueError('Casting or Miscast observations exceed the actor turn budget')
 
 

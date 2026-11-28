@@ -340,6 +340,13 @@ class NpcMagicScenario:
 
 
 def _validate_magic_scenario_permissions(scenario: NpcMagicScenario) -> None:
+    # Readmit every original participant before arithmetic/subset preflight,
+    # RNG allocation or the first action. Common descriptors may own Talents
+    # whose effects this bounded execution owner does not implement.
+    from towr.domain.npc_roster_casting_models import _validate_casting_talent_sources
+    if not isinstance(scenario.initial, NpcRosterCastingState):
+        raise TypeError('native magic admission requires its actual Casting roster')
+    _validate_casting_talent_sources(scenario.initial)
     if not isinstance(scenario.facts, NpcMagicScenarioFacts):
         raise TypeError('native magic admission requires typed Scenario facts')
     replace(scenario.facts)

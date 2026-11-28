@@ -85,23 +85,28 @@ def reconcile_pc_inventory_burden(state,member):
         for old in state.party))
     before=external_inventory_conditions(state,member.actor_id)
     after=external_inventory_conditions(view,member.actor_id)
-    conditions=member.injury.conditions
-    if Condition.BURDENED in after:
-        conditions=conditions.with_condition(Condition.BURDENED)
-    elif Condition.BURDENED in before:
-        from towr.domain.pc_armour_models import external_armour_conditions
-        from towr.domain.pc_magic_models import external_magic_conditions
-        from towr.domain.pc_briarroot_models import external_briarroot_conditions
-        from towr.domain.pc_heavy_wound_models import has_ongoing_condition
-        independent=(member.net_condition_sources
-            or has_ongoing_condition(member.injury,Condition.BURDENED)
-            or Condition.BURDENED in (external_armour_conditions(view,member.actor_id)
-                | external_magic_conditions(view,member.actor_id)
-                | external_briarroot_conditions(view,member.actor_id)))
-        if not independent:
-            conditions=conditions.without_condition(Condition.BURDENED)
+    independent=(pc_inventory_independent_burden(state,member) if Condition.BURDENED in before
+        and Condition.BURDENED not in after else frozenset())
+    from towr.domain.carrying_condition_models import carrying_conditions_after_change
+    conditions=carrying_conditions_after_change(member.injury.conditions,
+        previously_overloaded=Condition.BURDENED in before,overloaded=Condition.BURDENED in after,
+        independent_burdened=Condition.BURDENED in independent)
     return member if conditions==member.injury.conditions else replace(member,
         injury=replace(member.injury,conditions=conditions))
+
+
+def pc_inventory_independent_burden(state,member):
+    """Actual non-Carrying causes, from the proposed gear and current sources."""
+    from towr.domain.pc_armour_models import external_armour_conditions
+    from towr.domain.pc_magic_models import external_magic_conditions
+    from towr.domain.pc_briarroot_models import external_briarroot_conditions
+    from towr.domain.pc_heavy_wound_models import has_ongoing_condition
+    view=_ProposedPartyView(state,tuple(member if old.actor_id==member.actor_id else old for old in state.party))
+    present=(bool(member.net_condition_sources) or has_ongoing_condition(member.injury,Condition.BURDENED)
+        or Condition.BURDENED in (external_armour_conditions(view,member.actor_id)
+            | external_magic_conditions(view,member.actor_id)
+            | external_briarroot_conditions(view,member.actor_id)))
+    return frozenset((Condition.BURDENED,)) if present else frozenset()
 
 
 def reconcile_npc_inventory_burden(state,enemy,*,weighted_nets=None):

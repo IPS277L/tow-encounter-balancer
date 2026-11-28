@@ -9,7 +9,7 @@ from towr.domain.injury_models import (
 )
 from towr.domain.minion_defeat_models import MinionDefeatAcknowledgementRequest
 from towr.domain.npc_attack_selection_models import NpcAttackSelectionRequest
-from towr.domain.npc_mixed_scenario_models import NpcMixedScenario
+from towr.domain.npc_mixed_scenario_models import NpcMixedScenario, validate_npc_mixed_scenario_talent_execution
 from towr.domain.npc_mixed_scenario_result_models import (
     NpcMixedScenarioResult, mixed_scenario_candidates, mixed_scenario_terminal_side,
 )
@@ -62,6 +62,7 @@ def run_npc_mixed_scenario(scenario: NpcMixedScenario, rng: RandomSource) -> Npc
     """Execute the admitted fixed policy until defeat, budget, or an explicit unsupported stop."""
     if not isinstance(scenario, NpcMixedScenario):
         raise TypeError("mixed scenario runner requires a validated NpcMixedScenario")
+    validate_npc_mixed_scenario_talent_execution(scenario)
     current, spatial = scenario.initial.current, scenario.initial.spatial_state
     candidates, decisions = _Candidates(scenario), _Decisions(scenario.repeated_stagger_choice)
     steps: list[NpcRoundsChainStep] = []

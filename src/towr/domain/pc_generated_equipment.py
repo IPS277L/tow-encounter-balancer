@@ -68,7 +68,7 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         options = ((Skill.ENDURANCE, Skill.ATHLETICS) if attack_skill is Skill.BRAWN else (Skill.ATHLETICS,))
         candidates = []
         for candidate in options:
-            test = companion_test_request(state, defender_id, test_id, candidate)
+            test = companion_test_request(state, defender_id, test_id, candidate,oppose_attack=True)
             from dataclasses import replace
             from towr.domain.pc_deep_formation_models import deep_formation_modifiers
             from towr.domain.pc_actor_models import pc_actor_injury
@@ -138,7 +138,7 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
             modifiers = [item for item in modifiers if item.amount <= 0]
         from towr.domain.pc_help_models import build_pc_test_help
         from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
-        body_dice,body_quality=npc_champion_test_modifiers(state,defender_id,option.skill)
+        body_dice,body_quality=npc_champion_test_modifiers(state,defender_id,option.skill,oppose_attack=True)
         modifiers.extend(body_dice)
         test=TestRequest(test_id,option.test_profile,tuple(modifiers),tuple(dict.fromkeys(
             (*magic_test_modifiers(state,defender_id,option.skill)[1],*body_quality))))

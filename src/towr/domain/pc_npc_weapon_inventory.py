@@ -225,7 +225,9 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
         protection=_pc_test(view,target,'tactics:npc-inventory:defence',skill,oppose_attack=True,
             incoming_attack_skill=profile.skill)
     opposed=(1.0,) if member.injury.conditions.has(Condition.DEFENCELESS) else _distribution(protection)
-    if use.kind is WeaponKind.UNARMED:
+    from towr.domain.pc_hammerhand_models import selected_hammerhand_effect,hammerhand_impact
+    hammerhand=selected_hammerhand_effect(view,actor,use)
+    if use.kind is WeaponKind.UNARMED and hammerhand is None:
         from towr.domain.pc_tactical_models import stagger_attack_value
         from towr.domain.pc_bash_advice import bash_follow_up_value
         return (stagger_attack_value(_distribution(attacker),opposed,
@@ -237,18 +239,25 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
         special=throwing_special_value(view,actor,target,use.kind,_distribution(attacker),opposed)
         if special is not None:return special
     resilience=(pc_shield_resilience(view,target) if target_is_pc else view.enemy(target).state.current_resilience)
-    damage=weapon_damage_preparation(use,enemy.definition.generated_components.strength,resilience)
+    if hammerhand is not None:
+        impact=hammerhand_impact(hammerhand,actor,use,enemy.definition.generated_components.strength,resilience)
+        damage_profile=impact.damage
+        base=damage_profile.base
+        resistance=resilience.total
+    else:
+        damage=weapon_damage_preparation(use,enemy.definition.generated_components.strength,resilience)
+        damage_profile=damage.damage
+        base=damage_profile.base+sum(mod.amount for mod in damage.modifiers)
+        resistance=resilience.toughness if damage.ignores_armour and not resilience.mundane_armour_ward else resilience.total
     value=_impact_value(_distribution(attacker),opposed,
-        damage.damage.base+sum(mod.amount for mod in damage.modifiers),
-        resilience.toughness if damage.ignores_armour and not resilience.mundane_armour_ward else resilience.total,
-        damage.damage.success_multiplier,member.injury.conditions.has(Condition.STAGGERED),
+        base,resistance,
+        damage_profile.success_multiplier,member.injury.conditions.has(Condition.STAGGERED),
         member.injury.conditions.has(Condition.DEFENCELESS),
         defender_wins_ties=musician_defends_ties(view,target))
     if profile.skill is Skill.BRAWN:
         from towr.domain.pc_bash_advice import bash_follow_up_value
         value+=bash_follow_up_value(view,actor,target,_distribution(attacker),opposed,
-            parent_damage=(damage.damage.base+sum(mod.amount for mod in damage.modifiers),
-                damage.damage.success_multiplier,resilience.total))
+            parent_damage=(base,damage_profile.success_multiplier,resilience.total))
     if profile.skill is Skill.SHOOTING:
         weapon=pc_npc_ranged_weapon(view,actor)
         if not ranged_weapon_is_loaded(weapon):
@@ -270,6 +279,8 @@ class PcNpcWeaponEquipProof:
 
 
 def expected_npc_weapon_equip(state):
+    from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
+    if selected_bound_weapon_instance(state) is not None:return None
     from towr.domain.pc_medical_tactics import committed_medical_intent
     if committed_medical_intent(state) is not None:return None
     from towr.domain.pc_bash_attack_models import expected_bash_npc_equip
