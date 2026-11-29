@@ -9,7 +9,7 @@ from unittest import TestCase, main
 from tests.helpers import SequenceRandom
 from tests.unit.test_attack_talent_ties import attack_request, preferred
 from towr.domain.attack_models import defender_won_attack_opposition
-from towr.domain._pc_melee_projection import _canonical_attack
+from towr.domain._pc_attack_evidence import _canonical_attack
 from towr.domain.npc_champion_attack_models import _actual_attack
 from towr.rules.attack_resolution import resolve_attack
 

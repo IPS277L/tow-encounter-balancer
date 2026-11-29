@@ -2,7 +2,7 @@
 from dataclasses import replace
 import unittest
 
-from tests.unit.test_bash_attack_execution import pc_source
+from tests.support.pc_bash_scenarios import pc_source
 from towr.domain.pc_melee_result_models import initial_pc_melee_state
 from towr.domain.pc_bash_advice import bash_follow_up_value
 from towr.domain.pc_ranged_advice import pc_attack_value

@@ -24,9 +24,25 @@ $env:PYTHONPATH = 'src'
 
 Повторяющиеся builders находятся в [tests/support](../tests/support/). Например, [Magic JSON fixtures](../tests/support/magic_json_fixtures.py) дают свежий документ и явные варианты Miscast для simulation/balance. Каждый вызов независим; matching assertions balance не разделяют mutable policy object. Helper не исправляет неизвестные поля, version или malformed source.
 
-Использовать небольшой helper при реальном повторении, сохраняя явные условия конкретного теста. Не создавать универсальный DSL и не переносить весь test suite ради единообразия. Ожидаемый игровой результат задаётся независимо от production-алгоритма. Существующие wrappers в test modules сохранены там, где от них зависят imports.
+Использовать небольшой helper при реальном повторении, сохраняя явные условия конкретного теста. Не создавать универсальный DSL и не переносить весь test suite ради единообразия. Ожидаемый игровой результат задаётся независимо от production-алгоритма. Источники Оглушающего удара (Bash Attack), используемые unit/integration потребителями, находятся в [pc_bash_scenarios.py](../tests/support/pc_bash_scenarios.py), без импорта другого test module.
 
 Public example добавляется для значимой пользовательской возможности; внутренний переход обычно проверяется в unit/integration. Собственный copied probe, audit document и wheel для каждого правила не обязательны. Monte Carlo не проверяет точное значение вероятности.
+
+Файловые/browser проверки используют [workspace_temp_directory](../tests/support/workspace_temp.py): свежая папка в `.cache` с обычными правами рабочего каталога, без изменения ACL. Перед очисткой проверяется её фактический путь. Это устраняет зависимость от особых прав Windows на системные временные папки.
+
+## Быстрые автоматические проверки
+
+[tools/check_quality.py](../tools/check_quality.py) компилирует Python из `src`, `tests` и `tools` без исполнения и записи bytecode, затем проверяет синтаксические импорты между слоями. Домен и правила не зависят от engine/controllers/simulation/balance/application/adapters/CLI; engine не зависит от simulation/balance/application/adapters/CLI. Абсолютные, относительные и `TYPE_CHECKING` imports проверяются одинаково. Динамические импорты и игровая корректность этим анализом не доказываются.
+
+```powershell
+.venv/Scripts/python.exe tools/check_quality.py
+# Дополнительно проверить синтаксис JS assets; требуется Node.js в PATH:
+.venv/Scripts/python.exe tools/check_quality.py --javascript
+```
+
+Корень определяется по расположению скрипта; текущая рабочая папка не влияет на набор файлов. JavaScript проверяется через `node --check`, без исполнения UI. Это быстрые проверки синтаксиса/границ, не форматтер, полная типизация или замена адресным тестам.
+
+[GitHub Actions](../.github/workflows/quality.yml) выполняет эти проверки и небольшой явный набор детерминированных boundary tests на push/PR. Зависимости читаются из `pyproject.toml`; сборка пакета, полный regression и browser matrix в этот быстрый job не включены. UI resources и установленный wheel проверяются при изменении доставки по общей политике.
 
 ## Контрольная точка проекта
 

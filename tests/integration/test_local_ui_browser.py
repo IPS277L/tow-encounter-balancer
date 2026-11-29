@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
 from threading import Thread
 import time
 import unittest
@@ -11,6 +10,7 @@ from unittest.mock import patch
 
 from towr.adapters._local_ui_page import PAGE
 from towr.adapters.local_ui import LocalUiServer
+from tests.support.workspace_temp import workspace_temp_directory
 
 
 BROWSER = os.environ.get('TOWR_UI_BROWSER') or shutil.which('chromium') or shutil.which('google-chrome')
@@ -267,7 +267,7 @@ CHECK = r'''<script>
   check(['ballistic_skill','initiative','shooting','dexterity','awareness','throwing','brawn','endurance'].every(key=>document.querySelector('[data-path="search_space/'+key+'"]')),'manual Shooting, Aim, Throwing, Brawn and Endurance facts are editable');
   check(planningSearchSpace(automaticSource).weapon.length===39 && ['greatsword','foot_spear','polearm','longbow','repeater_handgun','weighted_net','sling','knuckledusters','cavalry_spear','lance'].every(weapon=>planningSearchSpace(automaticSource).weapon.includes(weapon)) && !planningSearchSpace(automaticSource).weapon.includes('unarmed') && planningSearchSpace(automaticSource).shield.join(',')===',shield','client automatic envelope includes physical weapons without inventing an Unarmed item');
   check(document.querySelectorAll('[data-path^="search_space/mount/"]').length===7 && document.querySelectorAll('[data-path^="search_space/weapon_grip/"]').length===2,'all six mount kinds and variable grips are explicit optional search constraints');
-  const permittedTalentIds=['magic_resistance','defensive_stance','wild_attack','mighty_blow','rapid_reload','armour_bane','allies_in_arms','bash_attack','acrobatic','back_in_the_saddle','battlefield_musician','careful_aim','cleaving_blow','combat_surgeon','deep_formation'];
+  const permittedTalentIds=['magic_resistance','defensive_stance','wild_attack','mighty_blow','rapid_reload','armour_bane','allies_in_arms','bash_attack','acrobatic','back_in_the_saddle','battlefield_musician','careful_aim','cleaving_blow','combat_surgeon','deep_formation','dispeller','exceptional_hearing'];
   check(document.querySelectorAll('[data-path^="search_space/allowed_talents/"]').length===permittedTalentIds.length && planningSearchSpace(automaticSource).allowed_talents.join(',')===permittedTalentIds.join(','),'generated talents are permitted components, not prewritten subsets');
   for(const talent of permittedTalentIds){const box=document.querySelector('[data-path="search_space/allowed_talents/'+talent+'"]');box.checked=false;box.dispatchEvent(new Event('change'));}check(read().search_space.allowed_talents.length===0 && automaticSearchPlan(read()).max_candidates>=1,'empty permitted talents is a valid search space');
   byId('request-json-tab').click();check(!byId('request').classList.contains('hidden'),'JSON request tab');
@@ -578,7 +578,7 @@ class LocalUiBrowserTests(unittest.TestCase):
                 thread = Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    with tempfile.TemporaryDirectory(prefix='towr-ui-browser-') as folder:
+                    with workspace_temp_directory('towr-ui-browser-') as folder:
                         arguments = ['--headless=new', '--disable-gpu',
                             '--no-first-run', '--no-default-browser-check', '--dump-dom',
                             '--window-size=1400,1100',
@@ -620,6 +620,9 @@ class LocalUiBrowserTests(unittest.TestCase):
                             dom[error_at:error_at+2200] if error_at >= 0
                             else dom[dom.find('<body'):dom.find('<body')+1200])
                 finally:
+                    with server.state_lock:
+                        if server.active_generation is not None:
+                            server.active_generation.cancel.set()
                     server.shutdown()
                     thread.join(5)
 

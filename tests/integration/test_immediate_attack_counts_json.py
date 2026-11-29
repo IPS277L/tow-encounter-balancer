@@ -95,7 +95,7 @@ class ImmediateAttackCountJsonTests(unittest.TestCase):
 
     def test_actual_native_strike_is_observed_once_without_an_ordinary_action_increment(self):
         from tests.support.pc_melee_scripted import ScriptedD10
-        from tests.unit.test_bash_attack_execution import pc_source
+        from tests.support.pc_bash_scenarios import pc_source
         from towr.simulation.pc_melee_models import PcMeleeSimulationRequest
         from towr.simulation.pc_melee_simulation import run_pc_melee_simulation
         request = PcMeleeSimulationRequest(pc_source(), 42, 1)

@@ -3,7 +3,7 @@
 This is an explicit supported component set, not a rule language. Drained is
 an authored encounter permission, not an automatically acquired book talent.
 """
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from towr.domain.pc_magic_source_models import PcWizardProfile
 from towr.domain.medical_preparation_models import MedicalPreparationFacts
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
@@ -472,6 +472,11 @@ def generated_npc_combat_ratings(npc: GeneratedNpc) -> tuple[int,int,int]:
     if type(npc) is not GeneratedNpc:
         raise TypeError('generated ratings require the complete typed facts')
     replace(npc)
+    return _generated_combat_ratings(npc)
+
+
+def _generated_combat_ratings(npc):
+    """Numeric derivation after this factory has admitted the complete source."""
     return ((5,5,5) if active_agilulf(npc.armour)
         else (npc.weapon_skill,npc.melee,npc.defence))
 
@@ -564,7 +569,7 @@ def _generated_weapon_attack(npc: GeneratedNpc, item: WeaponItemSource,
     damage = weapon_printed_damage(item.kind,strength=npc.strength,
         two_handed=hands is RangedWeaponHands.TWO_HANDED)
     assert damage is not None and profile.maximum_range is not None
-    weapon_skill,melee,_ = generated_npc_combat_ratings(npc)
+    weapon_skill,melee,_ = _generated_combat_ratings(npc)
     skill = profile.skill
     test = InlineProfile(npc.strength,npc.brawn) if skill is Skill.BRAWN else InlineProfile(weapon_skill,melee)
     rule=('RULE-MAGIC-ITEM-003:' if profile.magical else 'RULE-EQUIPMENT-003:')+item.kind.value
@@ -578,6 +583,10 @@ def generated_unarmed_attack_profile(npc: GeneratedNpc) -> NpcAttackProfile:
     if type(npc) is not GeneratedNpc:
         raise TypeError('Unarmed Attack requires its complete typed generated source')
     replace(npc)
+    return _generated_unarmed_profile(npc)
+
+
+def _generated_unarmed_profile(npc):
     if npc.brawn is None:
         raise ValueError('Unarmed Attack requires explicit Brawn')
     from towr.domain.weapon_impact_preparation import UNARMED_IMPACT_RULE_ID
@@ -614,11 +623,11 @@ def generated_npc_profiles(npc: GeneratedNpc) -> tuple[
     resilience = ResilienceProfile(npc.toughness,bonus,
         armoured=True if armour_is_worn(npc.armour) and bonus == 0 else None,
         mundane_armour_ward=protects_against_mundane_armour_effects(npc.armour))
-    weapon_skill,_,defence = generated_npc_combat_ratings(npc)
+    weapon_skill,_,defence = _generated_combat_ratings(npc)
     attacks = tuple(_generated_weapon_attack(npc,item,grip)
         for item in npc.weapons for grip in _generated_item_grips(item))
     if npc.brawn is not None:
-        attacks += (generated_unarmed_attack_profile(npc),)
+        attacks += (_generated_unarmed_profile(npc),)
     protection = (
         NpcProtectionProfile('RULE-COMBAT-006:generated-defence',Skill.DEFENCE,
             InlineProfile(weapon_skill,defence)),
@@ -649,3 +658,18 @@ def validate_generated_definition(definition: NpcDefinition) -> None:
             or type(definition.talent_facts) is not type(npc.talent_facts)
             or definition.talent_facts != npc.talent_facts):
         raise ValueError('NPC combat source differs from its complete generated components')
+    # Runtime queries select these stored profiles. Equality alone admits
+    # bool/int and str/Enum substitutions in nested impacts and effects.
+    _generated_profile_types(definition.attacks, attacks)
+    _generated_profile_types(definition.protection, protection)
+
+
+def _generated_profile_types(actual, expected):
+    if type(actual) is not type(expected):
+        raise TypeError('generated profile changed a canonical nested value type')
+    if is_dataclass(expected):
+        for item in fields(expected):
+            _generated_profile_types(getattr(actual, item.name), getattr(expected, item.name))
+    elif type(expected) is tuple:
+        for left, right in zip(actual, expected):
+            _generated_profile_types(left, right)

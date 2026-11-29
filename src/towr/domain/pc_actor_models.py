@@ -7,6 +7,8 @@ These helpers propose typed bank updates; the native owner admits receipts.
 from __future__ import annotations
 
 from dataclasses import replace
+from contextvars import ContextVar
+from functools import wraps
 
 from towr.domain.injury_models import CharacterInjuryState, ProfileInjuryState,injury_is_defeated
 from towr.domain.pc_companion_models import PcMountCompanionState, _actor_id, _readmit_npc_snapshot
@@ -15,12 +17,73 @@ from towr.domain.turn_models import CombatSide
 from towr.domain.weapon_inventory_models import WeaponInventoryState
 
 
+_actor_query_admissions: ContextVar[dict[tuple[str, int], object] | None] = ContextVar(
+    'actor_query_admissions', default=None)
+_actor_query_tactics: ContextVar[dict | None] = ContextVar('actor_query_tactics', default=None)
+
+
+def _actor_query_operation(operation):
+    """Reuse actor-query audits only during one synchronous pure calculation.
+
+    Do not apply to execution, RNG or external callbacks. Each outer invocation
+    owns a fresh memo; nested pure queries share it. Constructors and cold source/result
+    admission still use the unconditional full snapshot validator.
+    """
+    @wraps(operation)
+    def calculate(*args, **kwargs):
+        if _actor_query_admissions.get() is not None:
+            return operation(*args, **kwargs)
+        token = _actor_query_admissions.set({})
+        tactics_token = _actor_query_tactics.set({})
+        try:
+            return operation(*args, **kwargs)
+        finally:
+            _actor_query_tactics.reset(tactics_token)
+            _actor_query_admissions.reset(token)
+    return calculate
+
+
+def _readmit_actor_snapshot(snapshot):
+    admissions = _actor_query_admissions.get()
+    key = ('snapshot', id(snapshot))
+    if admissions is not None and admissions.get(key) is snapshot:
+        return
+    _readmit_npc_snapshot(snapshot)
+    if admissions is not None:
+        # Retain the actual object: an id alone could be reused after GC.
+        admissions[key] = snapshot
+        admissions[('definition', id(snapshot.definition))] = snapshot.definition
+
+
+def _readmit_actor_definition(definition):
+    """Query-only reuse; NpcDefinition constructors remain unconditional."""
+    admissions = _actor_query_admissions.get()
+    key = ('definition', id(definition))
+    if admissions is not None and admissions.get(key) is definition:
+        return
+    replace(definition)
+    if admissions is not None:
+        admissions[key] = definition
+
+
+def _readmit_actor_companion(row):
+    admissions = _actor_query_admissions.get()
+    key = ('companion', id(row))
+    if admissions is not None and admissions.get(key) is row:
+        return
+    replace(row)
+    if admissions is not None:
+        admissions[key] = row
+        admissions[('snapshot', id(row.snapshot))] = row.snapshot
+        admissions[('definition', id(row.snapshot.definition))] = row.snapshot.definition
+
+
 def _companions(state) -> tuple[PcMountCompanionState, ...]:
     rows = state.companions
     if type(rows) is not tuple or any(type(row) is not PcMountCompanionState for row in rows):
         raise TypeError('companion actors require an exact ordered state bank')
     for row in rows:
-        replace(row)
+        _readmit_actor_companion(row)
     if len({row.rider_id for row in rows}) != len(rows):
         raise ValueError('each rider owns exactly one actual mount companion')
     original_ids = (*state.source.pc_activation_order, *state.source.npc_activation_order)
@@ -38,7 +101,7 @@ def pc_companion(state, actor: str) -> PcMountCompanionState | None:
 
 def _original_npc(state, actor):
     snapshot = state.enemy(actor)
-    _readmit_npc_snapshot(snapshot)
+    _readmit_actor_snapshot(snapshot)
     source = next(row for row in state.source.npc_sources if row.state.actor_id == actor)
     if snapshot.definition != source.definition or snapshot.state.side is not source.state.side:
         raise ValueError('NPC actor changed its static definition or source side')

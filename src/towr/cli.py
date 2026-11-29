@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     dynamic.add_argument("input", metavar="INPUT", help="UTF-8 JSON file, or - for stdin")
     ui = commands.add_parser("ui", help="serve a local browser UI for dynamic encounter generation")
     ui.add_argument("--port", type=int, default=8765, help="loopback HTTP port (default: 8765)")
-    ui.add_argument("--request", help="initial UTF-8 request JSON file (default: repository example if available)")
+    ui.add_argument("--request", help="initial UTF-8 request JSON file (default: packaged initial request)")
     args = parser.parse_args(argv)
 
     if args.command == "ui":

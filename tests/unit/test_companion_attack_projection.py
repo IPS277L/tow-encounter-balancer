@@ -14,7 +14,7 @@ from towr.domain.pc_companion_effect_models import companion_profile_wound_injur
 from towr.domain.pc_melee_result_models import PcAttackProof, PcAttackerStaggerProof, PcProfileWoundProof, PcMinionStaggerDefeatProof, pc_melee_action_id, prepare_pc_weapon_kernel
 from towr.domain.pc_mount_models import CombatMount
 from towr.domain.pc_weapon_intent_models import build_pc_explicit_attack_weapon_intent
-from towr.domain._pc_melee_projection import _kernel_impact_updates
+from towr.domain._pc_attack_evidence import _kernel_impact_updates
 from towr.rules.attack_action_execution import execute_attack_action
 from towr.rules.protection_preparation import prepare_protection
 
@@ -94,12 +94,13 @@ class CompanionAttackProjectionTests(TestCase):
         self.assertIsNone(companion_attack_pending_owner(forged))
 
     def test_immediate_bash_uses_its_real_brawn_grant_without_pc_fate_or_another_slot(self):
-        from tests.unit.test_bash_attack_execution import npc_source
+        from tests.support.pc_bash_scenarios import npc_source
         from towr.domain.pc_battlefield_models import PcBattlefieldSpec
         from towr.domain.pc_melee_models import PcMeleePolicy
         from towr.domain.ranged_weapon_profiles import RangedWeaponRange as R
         from towr.domain.pc_bash_attack_models import expected_bash_decision, build_pc_bash_strike
-        from towr.engine.pc_melee_runner import _execute_immediate_strike, _Decisions
+        from towr.engine.pc_free_strike_execution import execute_immediate_strike
+        from towr.engine.pc_test_execution import PcCombatDecisions
         source=npc_source()
         pc=replace(source.party[0],mount=CombatMount.HORSE,policy=PcMeleePolicy.AUTOMATIC_COMBAT)
         source=replace(source,party=(pc,),battlefield=PcBattlefieldSpec(R.CLOSE,R.LONG),
@@ -112,7 +113,7 @@ class CompanionAttackProjectionTests(TestCase):
         staged.history=(*staged.history,decision)
         request,protection=build_pc_bash_strike(staged)
         rng=ScriptedD10([1]+[10]*4)
-        proof=_execute_immediate_strike(staged,request,protection,rng,_Decisions())
+        proof=execute_immediate_strike(staged,request,protection,rng,PcCombatDecisions())
         rng.assert_exhausted()
         self.assertIsNone(proof.fate_decline)
         self.assertIsNone(proof.glorious)

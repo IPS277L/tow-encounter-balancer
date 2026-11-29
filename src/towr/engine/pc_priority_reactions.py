@@ -1,0 +1,268 @@
+"""Proof-producing phase; state and journal ownership stays in the runner."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from towr.domain.pc_melee_result_models import PcMeleeProof
+    from towr.rules.test_resolution import TestDecisionProvider
+
+from dataclasses import replace
+from towr.domain.pc_aim_models import expected_pc_aim_consumption
+from towr.domain.pc_briarroot_models import expected_briarroot_update
+from towr.domain.pc_briarroot_weapon_models import expected_briarroot_weapon_loss
+from towr.domain.pc_falling_models import (
+    PcFallingProof,
+    build_pc_falling_acknowledgement,
+    expected_pc_falling_request,
+    falling_acknowledgement_source,
+    falling_hazard_request,
+    falling_npc_disposition,
+)
+from towr.domain.pc_magic_models import (
+    PcMagicCleanupProof,
+    PcMiscastRollProof,
+    build_magic_effect,
+    expected_magic_interruption,
+    pc_magic_unsupported,
+)
+from towr.domain.pc_melee_result_models import (
+    PcMeleeOutcome,
+    PcMeleeState,
+    pc_melee_briarroot_weapon_drop,
+    pc_melee_unsupported,
+)
+from towr.domain.pc_mount_models import expected_pc_dismount
+from towr.domain.pc_npc_aim_models import expected_npc_aim_consumption
+from towr.domain.pc_npc_grudge_models import expected_pc_npc_grudge_encounter
+from towr.domain.pc_npc_shield_models import expected_npc_shield_drop
+from towr.domain.pc_shield_models import expected_pc_shield_drop
+from towr.domain.test_models import Skill
+from towr.engine.pc_test_execution import resolve_pc_test as _resolve_pc_test
+from towr.rules.dice import RandomSource
+from towr.rules.hazard_resolution import resolve_hazard
+from towr.rules.miscast_resolution import resolve_miscast_roll
+from towr.rules.test_resolution import resolve_test
+from towr.engine.pc_phase_results import PcEncounterStop
+
+
+def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: TestDecisionProvider) -> PcMeleeProof | PcEncounterStop | None:
+    """Return the first actual reaction, stop selection, or None; preserve priority."""
+    for resolver in (_settle_previous_effect, _resolve_physical_reaction, _resolve_area_reaction, _resolve_magic_reaction):
+        result = resolver(state, rng, decisions)
+        if result is not None:
+            return result
+    unsupported = pc_melee_unsupported(state)
+    if unsupported is not None:
+        return PcEncounterStop(PcMeleeOutcome.UNSUPPORTED_PATH, unsupported)
+    return None
+
+
+def _settle_previous_effect(state, rng, decisions):
+    """Settle Aim, Oath, medical or finite-charge receipts first."""
+    scenario = state.source
+    consumption = expected_pc_aim_consumption(state)
+    if consumption is None:
+        consumption = expected_npc_aim_consumption(state)
+    if consumption is not None:
+        return consumption
+    from towr.domain.pc_oath_models import expected_oath_negation_ack
+    oath_ack = expected_oath_negation_ack(state)
+    if oath_ack is not None:
+        return oath_ack
+    from towr.domain.pc_medical_models import pending_medical_work, expected_medical_treatment_application, expected_medical_suppression, complete_medical_suppression, expected_medical_risk, PcMedicalTreatmentApplicationProof, PcMedicalSuppressionProof, PcMedicalRiskProof
+    medical_work = pending_medical_work(state)
+    if medical_work is not None:
+        treatment = expected_medical_treatment_application(state)
+        if treatment is not None:
+            from towr.rules.recover_resolution import apply_recover_wound_treatment
+            return PcMedicalTreatmentApplicationProof(apply_recover_wound_treatment(treatment))
+        else:
+            suppression = expected_medical_suppression(state)
+            if suppression is not None:
+                if suppression.surgeon_id in scenario.pc_activation_order:
+                    test, decline, glorious, effective = _resolve_pc_test(state, suppression.surgeon_id, Skill.RECALL, suppression.recall_test, rng, decisions)
+                else:
+                    effective = suppression.recall_test
+                    test = resolve_test(effective, rng, decisions=decisions)
+                    decline = glorious = None
+                result = complete_medical_suppression(replace(suppression, recall_test=effective), test)
+                return PcMedicalSuppressionProof(suppression, result, decline, glorious)
+            else:
+                risk = expected_medical_risk(state)
+                from towr.rules.surgery_failure_resolution import resolve_surgery_failure
+                return PcMedicalRiskProof(risk, resolve_surgery_failure(risk, rng))
+    from towr.domain.pc_magic_weapon_models import expected_scarab_charge
+    scarab_charge = expected_scarab_charge(state)
+    if scarab_charge is not None:
+        return scarab_charge
+    return None
+
+
+def _resolve_physical_reaction(state, rng, decisions):
+    """Resolve terrain, displacement, equipment and mount consequences in order."""
+    scenario = state.source
+    from towr.domain.pc_terrain_models import expected_pc_terrain_traversal, PcTerrainTraversalProof
+    terrain = expected_pc_terrain_traversal(state)
+    if terrain is not None:
+        from towr.rules.difficult_terrain_resolution import _complete_difficult_terrain_after_test
+        if terrain.actor_id in scenario.pc_activation_order:
+            test, decline, glorious, effective = _resolve_pc_test(state, terrain.actor_id, Skill.ATHLETICS, terrain.athletics_test, rng, decisions)
+        else:
+            effective = terrain.athletics_test
+            test = resolve_test(effective, rng, decisions=decisions)
+            decline = glorious = None
+        completed = _complete_difficult_terrain_after_test(replace(terrain.traversal, athletics_test=effective), test)
+        return PcTerrainTraversalProof(terrain, completed, decline, glorious)
+    from towr.domain.pc_give_ground_models import expected_pc_give_ground
+    ground = expected_pc_give_ground(state)
+    if ground is not None:
+        return ground
+    from towr.domain.pc_brawn_displacement_models import expected_pc_brawn_shove
+    shove = expected_pc_brawn_shove(state)
+    if shove is not None:
+        return shove
+    from towr.domain.pc_broken_battlefield_models import expected_pc_broken_battlefield_step
+    broken = expected_pc_broken_battlefield_step(state)
+    if broken is not None:
+        return broken
+    shield_drop = expected_pc_shield_drop(state)
+    if shield_drop is not None:
+        return shield_drop
+    lost_weapon = expected_briarroot_weapon_loss(state)
+    if lost_weapon is not None:
+        return lost_weapon
+    dismount = expected_pc_dismount(state)
+    if dismount is not None:
+        return dismount
+    from towr.domain.pc_mount_retention_models import expected_pc_mount_retention
+    retention = expected_pc_mount_retention(state)
+    if retention is not None:
+        return retention
+    if falling_acknowledgement_source(state) is not None:
+        return build_pc_falling_acknowledgement(state)
+    falling = expected_pc_falling_request(state)
+    if falling is not None:
+        test = decline = glorious = result = disposition = None
+        if falling.avoidance_test is not None:
+            if falling.actor_id in scenario.pc_activation_order:
+                test, decline, glorious, _ = _resolve_pc_test(state, falling.actor_id, Skill.ATHLETICS, falling.avoidance_test, rng, decisions)
+            else:
+                test = resolve_test(falling.avoidance_test, rng, decisions=decisions)
+            result = resolve_hazard(falling_hazard_request(falling, test), rng, decisions=decisions)
+            if falling.actor_id in scenario.npc_activation_order and result.profile_wound is not None:
+                disposition = falling_npc_disposition(scenario, falling.actor_id)
+        return PcFallingProof(falling, test, result, decline, glorious, disposition)
+    from towr.domain.pc_companion_departure_models import expected_companion_departure
+    departure = expected_companion_departure(state)
+    if departure is not None:
+        return departure
+    from towr.domain.pc_companion_landing_models import expected_companion_landing
+    landing = expected_companion_landing(state)
+    if landing is not None:
+        return landing
+    return None
+
+
+def _resolve_area_reaction(state, rng, decisions):
+    """Resolve remount, area hazards and bindings in their existing order."""
+    scenario = state.source
+    from towr.domain.pc_back_in_saddle_models import expected_back_in_saddle_move, expected_back_in_saddle_recover
+    paid_remount = expected_back_in_saddle_recover(state)
+    if paid_remount is not None:
+        return paid_remount
+    remount = expected_back_in_saddle_move(state)
+    if remount is not None:
+        return remount
+    from towr.domain.pc_weapon_area_models import weapon_hazard_completion, expected_weapon_area_step, expected_ablaze_hazard, PcWeaponHazardRequest, PcWeaponHazardProof, weapon_hazard_resolution_request
+    weapon_phase = weapon_hazard_completion(state) or expected_weapon_area_step(state) or expected_ablaze_hazard(state)
+    if weapon_phase is not None:
+        if type(weapon_phase) is PcWeaponHazardRequest:
+            actor = weapon_phase.actor_id
+            if actor in scenario.pc_activation_order:
+                test, decline, glorious, _ = _resolve_pc_test(state, actor, Skill.ENDURANCE, weapon_phase.avoidance_test, rng, decisions)
+            else:
+                test = resolve_test(weapon_phase.avoidance_test, rng, decisions=decisions)
+                decline = glorious = None
+            result = resolve_hazard(weapon_hazard_resolution_request(weapon_phase, test), rng, decisions=decisions)
+            from towr.domain.pc_falling_models import falling_npc_disposition
+            disposition = falling_npc_disposition(scenario, actor) if actor in scenario.npc_activation_order and result.profile_wound is not None else None
+            return PcWeaponHazardProof(weapon_phase, test, result, decline, glorious, disposition)
+        else:
+            return weapon_phase
+    briarroot = expected_briarroot_update(state)
+    if briarroot is not None:
+        return briarroot
+    npc_shield_drop = expected_npc_shield_drop(state)
+    if npc_shield_drop is not None:
+        return npc_shield_drop
+    weapon_drop = pc_melee_briarroot_weapon_drop(state)
+    if weapon_drop is not None:
+        return weapon_drop
+    return None
+
+
+def _resolve_magic_reaction(state, rng, decisions):
+    """Resolve magic consequences or select the existing stop."""
+    scenario = state.source
+    magic_stop = pc_magic_unsupported(state)
+    if magic_stop is not None:
+        return PcEncounterStop(PcMeleeOutcome.UNSUPPORTED_PATH, magic_stop)
+    interruption = expected_magic_interruption(state)
+    if interruption is not None:
+        return interruption
+    if state.magic_pending is not None and (not state.pending) and (state.pending_wound is None):
+        phase = state.magic_pending
+        if phase.tasks:
+            return build_magic_effect(state, rng)
+        elif phase.miscast_request is not None:
+            from towr.domain.pc_magic_actor_models import actor_magic_state
+            return PcMiscastRollProof(phase.miscast_request, resolve_miscast_roll(phase.miscast_request, actor_magic_state(state, phase.caster_id), rng))
+        else:
+            return PcMagicCleanupProof(phase.source_id)
+    from towr.domain.pc_countercasting_models import build_pc_casting_commit, next_pc_countercasting_request, complete_pc_countercasting, expected_countercasting_miscast
+    counter_miscast = expected_countercasting_miscast(state)
+    if counter_miscast is not None:
+        return counter_miscast
+    if state.casting_window is not None and (not state.pending) and (state.pending_wound is None):
+        reaction = next_pc_countercasting_request(state)
+        if reaction is None:
+            return build_pc_casting_commit(state)
+        else:
+            from towr.domain.magic_willpower_models import guarded_magic_willpower_test
+            test_request = guarded_magic_willpower_test(reaction)
+            if reaction.actor_id in scenario.pc_activation_order:
+                test, decline, glorious, _ = _resolve_pc_test(state, reaction.actor_id, Skill.WILLPOWER, test_request, rng, decisions)
+            else:
+                test = resolve_test(test_request, rng, decisions=decisions)
+                decline = glorious = None
+            return complete_pc_countercasting(state, test, decline, glorious)
+    from towr.domain.pc_ongoing_spell_models import expected_ongoing_miscast, next_ongoing_maintenance, complete_ongoing_maintenance, build_ongoing_dispel_commit, is_ongoing_dispel_action
+    from towr.domain.pc_bound_object_models import expected_bound_spell_completion, selected_bound_weapon_instance
+    bound_completion = expected_bound_spell_completion(state)
+    if bound_completion is not None:
+        return bound_completion
+    ongoing_miscast = expected_ongoing_miscast(state)
+    if ongoing_miscast is not None:
+        return ongoing_miscast
+    if state.ongoing_dispel_window is not None:
+        request = next_ongoing_maintenance(state)
+        if request is None:
+            return build_ongoing_dispel_commit(state)
+        else:
+            from towr.domain.magic_willpower_models import guarded_magic_willpower_test
+            guarded = guarded_magic_willpower_test(request)
+            if request.actor_id in scenario.pc_activation_order:
+                test, decline, glorious, _ = _resolve_pc_test(state, request.actor_id, Skill.WILLPOWER, guarded, rng, decisions)
+            else:
+                test = resolve_test(guarded, rng, decisions=decisions)
+                decline = glorious = None
+            return complete_ongoing_maintenance(state, test, decline, glorious)
+    from towr.domain.pc_ongoing_spell_models import expected_ongoing_battle_end
+    battle_spell_end = expected_ongoing_battle_end(state)
+    if battle_spell_end is not None:
+        return battle_spell_end
+    grudge_encounter = expected_pc_npc_grudge_encounter(state)
+    if grudge_encounter is not None:
+        return grudge_encounter
+    return None

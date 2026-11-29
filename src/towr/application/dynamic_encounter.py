@@ -9,6 +9,10 @@ from hashlib import sha256
 from math import exp, isfinite, log, sqrt
 from random import Random
 
+from towr.application.generated_component_compatibility import (
+    compatible_preparation_sources as _compatible_preparation_sources,
+    ranged_rating_names, common_rating_names, ordinary_component_names, secondary_armour_choices, body_armour_choices, rider_choices, component_values, weapon_grip_choices, initial_weapon_grips, has_throwing_weapons, initial_inventory_pose, contains_generated_components,
+)
 from towr.application.generated_magic_sources import GeneratedMagicSource, matches_magic_source
 from towr.application.generated_oath_sources import GeneratedOathSource, OATH_TALENT_IDS, merge_oath_facts, matches_oath_source
 from towr.application.generated_medical_sources import GeneratedMedicalSource, matches_medical_source
@@ -66,29 +70,6 @@ def _sample_numeric_value(values: tuple[int, ...], rng: Random, bias: float) -> 
     return ordered[-1]
 
 
-def _compatible_preparation_sources(magic,medical,oath) -> bool:
-    """Select compatible declared sources before constructing an actor.
-
-    Facts inferred by the shared Wizard owner are used only for admission;
-    neither the selected bundles nor their acquisition provenance are edited.
-    """
-    from towr.domain.talent_actor_models import wizard_talent_facts
-    for source in (magic,medical,oath):
-        if source is not None:
-            replace(source)
-    try:
-        facts=TalentOwnerFacts() if magic is None else magic.talent_facts
-        if oath is not None:
-            facts=merge_oath_facts(facts,oath.talent_facts)
-        if magic is not None:
-            facts=wizard_talent_facts(facts,magic.wizard)
-        if medical is not None:
-            anatomy=next((lore for lore in facts.lores if lore.id=='anatomy'),None)
-            if anatomy is not None and (anatomy.magic or not medical.medical.anatomy_lore):
-                return False
-    except ValueError:
-        return False
-    return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,139 +263,41 @@ class NpcSearchSpace:
 
     @staticmethod
     def _ranged_names(weapons=None):
-        if weapons is None:
-            return ('ballistic_skill','shooting','dexterity')
-        requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
-        if requirements is None:
-            return ()
-        return (('ballistic_skill','shooting')
-            + (('dexterity',) if requirements.exacting else ()))
+        return ranged_rating_names(weapons)
 
     @staticmethod
-    def _common_test_names(weapons,talents=()):
-        requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
-        aim=(any(GeneratedWeapon(item.kind.value) in GENERATED_TWO_HANDED_RANGED_WEAPONS
-            for item in weapons) or any(entry.id is TalentId.CAREFUL_AIM for entry in talents)
-            and (requirements is not None or NpcSearchSpace._has_throwing(weapons)))
-        medical=any(entry.id is TalentId.COMBAT_SURGEON for entry in talents)
-        hearing=any(entry.id is TalentId.EXCEPTIONAL_HEARING for entry in talents)
-        return (('initiative',) if hearing or medical or aim or requirements is not None and requirements.exacting else ())+(('awareness',) if aim else ())+(
-            ('reason','recall','dexterity') if medical else ())
+    def _common_test_names(weapons, talents=()):
+        return common_rating_names(weapons,talents)
 
     @staticmethod
     def _ordinary_names():
-        return ('weapon_skill','strength','toughness','agility','melee','athletics','defence',
-            'armour','secondary_armour','helmet','shield','barding','abilities','mount','brawn','endurance')
+        return ordinary_component_names()
 
     def _secondary_choices(self, body, weapon=None):
-        choices=[]
-        for layer in self.secondary_armour:
-            if max(self.weapon_count)>0 and not any(self._initial_grips(kind,shield,
-                    chivalric=BodyArmour.AGILULF in (body,layer))
-                    for kind in self.weapon for shield in self.shield):
-                continue
-            # A one-item proposal must be able to select this exact pool member.
-            if (max(self.weapon_count)==1 and weapon is not None
-                    and BodyArmour.AGILULF in (body,layer)
-                    and weapon_profile(WeaponKind(weapon.value)).group in (WeaponGroup.SHOOTING,WeaponGroup.THROWING)):
-                continue
-            try:
-                ArmourLoadout(tuple(item for item in (body,layer) if item is not None),body)
-            except (ValueError,TypeError):
-                continue
-            choices.append(layer)
-        return tuple(choices)
+        return secondary_armour_choices(self,body,weapon)
 
     def _body_choices(self, weapon=None):
-        return tuple(body for body in self.armour if self._secondary_choices(body,weapon))
+        return body_armour_choices(self,weapon)
 
     def _rider_choices(self, mount):
-        if mount is CombatMount.DEMIGRYPH:
-            return tuple(kind for kind in self.rider_kind if kind is RiderKind.HUMAN)
-        if mount is CombatMount.PEGASUS:
-            return tuple(kind for kind in self.rider_kind if kind in (RiderKind.HUMAN,RiderKind.ELF))
-        return (None,)
+        return rider_choices(self,mount)
 
     @staticmethod
     def _source_facts(npc):
-        return {**{name:getattr(npc,name) for name in NpcSearchSpace._ordinary_names()
-                if name not in ('armour','secondary_armour','helmet','shield','barding')},
-            'armour':npc.armour.benefit,
-            'secondary_armour':next((body for body in npc.armour.body
-                if body is not npc.armour.benefit),None),
-            'helmet':npc.armour.helmet,'shield':npc.armour.shield,'barding':npc.armour.barding}
+        return component_values(npc)
 
     def _weapon_grips(self, weapon):
-        return (self.weapon_grip if weapon in GENERATED_VARIABLE_GRIP_WEAPONS
-            else generated_weapon_grips(weapon))
+        return weapon_grip_choices(self,weapon)
 
-    def _initial_grips(self,kind,shield,*,chivalric=False):
-        if chivalric and weapon_profile(WeaponKind(kind.value)).group in (WeaponGroup.SHOOTING,WeaponGroup.THROWING):
-            return ()
-        profile=weapon_profile(WeaponKind(kind.value))
-        grips=(tuple(WeaponGrip.BOTH if grip is RangedWeaponHands.TWO_HANDED else WeaponGrip.LEFT
-                for grip in self.weapon_grip) if profile.variable_grip else
-            (WeaponGrip.BOTH,) if profile.hands is RangedWeaponHands.TWO_HANDED else (WeaponGrip.LEFT,))
-        return tuple(grip for grip in grips if shield is None or grip is not WeaponGrip.BOTH)
+    def _initial_grips(self, kind, shield, *, chivalric=False):
+        return initial_weapon_grips(self,kind,shield,chivalric=chivalric)
 
     @staticmethod
     def _has_throwing(weapons):
-        return any(weapon_profile(item.kind).group is WeaponGroup.THROWING for item in weapons)
+        return has_throwing_weapons(weapons)
 
-    def _pose(self,items,shield,*,chivalric=False,tools=()):
-        """Choose a legal initial pose, retaining physical IDs and charges."""
-        occupied=set()
-        for tool in tools:
-            if tool.initial_location is WeaponItemLocation.HELD:
-                occupied.update((WeaponGrip.LEFT,WeaponGrip.RIGHT) if tool.initial_grip is WeaponGrip.BOTH else (tool.initial_grip,))
-        if occupied:
-            if shield is not None:
-                if WeaponGrip.RIGHT in occupied:
-                    raise ValueError('initial held medical tools conflict with the Shield hand')
-                occupied.add(WeaponGrip.RIGHT)
-            result=[]
-            for item in items:
-                legal=self._initial_grips(GeneratedWeapon(item.kind.value),None,chivalric=chivalric)
-                options=tuple(grip for initial in legal for grip in
-                    ((WeaponGrip.LEFT,WeaponGrip.RIGHT) if initial is WeaponGrip.LEFT else (initial,))
-                    if not occupied.intersection((WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,)))
-                grip=(item.initial_grip if item.initial_grip in options else options[0] if options else None)
-                result.append(replace(item,initial_location=WeaponItemLocation.HELD if grip is not None else WeaponItemLocation.CARRIED,
-                    initial_grip=grip))
-                if grip is not None:
-                    occupied.update((WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,))
-            return tuple(result)
-        if not items:
-            return ()
-        primary=next((item for item in items if item.initial_location is WeaponItemLocation.HELD
-            and self._initial_grips(GeneratedWeapon(item.kind.value),shield,chivalric=chivalric)),None)
-        if primary is None:
-            primary=next((item for item in items
-                if self._initial_grips(GeneratedWeapon(item.kind.value),shield,chivalric=chivalric)),None)
-        if primary is None:
-            raise ValueError('inventory has no legal initially selected implement')
-        grips=self._initial_grips(GeneratedWeapon(primary.kind.value),shield,chivalric=chivalric)
-        grip=(primary.initial_grip if primary.initial_grip in grips or
-            primary.initial_grip is WeaponGrip.RIGHT and WeaponGrip.LEFT in grips else grips[0])
-        used={WeaponGrip.LEFT,WeaponGrip.RIGHT} if grip is WeaponGrip.BOTH else {grip}
-        if shield is not None:
-            used.add(WeaponGrip.LEFT if grip is WeaponGrip.RIGHT else WeaponGrip.RIGHT)
-        result=[]
-        # The first HELD source is the primary, even when an old primary was removed.
-        ordered=(primary,)+tuple(item for item in items if item is not primary)
-        for item in ordered:
-            if item is primary:
-                current=replace(item,initial_location=WeaponItemLocation.HELD,initial_grip=grip)
-            else:
-                single=next((hand for hand in (WeaponGrip.LEFT,WeaponGrip.RIGHT) if hand not in used),None)
-                can_hold=(single is not None and WeaponGrip.LEFT in self._initial_grips(
-                    GeneratedWeapon(item.kind.value),None,chivalric=chivalric))
-                current=replace(item,initial_location=WeaponItemLocation.HELD if can_hold else WeaponItemLocation.CARRIED,
-                    initial_grip=single if can_hold else None)
-                if can_hold:
-                    used.add(single)
-            result.append(current)
-        return tuple(result)
+    def _pose(self, items, shield, *, chivalric=False, tools=()):
+        return initial_inventory_pose(self,items,shield,chivalric=chivalric,tools=tools)
 
     def _build(self,facts,weapons,talents=(),ranged_values=None,*,throwing=None,ballistic_skill=None,rider_kind=None,
                talent_facts=None,tools=(),fellowship=None,leadership=None,oath_context=None,initiative=None,awareness=None,
@@ -859,55 +742,8 @@ class NpcSearchSpace:
             variable=[candidate for candidate in variable if self.contains(candidate)]
         return rng.choice(variable) if variable else npc
 
-    def contains(self,npc:GeneratedNpc)->bool:
-        if type(npc) is not GeneratedNpc:
-            return False
-        try:
-            replace(npc)
-        except (ValueError,TypeError):
-            return False
-        facts=self._source_facts(npc)
-        return (npc.injury_policy in self.injury_policy
-            and all(facts[name] in getattr(self,name) or name in ('brawn','endurance')
-                and getattr(npc,name) is None for name in self._ordinary_names())
-            and len(npc.weapons) in self.weapon_count
-            and all(GeneratedWeapon(item.kind.value) in self.weapon and item.quantity==1
-                and (item.initially_loaded is None or item.initially_loaded in self.initial_loaded)
-                and (item.kind is not WeaponKind.SCARAB_KNIFE or item.initial_charges in self.scarab_initial_charges)
-                and (item.kind is not WeaponKind.OGRE_PISTOL or item.gm_fit_confirmed is self.ogre_fit_confirmed)
-                and (not weapon_profile(item.kind).variable_grip or item.initial_grip is None
-                    or (RangedWeaponHands.TWO_HANDED if item.initial_grip is WeaponGrip.BOTH
-                        else RangedWeaponHands.ONE_HANDED) in self.weapon_grip) for item in npc.weapons)
-            and npc.rider_kind in self._rider_choices(npc.mount)
-            and (not self._has_throwing(npc.weapons) or npc.throwing in self.throwing
-                and (npc.ranged is not None or npc.ballistic_skill in self.ballistic_skill))
-            and (npc.ranged is None or all((npc.dexterity if name=='dexterity' else getattr(npc.ranged,name)) in getattr(self,name)
-                for name in self._ranged_names(npc.weapons)))
-            and (npc.initiative is None or npc.initiative in self.initiative)
-            and (npc.awareness is None or npc.awareness in self.awareness)
-            and (npc.reason is None or npc.reason in self.reason)
-            and (npc.recall is None or npc.recall in self.recall)
-            and (npc.willpower is None or npc.willpower in self.willpower)
-            and (npc.wizard is None or any(matches_magic_source(npc,source) for source in self.allowed_magic_sources))
-            and (npc.dexterity is None or npc.dexterity in self.dexterity)
-            and (npc.talent_facts is None or npc.talent_facts.fellowship is None
-                or npc.talent_facts.fellowship in self.fellowship)
-            and (npc.talent_facts is None or npc.talent_facts.reason is None
-                or npc.talent_facts.reason in self.reason)
-            and (npc.fellowship is None or npc.fellowship in self.fellowship)
-            and (npc.leadership is None or npc.leadership in self.leadership)
-            and all(item.kind is ToolKind.MUSICIANS_GEAR
-                and item.hands_required in self.musician_instrument_hands
-                or any(item in source.tools for source in self.allowed_medical_sources) for item in npc.tools)
-            and (npc.medical is None and not any(item.kind.value=='physickers_kit' for item in npc.tools)
-                or any(matches_medical_source(npc,source) for source in self.allowed_medical_sources))
-            and (TalentId.BATTLEFIELD_MUSICIAN not in {entry.id for entry in npc.talents}
-                or bool(npc.tools) and npc.fellowship is not None and npc.leadership is not None
-                and npc.talent_facts is not None
-                and TalentLoreFact('music',False) in npc.talent_facts.lores)
-            and {entry.id for entry in npc.talents if entry.id not in OATH_TALENT_IDS and entry.id is not TalentId.WIZARD}<=set(self.allowed_talents)
-            and ((npc.oath_context is None and not any(entry.id in OATH_TALENT_IDS for entry in npc.talents))
-                or any(matches_oath_source(npc,source) for source in self.allowed_oath_sources)))
+    def contains(self, npc: GeneratedNpc):
+        return contains_generated_components(self,npc)
 
     def resample_numeric(self,composition:tuple[GeneratedNpc,...],rng:Random,*,bias:float=0.)->NumericCompositionSample:
         """Resample ratings only; preserve every physical source and its readiness."""

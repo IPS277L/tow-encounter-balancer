@@ -1,13 +1,4 @@
-"""Granular profile files and NPC composition drafts; never edits report metrics."""
 
-CHARACTER_FILES_STYLE = r'''
-.character-file-actions{flex-shrink:0}.player-card .character-file-actions .icon-button,.player-actions .icon-button{width:36px;height:36px}
-.character-heading,.npc-heading{flex-wrap:wrap}
-.player-actions{display:flex;align-items:center;gap:8px}.npc-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.badge.draft-badge{background:var(--warning-bg);color:var(--warning-text)}
-'''
-
-CHARACTER_FILES_SCRIPT = r'''
 let characterFileEpoch=0;const characterFileVersions=new Map(),npcDrafts=new Map();
 const characterUploadPath='M12 16V4m-5 5 5-5 5 5M4 15v5h16v-5',characterDownloadPath='M12 4v12m-5-5 5 5 5-5M4 15v5h16v-5';
 function invalidateCharacterImports(){characterFileEpoch++;characterFileVersions.clear();}
@@ -47,4 +38,3 @@ function npcFileControls(candidate,index,report){const id=candidate.replay.scena
  if(canonical(npcs)===canonical(candidate.npcs))npcDrafts.delete(id);else npcDrafts.set(id,{original:canonical(candidate.npcs),npcs});updateNpcDraftNotice();renderResultVisual(lastResult);updateFileActions();
 }});}
 function resetNpcDraft(candidate){invalidateCharacterImports();npcDrafts.delete(candidate.replay.scenario.id);updateNpcDraftNotice();renderResultVisual(lastResult);updateFileActions();}
-'''

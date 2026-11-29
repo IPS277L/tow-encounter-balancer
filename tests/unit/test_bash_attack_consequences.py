@@ -2,7 +2,7 @@
 from dataclasses import replace
 import unittest
 
-from tests.unit.test_bash_attack_execution import pc_source,npc_source
+from tests.support.pc_bash_scenarios import pc_source,npc_source
 from tests.support.pc_melee_scripted import ScriptedD10
 from tests.support.armour_fixtures import light_loadout
 from tests.support.generated_weapon_sources import initial_generated_weapons

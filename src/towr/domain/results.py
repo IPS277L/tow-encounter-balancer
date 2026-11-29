@@ -5,7 +5,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from towr.engine.events import BattleEvent
+    from towr.domain.battle_event import BattleEvent
 
 
 class BattleOutcome(str, Enum):

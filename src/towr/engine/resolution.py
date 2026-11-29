@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from towr.domain.actions import AttackAction
 from towr.domain.combatants import CombatantState
-from towr.engine.events import BattleEvent, EventSink
+from towr.domain.battle_event import BattleEvent
+from towr.engine.events import EventSink
 from towr.rules.damage import DamageOutcome, calculate_damage, resolve_damage
 from towr.rules.dice import RandomSource, roll_pool
 from towr.rules.health import HealthChange, apply_miss_stagger, apply_stagger, apply_wound

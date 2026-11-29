@@ -17,7 +17,7 @@ from towr.domain.pc_medical_models import medical_effective_body
 from towr.domain.condition_models import Condition
 from towr.domain.test_models import DiceModifier, Skill, TestQuality, TestRequest, _expected_initial_roll_parameters
 from towr.domain.turn_models import CombatActionKind, ManoeuvreKind
-from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+from towr.domain.pc_actor_models import pc_actor_npc_snapshot, _actor_query_operation, _actor_query_tactics
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_models import PcHelpPolicy, PcMeleeScenario
@@ -879,7 +879,22 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
     return plan(actor_id)
 
 
+@_actor_query_operation
 def select_pc_tactic(state: PcMeleeState, actor_id: str | None = None) -> PcTacticalChoice:
+    memo = _actor_query_tactics.get()
+    actor_id = actor_id or state.round_state.active_turn.actor_id
+    key = (id(state), actor_id)
+    if memo is not None and key in memo:
+        actual, choice = memo[key]
+        if actual is state:
+            return choice
+    choice = _calculate_pc_tactic(state, actor_id)
+    if memo is not None:
+        memo[key] = (state, choice)
+    return choice
+
+
+def _calculate_pc_tactic(state, actor_id):
     actor = actor_id or state.round_state.active_turn.actor_id
     from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
     if (state.round_state.active_turn is not None and state.round_state.active_turn.actor_id==actor

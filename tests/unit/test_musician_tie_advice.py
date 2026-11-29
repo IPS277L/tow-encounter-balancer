@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from tests.support.pc_melee_scripted import ScriptedD10
 from tests.support.pc_tactics_fixtures import automatic_source, tactical_snapshot
-from tests.unit.test_bash_attack_execution import pc_source
+from tests.support.pc_bash_scenarios import pc_source
 from tests.unit.test_battlefield_musician_resolution import action_request, listener
 from tests.unit.test_generated_ranged_advice import source as generated_ranged_source
 from tests.unit.test_pc_ranged_advice import ranged_source

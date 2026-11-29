@@ -1,6 +1,24 @@
 # Текущее состояние проекта
 
-Дата: 2026-11-28. **Текущий приоритет — полнота боевых возможностей динамического генератора. Матрица покрытия готова; вехи охватывают целые области для всех применимых сторон. Дальнейшая настройка поиска отложена.** Нормативные книги — Player’s Guide1.4 и Gamemaster’s Guide1.1. [Покрытие](implementation-coverage.md), [CLI генератора](examples/dynamic/README.md), [действующий поиск](decisions/ADR-0128-directed-count-proposals.md), [очередь](roadmap.md#очередь-расширения-боевых-возможностей), [вопросы](open-questions.md).
+Дата: 2026-11-29. **Внеочередно исправлены повторные вычисления, из-за которых UI выглядел зависшим. Архитектурный участок ADR-0142 завершён; следующий предметный шаг — незавершённая Вера (Faith) в области талантов (Talents).** Нормативные книги — Player’s Guide1.4 и Gamemaster’s Guide1.1. [Покрытие](implementation-coverage.md), [CLI генератора](examples/dynamic/README.md), [очередь](roadmap.md), [вопросы](open-questions.md).
+
+## Внеочередное исправление задержки генерации в UI
+
+Пользовательский запрос: исходные два PC UI, seed42,1–10NPC,23кандидата ×12предварительных боёв,2финалиста ×139боёв, максимум15раундов; план554симуляции. Первый состав содержит6NPC. Статус0/12 означал незавершённый первый бой: он продолжал броски, затем выполнял холодные аудиты. Блокировки HTTP не обнаружено.
+
+Профиль минимального automatic поиска (2PC,1NPC,1раунд,2симуляции) показал98Mвызовов,4,2M`dataclasses.replace`; без профайлера поиск занимал23,085s. Повторные запросы характеристик, талантов (Talents), дистанции и спутников заново принимали полные NPC. В чистых вычислениях теперь переиспользуются успешные аудиты тех же объектов и выбор PC; контекст заканчивается перед исполнением/RNG и новым переходом. Полные конструкторы, source binding и cold replay сохранены. Фабрики профилей принимают источник один раз; scoped выбор оружия (Weapons) читает строго проверенный item/grip-профиль. Решение и ограничения — [ADR-0142](decisions/ADR-0142-validation-boundaries-and-canonical-transitions.md#измеренная-задержка-ui-чистые-запросы-к-бойцам).
+
+Контрольный native бой на том же источнике/seed: **7,059s →1,253s**, полное равенство13steps со всеми before/after frames, proofs и11вызовами RNG. Реальный первый6NPC trial0 исходного запроса также завершился: поражение партии на6-мраунде, **157,995s** с аудитами на промежуточной версии исправления; следующий перенос cold profile path обратно к публичной фабрике проверен адресно и на контрольном native результате. Во всех бросках этого большого trial контекст переиспользования отсутствовал.
+
+Последняя проверка (`PYTHONPATH=src;.`):
+
+- **127OK/7,911s**, `.cache/ui-hang-final-unit.log`: `.venv/Scripts/python.exe -X utf8 -m unittest tests.unit.test_pc_actor_query_admission tests.unit.test_pc_npc_weapon_inventory tests.unit.test_generated_inventory_source tests.unit.test_generated_variable_grip tests.unit.test_pc_tactics tests.unit.test_pc_tactical_reuse tests.unit.test_pc_projection_phases tests.unit.test_pc_result_audit_boundary tests.unit.test_pc_action_phases tests.unit.test_pc_companion_actor_queries tests.unit.test_talent_actor_source tests.unit.test_generated_npc_equipment -v`. Проверены однократность внутри вычисления, новый объект/следующий вызов, исключения, потоки, cold constructor, подмена источников и равных по значению вложенных типов.
+- **5OK/113,843s**, `.cache/ui-hang-final-http-bounded.log`: `tests.integration.test_local_ui.LocalUiTests` — `test_minimal_default_party_finishes_with_automatic_generated_components`, `test_real_generation_returns_full_current_result`, `test_live_progress_reports_completed_trial_without_exposing_log`, `test_real_cancel_interrupts_dice_and_releases_worker`, `test_process_http_progress_cancel_and_next_run`. Настоящие HTTP, spawn, завершённые симуляции, progress/cancel/повторный запуск. Новый минимальный тест использует default2PC с автоматическими компонентами и настоящим Fate. Общий транспортный fixture ограничен одним раундом, прежние12trials/кандидаты и assertions сохранены; тестовые NPC источники приведены к действующим `npc_sources`/`npc_activation_order`.
+- Checker: **1903Python файла,0ошибок**, `.cache/ui-hang-quality.log`; `git diff --check` без ошибок whitespace. Full regression/wheel не запускались: состав пакета и публичные форматы не менялись.
+
+Предшествующая HTTP попытка с трёхраундовым fixture превысила socket timeout30s; оставшийся активный расчёт вызвал3связанных failures следующих тестов. Отдельный повтор подтвердил тот же timeout. Эти попытки не объявлены зелёными; транспортная проверка выше выполнена заново на ограниченном настоящем бою. Полный554-trial пользовательский поиск не выполнен, прежняя оценка времени UI для него не подтверждена; стоимость большого Monte Carlo остаётся существенной. Бюджет/точность, правила и JSON не менялись ради ускорения. Для загрузки исправлений требуется перезапустить работающий сервер UI.
+
+Следующий предметный шаг остаётся Faith по точке ниже; новые профили/таланты и настройка поиска на этом исправлении не добавлялись.
 
 ## Приоритет после уточнения цели
 
@@ -10,13 +28,60 @@
 
 2026-11-18 пользователь подтвердил переход от подробной настройки качества поиска к расширению исполняемой боевой модели, затем выбрал вехи по полным областям для всех применимых сторон: всё2H оружие, вся броня, все Talents, вся Magic. Внутренние небольшие шаги не считаются завершением всей области; политика сохранена в AGENTS.md. Полный UI-контроль mixed-magic505отложен и не запускался. Совместные цели ADR-0137, работающий поиск и независимая validation сохраняются; новые функции проверяются на корректность/воспроизводимость/малых сквозных примерах. Отсутствие всех внебоевых правил не блокирует разработку генератора.
 
-## Текущая область: все таланты (Talents); Вера (Faith) в работе
+## Завершённый архитектурный участок: ADR-0142
+
+Пользователь попросил завершить весь согласованный рефакторинг одним проходом. Все четыре направления [ADR-0142](decisions/ADR-0142-validation-boundaries-and-canonical-transitions.md) выполнены:
+
+| Направление | Итог |
+|---|---|
+| Validation и повторные расчёты | Faith append/replay используют один обработчик; выявленные лишние replay/result-frame audits убраны. Полные source/after-state границы сохранены без trusted flags/cache. На первом прежнем native сценарии27.058→13.773s; универсальное ускорение не заявляется. |
+| Исполнение и проекция | Runner координирует явные фазы; canonical Attack/impact, Wound/pending, Help, equipment/music/NPC status, Recover/Reload и clock выделены. Главный runner41строка, центральная проекция259строк вместо1255. Общий finish, фактические actor/target/grants и полный admission сохранены. |
+| Генератор и статистика | [Единый compatibility owner](../src/towr/application/generated_component_compatibility.py) используется sample/mutate/resample/contains. [Обычные journal counts](../src/towr/simulation/_pc_melee_observations.py) собираются одним проходом после полного result audit; внешние records/seed/index и специальные integrity observers сохранены. |
+| UI/builders/качество | [UI assets/default](../src/towr/adapters/ui_assets/) поставляются пакетом без зависимости от cwd/docs. Bash builders и scoped directories реально переиспользуются. [Checker](../tools/check_quality.py) и [CI](../.github/workflows/quality.yml) проверяют syntax/import layers и малый deterministic набор. BattleEvent перенесён в домен; единственная найденная обратная зависимость устранена. |
+
+Книги/игровые правила, JSON families и тактика не менялись; Faith execution admission остаётся закрыт до завершения её эффектов. Четыре отменённых Recover-файла должны оставаться без diff. Дальнейшее дробление ради числа строк не является обязательной очередью.
+
+### Проверки текущей контрольной точки
+
+Команды выполнялись с `PYTHONPATH=src;.` и `.venv/Scripts/python.exe -X utf8 -m unittest ... -v`, если не указано иное. Это адресный составной результат, не full regression.
+
+- `tests.unit.test_m9_pc_melee_execution tests.unit.test_pc_projection_phases tests.unit.test_attack_tie_owners` — **21OK/1.681s**, `.cache/refactor-completion-projection-first.log`.
+- `tests.unit.test_pc_projection_phases tests.unit.test_pc_result_audit_boundary tests.unit.test_pc_control_phases tests.unit.test_generated_component_compatibility tests.unit.test_pc_journal_observations tests.unit.test_local_ui_assets tests.unit.test_quality_checks tests.unit.test_pc_bash_scenarios tests.integration.test_battle tests.integration.test_pc_faith_journal tests.integration.test_pc_morr_recover` — **49OK/20.481s**, `.cache/refactor-completion-checkpoint.log`. Реальные contact/paid Prayer→Wounds→Recover, источники/вложенные типы и закрытые execution gates сохранены.
+- Полное равенство native результата: **16случаев/300steps/14.870s**, из них15перезапусков с одинаковым RNG и один cold audit прежнего смешанного Recover; `.cache/refactor-completion-native-parity.json`. При раскрытии dispatch AST исходной функции с187условными ветвями идентичен;7canonical helpers идентичны, `.cache/refactor-completion-projection-ast.json`.
+- Совместимость: **9sample→mutate→numeric/RNG cases идентичны/0.342s**; статистика: **7полных trial-record/RNG cases идентичны/5.290s**. Новые boundary tests — **7OK/1.729s**, `.cache/components-observations-tests.log`. Полный result/source audit выполняется до collector, collector вызывается один раз.
+- Ближайшие потребители: `tests.unit.test_generated_armour tests.unit.test_pc_ranged_statistics tests.unit.test_generated_ranged_statistics tests.unit.test_pc_magic_statistics tests.unit.test_m9_pc_melee_simulation` — **43tests/26.565s:42OK,1fixture failure**, `.cache/components-observations-nearest.log`. Старый и новый sampling/mutation полностью совпали: тест fixed axes оставлял Endurance переменным. В этом тесте теперь явно `endurance=(3,)`; только упавший case повторён — **1OK/0.001s**, `.cache/refactor-completion-fixed-fixture.log`. Production ради ожидания не менялся.
+- Общие fixtures/слои: `tests.unit.test_quality_checks tests.unit.test_pc_bash_scenarios tests.integration.test_battle.BattleEngineTests.test_player_can_win_before_monster_acts tests.unit.test_bash_attack_execution.BashAttackExecutionTests.test_pc_held_melee_strikes_from_an_actual_brawn_primary_without_an_extra_action tests.unit.test_bash_attack_execution.BashAttackExecutionTests.test_npc_carried_two_handed_weapon_drops_shield_before_the_actual_equip tests.unit.test_companion_attack_projection` — **15OK/8.332s**, `.cache/quality-final-tests.log`. Семь дополнительных consumers импортированы;8потребителей Bash migrated.
+- UI resources/default/Host/Origin/path traversal — **9OK/1.559s**: `tests.unit.test_local_ui_assets tests.unit.test_local_ui_execution_defaults` и три HTTP cases `test_page_and_initial_request_are_served_without_mutation`, `test_packaged_assets_are_served_with_exact_media_types_and_local_guards`, `test_asset_routes_cannot_read_other_package_files_or_traverse_paths` из `tests.integration.test_local_ui.LocalUiTests`.
+- `tests.integration.test_dynamic_process_execution.DynamicProcessExecutionTests.test_real_spawn_pool_is_reused_and_matches_both_sequential_sources` — **OK**, `.cache/refactor-completion-process-browser.log` (второй browser case этого запуска упал отдельно). Реальный reused pool совпал с обоими sequential records/aggregates; выполнен вне sandbox из-за Windows Pipe.
+- Import-only discovery обнаружил **9251tests,0import errors/11.669s**, `.cache/refactor-completion-imports.log`/`.json`. Эти тесты не исполнялись; результат проверяет переносы модулей и fixtures, не является полным regression.
+- Финальная статика: `python tools/check_quality.py` — **1902Python files,0issues**; **788локальных целей ссылок в7документах**, `git diff --check`OK. Четыре отменённых Recover-файла без diff; импорты удалённых embedded-asset модулей отсутствуют. `.cache/refactor-completion-quality.log`, `.cache/refactor-completion-static.json`, `.cache/refactor-completion-diff-check.log`.
+
+### UI и установленный wheel
+
+Сохранены CSS и early theme init byte-for-byte; все непустые JS строки, их порядок и meaningful HTML совпали до/после извлечения. Browser tests planning, musician и initial-spells editor **прошли** вне sandbox; oath editor имеет прежнюю ошибку Reason, см. ниже. Браузер/Node не устанавливались и штатный browser sandbox не отключался.
+
+Wheel собран один раз успешно после подготовки уже объявленного build dependency setuptools84.2.1 в .venv (из pip cache; runtime dependencies не менялись). Команда: `.venv/Scripts/python.exe -m pip wheel --no-build-isolation --no-deps --no-index --wheel-dir .cache/adr0142-final-wheel .`; `.cache/refactor-completion-wheel.log`. SHA256: `5b8b92248ecd6d9187b66a1efb5afe490966b87314afda4099a0f939c147b5df`. Первые попытки остановились до сборки на Windows temp ACL/отсутствии setuptools, wheel не считаются.
+
+Установка без сети/зависимостей в `.cache/adr0142-wheel-installed`, затем `.venv/Scripts/python.exe -I .cache/adr0142-installed-smoke.py` — **OK**:18resources,5HTTP routes,CLI help,2реальные sequential trials. Все645загруженных модулей towr принадлежат installed target; source tree не использовался. Cwd — пустой каталог без docs. Runtime dependencies взяты из существующего .venv. Логи: `.cache/refactor-completion-installed.log`, `.cache/refactor-completion-installed-smoke.log`/`.json`.
+
+### Ограничения проверки и известные прежние ошибки
+
+- Oath browser editor ожидает automatic Reason pool по `talent_facts.reason`, тогда как текущий planning читает characteristics. Тот же failure подтверждён на старом embedded PAGE: **1FAIL/11.758s**, `.cache/oath-ui-before-baseline.log`. Ни planning, ни это ожидание не менялись.
+- Основной all-controls browser тест ожидал прежние15талантов; список теста обновлён до действующих17, assertions не ослаблены. После этого DOM достиг `data-ui-check=passed` без `data-ui-error`, но host/browser lifecycle превысил timeout: **1ERROR/233.268s**, `.cache/refactor-completion-main-browser.log`, `.cache/local-ui-browser-last.*`. Повтор с упрощением party остановлен вручную и изменение party отменено; `.cache/refactor-completion-main-browser-bounded.log` не является успешным результатом. Этот большой test не объявлен зелёным.
+- Сохраняется прежнее ожидание Ablaze перед blocked turn (`test_pc_broken_battlefield_native.py:103`): до предыдущего переноса и после него полностью одинаковые39steps/64die calls без Ablaze. Остальные исторические независимые fixture failures этим участком не перепроверялись.
+- Локального Node нет: отдельный `--javascript` check локально не выполнен. CI с Node24 настроен, удалённый запуск не выполнялся (commit/push делает пользователь). Python checker выполнен; full regression и широкая browser matrix не запускались.
+
+### Следующий предметный шаг
+
+Вернуться к Вере (Faith) по принятой точке ниже: native hand use/изменения инвентаря жреца и необратимый разрыв контакта, затем оставшиеся Attack/hand prices пациента. C33–C39 повторно не согласовывать. Архитектурных обязательных работ из ADR-0142 больше нет; новые изменения структуры — только под конкретную функцию или измеренное узкое место.
+
+## Текущая предметная область: все таланты (Talents); Вера (Faith) не завершена
 
 Исполняются **22из59талантов**: PC21, NPC20, обычный пул генератора17; множества пересекаются. Исключительный слух (Exceptional Hearing) открыт для PC/NPC и генератора. Вся область Talents не завершена; Вера (Faith), PG75/137–149, находится в работе. Дальнейшая настройка поиска и расширение каталога Magic остаются отложенными.
 
 C26–C29 приняты2026-11-21; повторно не согласовывать. Countercasting последовательно уменьшает только новый вклад CV, сохраняя исходную Potency; собственные девятки/Miscasts независимы. Duration `Potency turns` заканчивается в конце N-го следующего собственного хода первоначального caster; после смерти/ухода отсчёт продолжается по прежнему месту без действий. [Решение](decisions/ADR-0141-all-talents-and-shared-acquisition.md#c26-рассеиватель-dispeller-общий-wizard-действующие-заклинания-и-арифметика--принято).
 
-### Последнее изменение: оплаченный Recover и однократный Grim под защитой Морра
+### Последний игровой участок: оплаченный Recover и однократный Grim под защитой Морра
 
 В ограниченном native-журнале связан настоящий Recover пациента после ран10→13→3. Автоматика сама выбирает действие, резервируется и исполняется один standard slot. Снятие Сбит с ног (Prone) после раны13 сохраняет цену Критически ранен (Critically Injured); Истощён (Drained) от раны10, все раны и дневной учёт остаются. [MorrTestConsumption](../src/towr/domain/faith_morr_test_models.py) сохраняет полный фактический Test/кубы и однократно расходует NEXT_TEST_IS_GRIM перед следующей Protection либо обязательным Critical Test. Чужой Fate Glorious не заменяет источник проверки пациента.
 

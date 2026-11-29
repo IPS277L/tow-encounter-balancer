@@ -6,7 +6,7 @@ Both backends use their ordinary indexed Random sources, without scripted RNG.
 import json
 import unittest
 
-from tests.unit.test_bash_attack_execution import pc_source
+from tests.support.pc_bash_scenarios import pc_source
 from towr.adapters._pc_melee_scenario_json import scenario_document
 from towr.adapters.pc_melee_json import (
     encode_pc_melee_simulation_result, parse_pc_melee_simulation_request,

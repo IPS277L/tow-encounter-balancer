@@ -1,11 +1,4 @@
-"""Fast hover/focus descriptions shared by inventory and result tags."""
 
-TOOLTIP_STYLE = r'''
-.tag-tooltip{position:fixed;z-index:1000;width:max-content;max-width:min(340px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:9px 12px;border:1px solid var(--input-border);border-radius:6px;background:var(--surface);color:var(--text);box-shadow:0 4px 16px var(--shadow);font:13px/1.5 system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
-.tag-tooltip[hidden]{display:none}
-'''
-
-TOOLTIP_SCRIPT = r'''
 const tagTooltip=document.createElement('div');tagTooltip.id='tag-tooltip';tagTooltip.className='tag-tooltip';tagTooltip.setAttribute('role','tooltip');tagTooltip.hidden=true;document.body.append(tagTooltip);
 let tooltipOwner=null,tooltipTimer=null;
 function hideTagTooltip(){
@@ -29,4 +22,3 @@ tagTooltip.addEventListener('pointerenter',()=>{clearTimeout(tooltipTimer);toolt
 tagTooltip.addEventListener('pointerleave',event=>{if(!tooltipOwner||!event.relatedTarget||!tooltipOwner.contains(event.relatedTarget))hideTagTooltip();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')hideTagTooltip();});
 window.addEventListener('resize',hideTagTooltip);window.addEventListener('scroll',event=>{if(event.target!==tagTooltip)hideTagTooltip();},true);
-'''

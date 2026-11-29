@@ -245,7 +245,8 @@ class ArmourSearchSpaceTests(unittest.TestCase):
 
     def test_fixed_axes_do_not_invent_an_alternative_loadout(self):
         space=fixed_space(armour=(BodyArmour.FULL_PLATE,),helmet=(HelmetKind.HUNT,),
-            shield=(ShieldKind.BRIARROOT,),mount=(CombatMount.HORSE,),barding=(True,))
+            shield=(ShieldKind.BRIARROOT,),mount=(CombatMount.HORSE,),barding=(True,),
+            endurance=(3,))
         source=space.sample(Random(1))
         self.assertEqual(space.mutate(source,Random(2)),source)
         self.assertFalse(replace(space,armour=(BodyArmour.HEAVY,)).contains(source))

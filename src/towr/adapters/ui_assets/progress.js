@@ -1,22 +1,4 @@
-"""Small live progress view; no battle log, source edits or simulation logic."""
 
-PROGRESS_STYLE = r'''
-.generation-progress{background:var(--surface);border:1px solid var(--panel-border);border-radius:6px;padding:12px 16px;margin:0 0 16px}
-.generation-progress p{font-size:13px;margin:5px 0}.generation-progress progress{display:block;width:100%;height:9px;margin:10px 0;accent-color:var(--accent)}
-.generation-progress .progress-phase{font-weight:600;color:var(--label)}.generation-progress .progress-last{color:var(--hint);font-size:12px}
-'''
-
-PROGRESS_MARKUP = r'''
-<section id="generation-progress" class="generation-progress hidden" aria-label="Ход генерации">
-<p id="progress-phase" class="progress-phase" role="status" aria-live="polite"></p>
-<progress id="progress-bar" max="1" aria-label="Завершённые симуляции"></progress>
-<p id="progress-count"></p>
-<p id="progress-observation"></p>
-<p id="progress-last" class="progress-last hidden"></p>
-</section>
-'''
-
-PROGRESS_SCRIPT = r'''
 let progressRunId=null, progressTimer=null, progressAbort=null, progressSequence=-1;
 function progressAssessment(p){
  if(!p||!p.completed_trials)return '';
@@ -70,4 +52,3 @@ function finishGenerationProgress(runId,outcome,result=null){
  }else if(!byId('progress-bar').hasAttribute('value')){byId('progress-bar').value=0;byId('progress-count').textContent='Завершённые симуляции не получены';}
  else byId('progress-count').textContent='Последнее обновление: '+byId('progress-bar').value+' завершённых симуляций';
 }
-'''

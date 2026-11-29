@@ -40,11 +40,21 @@ def component(weapon=GeneratedWeapon.PISTOL, *, shield=False, grip=None):
         defence=4,ranged=ranged, initiative=3,dexterity=None if ranged is None or weapon is GeneratedWeapon.SHORTBOW else 4, awareness=4 if weapon is GeneratedWeapon.SHORTBOW else None)
 
 
+class NpcSource(SimpleNamespace):
+    @property
+    def npc_sources(self):
+        return self.enemies
+
+    @property
+    def npc_activation_order(self):
+        return tuple(row.state.actor_id for row in self.npc_sources)
+
+
 def source_for(*components):
     enemies = tuple(npc.participant('npc'+str(index)) for index,npc in enumerate(components,1))
     policies = tuple(pc_npc_ranged_policy_for_generated(npc,enemy.state.actor_id)
         for npc,enemy in zip(components,enemies) if npc.ranged is not None)
-    source=SimpleNamespace(enemies=enemies,npc_ranged_policies=policies,
+    source=NpcSource(enemies=enemies,npc_ranged_policies=policies,
         pc_activation_order=(),enemy_activation_order=tuple(row.state.actor_id for row in enemies))
     source.enemy=lambda actor: next(row for row in source.enemies if row.state.actor_id==actor)
     return source
@@ -67,6 +77,26 @@ def fire(state, actor='npc1'):
 
 
 class PcNpcWeaponInventoryTests(unittest.TestCase):
+    def test_selected_profile_is_the_fully_admitted_item_and_grip_source(self):
+        from towr.domain.pc_npc_weapon_inventory import npc_selected_weapon_profile
+        from towr.domain.generated_npc_models import generated_weapon_attack_profile
+        from towr.domain.pc_actor_models import _actor_query_operation
+        for weapon in (GeneratedWeapon.SWORD, GeneratedWeapon.FOOT_SPEAR,
+                GeneratedWeapon.PISTOL, GeneratedWeapon.SHORTBOW):
+            with self.subTest(weapon=weapon):
+                state = view(source_for(component(weapon, grip=RangedWeaponHands.ONE_HANDED
+                    if weapon is GeneratedWeapon.FOOT_SPEAR else None)))
+                enemy = state.enemy('npc1')
+                item = enemy.state.weapon_inventory.active
+                expected = generated_weapon_attack_profile(enemy.definition.generated_components,
+                    item.source_item_id, item.grip)
+                actual = _actor_query_operation(npc_selected_weapon_profile)(state, 'npc1')
+                self.assertEqual(actual, expected)
+                self.assertIs(actual, next(row for row in enemy.definition.attacks if row.id == expected.id))
+                object.__setattr__(actual.damage, 'base', actual.damage.base + 1)
+                with self.assertRaises(ValueError):
+                    _actor_query_operation(npc_selected_weapon_profile)(state, 'npc1')
+
     def test_initial_admission_copies_snapshots_and_keeps_one_authoritative_k1_state(self):
         source = source_for(component(shield=True),component(GeneratedWeapon.SWORD))
         state = view(source)
@@ -106,7 +136,7 @@ class PcNpcWeaponInventoryTests(unittest.TestCase):
                 (PcBookNpcProfile.IMPERIAL_OGRE_PISTOL,WeaponKind.OGRE_PISTOL)):
             with self.subTest(profile=profile):
                 original = create_pc_book_npc(profile,'npc')
-                source = SimpleNamespace(enemies=(original,),npc_ranged_policies=(
+                source = NpcSource(enemies=(original,),npc_ranged_policies=(
                     PcNpcRangedPolicy('npc',True,True,True,
                         PcNpcRangedReloadHandPolicy.TWO_AVAILABLE_HANDS,initial_weapon=initial_generated_weapons(kind,gm_fit_confirmed=True if kind is WeaponKind.OGRE_PISTOL else None)[0]),))
                 actual, = initial_pc_npc_weapon_inventories(source)
@@ -120,7 +150,7 @@ class PcNpcWeaponInventoryTests(unittest.TestCase):
         for profile in (PcBookNpcProfile.FOOTPAD,PcBookNpcProfile.HORSE):
             with self.subTest(profile=profile):
                 original = create_pc_book_npc(profile,'npc')
-                source = SimpleNamespace(enemies=(original,),npc_ranged_policies=())
+                source = NpcSource(enemies=(original,),npc_ranged_policies=())
                 actual, = initial_pc_npc_weapon_inventories(source)
                 self.assertIs(actual,original)
                 self.assertIsNone(actual.state.weapon_inventory)

@@ -1,6 +1,4 @@
-"""Bounded UI planning policy; it never executes battles or changes game rules."""
 
-PLANNING_SCRIPT = r'''
 let planningError=null;
 const precisionIds=['candidates','exploration','top','finalTrials'];
 const generatedWeaponIds=Object.freeze(['knuckledusters','cavalry_spear','lance','staff','dagger','foot_spear','polearm','axe','sword','warhammer','morning_star','pickaxe','flail','billhook','halberd','glaive','greataxe','greatsword','greathammer','pistol','repeater_pistol','repeater_handbow','sling','shortbow','warbow','longbow','crossbow','handgun','blunderbuss','hochland_long_rifle','repeater_crossbow','repeater_handgun','weighted_net','rock','throwing_spear','throwing_axe','throwing_knives','oil_flask','blasting_charge','dragon_bow','duellist_blades','grotarggs_hammer','headsmans_axe','morning_star_of_fracasse','scarab_knife','trickster_blade','unwavering_spear','sword_of_justice','ogre_pistol']);
@@ -181,4 +179,3 @@ function updatePlanControls(){
  byId('seed').disabled=busy;
 }
 byId('auto-search').onchange=()=>{try{syncForm();message(byId('auto-search').checked?'План обновлён автоматически.':'Ручная настройка поиска. Общий бюджет всё равно вычисляется автоматически.');}catch(error){message(error.message,'error');}};
-'''

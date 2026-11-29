@@ -1,0 +1,5 @@
+
+.character-file-actions{flex-shrink:0}.player-card .character-file-actions .icon-button,.player-actions .icon-button{width:36px;height:36px}
+.character-heading,.npc-heading{flex-wrap:wrap}
+.player-actions{display:flex;align-items:center;gap:8px}.npc-heading{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.badge.draft-badge{background:var(--warning-bg);color:var(--warning-text)}

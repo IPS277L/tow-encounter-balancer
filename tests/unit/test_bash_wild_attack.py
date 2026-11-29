@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from tests.support.pc_melee_scripted import ScriptedD10
 from tests.support.talent_sources import paid_talent
-from tests.unit.test_bash_attack_execution import pc_source, npc_source
+from tests.support.pc_bash_scenarios import pc_source, npc_source
 from towr.domain.condition_models import Condition
 from towr.domain.pc_bash_attack_models import build_pc_bash_strike
 from towr.domain.pc_bash_wild_attack import expected_bash_wild_attack

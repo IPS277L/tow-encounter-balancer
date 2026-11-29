@@ -1,0 +1,103 @@
+{
+  "schema_version": "1",
+  "kind": "dynamic_encounter_search",
+  "request_id": "dynamic:ui-default",
+  "ruleset": "towr-pg1.4-gmg1.1",
+  "party": [
+    {
+      "actor_id": "pc",
+      "characteristics": {
+        "weapon_skill": 3,
+        "strength": 3,
+        "toughness": 3,
+        "agility": 3
+      },
+      "skills": {
+        "melee": 5,
+        "defence": 5,
+        "athletics": 4,
+        "endurance": 4,
+        "brawn": 4
+      },
+      "equipment": {
+        "weapons": [
+          {
+            "id": "weapon:1",
+            "weapon": "sword",
+            "location": "left_hand"
+          }
+        ],
+        "armour": []
+      },
+      "talents": [],
+      "resources": {
+        "fate": 3
+      },
+      "consumables": []
+    },
+    {
+      "actor_id": "pc:companion",
+      "characteristics": {
+        "weapon_skill": 3,
+        "strength": 3,
+        "toughness": 4,
+        "agility": 3
+      },
+      "skills": {
+        "melee": 5,
+        "defence": 5,
+        "athletics": 4,
+        "endurance": 5
+      },
+      "equipment": {
+        "weapons": [
+          {
+            "id": "weapon:1",
+            "weapon": "staff",
+            "location": "right_hand"
+          }
+        ],
+        "armour": []
+      },
+      "talents": [],
+      "resources": {
+        "fate": 2
+      },
+      "consumables": []
+    }
+  ],
+  "npc_count": {
+    "minimum": 1,
+    "maximum": 10
+  },
+  "targets": {
+    "win_rate": {
+      "numerator": 1,
+      "denominator": 2
+    },
+    "started_rounds": {
+      "numerator": 5,
+      "denominator": 1
+    }
+  },
+  "search": {
+    "master_seed": "42",
+    "max_candidates": 24,
+    "exploration_trials": 12,
+    "finalist_trials": 256,
+    "top_k": 2,
+    "max_total_trials": 800
+  },
+  "max_rounds": 15,
+  "defeat_disposition": "killed",
+  "execution": {
+    "mode": "sequential"
+  },
+  "scene": {
+    "range": "short",
+    "ambush": "none",
+    "terrain": "open",
+    "session_start": "fresh",
+    "two_handed_max_range": "long"
+  }
+}

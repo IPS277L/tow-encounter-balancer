@@ -1,6 +1,4 @@
-"""Local UI colour palettes and a persisted, system-aware theme switch."""
 
-THEME_STYLE = r'''
 :root{color-scheme:light;
  --page-bg:#f4f5f7;--surface:white;--surface-soft:#fafbfc;--text:#20242c;--muted:#5c6470;--label:#404957;--hint:#667085;--quiet:#8893a3;
  --border:#dfe4eb;--panel-border:#d9dee5;--input-border:#bfc7d2;--code-border:#c9d0da;--divider:#e7ebf0;--button-border:#ccd4df;--tag-border:#cbdcf4;
@@ -25,23 +23,3 @@ THEME_STYLE = r'''
 #theme-toggle{flex-shrink:0}input,select,progress{accent-color:var(--solid-bg)}input{background:var(--surface);color:var(--text)}
 input::placeholder,textarea::placeholder{color:var(--quiet)}
 :root[data-theme="dark"] select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23b0bed0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
-'''
-
-# Runs before styles are painted and before the main page script.
-THEME_INIT = r'''<script>
-(()=>{let theme;try{theme=localStorage.getItem('towr-ui-theme');}catch(_){}
-document.documentElement.dataset.theme=theme==='light'||theme==='dark'?theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';})();
-</script>'''
-
-THEME_SCRIPT = r'''
-let themePreference=null;try{themePreference=localStorage.getItem('towr-ui-theme');}catch(_){}
-function setTheme(theme,persist=false){
- document.documentElement.dataset.theme=theme;
- const button=byId('theme-toggle'),dark=theme==='dark';button.setAttribute('aria-pressed',String(dark));button.title=dark?'Включить светлую тему':'Включить тёмную тему';
- button.querySelector('path').setAttribute('d',dark?'M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5':'M20 14a8 8 0 0 1-10-10A8 8 0 1 0 20 14');
- if(persist){themePreference=theme;try{localStorage.setItem('towr-ui-theme',theme);}catch(_){}}
-}
-byId('theme-toggle').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark',true);
-setTheme(document.documentElement.dataset.theme);
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change',event=>{if(themePreference!=='light'&&themePreference!=='dark')setTheme(event.matches?'dark':'light');});
-'''

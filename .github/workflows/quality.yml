@@ -1,0 +1,49 @@
+name: Fast quality checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: src:.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install declared test dependencies without building a package
+        run: |
+          python - <<'PY'
+          import subprocess
+          import sys
+          import tomllib
+          from pathlib import Path
+          project = tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))
+          subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['project']['dependencies']])
+          PY
+      - name: Python syntax, import boundaries and JavaScript syntax
+        run: python tools/check_quality.py --javascript
+      - name: Deterministic boundary checks
+        run: >-
+          python -m unittest
+          tests.unit.test_quality_checks
+          tests.unit.test_pc_bash_scenarios
+          tests.unit.test_pc_result_audit_boundary
+          tests.unit.test_pc_projection_phases
+          -v

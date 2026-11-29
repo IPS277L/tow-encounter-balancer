@@ -1,0 +1,237 @@
+"""One finite component-compatibility owner for sampling and full membership.
+
+These helpers do not draw RNG or repair admitted sources. Choices, ordering and
+full GeneratedNpc validation are shared by construction, mutation and resampling.
+"""
+
+from dataclasses import replace
+from towr.application.generated_magic_sources import matches_magic_source
+from towr.application.generated_oath_sources import OATH_TALENT_IDS, merge_oath_facts, matches_oath_source
+from towr.application.generated_medical_sources import matches_medical_source
+from towr.domain.generated_npc_models import GeneratedNpc, GeneratedWeapon, TalentId, generated_weapon_grips, GENERATED_VARIABLE_GRIP_WEAPONS, GENERATED_TWO_HANDED_RANGED_WEAPONS
+from towr.domain.armour_models import ArmourLoadout, BodyArmour
+from towr.domain.talent_models import TalentOwnerFacts, TalentLoreFact
+from towr.domain.tool_inventory_models import ToolKind
+from towr.domain.weapon_catalog import WeaponKind, WeaponGroup, weapon_profile
+from towr.domain.weapon_inventory_models import WeaponItemLocation, WeaponGrip
+from towr.domain.weapon_capability_models import weapon_ranged_requirements
+from towr.domain.ranged_weapon_profiles import RangedWeaponHands
+from towr.domain.pc_mount_models import CombatMount, RiderKind
+
+
+def compatible_preparation_sources(magic,medical,oath) -> bool:
+    """Select compatible declared sources before constructing an actor.
+
+    Facts inferred by the shared Wizard owner are used only for admission;
+    neither the selected bundles nor their acquisition provenance are edited.
+    """
+    from towr.domain.talent_actor_models import wizard_talent_facts
+    for source in (magic,medical,oath):
+        if source is not None:
+            replace(source)
+    try:
+        facts=TalentOwnerFacts() if magic is None else magic.talent_facts
+        if oath is not None:
+            facts=merge_oath_facts(facts,oath.talent_facts)
+        if magic is not None:
+            facts=wizard_talent_facts(facts,magic.wizard)
+        if medical is not None:
+            anatomy=next((lore for lore in facts.lores if lore.id=='anatomy'),None)
+            if anatomy is not None and (anatomy.magic or not medical.medical.anatomy_lore):
+                return False
+    except ValueError:
+        return False
+    return True
+
+
+def ranged_rating_names(weapons=None):
+    if weapons is None:
+        return ('ballistic_skill','shooting','dexterity')
+    requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
+    if requirements is None:
+        return ()
+    return (('ballistic_skill','shooting')
+        + (('dexterity',) if requirements.exacting else ()))
+
+
+def common_rating_names(weapons,talents=()):
+    requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
+    aim=(any(GeneratedWeapon(item.kind.value) in GENERATED_TWO_HANDED_RANGED_WEAPONS
+        for item in weapons) or any(entry.id is TalentId.CAREFUL_AIM for entry in talents)
+        and (requirements is not None or has_throwing_weapons(weapons)))
+    medical=any(entry.id is TalentId.COMBAT_SURGEON for entry in talents)
+    hearing=any(entry.id is TalentId.EXCEPTIONAL_HEARING for entry in talents)
+    return (('initiative',) if hearing or medical or aim or requirements is not None and requirements.exacting else ())+(('awareness',) if aim else ())+(
+        ('reason','recall','dexterity') if medical else ())
+
+
+def ordinary_component_names():
+    return ('weapon_skill','strength','toughness','agility','melee','athletics','defence',
+        'armour','secondary_armour','helmet','shield','barding','abilities','mount','brawn','endurance')
+
+
+def secondary_armour_choices(space, body, weapon=None):
+    choices=[]
+    for layer in space.secondary_armour:
+        if max(space.weapon_count)>0 and not any(initial_weapon_grips(space,kind,shield,
+                chivalric=BodyArmour.AGILULF in (body,layer))
+                for kind in space.weapon for shield in space.shield):
+            continue
+        # A one-item proposal must be able to select this exact pool member.
+        if (max(space.weapon_count)==1 and weapon is not None
+                and BodyArmour.AGILULF in (body,layer)
+                and weapon_profile(WeaponKind(weapon.value)).group in (WeaponGroup.SHOOTING,WeaponGroup.THROWING)):
+            continue
+        try:
+            ArmourLoadout(tuple(item for item in (body,layer) if item is not None),body)
+        except (ValueError,TypeError):
+            continue
+        choices.append(layer)
+    return tuple(choices)
+
+
+def body_armour_choices(space, weapon=None):
+    return tuple(body for body in space.armour if secondary_armour_choices(space,body,weapon))
+
+
+def rider_choices(space, mount):
+    if mount is CombatMount.DEMIGRYPH:
+        return tuple(kind for kind in space.rider_kind if kind is RiderKind.HUMAN)
+    if mount is CombatMount.PEGASUS:
+        return tuple(kind for kind in space.rider_kind if kind in (RiderKind.HUMAN,RiderKind.ELF))
+    return (None,)
+
+
+def component_values(npc):
+    return {**{name:getattr(npc,name) for name in ordinary_component_names()
+            if name not in ('armour','secondary_armour','helmet','shield','barding')},
+        'armour':npc.armour.benefit,
+        'secondary_armour':next((body for body in npc.armour.body
+            if body is not npc.armour.benefit),None),
+        'helmet':npc.armour.helmet,'shield':npc.armour.shield,'barding':npc.armour.barding}
+
+
+def weapon_grip_choices(space, weapon):
+    return (space.weapon_grip if weapon in GENERATED_VARIABLE_GRIP_WEAPONS
+        else generated_weapon_grips(weapon))
+
+
+def initial_weapon_grips(space,kind,shield,*,chivalric=False):
+    if chivalric and weapon_profile(WeaponKind(kind.value)).group in (WeaponGroup.SHOOTING,WeaponGroup.THROWING):
+        return ()
+    profile=weapon_profile(WeaponKind(kind.value))
+    grips=(tuple(WeaponGrip.BOTH if grip is RangedWeaponHands.TWO_HANDED else WeaponGrip.LEFT
+            for grip in space.weapon_grip) if profile.variable_grip else
+        (WeaponGrip.BOTH,) if profile.hands is RangedWeaponHands.TWO_HANDED else (WeaponGrip.LEFT,))
+    return tuple(grip for grip in grips if shield is None or grip is not WeaponGrip.BOTH)
+
+
+def has_throwing_weapons(weapons):
+    return any(weapon_profile(item.kind).group is WeaponGroup.THROWING for item in weapons)
+
+
+def initial_inventory_pose(space,items,shield,*,chivalric=False,tools=()):
+    """Choose a legal initial pose, retaining physical IDs and charges."""
+    occupied=set()
+    for tool in tools:
+        if tool.initial_location is WeaponItemLocation.HELD:
+            occupied.update((WeaponGrip.LEFT,WeaponGrip.RIGHT) if tool.initial_grip is WeaponGrip.BOTH else (tool.initial_grip,))
+    if occupied:
+        if shield is not None:
+            if WeaponGrip.RIGHT in occupied:
+                raise ValueError('initial held medical tools conflict with the Shield hand')
+            occupied.add(WeaponGrip.RIGHT)
+        result=[]
+        for item in items:
+            legal=initial_weapon_grips(space,GeneratedWeapon(item.kind.value),None,chivalric=chivalric)
+            options=tuple(grip for initial in legal for grip in
+                ((WeaponGrip.LEFT,WeaponGrip.RIGHT) if initial is WeaponGrip.LEFT else (initial,))
+                if not occupied.intersection((WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,)))
+            grip=(item.initial_grip if item.initial_grip in options else options[0] if options else None)
+            result.append(replace(item,initial_location=WeaponItemLocation.HELD if grip is not None else WeaponItemLocation.CARRIED,
+                initial_grip=grip))
+            if grip is not None:
+                occupied.update((WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,))
+        return tuple(result)
+    if not items:
+        return ()
+    primary=next((item for item in items if item.initial_location is WeaponItemLocation.HELD
+        and initial_weapon_grips(space,GeneratedWeapon(item.kind.value),shield,chivalric=chivalric)),None)
+    if primary is None:
+        primary=next((item for item in items
+            if initial_weapon_grips(space,GeneratedWeapon(item.kind.value),shield,chivalric=chivalric)),None)
+    if primary is None:
+        raise ValueError('inventory has no legal initially selected implement')
+    grips=initial_weapon_grips(space,GeneratedWeapon(primary.kind.value),shield,chivalric=chivalric)
+    grip=(primary.initial_grip if primary.initial_grip in grips or
+        primary.initial_grip is WeaponGrip.RIGHT and WeaponGrip.LEFT in grips else grips[0])
+    used={WeaponGrip.LEFT,WeaponGrip.RIGHT} if grip is WeaponGrip.BOTH else {grip}
+    if shield is not None:
+        used.add(WeaponGrip.LEFT if grip is WeaponGrip.RIGHT else WeaponGrip.RIGHT)
+    result=[]
+    # The first HELD source is the primary, even when an old primary was removed.
+    ordered=(primary,)+tuple(item for item in items if item is not primary)
+    for item in ordered:
+        if item is primary:
+            current=replace(item,initial_location=WeaponItemLocation.HELD,initial_grip=grip)
+        else:
+            single=next((hand for hand in (WeaponGrip.LEFT,WeaponGrip.RIGHT) if hand not in used),None)
+            can_hold=(single is not None and WeaponGrip.LEFT in initial_weapon_grips(space,
+                GeneratedWeapon(item.kind.value),None,chivalric=chivalric))
+            current=replace(item,initial_location=WeaponItemLocation.HELD if can_hold else WeaponItemLocation.CARRIED,
+                initial_grip=single if can_hold else None)
+            if can_hold:
+                used.add(single)
+        result.append(current)
+    return tuple(result)
+
+
+def contains_generated_components(space,npc:GeneratedNpc)->bool:
+    if type(npc) is not GeneratedNpc:
+        return False
+    try:
+        replace(npc)
+    except (ValueError,TypeError):
+        return False
+    facts=component_values(npc)
+    return (npc.injury_policy in space.injury_policy
+        and all(facts[name] in getattr(space,name) or name in ('brawn','endurance')
+            and getattr(npc,name) is None for name in ordinary_component_names())
+        and len(npc.weapons) in space.weapon_count
+        and all(GeneratedWeapon(item.kind.value) in space.weapon and item.quantity==1
+            and (item.initially_loaded is None or item.initially_loaded in space.initial_loaded)
+            and (item.kind is not WeaponKind.SCARAB_KNIFE or item.initial_charges in space.scarab_initial_charges)
+            and (item.kind is not WeaponKind.OGRE_PISTOL or item.gm_fit_confirmed is space.ogre_fit_confirmed)
+            and (not weapon_profile(item.kind).variable_grip or item.initial_grip is None
+                or (RangedWeaponHands.TWO_HANDED if item.initial_grip is WeaponGrip.BOTH
+                    else RangedWeaponHands.ONE_HANDED) in space.weapon_grip) for item in npc.weapons)
+        and npc.rider_kind in rider_choices(space,npc.mount)
+        and (not has_throwing_weapons(npc.weapons) or npc.throwing in space.throwing
+            and (npc.ranged is not None or npc.ballistic_skill in space.ballistic_skill))
+        and (npc.ranged is None or all((npc.dexterity if name=='dexterity' else getattr(npc.ranged,name)) in getattr(space,name)
+            for name in ranged_rating_names(npc.weapons)))
+        and (npc.initiative is None or npc.initiative in space.initiative)
+        and (npc.awareness is None or npc.awareness in space.awareness)
+        and (npc.reason is None or npc.reason in space.reason)
+        and (npc.recall is None or npc.recall in space.recall)
+        and (npc.willpower is None or npc.willpower in space.willpower)
+        and (npc.wizard is None or any(matches_magic_source(npc,source) for source in space.allowed_magic_sources))
+        and (npc.dexterity is None or npc.dexterity in space.dexterity)
+        and (npc.talent_facts is None or npc.talent_facts.fellowship is None
+            or npc.talent_facts.fellowship in space.fellowship)
+        and (npc.talent_facts is None or npc.talent_facts.reason is None
+            or npc.talent_facts.reason in space.reason)
+        and (npc.fellowship is None or npc.fellowship in space.fellowship)
+        and (npc.leadership is None or npc.leadership in space.leadership)
+        and all(item.kind is ToolKind.MUSICIANS_GEAR
+            and item.hands_required in space.musician_instrument_hands
+            or any(item in source.tools for source in space.allowed_medical_sources) for item in npc.tools)
+        and (npc.medical is None and not any(item.kind.value=='physickers_kit' for item in npc.tools)
+            or any(matches_medical_source(npc,source) for source in space.allowed_medical_sources))
+        and (TalentId.BATTLEFIELD_MUSICIAN not in {entry.id for entry in npc.talents}
+            or bool(npc.tools) and npc.fellowship is not None and npc.leadership is not None
+            and npc.talent_facts is not None
+            and TalentLoreFact('music',False) in npc.talent_facts.lores)
+        and {entry.id for entry in npc.talents if entry.id not in OATH_TALENT_IDS and entry.id is not TalentId.WIZARD}<=set(space.allowed_talents)
+        and ((npc.oath_context is None and not any(entry.id in OATH_TALENT_IDS for entry in npc.talents))
+            or any(matches_oath_source(npc,source) for source in space.allowed_oath_sources)))

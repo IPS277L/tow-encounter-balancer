@@ -1,15 +1,18 @@
 """CPU-aware defaults apply only to newly created UI requests."""
 import json
-from pathlib import Path
+from contextlib import chdir
 import unittest
 from unittest.mock import patch
 
 from towr.adapters.local_ui import _default_dynamic_request, serve_local_ui
+from towr.adapters._local_ui_page import read_default_request
+from towr.adapters.dynamic_encounter_json import parse_dynamic_encounter_request
+from tests.support.workspace_temp import workspace_temp_directory
 
 
 class LocalUiExecutionDefaultsTests(unittest.TestCase):
     def test_new_requests_reserve_one_cpu_and_cap_processes_at_four(self):
-        original = json.loads(Path('docs/examples/dynamic/ui.request.json').read_bytes())
+        original = json.loads(read_default_request())
         for cpus, expected in (
                 (None, {'mode': 'sequential'}),
                 (1, {'mode': 'sequential'}),
@@ -36,9 +39,13 @@ class LocalUiExecutionDefaultsTests(unittest.TestCase):
                 self.assertEqual(server.call_args.args[1], raw)
                 self.assertTrue(server.call_args.kwargs['manual'])
 
-    def test_missing_repository_example_keeps_existing_empty_fallback(self):
-        with patch('towr.adapters.local_ui.Path.is_file', return_value=False):
-            self.assertEqual(_default_dynamic_request(), b'{}')
+    def test_new_request_is_valid_outside_repository_without_docs_or_path_reads(self):
+        with workspace_temp_directory('towr-ui-default-') as folder, chdir(folder), \
+                patch('towr.adapters.local_ui.Path', side_effect=AssertionError('repository path read')):
+            raw = _default_dynamic_request()
+            self.assertEqual(json.loads(raw)['request_id'], 'dynamic:ui-default')
+            self.assertTrue(json.loads(raw)['party'])
+            parse_dynamic_encounter_request(raw)
 
 
 if __name__ == '__main__':

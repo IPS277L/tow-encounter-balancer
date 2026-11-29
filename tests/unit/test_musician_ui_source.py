@@ -5,10 +5,11 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
 import unittest
 
 from towr.adapters._local_ui_page import PAGE
+from tests.support.local_ui_server import serve_ui_page
+from tests.support.workspace_temp import workspace_temp_directory
 
 
 BROWSER = os.environ.get('TOWR_UI_BROWSER') or shutil.which('chromium') or shutil.which('google-chrome')
@@ -94,15 +95,12 @@ class MusicianUiSourceTests(unittest.TestCase):
     def test_actual_editor_preserves_sources_and_edits_real_tools_and_gm_facts(self):
         initial = json.loads(Path('docs/examples/dynamic/search.request.json').read_text(encoding='utf-8'))
         initial['party'] = initial['party'][:1]
-        stub = '<script>window.fetch=async url=>{if(url!=="/api/request")throw Error("Unexpected request: "+url);return new Response('
-        stub += json.dumps(json.dumps(initial)) + ',{status:200,headers:{"X-TOWR-UI-Mode":"manual"}});};</script>'
-        page_source = PAGE.replace('<!doctype html>', '<!doctype html>' + stub, 1) + CHECK
-        with tempfile.TemporaryDirectory(prefix='towr-musician-editor-') as temporary:
+        page_source = PAGE.replace('</html>', CHECK + '</html>')
+        with serve_ui_page(json.dumps(initial).encode('utf-8'), page_source) as url, \
+                workspace_temp_directory('towr-musician-editor-') as temporary:
             folder = Path(temporary)
-            page = folder / 'editor.html'
-            page.write_text(page_source, encoding='utf-8')
             arguments = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-                '--dump-dom', '--virtual-time-budget=2000', '--user-data-dir=' + str(folder / 'profile'), page.as_uri()]
+                '--dump-dom', '--virtual-time-budget=2000', '--user-data-dir=' + str(folder / 'profile'), url]
             if os.name == 'nt':
                 quote = lambda value: "'" + value.replace("'", "''") + "'"
                 output, errors = folder / 'dom.txt', folder / 'errors.txt'

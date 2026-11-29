@@ -5,6 +5,7 @@ import unittest
 
 from tests.support.pc_melee_fixtures import make_pc_melee_scenario, replace_pc_melee_member
 from tests.support.pc_melee_scripted import ScriptedD10, blind_expiry_script, first_wound_script, run_first_wound
+from tests.support.pc_melee_scripted import run_player_victory as win_result
 from towr.domain.condition_models import Condition
 from towr.domain.pc_melee_models import PcMeleeWeapon
 from towr.domain.pc_melee_result_models import (
@@ -15,13 +16,6 @@ from towr.domain.recover_models import RecoverConditionChange
 from towr.domain.pc_weapon_inventory import replace_pc_member
 from towr.engine.pc_melee_runner import apply_pc_melee_step, run_pc_melee_scenario
 from towr.rules.wound_lifecycle_resolution import roll_character_wound_lifecycle
-
-
-def win_result():
-    rng = ScriptedD10([1,1,1,10,10])
-    result = run_pc_melee_scenario(make_pc_melee_scenario(),rng)
-    rng.assert_exhausted()
-    return result
 
 
 def mixed_prone_drained_recover():

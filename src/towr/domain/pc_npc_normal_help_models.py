@@ -1,6 +1,7 @@
 """Ordinary, rolled Help for generated NPCs; no named free-Help substitution."""
 from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass,replace
+from towr.domain.pc_actor_models import _actor_query_operation
 
 from towr.domain.condition_models import Condition
 from towr.domain.help_models import HelpActionExecutionRequest
@@ -103,6 +104,7 @@ def _available(state,actor):
         and not any(_conditions(state,actor).has(c) for c in (Condition.BROKEN,Condition.DEFENCELESS)))
 
 
+@_actor_query_operation
 def npc_normal_help_choice(state,actor=None):
     """Compare same-side real future Tests with one's actual Attack.
 

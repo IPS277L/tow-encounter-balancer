@@ -18,6 +18,15 @@ class ScriptedD10:
         assert self.index == len(self.values), (self.index,len(self.values))
 
 
+def run_player_victory():
+    """A fresh complete native result with an explicit five-die script."""
+    from towr.engine.pc_melee_runner import run_pc_melee_scenario
+    rng=ScriptedD10([1,1,1,10,10])
+    result=run_pc_melee_scenario(make_pc_melee_scenario(),rng)
+    rng.assert_exhausted()
+    return result
+
+
 def first_wound_script(total, *, endurance_success=False, hand=1):
     # PC misses (3d10 vs2), enemy hits (2d10 vs3), then one Wounds die.
     values = [10,10,10,1,1, 1,1,10,10,10, total]

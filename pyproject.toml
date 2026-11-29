@@ -23,6 +23,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "towr.adapters.schemas" = ["*.json"]
+"towr.adapters.ui_assets" = ["*.html", "*.css", "*.js", "*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

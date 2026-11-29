@@ -1,0 +1,523 @@
+"""Reserved PC encounter actions: resolve proofs, leave journal ownership to the loop."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from towr.domain.pc_melee_result_models import PcMeleeState, PcMeleeProof
+    from towr.rules.dice import RandomSource
+    from towr.rules.test_resolution import TestDecisionProvider
+
+from dataclasses import replace
+from towr.domain.condition_models import Condition
+from towr.domain.pc_aim_models import PcAimProof, build_pc_aim
+from towr.domain.pc_battlefield_manoeuvre_models import (
+    PcBattlefieldChargeProof,
+    PcBattlefieldRunProof,
+    battlefield_after_manoeuvre,
+    build_pc_battlefield_charge,
+    build_pc_battlefield_run,
+    build_pc_battlefield_run_extension,
+    current_pc_charge,
+    proposed_pc_battlefield_manoeuvre,
+)
+from towr.domain.pc_battlefield_movement_models import (
+    PcBattlefieldRecoverProof,
+    battlefield_recovered_injury,
+    build_pc_battlefield_npc_recover,
+    pc_battlefield_npc_recover_selected,
+)
+from towr.domain.pc_battlefield_musician_models import (
+    PcMusicianRecoverProof,
+    build_pc_musician_action,
+    build_pc_musician_recover,
+)
+from towr.domain.pc_bestigor_models import expected_pc_npc_blood_rage, pc_bestigor_glorious_source
+from towr.domain.pc_blunderbuss_models import pc_blunderbuss_snapshot
+from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
+from towr.domain.pc_briarroot_models import PcBriarrootReleaseProof, build_briarroot_release
+from towr.domain.pc_briarroot_weapon_models import (
+    build_briarroot_weapon_pickup,
+    can_pickup_briarroot_weapon,
+    complete_briarroot_pc_pickup,
+    complete_briarroot_weapon_pickup,
+)
+from towr.domain.pc_demigryph_models import expected_pc_demigryph_intent
+from towr.domain.pc_flagellant_models import (
+    PcNpcRecoverProof,
+    build_pc_npc_recover,
+    flagellant_recovered_injury,
+)
+from towr.domain.pc_generated_talents import expected_wild_attack, pending_wild_attack
+from towr.domain.pc_help_models import build_pc_help_action, pc_attack_help_applications
+from towr.domain.pc_magic_models import build_pc_casting_request, guarded_casting_test
+from towr.domain.pc_medical_tactics import MedicalActionKind
+from towr.domain.pc_melee_result_models import (
+    PcAttackProof,
+    PcHelpProof,
+    PcNpcHelpProof,
+    PcRecoverProof,
+    build_pc_melee_attack,
+    build_pc_melee_recover,
+    pc_attack_skill,
+    pc_is_casting_action,
+    pc_melee_briarroot_recovery,
+    pc_melee_briarroot_weapon_recovery,
+    pc_melee_net_recovery,
+    pc_melee_selected_action,
+)
+from towr.domain.pc_musician_effect_models import PcMusicianActionProof
+from towr.domain.pc_musician_equipment_models import plan_musician_equipment
+from towr.domain.pc_net_models import expected_pc_npc_net_draw
+from towr.domain.pc_npc_aim_models import PcNpcAimProof, build_npc_aim
+from towr.domain.pc_npc_help_models import build_pc_npc_help_action, pc_npc_attack_help_applications
+from towr.domain.pc_npc_ranged_models import (
+    PcNpcRangedReloadProof,
+    build_pc_npc_ranged_reload,
+    complete_pc_npc_ranged_shot,
+)
+from towr.domain.pc_npc_shield_models import build_npc_shield_pickup, complete_npc_shield_pickup
+from towr.domain.pc_ongoing_spell_models import is_ongoing_dispel_action
+from towr.domain.pc_potion_models import build_pc_potion_recover, selected_pc_potion
+from towr.domain.pc_ranged_models import (
+    PcRangedReloadProof,
+    build_pc_ranged_reload,
+    complete_pc_ranged_shot,
+)
+from towr.domain.pc_shield_models import complete_pc_shield_pickup
+from towr.domain.pc_weighted_net_models import (
+    PcNetPickupProof,
+    PcNetRecoverKind,
+    PcNetReleaseProof,
+    build_weighted_net_pickup,
+    build_weighted_net_release,
+    complete_weighted_net_throw,
+    weighted_net_item,
+    weighted_net_pickup_item,
+    weighted_net_release_item,
+)
+from towr.domain.recover_models import _expected_recover_execution
+from towr.domain.reload_models import _complete_reload_action_after_test
+from towr.domain.test_models import Skill
+from towr.domain.turn_models import CombatActionKind, ManoeuvreKind
+from towr.engine.pc_test_execution import resolve_pc_test as _resolve_pc_test
+from towr.rules.aim_resolution import execute_aim_action
+from towr.rules.attack_action_execution import _complete_attack_action, _validate_attack_action_slot
+from towr.rules.attack_resolution import _resolve_attack_after_tests
+from towr.rules.automatic_help_resolution import execute_automatic_help_action
+from towr.rules.battlefield_musician_resolution import complete_battlefield_musician_action
+from towr.rules.charge_action_execution import _complete_charge_movement_after_test
+from towr.rules.help_resolution import _complete_help_action
+from towr.rules.kernel import _resolve_kernel_attack_after_test
+from towr.rules.protection_preparation import prepare_protection
+from towr.rules.recover_resolution import (
+    _complete_condition_removal_after_test,
+    execute_recover_action,
+)
+from towr.rules.run_action_execution import (
+    _complete_run_athletics_extension_after_test,
+    execute_run_action,
+)
+from towr.rules.test_resolution import RerollAllFailures, resolve_test
+
+
+def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: TestDecisionProvider) -> PcMeleeProof:
+    """Resolve one step of the reserved action; never mutate state or journal."""
+    turn = state.round_state.active_turn
+    if turn is None or not turn.action_slots or turn.action_slots[-1].executed:
+        raise ValueError('action execution requires an unexecuted reserved slot')
+    actor = turn.actor_id
+    from towr.domain.pc_medical_tactics import committed_medical_intent
+    medical_intent = committed_medical_intent(state)
+    if medical_intent is not None:
+        return _resolve_medical_step(state, rng, decisions, medical_intent)
+    from towr.domain.pc_oath_models import lady_prayer_selected, build_pc_lady_prayer, PcLadyPrayerProof
+    if lady_prayer_selected(state):
+        from towr.domain.talent_lady_prayer_models import execute_lady_prayer
+        return PcLadyPrayerProof(execute_lady_prayer(build_pc_lady_prayer(state)))
+    demigryph_intent = expected_pc_demigryph_intent(state)
+    if demigryph_intent is not None:
+        return demigryph_intent
+    wild = expected_wild_attack(state)
+    if wild is not None:
+        return wild
+    if pc_melee_selected_action(state) is CombatActionKind.MANOEUVRE and current_pc_charge(state, actor) is None:
+        return _resolve_manoeuvre_step(state, rng, decisions)
+    from towr.domain.pc_musician_tactics import committed_musician_intent
+    music = committed_musician_intent(state)
+    if music is not None:
+        return _resolve_musician_step(state, rng, decisions, music)
+    magic = _resolve_magic_step(state, rng, decisions)
+    if magic is not None:
+        return magic
+    if pc_melee_selected_action(state) is CombatActionKind.AIM:
+        return _resolve_aim_step(state, rng, decisions)
+    if pc_melee_selected_action(state) is CombatActionKind.IMPROVISE:
+        return _resolve_reload_step(state, rng, decisions)
+    if pc_melee_selected_action(state) is CombatActionKind.RECOVER:
+        return _resolve_recover_step(state, rng, decisions)
+    if pc_melee_selected_action(state) is CombatActionKind.HELP:
+        return _resolve_help_step(state, rng, decisions)
+    return _resolve_attack_step(state, rng, decisions)
+
+
+def _resolve_medical_step(state, rng, decisions, medical_intent):
+    """Execute the committed medical choice; retain its physical proof."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    choice = medical_intent.choice
+    from towr.domain.pc_medical_models import build_medical_treatment, complete_medical_treatment, build_medical_surgery, complete_medical_surgery, PcMedicalTreatmentProof, PcMedicalSurgeryProof
+    if choice.pickup_tool:
+        from towr.domain.pc_medical_equipment_models import build_medical_tool_recover, complete_medical_tool_recover
+        request = build_medical_tool_recover(state)
+        return complete_medical_tool_recover(state, execute_recover_action(request, rng))
+    else:
+        surgery = choice.kind is MedicalActionKind.SURGERY
+        if surgery:
+            request, hand = build_medical_surgery(state, choice.target_id, choice.wound_sequence)
+            test_request = request.dexterity_test
+            skill = Skill.DEXTERITY
+        else:
+            request = build_medical_treatment(state, choice.target_id, choice.wound_sequence)
+            test_request = request.test
+            skill = Skill.RECALL
+        test = decline = glorious = None
+        effective = test_request
+        if test_request is not None:
+            if actor in scenario.pc_activation_order:
+                test, decline, glorious, effective = _resolve_pc_test(state, actor, skill, test_request, rng, decisions)
+            else:
+                test = resolve_test(test_request, rng, decisions=decisions)
+        if surgery:
+            result = complete_medical_surgery(replace(request, dexterity_test=effective), test)
+            return PcMedicalSurgeryProof(request, hand, result, decline, glorious)
+        else:
+            prepared = request if effective is test_request else replace(request, recover=replace(request.recover, choice=replace(request.recover.choice, recall_test=effective)))
+            return PcMedicalTreatmentProof(request, complete_medical_treatment(prepared, test), decline, glorious)
+
+
+def _resolve_manoeuvre_step(state, rng, decisions):
+    """Execute the reserved movement with its actual scene and Tests."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    proposal = proposed_pc_battlefield_manoeuvre(state)
+    if proposal is None:
+        raise ValueError('reserved Manoeuvre lost its actual positioning proposal')
+    target = proposal.target_id
+    previous = state.battlefield
+    decline = glorious = None
+    if proposal.kind is ManoeuvreKind.MOVE_CAREFULLY:
+        from towr.domain.pc_battlefield_manoeuvre_models import build_pc_battlefield_careful, PcBattlefieldCarefulProof
+        from towr.rules.move_carefully_resolution import execute_move_carefully_action
+        request = build_pc_battlefield_careful(state, target)
+        result = execute_move_carefully_action(request)
+        return PcBattlefieldCarefulProof(request, result, previous, battlefield_after_manoeuvre(state, result, target), target_id=target)
+    elif proposal.kind is ManoeuvreKind.CHARGE:
+        request = build_pc_battlefield_charge(state, target)
+        effective = request.athletics_test
+        test = None
+        if effective is not None:
+            if actor in scenario.pc_activation_order:
+                test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.ATHLETICS, request.athletics_test, rng, decisions)
+            else:
+                test = resolve_test(effective, rng, decisions=decisions)
+        result = _complete_charge_movement_after_test(replace(request, athletics_test=effective), test)
+        return PcBattlefieldChargeProof(request, result, previous, battlefield_after_manoeuvre(state, result, target), decline, glorious)
+    else:
+        request = build_pc_battlefield_run(state, target)
+        result = execute_run_action(request)
+        extension = build_pc_battlefield_run_extension(state, result, target)
+        completed = None
+        if extension is not None:
+            effective = extension.athletics_test
+            if actor in scenario.pc_activation_order:
+                test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.ATHLETICS, extension.athletics_test, rng, decisions)
+            else:
+                test = resolve_test(effective, rng, decisions=decisions)
+            completed = _complete_run_athletics_extension_after_test(replace(extension, athletics_test=effective), test)
+        return PcBattlefieldRunProof(request, result, previous, battlefield_after_manoeuvre(state, result, target, extension_result=completed), extension_request=extension, extension_result=completed, fate_decline=decline, glorious=glorious, target_id=target)
+
+
+def _resolve_musician_step(state, rng, decisions, music):
+    """Execute the committed musician choice without journal ownership."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    if music is not None and music.choice.music_pickup:
+        request = build_pc_musician_recover(state)
+        from towr.domain.pc_ally_recover_models import expected_pc_standard_recover
+        result = expected_pc_standard_recover(request)
+        equipment = plan_musician_equipment(state, actor, music.choice.music_item_id, pickup=True)
+        if equipment is None:
+            raise ValueError('committed music pickup lost its actual dropped instrument')
+        return PcMusicianRecoverProof(result, equipment)
+    elif music is not None:
+        request = build_pc_musician_action(state, item_id=music.choice.music_item_id)
+        if actor in scenario.pc_activation_order:
+            test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.LEADERSHIP, request.leadership_test, rng, decisions)
+            result = complete_battlefield_musician_action(replace(request, leadership_test=effective), test)
+            return PcMusicianActionProof(result, decline, glorious)
+        else:
+            test = resolve_test(request.leadership_test, rng, decisions=decisions)
+            return PcMusicianActionProof(complete_battlefield_musician_action(request, test))
+
+
+def _resolve_magic_step(state, rng, decisions):
+    """Resolve the selected casting, bound-object or ongoing-dispel step."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    if pc_is_casting_action(state):
+        request = build_pc_casting_request(state)
+        if actor in scenario.pc_activation_order:
+            test, decline, glorious, _ = _resolve_pc_test(state, actor, Skill.WILLPOWER, guarded_casting_test(request.casting_request), rng, decisions)
+        else:
+            test = resolve_test(guarded_casting_test(request.casting_request), rng, decisions=decisions)
+            decline = glorious = None
+        from towr.domain.pc_countercasting_models import complete_pc_casting_test
+        return complete_pc_casting_test(state, test, decline, glorious)
+    elif selected_bound_weapon_instance(state) is not None:
+        from towr.domain.pc_bound_object_models import build_pc_bound_weapon_destruction, complete_pc_bound_weapon_destruction
+        request = build_pc_bound_weapon_destruction(state)
+        test = decline = glorious = None
+        if request.test is not None:
+            if actor in scenario.pc_activation_order:
+                test, decline, glorious, _ = _resolve_pc_test(state, actor, Skill.BRAWN, request.test, rng, decisions)
+            else:
+                test = resolve_test(request.test, rng, decisions=decisions)
+        return complete_pc_bound_weapon_destruction(state, test, decline, glorious)
+    elif is_ongoing_dispel_action(state):
+        from towr.domain.pc_ongoing_spell_models import selected_ongoing_dispel, build_ongoing_dispel_test, complete_ongoing_dispel_test
+        from towr.domain.magic_willpower_models import guarded_magic_willpower_test
+        instance_id = selected_ongoing_dispel(state)
+        request = build_ongoing_dispel_test(state, instance_id)
+        guarded = guarded_magic_willpower_test(request)
+        if actor in scenario.pc_activation_order:
+            test, decline, glorious, _ = _resolve_pc_test(state, actor, Skill.WILLPOWER, guarded, rng, decisions)
+        else:
+            test = resolve_test(guarded, rng, decisions=decisions)
+            decline = glorious = None
+        return complete_ongoing_dispel_test(state, instance_id, test, decline, glorious)
+
+
+def _resolve_aim_step(state, rng, decisions):
+    """Resolve Aim for its actual PC/NPC actor."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    from towr.domain.talent_careful_aim_models import careful_aim_application
+    if actor in scenario.npc_activation_order:
+        request = build_npc_aim(state)
+        result = execute_aim_action(request, rng, decisions=decisions)
+        return PcNpcAimProof(request, result, careful_aim=careful_aim_application(state, result))
+    else:
+        request = build_pc_aim(state)
+        from towr.rules.aim_resolution import _complete_aim_action_after_test
+        test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.AWARENESS, request.awareness_test, rng, decisions)
+        result = _complete_aim_action_after_test(replace(request, awareness_test=effective), test)
+        return PcAimProof(request, result, decline, glorious=glorious, careful_aim=careful_aim_application(state, result))
+
+
+def _resolve_reload_step(state, rng, decisions):
+    """Resolve the selected Reload and retain PC Fate separately."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    if actor in scenario.npc_activation_order:
+        request = build_pc_npc_ranged_reload(state)
+        test = resolve_test(request.dexterity_test, rng, decisions=decisions)
+        return PcNpcRangedReloadProof(request, _complete_reload_action_after_test(request, test))
+    else:
+        request = build_pc_ranged_reload(state)
+        test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.DEXTERITY, request.dexterity_test, rng, decisions)
+        result = _complete_reload_action_after_test(replace(request, dexterity_test=effective), test)
+        return PcRangedReloadProof(request, result, decline, glorious)
+
+
+def _resolve_recover_step(state, rng, decisions):
+    """Route existing Recover variants unchanged; do not apply the proof."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_magic_weapon_models import pc_hammer_retrieval_selected
+    if pc_hammer_retrieval_selected(state):
+        from towr.domain.pc_hammer_recover_models import build_pc_hammer_retrieval, complete_pc_hammer_retrieval
+        from towr.rules.recover_resolution import _complete_hammer_retrieval_after_test
+        request = build_pc_hammer_retrieval(state)
+        if actor in scenario.pc_activation_order:
+            test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.BRAWN, request.choice.test, rng, decisions)
+        else:
+            effective = request.choice.test
+            test = resolve_test(effective, rng, decisions=decisions)
+            decline = glorious = None
+        actual = replace(request, choice=replace(request.choice, test=effective))
+        result = _expected_recover_execution(actual, _complete_hammer_retrieval_after_test(actual.choice, test))
+        return complete_pc_hammer_retrieval(state, request, actual, result, decline, glorious)
+    from towr.domain.pc_scarab_recover_models import selected_scarab_healing, build_scarab_healing
+    if selected_scarab_healing(state) is not None:
+        return build_scarab_healing(state)
+    from towr.domain.pc_extinguish_models import pc_extinguish_selected, build_pc_extinguish, PcExtinguishProof
+    if pc_extinguish_selected(state):
+        request = build_pc_extinguish(state)
+        effective = request.choice.test
+        decline = glorious = None
+        if actor in scenario.pc_activation_order:
+            test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.ATHLETICS, request.choice.test, rng, decisions)
+        else:
+            test = resolve_test(effective, rng, decisions=decisions)
+        choice = replace(request.choice, test=effective)
+        result = _expected_recover_execution(replace(request, choice=choice), _complete_condition_removal_after_test(choice, test))
+        return PcExtinguishProof(request, result, decline, glorious)
+    recovery = pc_melee_net_recovery(state)
+    weapon_recovery = pc_melee_briarroot_weapon_recovery(state)
+    briarroot = pc_melee_briarroot_recovery(state)
+    if briarroot is not None:
+        request = build_briarroot_release(state, briarroot.id)
+        decline = glorious = None
+        effective = request.choice.test
+        if actor in scenario.pc_activation_order:
+            test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.BRAWN, request.choice.test, rng, decisions)
+        else:
+            test = resolve_test(effective, rng, decisions=decisions)
+        choice = replace(request.choice, test=effective)
+        result = _expected_recover_execution(replace(request, choice=choice), _complete_condition_removal_after_test(choice, test))
+        bindings = tuple((item for item in state.briarroot_bindings if item.id != briarroot.id))
+        return PcBriarrootReleaseProof(request, result, briarroot.id, state.briarroot_bindings, bindings if result.resolution.removed else state.briarroot_bindings, decline, glorious)
+    if actor in scenario.npc_activation_order and weapon_recovery is not None and can_pickup_briarroot_weapon(state, actor, weapon_recovery.weapon_id):
+        request = build_briarroot_weapon_pickup(state, actor, weapon_recovery.weapon_id)
+        actual = execute_recover_action(request, rng)
+        return complete_briarroot_weapon_pickup(state, request, actual, weapon_recovery.weapon_id)
+    shield_pickup = build_npc_shield_pickup(state)
+    if shield_pickup is not None:
+        return complete_npc_shield_pickup(state, shield_pickup, execute_recover_action(shield_pickup, rng))
+    elif recovery is not None and (not recovery.requires_approach):
+        item = weighted_net_item(state, recovery.item_id)
+        if recovery.kind is PcNetRecoverKind.RELEASE:
+            request = build_weighted_net_release(state, recovery.target_id, recovery.item_id)
+            decline = glorious = None
+            effective = request.choice.test
+            if actor in scenario.pc_activation_order:
+                test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.BRAWN, request.choice.test, rng, decisions)
+            else:
+                test = resolve_test(effective, rng, decisions=decisions)
+            choice = replace(request.choice, test=effective)
+            result = _expected_recover_execution(replace(request, choice=choice), _complete_condition_removal_after_test(choice, test))
+            after, battlefield = weighted_net_release_item(state, item.item_id, result)
+            return PcNetReleaseProof(request, result, item.item_id, item, after, state.battlefield, battlefield, decline, glorious)
+        else:
+            request = build_weighted_net_pickup(state, recovery.item_id)
+            result = execute_recover_action(request, rng, decisions=decisions)
+            after, battlefield = weighted_net_pickup_item(state, item.item_id)
+            return PcNetPickupProof(request, result, item.item_id, item, after, state.battlefield, battlefield)
+    if selected_pc_potion(state) is not None:
+        return build_pc_potion_recover(state)
+    if actor in scenario.npc_activation_order:
+        from towr.domain.pc_npc_champion_models import is_npc_champion, npc_champion_recover_request, npc_champion_body, PcNpcChampionRecoverProof
+        if is_npc_champion(state, actor):
+            from towr.domain.pc_heavy_wound_models import critical_for_action
+            request = npc_champion_recover_request(state)
+            before = npc_champion_body(state, actor)
+            actual = execute_recover_action(request, rng)
+            injury = battlefield_recovered_injury(before.injury, actual)
+            injury = critical_for_action(replace(before, injury=injury), CombatActionKind.RECOVER, removes_prone=before.injury.conditions.has(Condition.PRONE) and (not injury.conditions.has(Condition.PRONE)))
+            return PcNpcChampionRecoverProof(request, actual, before.injury, injury)
+        from towr.domain.pc_magic_models import npc_magic_recover_request, PcNpcMagicRecoverProof, _npc_magic_recovered_injury
+        magic_recover = npc_magic_recover_request(state)
+        if magic_recover is not None:
+            before = state.enemy(actor).state.injury
+            actual = execute_recover_action(magic_recover, rng)
+            return PcNpcMagicRecoverProof(magic_recover, actual, before, _npc_magic_recovered_injury(before, actual))
+        if pc_battlefield_npc_recover_selected(state):
+            request = build_pc_battlefield_npc_recover(state)
+            before = state.enemy(actor).state.injury
+            actual = execute_recover_action(request, rng)
+            return PcBattlefieldRecoverProof(request, actual, before, battlefield_recovered_injury(before, actual))
+        request = build_pc_npc_recover(state)
+        before = state.enemy(actor).state.injury
+        return PcNpcRecoverProof(request, execute_recover_action(request, rng), before, flagellant_recovered_injury(before))
+    else:
+        request = build_pc_melee_recover(state)
+        actual = execute_recover_action(request, rng, decisions=decisions)
+        return PcRecoverProof(actual, briarroot_weapon_pickup=complete_briarroot_pc_pickup(state, actual), pc_shield_pickup=complete_pc_shield_pickup(state, actual))
+
+
+def _resolve_help_step(state, rng, decisions):
+    """Resolve the selected Help and its actual weapon/source effects."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_allies_in_arms_models import build_allies_in_arms_application
+    from towr.domain.pc_npc_help_models import pc_npc_help_beneficiary
+    if actor in scenario.npc_activation_order and pc_npc_help_beneficiary(state) is not None:
+        request = build_pc_npc_help_action(state)
+        return PcNpcHelpProof(request, execute_automatic_help_action(request))
+    else:
+        if actor in scenario.npc_activation_order:
+            from towr.domain.pc_npc_normal_help_models import build_npc_normal_help_action, npc_normal_help_choice, npc_help_weapon_use, complete_npc_ranged_help
+            request = build_npc_normal_help_action(state)
+            test = resolve_test(request.help_test, rng)
+            execution = _complete_help_action(request, test)
+            decline = glorious = None
+            weapon_use = npc_help_weapon_use(state, actor, request.help_skill)
+            item = npc_normal_help_choice(state).beneficiary_weapon_item_id
+            ranged_use = complete_npc_ranged_help(state, request, execution)
+        else:
+            request = build_pc_help_action(state)
+            test, decline, glorious, effective = _resolve_pc_test(state, actor, request.help_skill, request.help_test, rng, decisions)
+            execution = _complete_help_action(replace(request, help_test=effective), test)
+            from towr.domain.pc_help_models import pc_help_beneficiary_weapon, pc_selected_help_policy, pc_help_weapon_use
+            from towr.domain.pc_ranged_models import complete_pc_ranged_help
+            weapon_use = pc_help_weapon_use(state)
+            item = pc_help_beneficiary_weapon(state, pc_selected_help_policy(state))
+            ranged_use = complete_pc_ranged_help(state, request, replace(request, help_test=effective), execution)
+        return PcHelpProof(request, execution, decline, glorious, weapon_use=weapon_use, beneficiary_weapon_item_id=item, ranged_use=ranged_use, allies_in_arms=build_allies_in_arms_application(state, execution))
+
+
+def _resolve_attack_step(state, rng, decisions):
+    """Resolve the selected Attack or its next required preparation proof."""
+    scenario = state.source
+    actor = state.round_state.active_turn.actor_id
+    blood_rage = expected_pc_npc_blood_rage(state)
+    if blood_rage is not None:
+        return blood_rage
+    net_draw = expected_pc_npc_net_draw(state)
+    if net_draw is not None:
+        return net_draw
+    from towr.domain.pc_weapon_intent_models import build_pc_attack_weapon_intent
+    weapon_intent = build_pc_attack_weapon_intent(state)
+    request, protection_request = build_pc_melee_attack(state, weapon_intent=weapon_intent)
+    from towr.domain.pc_mount_attack_models import pc_uses_mount_attack, build_pc_mounted_attack_intent
+    mount_attack = build_pc_mounted_attack_intent(state, actor, request.target_id) if pc_uses_mount_attack(state, actor) else None
+    protection = prepare_protection(protection_request)
+    _validate_attack_action_slot(request)
+    pc_actor = actor if actor in scenario.pc_activation_order else request.target_id if request.target_id in scenario.pc_activation_order else None
+    pc_test = None if pc_actor is None else request.kernel_request.attack.attacker_test if actor == pc_actor else request.kernel_request.attack.defender_test
+    decline, glorious = (None, None)
+    attack_request = request.kernel_request.attack
+    if actor == pc_actor:
+        from towr.domain.pc_oath_models import attack_has_area_followups
+        attacker, decline, glorious, effective = _resolve_pc_test(state, pc_actor, Skill.MELEE if mount_attack is not None else pc_attack_skill(state, pc_actor), pc_test, rng, decisions, area_attack=attack_has_area_followups(attack_request))
+        defender = None if attack_request.defender_test is None else resolve_test(attack_request.defender_test, rng, decisions=decisions)
+        attack_request = replace(attack_request, attacker_test=effective)
+    else:
+        npc_glorious_source = pc_bestigor_glorious_source(state, actor)
+        attacker = resolve_test(attack_request.attacker_test, rng, decisions=RerollAllFailures() if npc_glorious_source is not None or pending_wild_attack(state) is not None else decisions)
+        if pc_actor is None:
+            defender = None if attack_request.defender_test is None else resolve_test(attack_request.defender_test, rng, decisions=decisions)
+        elif pc_test is None:
+            defender = None
+        else:
+            skill = protection.source_request.selected_skill
+            defender, decline, glorious, effective = _resolve_pc_test(state, pc_actor, skill, pc_test, rng, decisions)
+            attack_request = replace(attack_request, defender_test=effective)
+    attack = _resolve_attack_after_tests(attack_request, attacker, defender)
+    effective_kernel = replace(request.kernel_request, attack=attack_request)
+    from towr.domain.pc_give_ground_models import pc_attack_decisions
+    resolution = _resolve_kernel_attack_after_test(effective_kernel, attack, rng, decisions=pc_attack_decisions(state, request, decisions))
+    execution = _complete_attack_action(replace(request, kernel_request=effective_kernel), resolution)
+    ranged_shot = complete_pc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor == pc_actor and (pc_attack_skill(state, actor) is Skill.SHOOTING) else None
+    npc_ranged_shot = complete_pc_npc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor != pc_actor and (weapon_intent.attack_skill is Skill.SHOOTING) else None
+    proof = PcAttackProof(request, protection, execution, decline, glorious, pc_attack_help_applications(state, request.kernel_request.attack, mount_attack=mount_attack is not None, weapon_intent=weapon_intent), pc_npc_attack_help_applications(state, request.kernel_request.attack), npc_glorious_source=pc_bestigor_glorious_source(state, actor), ranged_shot=ranged_shot, npc_ranged_shot=npc_ranged_shot, mount_attack=mount_attack, weapon_intent=weapon_intent)
+    proof = replace(proof, weighted_net_landing=complete_weighted_net_throw(state, request, execution))
+    from towr.domain.pc_throwing_inventory_models import prepare_throwing_inventory
+    from towr.domain.pc_weapon_area_models import weapon_area_snapshot
+    proof = replace(proof, throwing_inventory=prepare_throwing_inventory(state, request, execution, weapon_intent.attack_use), weapon_area=weapon_area_snapshot(state, request, execution, weapon_intent.attack_use))
+    from towr.domain.pc_magic_weapon_models import prepare_magic_weapon_attack
+    proof = replace(proof, magic_weapon=prepare_magic_weapon_attack(state, request, execution, weapon_intent))
+    from towr.domain.pc_armour_bane_models import build_armour_bane_application
+    proof = replace(proof, armour_bane=build_armour_bane_application(state, request, execution, weapon_intent.attack_use if mount_attack is None else None))
+    return replace(proof, nearby_snapshot=pc_blunderbuss_snapshot(state, proof))

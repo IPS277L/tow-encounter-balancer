@@ -36,6 +36,23 @@ def firearm_facts():
 
 
 class GeneratedInventorySourceTests(unittest.TestCase):
+    def test_stored_profile_requires_canonical_nested_impact_types(self):
+        from towr.domain.generated_npc_models import validate_generated_definition
+        from towr.domain.condition_models import Condition
+        for special in (False, True):
+            with self.subTest(special=special):
+                npc = (source((item(W.OIL_FLASK),), throwing=4, ballistic_skill=3)
+                    if special else source(abilities=(GeneratedAbility.DRAINED_ON_HIT,)))
+                definition = deepcopy(npc.participant('npc').definition)
+                attack = definition.attacks[0]
+                effect = attack.condition_impact if special else attack.secondary_effects[0]
+                canonical = Condition.ABLAZE if special else Condition.DRAINED
+                self.assertIs(effect.condition, canonical)
+                object.__setattr__(effect, 'condition', canonical.value)
+                self.assertEqual(effect.condition, canonical)
+                with self.assertRaises(TypeError):
+                    validate_generated_definition(definition)
+
     def test_initial_views_follow_first_held_not_first_carried_and_are_readonly(self):
         npc=source((item(W.PISTOL,id='gun',location=L.CARRIED,grip=None,loaded=False),
             item(W.FOOT_SPEAR,id='spear',grip=G.RIGHT)),ranged=firearm_facts())

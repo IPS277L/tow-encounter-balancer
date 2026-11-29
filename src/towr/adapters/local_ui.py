@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from threading import Event, Lock
 from random import SystemRandom
 
-from towr.adapters._local_ui_page import PAGE
+from towr.adapters._local_ui_page import PAGE, read_default_request, read_ui_asset
 from towr.adapters._local_ui_random_request import random_ui_request
 from towr.adapters.character_files import parse_character_file
 from towr.adapters.dynamic_encounter_json import (
@@ -86,6 +86,9 @@ class LocalUiHandler(BaseHTTPRequestHandler):
             self._error(403, 'Local requests only')
         elif self.path == '/':
             self._respond(200, PAGE, 'text/html; charset=utf-8')
+        elif (asset := read_ui_asset(self.path)) is not None:
+            body, content_type = asset
+            self._respond(200, body, content_type)
         elif self.path == '/api/request':
             self._respond(200, self.server.initial_request,
                 headers={'X-TOWR-UI-Mode': 'manual' if self.server.manual else 'auto'})
@@ -260,10 +263,7 @@ class LocalUiHandler(BaseHTTPRequestHandler):
 
 
 def _default_dynamic_request():
-    example = Path('docs/examples/dynamic/ui.request.json')
-    if not example.is_file():
-        return b'{}'
-    source = json.loads(example.read_bytes())
+    source = json.loads(read_default_request())
     workers = min(4, max(1, (os.cpu_count() or 1) - 1))
     source['execution'] = ({'mode': 'process', 'workers': workers}
         if workers >= 2 else {'mode': 'sequential'})

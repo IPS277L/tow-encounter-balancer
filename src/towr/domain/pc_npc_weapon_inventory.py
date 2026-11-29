@@ -1,6 +1,7 @@
 """Generated NPC equipment choices and source-bound incidental transitions."""
 from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass,replace
+from towr.domain.pc_actor_models import _actor_query_operation
 from towr.domain.pc_musician_effect_models import musician_defends_ties
 
 from towr.domain.condition_models import Condition
@@ -15,19 +16,35 @@ def npc_selected_weapon_profile(state,actor):
     enemy=state.enemy(actor)
     source=enemy.definition.generated_components
     if source is None:return None
+    # Admission independently rederives/binds every item/grip profile. Query
+    # the actual stored profile instead of rebuilding its complete source for
+    # every range/risk calculation. Constructors keep their full validation.
+    from towr.domain.pc_actor_models import _readmit_actor_snapshot, _actor_query_admissions
+    query_scope = _actor_query_admissions.get() is not None
+    if query_scope:
+        _readmit_actor_snapshot(enemy)
     inventory=enemy.state.weapon_inventory
     item=None if inventory is None else inventory.active
     if item is None or item.location is not WeaponItemLocation.HELD:
         if source.brawn is not None:
-            from towr.domain.generated_npc_models import generated_unarmed_attack_profile
-            return generated_unarmed_attack_profile(source)
+            if not query_scope:
+                from towr.domain.generated_npc_models import generated_unarmed_attack_profile
+                return generated_unarmed_attack_profile(source)
+            return next(profile for profile in enemy.definition.attacks if profile.id=='generated:unarmed')
         if item is None:return None
-    from towr.domain.generated_npc_models import generated_weapon_attack_profile
+    from towr.domain.generated_npc_models import generated_weapon_attack_id
     grip=item.grip or item.source.initial_grip
     if grip is None:
         from towr.domain.ranged_weapon_profiles import RangedWeaponHands
         grip=(WeaponGrip.BOTH if weapon_profile(item.kind).hands is RangedWeaponHands.TWO_HANDED else WeaponGrip.LEFT)
-    return generated_weapon_attack_profile(source,item.source_item_id,grip)
+    if not query_scope:
+        from towr.domain.generated_npc_models import generated_weapon_attack_profile
+        return generated_weapon_attack_profile(source,item.source_item_id,grip)
+    identifier=generated_weapon_attack_id(item.source_item_id,grip)
+    selected=next((profile for profile in enemy.definition.attacks if profile.id==identifier),None)
+    if selected is None:
+        raise ValueError('selected NPC item/grip has no actual generated Attack profile')
+    return selected
 
 
 def _usable_npc_grips(state,enemy):
@@ -278,6 +295,7 @@ class PcNpcWeaponEquipProof:
         replace(self.transition)
 
 
+@_actor_query_operation
 def expected_npc_weapon_equip(state):
     from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
     if selected_bound_weapon_instance(state) is not None:return None

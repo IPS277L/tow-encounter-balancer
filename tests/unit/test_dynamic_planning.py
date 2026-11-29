@@ -1,18 +1,21 @@
 """Actual browser execution of the deterministic workload and planning policy."""
 import html
+from importlib.resources import files
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 import unittest
 
-from towr.adapters._local_ui_planning import PLANNING_SCRIPT
-from towr.adapters._local_ui_visual import VISUAL_SCRIPT
-from towr.adapters._local_ui_inventory import INVENTORY_SCRIPT
+from towr.adapters._local_ui_page import read_ui_asset
 from towr.domain.generated_npc_models import GENERATED_PHYSICAL_WEAPONS
+from tests.support.workspace_temp import workspace_temp_directory
+
+
+UI_SCRIPT = read_ui_asset('/assets/ui.js')[0].decode('utf-8')
+PLANNING_SCRIPT = files('towr.adapters.ui_assets').joinpath('planning.js').read_text(encoding='utf-8')
 
 
 BROWSER=os.environ.get('TOWR_UI_BROWSER') or shutil.which('chromium') or shutil.which('google-chrome')
@@ -141,16 +144,16 @@ def planning_document():
         ('melee','search.request.json'),('mixed','pc-ranged.request.json'),('mage','elemental-mage.request.json'))}
     inputs['generated_weapon_ids']=[weapon.value for weapon in GENERATED_PHYSICAL_WEAPONS]
     # Reuse the actual editor's whole-inventory predicate and its source sets.
-    ranged_function=VISUAL_SCRIPT.split('function playerRangedRequirements(member){',1)[1].split('\n}',1)[0]
+    ranged_function=UI_SCRIPT.split('function playerRangedRequirements(member){',1)[1].split('\n}',1)[0]
     ranged_function='function playerRangedRequirements(member){'+ranged_function+'\n}'
-    ranged_sets=VISUAL_SCRIPT.split('const pcRangedWeapons=',1)[1].split('function playerThrowingWeapons',1)[0]
-    close_set=re.search(r'pcCloseRangedWeapons=new Set\(\[[^\n]+?\]\)',VISUAL_SCRIPT).group()
+    ranged_sets=UI_SCRIPT.split('const pcRangedWeapons=',1)[1].split('function playerThrowingWeapons',1)[0]
+    close_set=re.search(r'pcCloseRangedWeapons=new Set\(\[[^\n]+?\]\)',UI_SCRIPT).group()
     ranged_sets='const '+close_set+';const pcRangedWeapons='+ranged_sets
     dependencies="const controls={};const byId=id=>controls[id]||(controls[id]={checked:false});let busy=false;const syncForm=()=>{},message=()=>{};"
-    throwing_function=re.search(r'function playerThrowingWeapons\(member\)\{[^\n]+\}',VISUAL_SCRIPT).group()
-    brawn_function=re.search(r'function playerBrawnRequired\(member\)\{[^\n]+\}',VISUAL_SCRIPT).group()
-    talent_set=re.search(r'const pcCombatTalentIds=[^\n]+;',INVENTORY_SCRIPT).group()
-    metadata=re.search(r'const talentMetadata=[^\n]+;',INVENTORY_SCRIPT).group()
+    throwing_function=re.search(r'function playerThrowingWeapons\(member\)\{[^\n]+\}',UI_SCRIPT).group()
+    brawn_function=re.search(r'function playerBrawnRequired\(member\)\{[^\n]+\}',UI_SCRIPT).group()
+    talent_set=re.search(r'const pcCombatTalentIds=[^\n]+;',UI_SCRIPT).group()
+    metadata=re.search(r'const talentMetadata=[^\n]+;',UI_SCRIPT).group()
     program='try{'+dependencies+metadata+talent_set+ranged_sets+ranged_function+throwing_function+brawn_function+PLANNING_SCRIPT
     program+='const inputs='+json.dumps(inputs)+';'+CHECK+"}catch(error){document.body.dataset.planningError=error.stack;document.body.textContent=error.stack;}"
     return '<!doctype html><html><body><script>'+program+'</script></body></html>'
@@ -159,7 +162,7 @@ def planning_document():
 @unittest.skipUnless(BROWSER,'installed Edge/Chromium required for actual JS policy checks')
 class DynamicPlanningTests(unittest.TestCase):
     def test_workload_precision_manual_override_and_seed_in_actual_javascript(self):
-        with tempfile.TemporaryDirectory(prefix='towr-planning-') as temporary:
+        with workspace_temp_directory('towr-planning-') as temporary:
             folder=Path(temporary)
             page=folder/'planning.html';page.write_text(planning_document(),encoding='utf-8')
             arguments=['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check',

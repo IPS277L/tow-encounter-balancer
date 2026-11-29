@@ -889,12 +889,13 @@ class PcMeleeScenarioResult:
         for step in steps:
             if not isinstance(step, PcMeleeStep):
                 raise TypeError('PC journal requires typed steps')
-            validate_pc_melee_state_shape(step.source)
+            # Recorded frames are compared with independently projected,
+            # fully admitted states. Replaying each recorded frame again
+            # would duplicate the canonical audit of the same prefix.
             if step.source != current:
                 raise ValueError('PC journal is detached, reordered or has a missing prefix')
             validate_pc_melee_source_types(step.source,current)
             actual = project_pc_melee_step(current, step.proof)
-            validate_pc_melee_state_shape(step.state)
             if actual != step.state:
                 raise ValueError('PC journal has a forged transition result')
             validate_pc_melee_source_types(step.state,actual)

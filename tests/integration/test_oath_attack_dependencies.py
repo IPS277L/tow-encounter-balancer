@@ -5,7 +5,7 @@ import unittest
 
 from tests.helpers import SequenceRandom
 from tests.support.oath_sources import context, honour
-from tests.unit.test_bash_attack_execution import pc_source, npc_source
+from tests.support.pc_bash_scenarios import pc_source, npc_source
 from towr.domain.pc_bash_advice import bash_follow_up_value
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
 from towr.domain.pc_demigryph_models import PcDemigryphIntentProof, PcDemigryphStrikeProof

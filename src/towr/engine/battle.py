@@ -7,7 +7,8 @@ from towr.controllers.protocols import TargetSelector
 from towr.domain.combatants import CombatantDefinition, CombatantState, Side
 from towr.domain.encounters import EncounterDefinition
 from towr.domain.results import BattleOutcome, BattleResult, CombatantResult
-from towr.engine.events import BattleEvent, EventSink, NullEventSink, RecordingEventSink
+from towr.domain.battle_event import BattleEvent
+from towr.engine.events import EventSink, NullEventSink, RecordingEventSink
 from towr.engine.resolution import AttackResolver
 from towr.rules.dice import RandomSource
 from towr.rules.ruleset import RULES_VERSION

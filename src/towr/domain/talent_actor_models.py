@@ -167,7 +167,8 @@ def npc_definition_acquired_talents(definition) -> tuple[AcquiredTalent, ...]:
     from towr.domain.npc_roster_models import NpcDefinition
     if type(definition) is not NpcDefinition:
         raise TypeError('NPC Talent query requires its exact complete definition')
-    replace(definition)
+    from towr.domain.pc_actor_models import _readmit_actor_definition
+    _readmit_actor_definition(definition)
     return definition.talents
 
 

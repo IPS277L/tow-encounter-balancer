@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 from tests.support.armour_fixtures import armour_document
 
-from towr.adapters.local_ui import LocalUiServer, serve_local_ui
+from towr.adapters.local_ui import LocalUiServer, serve_local_ui, _default_dynamic_request
+from towr.adapters._local_ui_page import UI_ASSET_PATHS, read_ui_asset
 from towr.adapters.dynamic_encounter_json import DynamicEncounterExecutionError, validate_dynamic_encounter_document, parse_dynamic_encounter_request, execute_dynamic_encounter
 from towr import cli
 from towr.application.dynamic_encounter import DynamicEncounterCancelled, DynamicEncounterProgress, DynamicProgressPhase
@@ -16,7 +17,12 @@ from towr.application.dynamic_encounter import DynamicEncounterCancelled, Dynami
 class LocalUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.raw = Path('docs/examples/dynamic/search.request.json').read_bytes()
+        source=json.loads(Path('docs/examples/dynamic/search.request.json').read_bytes())
+        # HTTP lifecycle checks retain real trials/candidates, but do not need
+        # three-round combat. Automatic full-component coverage is separate.
+        source['max_rounds']=1
+        source['targets']['started_rounds']={'numerator':1,'denominator':1}
+        cls.raw=json.dumps(source).encode()
         cls.server = LocalUiServer(0, cls.raw)
         cls.thread = Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -186,10 +192,46 @@ class LocalUiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn('text/html', content_type)
         self.assertIn('<textarea', body.decode('utf-8'))
-        self.assertIn('fetch(\'/api/generate\'', body.decode('utf-8'))
+        self.assertIn('<script src="/assets/ui.js"></script>', body.decode('utf-8'))
+        script = self.request('GET', '/assets/ui.js')[2].decode('utf-8')
+        self.assertIn('fetch(\'/api/generate\'', script)
         self.assertIn('Допуск ±1 раунд по оценке выборки', body.decode('utf-8'))
         self.assertIn('Допуск ±10 п.п. по оценке выборки', body.decode('utf-8'))
         self.assertEqual(self.request('GET', '/api/request')[2], self.raw)
+
+    def test_packaged_assets_are_served_with_exact_media_types_and_local_guards(self):
+        for path in UI_ASSET_PATHS:
+            with self.subTest(path=path):
+                expected, expected_type = read_ui_asset(path)
+                status, content_type, body = self.request('GET', path)
+                self.assertEqual((status, content_type, body), (200, expected_type, expected))
+                self.assertEqual(self.request('GET', path, headers={'Host': 'example.com'})[0], 403)
+                self.assertEqual(self.request('GET', path, headers={'Origin': 'https://example.com'})[0], 403)
+        self.assertEqual(self.request('GET', '/api/request')[2], self.raw)
+
+    def test_asset_routes_cannot_read_other_package_files_or_traverse_paths(self):
+        for path in ('/assets/default-request.json', '/assets/index.html', '/assets/base.js',
+                '/assets/../local_ui.py', '/assets/%2e%2e/local_ui.py',
+                '/assets/ui.js?file=local_ui.py', '/assets/ui.js/extra'):
+            with self.subTest(path=path):
+                self.assertEqual(self.request('GET', path)[0], 404)
+
+    def test_minimal_default_party_finishes_with_automatic_generated_components(self):
+        source=json.loads(_default_dynamic_request())
+        source.update(npc_count={'minimum':1,'maximum':1},max_rounds=1,
+            execution={'mode':'sequential'})
+        source['targets']['started_rounds']={'numerator':1,'denominator':1}
+        source['search'].update(max_candidates=1,exploration_trials=1,
+            finalist_trials=1,top_k=1,max_total_trials=2)
+        self.assertEqual(len(source['party']),2)
+        self.assertNotIn('search_space',source)
+        status,_,body=self.post(json.dumps(source),{'X-TOWR-Run-ID':'automatic-default-minimal'})
+        self.assertEqual(status,200,body)
+        result=json.loads(body)
+        validate_dynamic_encounter_document(result,'result')
+        self.assertEqual(result['total_trials'],2)
+        self.assertFalse(self.server.generation_lock.locked())
+        self.assertIsNone(self.server.active_generation)
 
     def test_real_generation_returns_full_current_result(self):
         status, content_type, body = self.post(self.raw)

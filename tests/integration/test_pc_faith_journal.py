@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import replace
 from unittest import TestCase
+from unittest.mock import patch
 
 from tests.integration.test_pc_initial_morr_prayer import source,allied_source
 from tests.unit.test_talent_execution_boundary import NoDraw
@@ -33,6 +34,30 @@ def judgement(state,kind,label='gm:judgement'):
 
 
 class PcFaithJournalTests(TestCase):
+    def test_single_event_append_avoids_duplicate_prefix_replay_and_keeps_cold_readmission(self):
+        import towr.domain.pc_faith_journal_models as journal
+        state=paid_step().state
+        unchanged=deepcopy(state)
+        proof=judgement(state,FaithObservanceKind.BREACH)
+        original=journal._prefix_values
+        # Count full audits, not time: append should admit its before frame
+        # and let the ordinary after constructor audit the resulting prefix.
+        with patch.object(journal,'_prefix_values',wraps=original) as audits:
+            after=PcMeleeStep(state,proof).state
+        self.assertGreaterEqual(audits.call_count,1)
+        self.assertLessEqual(audits.call_count,2)
+        self.assertEqual(state,unchanged)
+        self.assertEqual(after.history,(*state.history,proof))
+        self.assertFalse(after.faith_actors[0].observance.benefits_active)
+        self.assertFalse(after.morr_protections[0].current_contact.active)
+        # A new object outside the measured append still takes ordinary
+        # constructor validation; no trusted/cached-after frame is required.
+        copied=deepcopy(after)
+        with patch.object(journal,'_prefix_values',wraps=original) as cold_audits:
+            cold=replace(copied)
+        self.assertGreaterEqual(cold_audits.call_count,1)
+        self.assertEqual(cold,after)
+
     def test_generated_profile_and_champion_allies_use_the_same_paid_history_without_fate(self):
         for champion in (False,True):
             with self.subTest(champion=champion):
