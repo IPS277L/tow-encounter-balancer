@@ -13,6 +13,7 @@ from towr.domain.talent_catalog import TalentId
 from towr.domain.turn_models import CombatActionKind
 from towr.domain.test_models import Skill
 from towr.domain.weapon_inventory_models import WeaponItemLocation
+from towr.domain.pc_runtime_features import PcMechanism, pc_mechanism_active
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,8 @@ class PcMusicianIntentProof:
 
 
 def committed_musician_intent(state, actor=None):
+    if not pc_mechanism_active(state, PcMechanism.MUSIC):
+        return None
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     from towr.domain.pc_musician_effect_models import PcMusicianActionProof
     turn = state.round_state.active_turn
@@ -88,6 +91,8 @@ def committed_musician_intent(state, actor=None):
 
 
 def best_music_option(state, actor):
+    if not pc_mechanism_active(state, PcMechanism.MUSIC):
+        return None
     from towr.domain.pc_battlefield_musician_models import (
         musician_description, musician_music_lore, held_musician_source,
         musician_listeners, musician_listener_risk, musician_leadership_test,
@@ -146,6 +151,8 @@ def music_tactical_choice(option):
 
 
 def npc_music_choice(state, actor):
+    if not pc_mechanism_active(state, PcMechanism.MUSIC):
+        return None
     from towr.domain.pc_oath_models import lady_prayer_selected
     if lady_prayer_selected(state):
         return None
@@ -165,6 +172,8 @@ def npc_music_choice(state, actor):
 
 
 def current_music_choice(state):
+    if not pc_mechanism_active(state, PcMechanism.MUSIC):
+        return None
     turn = state.round_state.active_turn
     if turn is None:
         return None
@@ -184,6 +193,8 @@ def current_music_choice(state):
 
 
 def expected_musician_intent(state):
+    if not pc_mechanism_active(state, PcMechanism.MUSIC):
+        return None
     turn = state.round_state.active_turn
     if (turn is None or turn.action_slots or state.pending or state.pending_wound is not None
             or state.magic_pending is not None or committed_musician_intent(state) is not None):

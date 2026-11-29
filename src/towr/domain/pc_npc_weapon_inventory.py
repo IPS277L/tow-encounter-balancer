@@ -20,8 +20,10 @@ def npc_selected_weapon_profile(state,actor):
     # the actual stored profile instead of rebuilding its complete source for
     # every range/risk calculation. Constructors keep their full validation.
     from towr.domain.pc_actor_models import _readmit_actor_snapshot, _actor_query_admissions
-    query_scope = _actor_query_admissions.get() is not None
-    if query_scope:
+    from towr.domain._pc_runtime_frame import owned_pc_runtime_frame
+    prepared = owned_pc_runtime_frame(state)
+    query_scope = prepared is not None or _actor_query_admissions.get() is not None
+    if query_scope and prepared is None:
         _readmit_actor_snapshot(enemy)
     inventory=enemy.state.weapon_inventory
     item=None if inventory is None else inventory.active
@@ -72,6 +74,12 @@ def npc_has_working_shield(state,actor):
 
 
 def npc_attack_weapon_use(state,actor,target=None):
+    from towr.domain._pc_runtime_frame import pc_owned_query
+    return pc_owned_query(state,'npc-attack-weapon',(actor,target),
+        lambda:_npc_attack_weapon_use(state,actor,target))
+
+
+def _npc_attack_weapon_use(state,actor,target):
     enemy=state.enemy(actor)
     if enemy.definition.generated_components is None:return None
     inventory=enemy.state.weapon_inventory
@@ -114,6 +122,12 @@ def npc_attack_weapon_use(state,actor,target=None):
 
 
 def npc_protection_weapon_use(state,actor,skill,attack_skill=Skill.MELEE):
+    from towr.domain._pc_runtime_frame import pc_owned_query
+    return pc_owned_query(state,'npc-protection-weapon',(actor,skill,attack_skill),
+        lambda:_npc_protection_weapon_use(state,actor,skill,attack_skill))
+
+
+def _npc_protection_weapon_use(state,actor,skill,attack_skill):
     enemy=state.enemy(actor);inventory=enemy.state.weapon_inventory
     from towr.domain.pc_medical_models import effective_medical_injury
     actor_conditions=effective_medical_injury(state,actor).conditions

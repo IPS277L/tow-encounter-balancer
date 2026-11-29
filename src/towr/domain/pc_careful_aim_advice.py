@@ -15,6 +15,7 @@ def _eligible(state, actor):
 
 
 def player_careful_aim_value(state, actor):
+    from towr.domain._pc_runtime_frame import pc_forecast_frame
     if not _eligible(state, actor):
         return None
     from towr.domain.pc_aim_models import pc_aim_target
@@ -30,7 +31,7 @@ def player_careful_aim_value(state, actor):
     member = state.participant(actor)
     cleared = replace(member, injury=replace(member.injury,
         conditions=member.injury.conditions.without_condition(Condition.STAGGERED)))
-    after = replace(state, party=tuple(cleared if row.actor_id == actor else row for row in state.party))
+    after = pc_forecast_frame(state, party=tuple(cleared if row.actor_id == actor else row for row in state.party))
     has_next = state.round_state.round_number < state.source.max_rounds
     value = sum(chance*((.5 if successes else 0.) + (pc_attack_value(
         after if successes else state, actor, extra=successes, target_id=target,
@@ -39,6 +40,7 @@ def player_careful_aim_value(state, actor):
 
 
 def npc_careful_aim_action(state, actor):
+    from towr.domain._pc_runtime_frame import pc_forecast_frame
     if not _eligible(state, actor):
         return None
     from towr.domain.pc_npc_aim_models import _target, _awareness_test
@@ -51,7 +53,7 @@ def npc_careful_aim_action(state, actor):
     enemy = state.enemy(actor)
     cleared = replace(enemy, state=replace(enemy.state, injury=replace(enemy.state.injury,
         conditions=enemy.state.injury.conditions.without_condition(Condition.STAGGERED))))
-    after = replace(state, enemies=tuple(cleared if row.state.actor_id == actor else row for row in state.enemies))
+    after = pc_forecast_frame(state, enemies=tuple(cleared if row.state.actor_id == actor else row for row in state.enemies))
     has_next = state.round_state.round_number < state.source.max_rounds
     aim = sum(chance*((.5 if successes else 0.) + (_utility(after if successes else state,
         actor, aim_bonus=successes, ignore_aim=True) if has_next else 0.))

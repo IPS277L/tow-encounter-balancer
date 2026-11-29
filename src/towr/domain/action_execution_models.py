@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from towr.domain.charge_models import ChargeMovementResult
+    from towr.domain.pc_companion_models import PcMountCompanionState
     from towr.domain.dispeller_countercasting_models import DispellerCountercastingResult, DispellerCountercastingProjection
     from towr.domain.fate_models import FateGloriousSpendResult
 
@@ -40,6 +41,9 @@ class AttackActionExecutionRequest:
     slot_index: int
     kernel_request: KernelAttackRequest
     charge_movement: ChargeMovementResult | None = field(default=None,kw_only=True)
+    # The rider owns movement/action slots; a natural strike uses the animal's
+    # own Conditions (ADR-0141 C13), readmitted and bound to that same rider.
+    mount_attacker: PcMountCompanionState | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "attack action execution id")
@@ -62,16 +66,32 @@ class AttackActionExecutionRequest:
         if (type(self.kernel_request.attack.impact_spec) is BrawnDisplacementImpactSpec
                 and self.kernel_request.attack.impact_spec.actor_id!=self.actor_id):
             raise ValueError('Brawn displacement belongs to another actual Attack actor')
+        from towr.domain.condition_models import Condition
+        if self.mount_attacker is not None:
+            from towr.domain.pc_companion_models import PcMountCompanionState
+            if type(self.mount_attacker) is not PcMountCompanionState:
+                raise TypeError('mounted Attack requires its exact physical animal source')
+            body=replace(self.mount_attacker)
+            animal=body.snapshot
+            attack=self.kernel_request.attack
+            turn=self.state.active_turn
+            if (body.rider_id!=self.actor_id or body.retained_since_round is not None
+                    or turn is None or turn.actor_id!=self.actor_id or animal.state.side is not turn.side
+                    or animal.state.injury.defeated or any(animal.state.injury.conditions.has(condition)
+                        for condition in (Condition.PRONE,Condition.DEFENCELESS))
+                    or not attack.is_close_range
+                    or attack.attacker_is_staggered is not animal.state.injury.conditions.has(Condition.STAGGERED)):
+                raise ValueError('mounted Attack is detached from its rider, animal or Conditions')
         if self.charge_movement is not None:
             from towr.domain.charge_models import ChargeMovementResult
             if type(self.charge_movement) is not ChargeMovementResult:
                 raise TypeError('Charge attack requires its exact completed movement phase')
             phase = replace(self.charge_movement)
-            from towr.domain.condition_models import Condition
             if (not phase.attack_allowed or phase.actor_id != self.actor_id
                     or phase.target_id != self.target_id or phase.slot_index != self.slot_index
                     or phase.round_state != self.state or not self.kernel_request.attack.is_close_range
-                    or self.kernel_request.attack.attacker_is_staggered is not phase.conditions.has(Condition.STAGGERED)):
+                    or self.mount_attacker is None and self.kernel_request.attack.attacker_is_staggered
+                        is not phase.conditions.has(Condition.STAGGERED)):
                 raise ValueError('Charge attack is detached from its actual movement, actor, target or slot')
 
 

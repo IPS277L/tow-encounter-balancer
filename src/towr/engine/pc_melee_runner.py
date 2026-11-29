@@ -50,22 +50,32 @@ def apply_pc_melee_step(current: PcMeleeState, step: PcMeleeStep) -> PcMeleeStat
 
 
 def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
-    """Run the explicit policy until a real terminal outcome, budget or stop."""
+    """Diagnostic execution with full frames and independent cold result audit."""
     state = initial_pc_melee_state(scenario)
     steps = []
+    def consume(before,proof):
+        proof = complete_pc_equipment_proof(before,proof)
+        step = PcMeleeStep(before,proof)
+        steps.append(step)
+        return step.state
+    def complete(after,stop):
+        return PcMeleeScenarioResult(scenario,tuple(steps),stop.outcome,stop.unsupported)
+    return _run_pc_melee_loop(state,rng,consume,complete)
+
+
+def complete_pc_equipment_proof(state,proof):
+    """Bind the same physical receipts in diagnostic and prepared execution."""
+    proof = complete_weighted_net_equipment_proof(state,proof)
+    from towr.domain.pc_tool_models import complete_pc_tool_equipment_proof
+    from towr.domain.pc_npc_champion_models import complete_npc_champion_equipment_proof
+    proof = complete_pc_tool_equipment_proof(state,proof)
+    return complete_npc_champion_equipment_proof(state,proof)
+
+
+def _run_pc_melee_loop(state,rng,consume,complete):
+    """Shared phase order and RNG for both state owners; no alternate rule loop."""
     from towr.domain.pc_oath_models import LadyWoundDecisions
     decisions = LadyWoundDecisions(_Decisions())
-
-    def consume(proof):
-        nonlocal state
-        proof = complete_weighted_net_equipment_proof(state, proof)
-        from towr.domain.pc_tool_models import complete_pc_tool_equipment_proof
-        proof = complete_pc_tool_equipment_proof(state, proof)
-        from towr.domain.pc_npc_champion_models import complete_npc_champion_equipment_proof
-        proof = complete_npc_champion_equipment_proof(state, proof)
-        step = PcMeleeStep(state, proof)
-        steps.append(step)
-        state = step.state
     while True:
         control = None
         for resolver in (resolve_pc_reaction_step, resolve_pending_pc_step, resolve_pc_wave_step, resolve_pc_round_step):
@@ -73,20 +83,20 @@ def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
             if control is not None:
                 break
         if isinstance(control, PcEncounterStop):
-            return PcMeleeScenarioResult(scenario, tuple(steps), control.outcome, control.unsupported)
+            return complete(state,control)
         if control is not None:
-            consume(control)
+            state = consume(state,control)
             continue
         turn = state.round_state.active_turn
         if not turn.action_slots:
             preparation = prepare_pc_action(state)
             if preparation is ActionPreparationOutcome.END_TURN:
-                consume(resolve_pc_turn_end(state, rng, decisions))
+                state = consume(state,resolve_pc_turn_end(state, rng, decisions))
             else:
-                consume(preparation)
+                state = consume(state,preparation)
             continue
         if not turn.action_slots[-1].executed:
-            consume(resolve_reserved_pc_step(state, rng, decisions))
+            state = consume(state,resolve_reserved_pc_step(state, rng, decisions))
             continue
         extra = resolve_pc_extra_step(state, rng, decisions)
-        consume(extra if extra is not None else resolve_pc_turn_end(state, rng, decisions))
+        state = consume(state,extra if extra is not None else resolve_pc_turn_end(state, rng, decisions))

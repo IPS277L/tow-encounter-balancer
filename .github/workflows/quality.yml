@@ -46,4 +46,8 @@ jobs:
           tests.unit.test_pc_bash_scenarios
           tests.unit.test_pc_result_audit_boundary
           tests.unit.test_pc_projection_phases
+          tests.unit.test_pc_prepared_execution
+          tests.unit.test_pc_runtime_queries
+          tests.unit.test_pc_runtime_features
+          tests.unit.test_pc_trial_observer
           -v

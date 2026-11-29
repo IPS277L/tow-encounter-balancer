@@ -59,39 +59,55 @@ def validate_npc_ally_counts(counts,scenario,*,trials,started_rounds,actions):
         raise ValueError('NPC ally actions exceed total executed actions')
 
 
-def observe_npc_allies(result):
-    """Read actual newly executed slots and typed free-strike proofs after replay."""
-    actors=tuple(ally.state.actor_id for ally in result.source.npc_allies)
-    if not actors:return None
-    totals={actor:dict.fromkeys(_FIELDS,0) for actor in actors}
-    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
-    from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof
-    seen=set()
-    for step in result.steps:
+class PcNpcAllyObserver:
+    """Accumulate executed allied NPC slots without retaining combat frames."""
+
+    def __init__(self,scenario):
+        self.actors=tuple(ally.state.actor_id for ally in scenario.npc_allies)
+        self._totals={actor:dict.fromkeys(_FIELDS,0) for actor in self.actors}
+        self._seen=set()
+
+    def observe(self,step):
+        if not self.actors:return
+        from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+        from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof
         before=step.source.round_state.active_turn;after=step.state.round_state.active_turn
-        if after is not None and after.actor_id in totals:
+        if after is not None and after.actor_id in self._totals:
             previous=({slot.execution.id for slot in before.action_slots if slot.execution is not None}
                 if before is not None and before.actor_id==after.actor_id else set())
             for slot in after.action_slots:
                 receipt=slot.execution
                 if receipt is None or receipt.id in previous:continue
                 key=(after.actor_id,receipt.id)
-                if key in seen:raise ValueError('NPC ally action receipt cannot be counted twice')
-                seen.add(key)
-                row=totals[after.actor_id];row['actions']+=1
+                if key in self._seen:raise ValueError('NPC ally action receipt cannot be counted twice')
+                self._seen.add(key)
+                row=self._totals[after.actor_id];row['actions']+=1
                 row['attacks']+=int(slot.declaration.kind is CombatActionKind.ATTACK)
                 row['recover_actions']+=int(slot.declaration.kind is CombatActionKind.RECOVER)
         if type(step.proof) in (PcImmediateStrikeProof,PcDemigryphStrikeProof):
             request=step.proof.request;actor=request.actor_id
-            if actor not in totals:continue
+            if actor not in self._totals:return
             key=(actor,request.id)
-            if key in seen:raise ValueError('NPC ally free strike cannot be counted twice')
-            seen.add(key);totals[actor]['attacks']+=1
-    for actor in actors:
-        injury=result.state.enemy(actor).state.injury
-        totals[actor]['defeated']=int(injury_is_defeated(injury))
-        totals[actor]['wounds']=injury_wound_count(injury)
-    return tuple(PcNpcAllyCount(actor,**totals[actor]) for actor in actors)
+            if key in self._seen:raise ValueError('NPC ally free strike cannot be counted twice')
+            self._seen.add(key);self._totals[actor]['attacks']+=1
+
+    def counts(self,state):
+        if not self.actors:return None
+        totals={actor:dict(row) for actor,row in self._totals.items()}
+        for actor in self.actors:
+            injury=state.enemy(actor).state.injury
+            totals[actor]['defeated']=int(injury_is_defeated(injury))
+            totals[actor]['wounds']=injury_wound_count(injury)
+        return tuple(PcNpcAllyCount(actor,**totals[actor]) for actor in self.actors)
+
+
+def observe_npc_allies(result):
+    """Read actual newly executed slots and typed free-strike proofs after replay."""
+    observer=PcNpcAllyObserver(result.source)
+    if not observer.actors:return None
+    for step in result.steps:
+        observer.observe(step)
+    return observer.counts(result.state)
 
 
 def sum_npc_ally_counts(records,scenario):

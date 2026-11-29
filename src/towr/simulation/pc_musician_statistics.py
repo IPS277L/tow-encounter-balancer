@@ -105,59 +105,72 @@ def sum_musician_counts(groups,scenario):
     return tuple(PcMusicianCount(actor,**totals[actor]) for actor in actors) if actors else None
 
 
-def musician_observations(result):
-    """Extract source-bound receipts once after caller replay, without RNG."""
-    from towr.domain.pc_musician_effect_models import (
-        PcMusicianActionProof,PcMusicianSignalProof,active_music_sources,pc_attack_tie_break,
-    )
-    from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
-    from towr.domain.pc_demigryph_models import pc_kernel_attack_types,pc_kernel_resolution
-    from towr.domain.attack_models import defender_won_attack_opposition
-    actors=musician_count_actors(result.source)
-    if not actors:
-        return None
-    if type(result.steps) is not tuple:
-        raise TypeError('music observations require the actual immutable native journal')
-    totals={actor:dict.fromkeys(_FIELDS,0) for actor in actors}
-    seen=set()
+class PcMusicianObserver:
+    """Source-bound streaming music receipts, with one-use keys across steps."""
 
-    def add(field,actor,identifier,amount=1):
-        if actor in tuple(ally.state.actor_id for ally in result.source.npc_allies):return
-        if actor not in totals:
+    def __init__(self, scenario):
+        self.actors=musician_count_actors(scenario)
+        self._allies={ally.state.actor_id for ally in scenario.npc_allies}
+        self._totals={actor:dict.fromkeys(_FIELDS,0) for actor in self.actors}
+        self._seen=set()
+
+    def _add(self,field,actor,identifier,amount=1):
+        if actor in self._allies:return
+        if actor not in self._totals:
             raise ValueError('music receipt belongs to an actor outside the complete musician source')
         key=(field,actor,identifier)
-        if key in seen:
+        if key in self._seen:
             raise ValueError('music observation duplicated one actual native source receipt')
-        seen.add(key)
-        totals[actor][field]+=amount
+        self._seen.add(key)
+        self._totals[actor][field]+=amount
 
-    for step in result.steps:
+    def observe(self,step):
+        if not self.actors:return
+        from towr.domain.pc_musician_effect_models import (
+            PcMusicianActionProof,PcMusicianSignalProof,active_music_sources,pc_attack_tie_break,
+        )
+        from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
+        from towr.domain.pc_demigryph_models import pc_kernel_attack_types,pc_kernel_resolution
+        from towr.domain.attack_models import defender_won_attack_opposition
         proof=step.proof
         if type(proof) is PcMusicianActionProof:
             replace(proof)
             source=proof.result.source_request
             actor=source.source.actor_id
-            add('actions',actor,source.id)
-            add('inspired_allies',actor,source.id,len(proof.result.beneficiary_ids))
+            self._add('actions',actor,source.id)
+            self._add('inspired_allies',actor,source.id,len(proof.result.beneficiary_ids))
         elif type(proof) is PcMusicianRecoverProof:
             replace(proof)
-            add('pickups',proof.equipment.actor_id,proof.result.request_id)
+            self._add('pickups',proof.equipment.actor_id,proof.result.request_id)
         elif type(proof) is PcMusicianSignalProof:
             replace(proof)
             receipt=proof.result.receipt
-            add('signals',receipt.source.actor_id,receipt.source_turn)
+            self._add('signals',receipt.source.actor_id,receipt.source_turn)
         elif type(proof) in pc_kernel_attack_types():
             kernel=proof.request.kernel_request
             attack=pc_kernel_resolution(proof).attack
             if (attack.defender_test is None or attack.attacker_test.successes<=0
                     or attack.attacker_test.successes!=attack.defender_test.successes
                     or not defender_won_attack_opposition(kernel.attack,attack)):
-                continue
+                return
             expected=pc_attack_tie_break(step.source,proof.request.actor_id,kernel.target_id)
             if expected is None or kernel.attack.tie_break!=expected:
-                continue
+                return
             credited={source.source_request.source.actor_id for source in active_music_sources(step.source)
                 if kernel.target_id in source.beneficiary_ids}
             for actor in credited:
-                add('protected_ties',actor,kernel.id)
-    return tuple(PcMusicianCount(actor,**totals[actor]) for actor in actors)
+                self._add('protected_ties',actor,kernel.id)
+
+    def counts(self):
+        return tuple(PcMusicianCount(actor,**self._totals[actor]) for actor in self.actors) if self.actors else None
+
+
+def musician_observations(result):
+    """Extract source-bound receipts once after caller replay, without RNG."""
+    observer=PcMusicianObserver(result.source)
+    if not observer.actors:return None
+    if type(result.steps) is not tuple:
+        raise TypeError('music observations require the actual immutable native journal')
+    for step in result.steps:
+        observer.observe(step)
+    return observer.counts()

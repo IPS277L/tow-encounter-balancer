@@ -1,7 +1,7 @@
 """Ordinary, rolled Help for generated NPCs; no named free-Help substitution."""
 from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass,replace
-from towr.domain.pc_actor_models import _actor_query_operation
+from towr.domain.pc_actor_models import _actor_query_operation, _actor_query_tactics
 
 from towr.domain.condition_models import Condition
 from towr.domain.help_models import HelpActionExecutionRequest
@@ -106,6 +106,26 @@ def _available(state,actor):
 
 @_actor_query_operation
 def npc_normal_help_choice(state,actor=None):
+    """One deterministic choice per actual frame in the current pure query."""
+    turn=state.round_state.active_turn
+    actor=actor if actor is not None else None if turn is None else turn.actor_id
+    from towr.domain._pc_runtime_frame import pc_owned_query
+    return pc_owned_query(state,'npc-normal-help',(actor,),
+        lambda:_npc_normal_help_in_operation(state,actor))
+
+
+def _npc_normal_help_in_operation(state,actor):
+    memo=_actor_query_tactics.get()
+    key=('npc-normal-help',id(state),actor)
+    if memo is not None and key in memo:
+        actual,choice=memo[key]
+        if actual is state:return choice
+    choice=_calculate_npc_normal_help_choice(state,actor)
+    if memo is not None:memo[key]=(state,choice)
+    return choice
+
+
+def _calculate_npc_normal_help_choice(state,actor=None):
     """Compare same-side real future Tests with one's actual Attack.
 
     Forward order prevents Help chains. Role selects Test/resource owners;
@@ -127,7 +147,7 @@ def npc_normal_help_choice(state,actor=None):
     order=help_side_order(state,actor)
     if sum(_available(state,ally) for ally in order)<2:return None
     unavailable=(*state.round_state.completed_turn_entity_ids,*state.round_state.excluded_turn_entity_ids)
-    plans={};attack_values={}
+    plans={};attack_values={};incoming_predictions={}
     def attack_value(owner,extra=0,view=None):
         selected=state if view is None else view
         key=owner,extra,id(selected)
@@ -136,11 +156,15 @@ def npc_normal_help_choice(state,actor=None):
                 if owner in state.source.pc_activation_order else _utility(selected,owner,help_successes=extra))
         return attack_values[key]
     def incoming_prediction(owner):
-        if owner in state.source.pc_activation_order:return pc_attack_value(state,owner)
+        if owner in incoming_predictions:return incoming_predictions[owner]
+        if owner in state.source.pc_activation_order:
+            incoming_predictions[owner]=pc_attack_value(state,owner)
+            return incoming_predictions[owner]
         targets=_enemies(state,owner)
         predicted=next((target for target in targets if state.battlefield is not None
             and pc_battlefield_attack_available(state,owner,target)),targets[0] if targets else None)
-        return attack_value(owner),predicted
+        incoming_predictions[owner]=attack_value(owner),predicted
+        return incoming_predictions[owner]
     def plan(helper):
         if helper in plans:return plans[helper]
         plans[helper]=None

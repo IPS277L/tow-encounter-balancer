@@ -136,10 +136,8 @@ def bind_pc_bound_weapon_permission(state,permission):
     scenario permission; the native projector must re-read that source rather
     than trusting one supplied by an arbitrary result proof.
     """
-    from towr.domain.pc_melee_result_models import PcMeleeState
-    if type(state) is not PcMeleeState:
-        raise TypeError('native binding requires the exact admitted encounter state')
-    replace(state)
+    from towr.domain._pc_runtime_frame import readmit_pc_bound_frame
+    readmit_pc_bound_frame(state)
     if type(permission) is not BoundSpellObjectDestructionPermission:
         raise TypeError('native binding requires its complete typed GM permission')
     replace(permission)
@@ -181,10 +179,8 @@ def bind_pc_bound_weapon_permission(state,permission):
 def pc_bound_weapon_context(state,instance_id,permission):
     """Read current custody/clock/Conditions/position; never copy source stock."""
     _identifier(instance_id)
-    from towr.domain.pc_melee_result_models import PcMeleeState
-    if type(state) is not PcMeleeState:
-        raise TypeError('native bound context requires the exact admitted encounter state')
-    replace(state)
+    from towr.domain._pc_runtime_frame import readmit_pc_bound_frame
+    readmit_pc_bound_frame(state)
     permission=bind_pc_bound_weapon_permission(state,permission)
     actor=permission.object_source.inventory_owner_actor_id
     turn=state.round_state.active_turn

@@ -26,15 +26,19 @@ function syncForm(commit=true,requirePlan=false){
  const win=data.targets?.win_rate, rounds=data.targets?.started_rounds;
  byId('win').value=win?Number((100*win.numerator/win.denominator).toFixed(6)):'';
  byId('rounds').value=rounds?Number((rounds.numerator/rounds.denominator).toFixed(6)):'';
- const search=data.search;
- const timeText=formatSearchTime(estimatedSearchTime(data));
- byId('cost').textContent=planFailure?'План: '+planFailure.message:search?'План: '+search.max_candidates+' составов × '+search.exploration_trials+' боёв + '+search.top_k+' финалиста × '+search.finalist_trials+' боёв = до '+search.max_total_trials+' симуляций · '+timeText+'.':'';
+ updateSearchPlanSummary(data,planFailure);
  updatePlanControls();
- byId('settings-preview').textContent=data.npc_count&&win?data.npc_count.minimum+'–'+data.npc_count.maximum+' NPC · '+byId('rounds').value+' раундов · победа игроков '+byId('win').value+'% · до '+(search?.max_total_trials??'—')+' симуляций · '+timeText:'';
  renderRequestVisual(data);
  // An unfinished character must remain editable even when planning fails.
  // Callers starting execution still receive the error after the form updates.
  if(planFailure&&requirePlan)throw planFailure;
+}
+function updateSearchPlanSummary(data,planFailure=null){
+ const search=data.search,win=data.targets?.win_rate,rounds=data.targets?.started_rounds;
+ const roundText=rounds?Number((rounds.numerator/rounds.denominator).toFixed(6)):'';
+ const timeText=formatSearchTime(estimatedSearchTime(data));
+ byId('cost').textContent=planFailure?'План: '+planFailure.message:search?'План: '+search.max_candidates+' составов × '+search.exploration_trials+' боёв + '+search.top_k+' финалиста × '+search.finalist_trials+' боёв = до '+search.max_total_trials+' симуляций · '+timeText+'.':'';
+ byId('settings-preview').textContent=data.npc_count&&win?data.npc_count.minimum+'–'+data.npc_count.maximum+' NPC · '+roundText+' раундов · победа игроков '+Number((100*win.numerator/win.denominator).toFixed(6))+'% · до '+(search?.max_total_trials??'—')+' симуляций · '+timeText:'';
 }
 function changed(id){
  try{const data=read();
@@ -69,7 +73,7 @@ async function run(){
  byId('result-stale').classList.add('hidden');byId('result-visual').replaceChildren(document.createTextNode('Выполняется расчёт…'));
  syncResultCardHeading();
  message('');
- const progressRun=activeRunId;let progressOutcome='failed',progressResult=null;startGenerationProgress(progressRun);
+ const progressRun=activeRunId;let progressOutcome='failed',progressResult=null;startGenerationProgress(progressRun,read());
  try{
   const response=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json','X-TOWR-Run-ID':activeRunId},body:byId('request').value});
   const result=await response.json();

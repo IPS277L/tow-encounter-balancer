@@ -44,6 +44,7 @@ from towr.rules.hazard_resolution import resolve_hazard
 from towr.rules.miscast_resolution import resolve_miscast_roll
 from towr.rules.test_resolution import resolve_test
 from towr.engine.pc_phase_results import PcEncounterStop
+from towr.domain.pc_runtime_features import PcMechanism, pc_mechanism_active
 
 
 def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: TestDecisionProvider) -> PcMeleeProof | PcEncounterStop | None:
@@ -61,17 +62,19 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
 def _settle_previous_effect(state, rng, decisions):
     """Settle Aim, Oath, medical or finite-charge receipts first."""
     scenario = state.source
-    consumption = expected_pc_aim_consumption(state)
-    if consumption is None:
-        consumption = expected_npc_aim_consumption(state)
+    consumption = None
+    if pc_mechanism_active(state, PcMechanism.AIM):
+        consumption = expected_pc_aim_consumption(state)
+        if consumption is None:
+            consumption = expected_npc_aim_consumption(state)
     if consumption is not None:
         return consumption
     from towr.domain.pc_oath_models import expected_oath_negation_ack
-    oath_ack = expected_oath_negation_ack(state)
+    oath_ack = expected_oath_negation_ack(state) if pc_mechanism_active(state, PcMechanism.OATHS) else None
     if oath_ack is not None:
         return oath_ack
     from towr.domain.pc_medical_models import pending_medical_work, expected_medical_treatment_application, expected_medical_suppression, complete_medical_suppression, expected_medical_risk, PcMedicalTreatmentApplicationProof, PcMedicalSuppressionProof, PcMedicalRiskProof
-    medical_work = pending_medical_work(state)
+    medical_work = pending_medical_work(state) if pc_mechanism_active(state, PcMechanism.MEDICAL) else None
     if medical_work is not None:
         treatment = expected_medical_treatment_application(state)
         if treatment is not None:
@@ -93,7 +96,7 @@ def _settle_previous_effect(state, rng, decisions):
                 from towr.rules.surgery_failure_resolution import resolve_surgery_failure
                 return PcMedicalRiskProof(risk, resolve_surgery_failure(risk, rng))
     from towr.domain.pc_magic_weapon_models import expected_scarab_charge
-    scarab_charge = expected_scarab_charge(state)
+    scarab_charge = expected_scarab_charge(state) if pc_mechanism_active(state, PcMechanism.MAGIC_WEAPONS) else None
     if scarab_charge is not None:
         return scarab_charge
     return None
@@ -132,6 +135,10 @@ def _resolve_physical_reaction(state, rng, decisions):
     lost_weapon = expected_briarroot_weapon_loss(state)
     if lost_weapon is not None:
         return lost_weapon
+    # Wound/equipment losses above also apply without any mount. Only this
+    # remaining tail belongs exclusively to mounted/detached creature sources.
+    if not pc_mechanism_active(state, PcMechanism.MOUNTS):
+        return None
     dismount = expected_pc_dismount(state)
     if dismount is not None:
         return dismount
@@ -168,14 +175,16 @@ def _resolve_area_reaction(state, rng, decisions):
     """Resolve remount, area hazards and bindings in their existing order."""
     scenario = state.source
     from towr.domain.pc_back_in_saddle_models import expected_back_in_saddle_move, expected_back_in_saddle_recover
-    paid_remount = expected_back_in_saddle_recover(state)
+    mounted = pc_mechanism_active(state, PcMechanism.MOUNTS)
+    paid_remount = expected_back_in_saddle_recover(state) if mounted else None
     if paid_remount is not None:
         return paid_remount
-    remount = expected_back_in_saddle_move(state)
+    remount = expected_back_in_saddle_move(state) if mounted else None
     if remount is not None:
         return remount
     from towr.domain.pc_weapon_area_models import weapon_hazard_completion, expected_weapon_area_step, expected_ablaze_hazard, PcWeaponHazardRequest, PcWeaponHazardProof, weapon_hazard_resolution_request
-    weapon_phase = weapon_hazard_completion(state) or expected_weapon_area_step(state) or expected_ablaze_hazard(state)
+    weapon_phase = (weapon_hazard_completion(state) or expected_weapon_area_step(state) or expected_ablaze_hazard(state)
+        if pc_mechanism_active(state, PcMechanism.AREA) else None)
     if weapon_phase is not None:
         if type(weapon_phase) is PcWeaponHazardRequest:
             actor = weapon_phase.actor_id
@@ -190,13 +199,13 @@ def _resolve_area_reaction(state, rng, decisions):
             return PcWeaponHazardProof(weapon_phase, test, result, decline, glorious, disposition)
         else:
             return weapon_phase
-    briarroot = expected_briarroot_update(state)
+    briarroot = expected_briarroot_update(state) if pc_mechanism_active(state, PcMechanism.BRIARROOT) else None
     if briarroot is not None:
         return briarroot
     npc_shield_drop = expected_npc_shield_drop(state)
     if npc_shield_drop is not None:
         return npc_shield_drop
-    weapon_drop = pc_melee_briarroot_weapon_drop(state)
+    weapon_drop = pc_melee_briarroot_weapon_drop(state) if pc_mechanism_active(state, PcMechanism.BRIARROOT) else None
     if weapon_drop is not None:
         return weapon_drop
     return None
@@ -205,6 +214,9 @@ def _resolve_area_reaction(state, rng, decisions):
 def _resolve_magic_reaction(state, rng, decisions):
     """Resolve magic consequences or select the existing stop."""
     scenario = state.source
+    if not pc_mechanism_active(state, PcMechanism.MAGIC):
+        # Grudge is the final independent reaction in this historical group.
+        return expected_pc_npc_grudge_encounter(state)
     magic_stop = pc_magic_unsupported(state)
     if magic_stop is not None:
         return PcEncounterStop(PcMeleeOutcome.UNSUPPORTED_PATH, magic_stop)

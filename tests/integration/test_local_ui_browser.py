@@ -120,12 +120,13 @@ CHECK = r'''<script>
   const standard=JSON.parse(JSON.stringify(original));standard.npc_count={minimum:1,maximum:10};standard.targets={win_rate:{numerator:1,denominator:2},started_rounds:{numerator:5,denominator:1}};standard.max_rounds=15;
   const standardPlan=automaticSearchPlan(standard),standardBudget=standardPlan.max_candidates*standardPlan.exploration_trials+standardPlan.top_k*standardPlan.finalist_trials;
   check(standardPlan.max_candidates>=8 && standardPlan.max_candidates<=64 && standardPlan.exploration_trials>=8 && standardPlan.top_k===2 && standardPlan.finalist_trials>0 && standardBudget<=4096,'automatic plan balances breadth and independent precision within its cost budget');
-  const estimate=estimatedSearchTime(standard);check(estimate.low>0 && estimate.high>=estimate.low,'valid time interval');
+  const estimate=modelSearchTime(standard);check(estimate.low>0 && estimate.high>=estimate.low,'valid time interval');
   const larger=JSON.parse(JSON.stringify(standard));larger.search.max_total_trials*=2;
-  check(estimatedSearchTime(larger).high>estimate.high,'more trials increase estimated time');
+  check(modelSearchTime(larger).high>estimate.high,'more trials increase estimated time');
   const heavier=JSON.parse(JSON.stringify(standard));heavier.npc_count.maximum=20;
-  check(estimatedSearchTime(heavier).high>estimate.high,'larger composition increases estimated time at same budget');
+  check(modelSearchTime(heavier).high>estimate.high,'larger composition increases estimated time at same budget');
   check(estimatedSearchTime({})===null,'invalid inputs have no invented time');
+  check(estimatedSearchTime(standard)===null,'uncalibrated time is not presented as a measured forecast');
   const timeText=formatSearchTime(estimatedSearchTime(read()));check(byId('cost').textContent.includes(timeText) && byId('settings-preview').textContent.includes(timeText),'same estimate in plan and header');
   check(!byId('run').classList.contains('hidden') && byId('cancel').classList.contains('hidden'),'only launch shown when idle');
   check([...byId('run').parentElement.querySelectorAll('button')].map(b=>b.id).join(',')==='run,cancel','global toolbar only generates/cancels');

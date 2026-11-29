@@ -213,7 +213,14 @@ class PcMeleeOutcome(str, Enum):
     UNSUPPORTED_PATH = "unsupported_path"
 
 
-PcMeleePending = WoundEnduranceTestRequest | WoundConsequenceRequest | WoundChoiceRequest | AttackerStaggerRequest | ProfileStateChangeRequest | HazardExposureRequest | GiveGroundRequest | ConditionAfterGiveGroundRequest | BrawnDisplacementRequest
+# Keep the declared bank aligned with the continuations admitted below by
+# validate_pc_melee_state_source; the prepared owner also enforces this type.
+PcMeleePending = (
+    WoundEnduranceTestRequest | WoundConsequenceRequest | WoundChoiceRequest
+    | AttackerStaggerRequest | ProfileStateChangeRequest | HazardExposureRequest
+    | GiveGroundRequest | ConditionAfterGiveGroundRequest | BrawnDisplacementRequest
+    | MinionStaggerDefeatCause | ConsumeWoundNegationRequest | NearbyTargetsStaggerRequest
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,7 +388,7 @@ class PcMeleeParticipantState:
 
 
 @dataclass(frozen=True, slots=True)
-class PcMeleeState:
+class _PcMeleeFrame:
     source: PcMeleeScenario
     round_state: CombatRoundState
     party: tuple[PcMeleeParticipantState, ...]
@@ -411,7 +418,7 @@ class PcMeleeState:
     morr_protections: tuple[MorrMortalityLedger,...] = field(default=(),kw_only=True)
     faith_combat_steps: tuple[PcFaithCombatProof,...] = field(default=(),kw_only=True,repr=False)
 
-    def __post_init__(self):
+    def _validate_full_state(self):
         if not isinstance(self.source, PcMeleeScenario) or not isinstance(self.round_state, CombatRoundState):
             raise TypeError('PC owner requires source scenario and combat clock')
         if type(self.oaths) is not tuple or any(type(row) is not PcOathActor for row in self.oaths):
@@ -609,6 +616,14 @@ class PcMeleeState:
             return ()
         observed = {proof.request.actor_id for proof in self.history if type(proof) is PcNpcExitProof}
         return tuple(enemy.state.actor_id for enemy in self.source.npc_sources if enemy.state.actor_id in observed)
+
+
+@dataclass(frozen=True, slots=True)
+class PcMeleeState(_PcMeleeFrame):
+    """Public cold-admitted frame; internal runtime shares only its data schema."""
+
+    def __post_init__(self):
+        self._validate_full_state()
 
 
 def pc_melee_round_participants(state: PcMeleeState) -> tuple[CombatTurnParticipant, ...]:
@@ -902,88 +917,7 @@ class PcMeleeScenarioResult:
             current = actual
         if not steps:
             raise ValueError('PC encounter cannot finish without an executed action')
-        actual_stop = pc_melee_unsupported(current)
-        from towr.domain.pc_companion_departure_models import expected_companion_departure
-        if expected_companion_departure(current) is not None:
-            raise ValueError('terminal result skipped its confirmed rider-source companion departure')
-        from towr.domain.pc_companion_landing_models import expected_companion_landing
-        if expected_companion_landing(current) is not None:
-            raise ValueError('terminal result skipped its source-bound wounded Pegasus landing')
-        from towr.domain.pc_magic_weapon_models import expected_scarab_charge
-        if expected_scarab_charge(current) is not None:
-            raise ValueError('terminal result skipped its actual Scarab Wound resource completion')
-        if expected_pc_terrain_traversal(current) is not None:
-            raise ValueError('terminal result skipped its actual Difficult Terrain crossing Test')
-        if expected_pc_broken_battlefield_step(current) is not None:
-            raise ValueError('terminal result skipped its actual mandatory Broken movement')
-        if actual_stop is None and (current.magic_pending is not None or current.casting_window is not None or expected_countercasting_miscast(current) is not None or expected_magic_interruption(current) is not None):
-            raise ValueError('terminal result skipped mandatory magic or Casting interruption')
-        if actual_stop is None and (current.ongoing_dispel_window is not None or expected_ongoing_miscast(current) is not None):
-            raise ValueError('terminal result skipped mandatory ongoing spell continuation')
-        if actual_stop is None and expected_ongoing_battle_end(current) is not None:
-            raise ValueError('terminal result skipped actual Battle-duration spell expiry')
-        if actual_stop is None and current_pc_blunderbuss_wave(current) is not None:
-            raise ValueError('terminal result skipped its actual nearby targets or consequences')
-        if actual_stop is None and (current_cleaving_wave(current) is not None or expected_cleaving_start(current) is not None):
-            raise ValueError('terminal result skipped an actual Cleaving Blow weapon Wound or wave')
-        if current_weapon_area(current) is not None or weapon_hazard_completion(current) is not None or expected_ablaze_hazard(current) is not None:
-            raise ValueError('terminal result skipped its actual weapon area or Ablaze end phase')
-        if actual_stop is None and (current_warped_form(current) is not None
-                or expected_pc_warped_form_activation(current) is not None):
-            raise ValueError('terminal result skipped its Warped Form end phase')
-        if (actual_stop is None and current.round_state.active_turn is not None
-                and current.round_state.active_turn.actor_id in {p.actor_id for p in self.source.npc_warped_form_policies}
-                and current.round_state.active_turn.action_slots
-                and all(s.executed for s in current.round_state.active_turn.action_slots)):
-            raise ValueError('terminal result skipped Skin Wolf TurnEnd')
-        if expected_pc_aim_consumption(current) is not None:
-            raise ValueError('terminal result skipped actual Aim consumption')
-        if expected_npc_aim_consumption(current) is not None:
-            raise ValueError('terminal result skipped actual NPC Aim consumption')
-        if pending_medical_work(current) is not None:
-            raise ValueError('terminal result skipped actual treatment, surgeon Recall or surgical risk')
-        from towr.domain.pc_briarroot_weapon_models import expected_briarroot_weapon_loss
-        if expected_briarroot_weapon_loss(current) is not None:
-            raise ValueError('terminal result skipped actual physical Wound weapon loss')
-        if expected_pc_dismount(current) is not None:
-            raise ValueError('terminal result skipped the actual forced dismount')
-        if (expected_pc_falling_request(current) is not None
-                or falling_acknowledgement_source(current) is not None):
-            raise ValueError('terminal result skipped actual falling or its completed Wound acknowledgement')
-        from towr.domain.pc_demigryph_models import build_pc_demigryph_strike
-        if actual_stop is None and build_pc_demigryph_strike(current) is not None:
-            raise ValueError('terminal result skipped the committed same-action Demigryph strike')
-        if expected_pc_npc_grudge_encounter(current) is not None:
-            raise ValueError('PC result skipped its initial grudge encounters')
-        if expected_pc_npc_blood_rage(current) is not None:
-            raise ValueError('PC result skipped its selected pre-Attack Blood Rage')
-        from towr.domain.pc_weapon_inventory import pending_pc_weapon_swap
-        if (expected_wild_attack(current) is not None or pending_wild_attack(current) is not None
-                or pending_pc_weapon_swap(current) is not None):
-            raise ValueError('terminal result skipped the selected Wild Attack price or next Melee Test')
-        if actual_stop is None and expected_pc_npc_distraction_expiry(current) is not None:
-            raise ValueError('PC result skipped mandatory focus-death distraction expiry')
-        if self.unsupported != actual_stop:
-            raise ValueError('PC unsupported result must preserve its actual pending source')
-        active = current.round_state.active_turn
-        if (actual_stop is None and active is not None and active.actor_id in self.source.pc_activation_order
-                and current.participant(active.actor_id).injury.dead):
-            raise ValueError('terminal result skipped the active dead PC real turn end phase')
-        if (actual_stop is None and active is not None and active.actor_id in self.source.npc_activation_order
-                and current.enemy(active.actor_id).definition.id=='pc-book-npc:great_stag'
-                and active.action_slots and all(slot.executed for slot in active.action_slots)):
-            raise ValueError('terminal result skipped the Great Stag completed turn or Crown opportunity')
-        if (actual_stop is None and active is not None and active.actor_id in self.source.pc_activation_order
-                and current.participant(active.actor_id).injury.conditions.has(Condition.CRITICALLY_INJURED)
-                and active.action_slots and active.action_slots[0].executed):
-            raise ValueError('terminal result skipped the active PC mandatory Critical end phase')
-        expected = (PcMeleeOutcome.UNSUPPORTED_PATH if actual_stop else
-            PcMeleeOutcome.PARTY_DEFEATED if not current.live_party else
-            PcMeleeOutcome.OBJECTIVE_ACHIEVED if not current.live_enemies else
-            PcMeleeOutcome.ROUND_LIMIT if current.round_state.round_complete
-                and current.round_state.round_number == self.source.max_rounds else None)
-        if (current.pending_wound is not None and actual_stop is None) or (current.pending and actual_stop is None) or self.outcome is not expected:
-            raise ValueError('PC outcome skipped mandatory work or misclassified the battle')
+        validate_pc_melee_terminal(current,self.outcome,self.unsupported)
         object.__setattr__(self, 'steps', steps)
 
     @property
@@ -992,9 +926,7 @@ class PcMeleeScenarioResult:
 
     @property
     def defeated_pc_ids(self) -> tuple[str, ...]:
-        pending_actor = self.state.pending_actor_id if self.state.pending_wound is not None else None
-        return tuple(member.actor_id for member in self.state.party
-            if member.injury.dead and member.actor_id != pending_actor)
+        return pc_melee_defeated_pc_ids(self.state)
 
     @property
     def exited_npc_ids(self) -> tuple[str, ...]:
@@ -1002,9 +934,7 @@ class PcMeleeScenarioResult:
 
     @property
     def executed_actions(self) -> int:
-        return sum(isinstance(step.proof, (PcMedicalTreatmentProof,PcMedicalSurgeryProof,PcMedicalToolRecoverProof,PcLadyPrayerProof, PcMusicianActionProof, PcMusicianRecoverProof, PcAimProof, PcNpcAimProof, PcAttackProof, PcCastingProof, PcCastingTestProof, PcOngoingDispelCommitProof, PcNpcMagicRecoverProof, PcRecoverProof, PcExtinguishProof, PcPotionRecoverProof, PcScarabHealingProof, PcHammerRetrievalProof, PcHelpProof, PcNpcHelpProof, PcNpcRecoverProof, PcRangedReloadProof, PcNpcRangedReloadProof, PcBattlefieldRecoverProof,PcNpcChampionRecoverProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof,PcBrokenRunProof,PcNetReleaseProof,PcNetPickupProof,PcNpcShieldRecoverProof,PcBriarrootReleaseProof,PcBriarrootWeaponPickupProof))
-            or type(step.proof) is PcBattlefieldChargeProof and not step.proof.result.attack_allowed
-            for step in self.steps)
+        return sum(pc_proof_executes_action(step.proof) for step in self.steps)
 
     @property
     def started_rounds(self) -> int:
@@ -1025,6 +955,104 @@ class PcMeleeScenarioResult:
             and step.source.round_state.active_turn.actor_id in self.source.pc_activation_order
             and self.source.participant(step.source.round_state.active_turn.actor_id).policy
                 is PcMeleePolicy.AUTOMATIC_COMBAT)
+
+
+def pc_melee_defeated_pc_ids(state):
+    pending_actor = state.pending_actor_id if state.pending_wound is not None else None
+    return tuple(member.actor_id for member in state.party
+        if member.injury.dead and member.actor_id != pending_actor)
+
+
+def pc_proof_executes_action(proof):
+    """Count one actual ordinary action, shared with streaming execution."""
+    return (isinstance(proof, (PcMedicalTreatmentProof,PcMedicalSurgeryProof,PcMedicalToolRecoverProof,PcLadyPrayerProof, PcMusicianActionProof, PcMusicianRecoverProof, PcAimProof, PcNpcAimProof, PcAttackProof, PcCastingProof, PcCastingTestProof, PcOngoingDispelCommitProof, PcNpcMagicRecoverProof, PcRecoverProof, PcExtinguishProof, PcPotionRecoverProof, PcScarabHealingProof, PcHammerRetrievalProof, PcHelpProof, PcNpcHelpProof, PcNpcRecoverProof, PcRangedReloadProof, PcNpcRangedReloadProof, PcBattlefieldRecoverProof,PcNpcChampionRecoverProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof,PcBrokenRunProof,PcNetReleaseProof,PcNetPickupProof,PcNpcShieldRecoverProof,PcBriarrootReleaseProof,PcBriarrootWeaponPickupProof))
+            or type(proof) is PcBattlefieldChargeProof and not proof.result.attack_allowed)
+
+
+def validate_pc_melee_terminal(current,outcome,unsupported):
+    """Canonical terminal guards shared by cold replay and owned runtime."""
+    actual_stop = pc_melee_unsupported(current)
+    from towr.domain.pc_companion_departure_models import expected_companion_departure
+    if expected_companion_departure(current) is not None:
+        raise ValueError('terminal result skipped its confirmed rider-source companion departure')
+    from towr.domain.pc_companion_landing_models import expected_companion_landing
+    if expected_companion_landing(current) is not None:
+        raise ValueError('terminal result skipped its source-bound wounded Pegasus landing')
+    from towr.domain.pc_magic_weapon_models import expected_scarab_charge
+    if expected_scarab_charge(current) is not None:
+        raise ValueError('terminal result skipped its actual Scarab Wound resource completion')
+    if expected_pc_terrain_traversal(current) is not None:
+        raise ValueError('terminal result skipped its actual Difficult Terrain crossing Test')
+    if expected_pc_broken_battlefield_step(current) is not None:
+        raise ValueError('terminal result skipped its actual mandatory Broken movement')
+    if actual_stop is None and (current.magic_pending is not None or current.casting_window is not None or expected_countercasting_miscast(current) is not None or expected_magic_interruption(current) is not None):
+        raise ValueError('terminal result skipped mandatory magic or Casting interruption')
+    if actual_stop is None and (current.ongoing_dispel_window is not None or expected_ongoing_miscast(current) is not None):
+        raise ValueError('terminal result skipped mandatory ongoing spell continuation')
+    if actual_stop is None and expected_ongoing_battle_end(current) is not None:
+        raise ValueError('terminal result skipped actual Battle-duration spell expiry')
+    if actual_stop is None and current_pc_blunderbuss_wave(current) is not None:
+        raise ValueError('terminal result skipped its actual nearby targets or consequences')
+    if actual_stop is None and (current_cleaving_wave(current) is not None or expected_cleaving_start(current) is not None):
+        raise ValueError('terminal result skipped an actual Cleaving Blow weapon Wound or wave')
+    if current_weapon_area(current) is not None or weapon_hazard_completion(current) is not None or expected_ablaze_hazard(current) is not None:
+        raise ValueError('terminal result skipped its actual weapon area or Ablaze end phase')
+    if actual_stop is None and (current_warped_form(current) is not None
+            or expected_pc_warped_form_activation(current) is not None):
+        raise ValueError('terminal result skipped its Warped Form end phase')
+    if (actual_stop is None and current.round_state.active_turn is not None
+            and current.round_state.active_turn.actor_id in {p.actor_id for p in current.source.npc_warped_form_policies}
+            and current.round_state.active_turn.action_slots
+            and all(s.executed for s in current.round_state.active_turn.action_slots)):
+        raise ValueError('terminal result skipped Skin Wolf TurnEnd')
+    if expected_pc_aim_consumption(current) is not None:
+        raise ValueError('terminal result skipped actual Aim consumption')
+    if expected_npc_aim_consumption(current) is not None:
+        raise ValueError('terminal result skipped actual NPC Aim consumption')
+    if pending_medical_work(current) is not None:
+        raise ValueError('terminal result skipped actual treatment, surgeon Recall or surgical risk')
+    from towr.domain.pc_briarroot_weapon_models import expected_briarroot_weapon_loss
+    if expected_briarroot_weapon_loss(current) is not None:
+        raise ValueError('terminal result skipped actual physical Wound weapon loss')
+    if expected_pc_dismount(current) is not None:
+        raise ValueError('terminal result skipped the actual forced dismount')
+    if (expected_pc_falling_request(current) is not None
+            or falling_acknowledgement_source(current) is not None):
+        raise ValueError('terminal result skipped actual falling or its completed Wound acknowledgement')
+    from towr.domain.pc_demigryph_models import build_pc_demigryph_strike
+    if actual_stop is None and build_pc_demigryph_strike(current) is not None:
+        raise ValueError('terminal result skipped the committed same-action Demigryph strike')
+    if expected_pc_npc_grudge_encounter(current) is not None:
+        raise ValueError('PC result skipped its initial grudge encounters')
+    if expected_pc_npc_blood_rage(current) is not None:
+        raise ValueError('PC result skipped its selected pre-Attack Blood Rage')
+    from towr.domain.pc_weapon_inventory import pending_pc_weapon_swap
+    if (expected_wild_attack(current) is not None or pending_wild_attack(current) is not None
+            or pending_pc_weapon_swap(current) is not None):
+        raise ValueError('terminal result skipped the selected Wild Attack price or next Melee Test')
+    if actual_stop is None and expected_pc_npc_distraction_expiry(current) is not None:
+        raise ValueError('PC result skipped mandatory focus-death distraction expiry')
+    if unsupported != actual_stop:
+        raise ValueError('PC unsupported result must preserve its actual pending source')
+    active = current.round_state.active_turn
+    if (actual_stop is None and active is not None and active.actor_id in current.source.pc_activation_order
+            and current.participant(active.actor_id).injury.dead):
+        raise ValueError('terminal result skipped the active dead PC real turn end phase')
+    if (actual_stop is None and active is not None and active.actor_id in current.source.npc_activation_order
+            and current.enemy(active.actor_id).definition.id=='pc-book-npc:great_stag'
+            and active.action_slots and all(slot.executed for slot in active.action_slots)):
+        raise ValueError('terminal result skipped the Great Stag completed turn or Crown opportunity')
+    if (actual_stop is None and active is not None and active.actor_id in current.source.pc_activation_order
+            and current.participant(active.actor_id).injury.conditions.has(Condition.CRITICALLY_INJURED)
+            and active.action_slots and active.action_slots[0].executed):
+        raise ValueError('terminal result skipped the active PC mandatory Critical end phase')
+    expected = (PcMeleeOutcome.UNSUPPORTED_PATH if actual_stop else
+        PcMeleeOutcome.PARTY_DEFEATED if not current.live_party else
+        PcMeleeOutcome.OBJECTIVE_ACHIEVED if not current.live_enemies else
+        PcMeleeOutcome.ROUND_LIMIT if current.round_state.round_complete
+            and current.round_state.round_number == current.source.max_rounds else None)
+    if (current.pending_wound is not None and actual_stop is None) or (current.pending and actual_stop is None) or outcome is not expected:
+        raise ValueError('PC outcome skipped mandatory work or misclassified the battle')
 
 
 def _pc_wound_unsupported(state: PcMeleeState) -> PcMeleeUnsupported | None:
@@ -1578,8 +1606,10 @@ def build_pc_melee_attack(state: PcMeleeState, *, weapon_intent=None) -> tuple[A
         action_id=pc_melee_action_id(state,actor)+(':attack2' if slot_index==2 else '')
         kernel,protection=prepare_pc_mounted_attack(state,actor,target,action_id,is_charge=charge is not None,
             weapon_intent=intent)
+        from towr.domain.pc_actor_models import pc_companion
+        from towr.domain.pc_companion_models import mount_companion_actor_id
         return AttackActionExecutionRequest(action_id+':execute',state.round_state,actor,target,slot_index,
-            kernel,charge_movement=charge),protection
+            kernel,charge_movement=charge,mount_attacker=pc_companion(state,mount_companion_actor_id(actor))),protection
     crown = turn.action_slots[-1].crown_of_antlers if turn.action_slots else None
     action_id = pc_melee_action_id(state, actor) + (':attack2' if slot_index == 2 else '')
     kernel,protection=prepare_pc_weapon_kernel(state,intent,action_id,charge=charge,crown=crown)
@@ -2061,10 +2091,15 @@ def _ready(state: PcMeleeState):
 
 def project_pc_melee_step(state: PcMeleeState, proof: PcMeleeProof) -> PcMeleeState:
     """Pure projection from one exact source and explicit typed K1 evidence."""
+    from towr.domain._pc_melee_projection import project_pc_step
+    return _project_pc_melee_transition(state,proof,project_pc_step,validate_pc_melee_state_shape)
+
+
+def _project_pc_melee_transition(state,proof,ordinary,admit):
+    """One rule owner for cold projection and compiler-owned execution."""
     from towr.domain.pc_faith_journal_models import FAITH_NATIVE_PROOFS,project_pc_faith_step
     if type(proof) in FAITH_NATIVE_PROOFS:
         return project_pc_faith_step(state,proof)
-    from towr.domain._pc_melee_projection import project_pc_step
     from towr.domain.pc_oath_models import project_pc_oath_step, project_oath_aftermath, validate_oath_proof_access
     validate_oath_proof_access(state, proof)
     from towr.domain.pc_oath_models import expected_oath_negation_ack
@@ -2073,10 +2108,10 @@ def project_pc_melee_step(state: PcMeleeState, proof: PcMeleeProof) -> PcMeleeSt
     if (acknowledgement is not None and not settling_aim) or type(proof) in (PcLadyPrayerProof, PcOathNegationAckProof):
         if acknowledgement is not None and proof != acknowledgement:
             raise ValueError('actual Wound resource consumption must settle before continuation')
-        validate_pc_melee_state_shape(state)
+        admit(state)
         return project_pc_oath_step(state, proof)
     from towr.domain.pc_npc_champion_models import npc_champion_aftermath
-    projected=npc_champion_aftermath(state,project_pc_step(state,proof),proof)
+    projected=npc_champion_aftermath(state,ordinary(state,proof),proof)
     after = project_oath_aftermath(state,projected,proof)
     from towr.domain.pc_oath_models import validate_native_oath_resources
     validate_native_oath_resources(after)

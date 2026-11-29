@@ -2,6 +2,7 @@
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import replace
+from copy import deepcopy
 from multiprocessing import get_context
 import pickle
 from random import Random
@@ -10,7 +11,7 @@ from towr.rules.dice import RandomSource
 from towr.simulation.pc_melee_models import (
     PcMeleeSimulationRequest,PcMeleeSimulationResult,PcMeleeTrialRecord,
 )
-from towr.simulation.pc_melee_simulation import run_pc_melee_trial
+from towr.simulation.pc_melee_simulation import _run_prepared_pc_trial, _outward_simulation_request
 
 
 class PcMeleeSimulationCancelled(Exception):
@@ -20,11 +21,29 @@ class PcMeleeSimulationCancelled(Exception):
 # Each spawned process owns its signal reference, installed before any task.
 # Rules still receive an explicit seeded RandomSource; no global RNG is used.
 _worker_cancel_signal = None
+_worker_prepared_key = None
+_worker_prepared = None
 
 
 def _initialize_worker(signal):
-    global _worker_cancel_signal
+    global _worker_cancel_signal, _worker_prepared_key, _worker_prepared
     _worker_cancel_signal = signal
+    _worker_prepared_key = _worker_prepared = None
+
+
+def _prepared_worker_scenario(scenario):
+    """One private plan per current candidate/worker, keyed by complete data.
+
+    Freshly unpickled equal requests share preparation. A different or poisoned
+    payload cannot borrow admission by object identity or a scenario label.
+    """
+    global _worker_prepared_key, _worker_prepared
+    from towr.engine.pc_prepared import prepare_pc_melee_scenario
+    key=pickle.dumps(scenario,protocol=pickle.HIGHEST_PROTOCOL)
+    if key!=_worker_prepared_key:
+        prepared=prepare_pc_melee_scenario(scenario)
+        _worker_prepared_key,_worker_prepared=key,prepared
+    return _worker_prepared
 
 
 def _worker_checkpoint():
@@ -43,11 +62,13 @@ class _InterruptibleSource:
 
 def _run_process_batch(request: PcMeleeSimulationRequest,indices: range,
         rng_factory: Callable[[int],RandomSource]) -> tuple[PcMeleeTrialRecord,...]:
+    request=deepcopy(request)
+    prepared=_prepared_worker_scenario(request.scenario)
     records=[]
     for index in indices:
         _worker_checkpoint()
         try:
-            record=run_pc_melee_trial(request,index,
+            record=_run_prepared_pc_trial(request,index,prepared,
                 rng_factory=lambda seed:_InterruptibleSource(rng_factory(seed)))
             _worker_checkpoint()
             records.append(record)
@@ -131,6 +152,8 @@ class PcMeleeProcessSession:
         if not isinstance(request,PcMeleeSimulationRequest):
             raise TypeError('parallel simulation requires a PcMeleeSimulationRequest')
         replace(request)
+        original_request=request
+        request=deepcopy(request)
         if not callable(rng_factory):
             raise TypeError('rng_factory must be callable')
         if on_trial_complete is not None and not callable(on_trial_complete):
@@ -173,13 +196,13 @@ class PcMeleeProcessSession:
                         self._checkpoint()
                         records.append(record)
                         if on_trial_complete is not None:
-                            on_trial_complete(record)
+                            on_trial_complete(deepcopy(record))
                         self._checkpoint()
                 for _ in done:
                     if not submit():
                         break
             self._checkpoint()
-            return PcMeleeSimulationResult(request,tuple(records))
+            return PcMeleeSimulationResult(_outward_simulation_request(original_request,request),tuple(records))
         except BaseException as error:
             self._cancel_workers()
             for future in pending:

@@ -46,6 +46,10 @@ Public example добавляется для значимой пользоват
 
 ## Контрольная точка проекта
 
+Подготовленный Monte Carlo runtime сравнивается с диагностическим путём по каждому frame/proof/RNG и всем полям trial record. Основные адресные модули: `test_pc_prepared_execution`, `test_pc_prepared_equipment`, `test_pc_runtime_features`, `test_pc_trial_observer`; общий helper — `tests/support/pc_prepared_assertions.py`. Проверять также публичные cold guards и реальные sequential/process/HTTP consumers по риску. Сравнение по одному seed подтверждает воспроизводимость конкретного сценария, а не статистическую точность Monte Carlo. Замеры запускать отдельно от тяжёлых тестов; public diagnostic cost и массовый подготовленный trial обозначать раздельно.
+
+`test_pc_runtime_queries` проверяет границы переиспользования чистых запросов: exact issued frame и типы аргументов, отдельные forecast/следующий кадр, отказ foreign/stale/copy, отсутствие cache исключений и очистку после close. `test_dynamic_planning` сохраняет числовые assertions прежнего автоплана и проверяет measured ETA в узком настоящем JS browser harness: elapsed/parallel throughput, пропущенные polls, stale/cancel/storage и неизменность request/precision. Его успешный результат не заменяет полную browser matrix.
+
 Полный набор, только при основании из политики:
 
 ```powershell

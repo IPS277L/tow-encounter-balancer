@@ -502,7 +502,8 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
                     wild_request=pc_wild_test_variant(request,weapon,viewed_member.injury.conditions)
                     staggered=replace(viewed_member,injury=replace(viewed_member.injury,
                         conditions=viewed_member.injury.conditions.with_condition(Condition.STAGGERED)))
-                    after_price=replace(view,party=tuple(staggered if m.actor_id==actor else m for m in view.party))
+                    from towr.domain._pc_runtime_frame import pc_forecast_frame
+                    after_price=pc_forecast_frame(view,party=tuple(staggered if m.actor_id==actor else m for m in view.party))
                     penalty=(max(0.0,incoming_risk(after_price)-incoming_risk(view)) if incoming_risk is not None else 0.0)
                     future={}
                     wild_value=0.0

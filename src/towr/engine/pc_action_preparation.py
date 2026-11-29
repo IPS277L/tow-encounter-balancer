@@ -40,8 +40,8 @@ def _reserve_standard_action(state,actor,action_id):
 @_actor_query_operation
 def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome:
     """Return the next preparation proof, or request the existing end phase."""
-    if type(state) is not PcMeleeState:
-        raise TypeError('action preparation requires its actual typed combat state')
+    from towr.domain._pc_runtime_frame import require_pc_execution_frame
+    require_pc_execution_frame(state)
     combat=state.round_state
     if combat.active_turn is None or combat.active_turn.action_slots:
         raise ValueError('action preparation requires an active turn without reserved action slots')

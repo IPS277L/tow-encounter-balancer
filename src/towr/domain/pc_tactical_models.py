@@ -881,8 +881,13 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
 
 @_actor_query_operation
 def select_pc_tactic(state: PcMeleeState, actor_id: str | None = None) -> PcTacticalChoice:
-    memo = _actor_query_tactics.get()
     actor_id = actor_id or state.round_state.active_turn.actor_id
+    from towr.domain._pc_runtime_frame import pc_owned_query
+    return pc_owned_query(state,'pc-tactic',(actor_id,),lambda:_pc_tactic_in_operation(state,actor_id))
+
+
+def _pc_tactic_in_operation(state, actor_id):
+    memo = _actor_query_tactics.get()
     key = (id(state), actor_id)
     if memo is not None and key in memo:
         actual, choice = memo[key]

@@ -9,6 +9,8 @@ function renderGenerationProgress(data){
  if(!busy||data.run_id!==activeRunId||data.run_id!==progressRunId||data.sequence<progressSequence)return;
  progressSequence=data.sequence;const p=data.current;
  if(!p)return;
+ observeSearchTiming(activeSearchTiming,p);
+ if(activeSearchTiming)updateSearchPlanSummary(activeSearchTiming.request);
  const position=p.candidate_number+' из '+p.candidate_count;
  const phases={generating:'Создаём состав '+position,simulating:(p.stage==='validate'?'Независимая проверка: финалист ':'Предварительная оценка: состав ')+position+(p.npc_count?' · '+p.npc_count+' NPC':''),candidate_complete:(p.stage==='validate'?'Проверен финалист ':'Оценён состав ')+position,selecting:'Выбираем финалистов для независимой проверки',complete:'Симуляции завершены. Подготавливаем результат'};
  const phase=cancelling||data.state==='cancelling'?'Останавливаем генерацию…':phases[p.phase]||'Выполняется расчёт…';
@@ -32,8 +34,9 @@ async function pollGenerationProgress(runId){
   if(busy&&activeRunId===runId&&progressRunId===runId)progressTimer=setTimeout(()=>pollGenerationProgress(runId),1000);
  }
 }
-function startGenerationProgress(runId){
+function startGenerationProgress(runId,request=read()){
  if(progressTimer!==null)clearTimeout(progressTimer);if(progressAbort)progressAbort.abort();
+ activeSearchTiming=createSearchTiming(request);
  progressRunId=runId;progressSequence=-1;byId('generation-progress').classList.remove('hidden');
  byId('progress-phase').textContent='Проверяем запрос и готовим поиск…';byId('progress-bar').max=1;byId('progress-bar').removeAttribute('value');
  byId('progress-count').textContent='Ожидаем начала симуляций';byId('progress-observation').textContent='';byId('progress-last').textContent='';byId('progress-last').classList.add('hidden');
@@ -41,6 +44,10 @@ function startGenerationProgress(runId){
 }
 function finishGenerationProgress(runId,outcome,result=null){
  if(progressRunId!==runId)return;
+ const timing=activeSearchTiming;
+ if(outcome==='complete')rememberCompletedTiming(timing,result);
+ activeSearchTiming=null;
+ if(timing)updateSearchPlanSummary(timing.request);
  progressRunId=null;if(progressTimer!==null)clearTimeout(progressTimer);progressTimer=null;if(progressAbort)progressAbort.abort();progressAbort=null;
  byId('progress-phase').textContent=outcome==='complete'?(result.target_match_found?'Готово. Обе цели в допуске по оценкам выборки.':'Готово. Состав в совместных допусках не найден.'):outcome==='cancelled'?'Генерация отменена':'Расчёт остановлен из-за ошибки';
  byId('progress-last').textContent='';byId('progress-last').classList.add('hidden');byId('progress-observation').textContent='';

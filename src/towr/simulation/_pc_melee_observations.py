@@ -64,70 +64,75 @@ _NPC_RECOVER_PROOFS=(PcMedicalToolRecoverProof,PcNpcChampionRecoverProof,PcMedic
     PcBriarrootWeaponPickupProof,PcScarabHealingProof,PcHammerRetrievalProof)
 
 
+def observe_pc_journal_step(totals, ranged_actors, step):
+    """Accumulate one canonical transition; retain counters rather than frames."""
+    proof=step.proof
+    kind=type(proof)
+    if kind is PcAimProof:
+        totals.aim[proof.request.actor_id]+=1
+    if kind is PcNpcAimProof:
+        totals.npc_aim[proof.request.actor_id]+=1
+    if kind is PcPotionRecoverProof:
+        totals.potion[proof.actor_id,proof.item_id]+=1
+    if kind in (PcCastingProof,PcCastingTestProof):
+        totals.casting_starts[proof.actor_id]+=1
+    if kind in (PcCastingProof,PcCastingCommitProof):
+        casting=proof.casting if kind is PcCastingCommitProof else proof
+        if casting.spell_id is not None:
+            totals.casting_completions[casting.actor_id]+=1
+    if kind is PcMiscastRollProof:
+        totals.miscasts[proof.actor_id]+=1
+    if isinstance(proof,PcHelpProof):
+        totals.pc_help[proof.request.actor_id]+=1
+    if isinstance(proof,(PcNpcHelpProof,PcHelpProof)):
+        totals.npc_help[proof.request.actor_id]+=1
+    if isinstance(proof,PcRecoverProof):
+        actor=proof.result.source_request.actor_id
+        if any(change.entity_id!=actor for change in proof.result.resolution.condition_changes):
+            totals.ally_recover[actor]+=1
+    if kind in _NPC_RECOVER_PROOFS:
+        actor=proof.actor_id if kind is PcMedicalToolRecoverProof else proof.request.actor_id
+        totals.npc_recover[actor]+=1
+    if kind is PcWarpedFormActivationProof:
+        totals.warped_form[proof.actor_id]+=1
+    if isinstance(proof,PcAttackProof):
+        actor=proof.request.actor_id
+        if proof.execution.slot_index==2 and proof.execution.slot.rapid_reload is None:
+            totals.npc_extra[actor]+=1
+    if kind is PcAttackProof:
+        actor=proof.request.actor_id
+        if proof.execution.slot.duellist_blades is not None:
+            totals.duellist[actor]+=1
+        if proof.ranged_shot is not None:
+            totals.pc_shots[actor]+=1
+            totals.pc_bonus_shots[actor]+=int(proof.ranged_shot.execution.source_request.uses_optional_reload_bonus)
+        if proof.npc_ranged_shot is not None:
+            totals.npc_shots[actor]+=1
+            totals.npc_bonus_shots[actor]+=int(proof.npc_ranged_shot.execution.source_request.uses_optional_reload_bonus)
+    if kind is PcHelpProof and proof.ranged_use is not None:
+        actor=proof.request.actor_id
+        totals.pc_ranged_help[actor]+=1
+        totals.pc_bonus_help[actor]+=int(proof.ranged_use.uses_optional_reload_bonus)
+    if kind is PcRangedReloadProof:
+        totals.pc_reload[proof.request.actor_id]+=1
+    if kind is PcNpcRangedReloadProof:
+        totals.npc_reload[proof.request.actor_id]+=1
+    if kind is PcWeaponSwapProof:
+        totals.pc_swaps[proof.actor_id]+=1
+    if kind is PcRecoverProof:
+        # One Recover may change another participant's active inventory;
+        # retain the actual before/after comparison for each ranged owner.
+        for actor in ranged_actors:
+            before=step.source.participant(actor).weapon_inventory
+            if (before is not None and before.active_item_id
+                    !=step.state.participant(actor).weapon_inventory.active_item_id):
+                totals.pc_swaps[actor]+=1
+
+
 def collect_pc_journal_counts(result):
     """Read actual typed proof receipts in one pass, retaining actor/item keys."""
     totals=PcJournalCounts()
     ranged_actors=pc_ranged_count_actors(result.source)
     for step in result.steps:
-        proof=step.proof
-        kind=type(proof)
-        if kind is PcAimProof:
-            totals.aim[proof.request.actor_id]+=1
-        if kind is PcNpcAimProof:
-            totals.npc_aim[proof.request.actor_id]+=1
-        if kind is PcPotionRecoverProof:
-            totals.potion[proof.actor_id,proof.item_id]+=1
-        if kind in (PcCastingProof,PcCastingTestProof):
-            totals.casting_starts[proof.actor_id]+=1
-        if kind in (PcCastingProof,PcCastingCommitProof):
-            casting=proof.casting if kind is PcCastingCommitProof else proof
-            if casting.spell_id is not None:
-                totals.casting_completions[casting.actor_id]+=1
-        if kind is PcMiscastRollProof:
-            totals.miscasts[proof.actor_id]+=1
-        if isinstance(proof,PcHelpProof):
-            totals.pc_help[proof.request.actor_id]+=1
-        if isinstance(proof,(PcNpcHelpProof,PcHelpProof)):
-            totals.npc_help[proof.request.actor_id]+=1
-        if isinstance(proof,PcRecoverProof):
-            actor=proof.result.source_request.actor_id
-            if any(change.entity_id!=actor for change in proof.result.resolution.condition_changes):
-                totals.ally_recover[actor]+=1
-        if kind in _NPC_RECOVER_PROOFS:
-            actor=proof.actor_id if kind is PcMedicalToolRecoverProof else proof.request.actor_id
-            totals.npc_recover[actor]+=1
-        if kind is PcWarpedFormActivationProof:
-            totals.warped_form[proof.actor_id]+=1
-        if isinstance(proof,PcAttackProof):
-            actor=proof.request.actor_id
-            if proof.execution.slot_index==2 and proof.execution.slot.rapid_reload is None:
-                totals.npc_extra[actor]+=1
-        if kind is PcAttackProof:
-            actor=proof.request.actor_id
-            if proof.execution.slot.duellist_blades is not None:
-                totals.duellist[actor]+=1
-            if proof.ranged_shot is not None:
-                totals.pc_shots[actor]+=1
-                totals.pc_bonus_shots[actor]+=int(proof.ranged_shot.execution.source_request.uses_optional_reload_bonus)
-            if proof.npc_ranged_shot is not None:
-                totals.npc_shots[actor]+=1
-                totals.npc_bonus_shots[actor]+=int(proof.npc_ranged_shot.execution.source_request.uses_optional_reload_bonus)
-        if kind is PcHelpProof and proof.ranged_use is not None:
-            actor=proof.request.actor_id
-            totals.pc_ranged_help[actor]+=1
-            totals.pc_bonus_help[actor]+=int(proof.ranged_use.uses_optional_reload_bonus)
-        if kind is PcRangedReloadProof:
-            totals.pc_reload[proof.request.actor_id]+=1
-        if kind is PcNpcRangedReloadProof:
-            totals.npc_reload[proof.request.actor_id]+=1
-        if kind is PcWeaponSwapProof:
-            totals.pc_swaps[proof.actor_id]+=1
-        if kind is PcRecoverProof:
-            # One Recover may change another participant's active inventory;
-            # retain the actual before/after comparison for each ranged owner.
-            for actor in ranged_actors:
-                before=step.source.participant(actor).weapon_inventory
-                if (before is not None and before.active_item_id
-                        !=step.state.participant(actor).weapon_inventory.active_item_id):
-                    totals.pc_swaps[actor]+=1
+        observe_pc_journal_step(totals,ranged_actors,step)
     return totals

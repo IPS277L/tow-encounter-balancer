@@ -12,7 +12,96 @@ from towr.domain.pc_mount_models import CombatMount
 from towr.domain.test_models import InlineProfile
 
 
+def charged_mount_attack(*, actor='pc1', rider_staggered=False, mount_staggered=False):
+    """Preparation snapshot with a real completed Charge, no invented roll."""
+    from tests.support.pc_tactics_fixtures import tactical_snapshot
+    from tests.unit.test_pc_battlefield_manoeuvre import reserve_native, NoRoll
+    from towr.domain.condition_models import Condition
+    from towr.domain.pc_battlefield_models import PcBattlefieldSpec
+    from towr.domain.pc_battlefield_manoeuvre_models import (
+        build_pc_battlefield_charge, battlefield_after_manoeuvre, PcBattlefieldChargeProof,
+    )
+    from towr.domain.pc_melee_result_models import initial_pc_melee_state, PcMeleeStep, build_pc_melee_attack
+    from towr.domain.pc_weapon_intent_models import build_pc_explicit_attack_weapon_intent
+    from towr.domain.pc_melee_result_models import pc_melee_action_id
+    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+    from towr.domain.turn_models import CombatTurnStartRequest
+    from towr.rules.turn_resolution import start_combat_turn
+    from towr.rules.charge_action_execution import execute_charge_movement
+    source=reserved(actor=actor,mount=CombatMount.HORSE).source
+    source=replace(source,battlefield=PcBattlefieldSpec(RangedWeaponRange.SHORT,RangedWeaponRange.LONG),
+        facts=replace(source.facts,all_opponents_close=False))
+    if actor=='pc1':
+        state=tactical_snapshot(source)
+        target='minion1'
+        if rider_staggered:
+            member=state.participant(actor)
+            member=replace(member,injury=replace(member.injury,
+                conditions=member.injury.conditions.with_condition(Condition.STAGGERED)))
+            state=replace(state,party=(member,))
+    else:
+        state=initial_pc_melee_state(source)
+        clock=replace(state.round_state,completed_turn_entity_ids=source.pc_activation_order)
+        state=replace(state,round_state=start_combat_turn(CombatTurnStartRequest('start',clock,actor)).state)
+        target='pc1'
+        if rider_staggered:
+            enemy=state.enemy(actor)
+            enemy=replace(enemy,state=replace(enemy.state,injury=replace(enemy.state.injury,
+                conditions=enemy.state.injury.conditions.with_condition(Condition.STAGGERED))))
+            state=replace(state,enemies=(enemy,))
+    if mount_staggered:
+        bodies=[]
+        for body in state.companions:
+            if body.rider_id==actor:
+                injury=body.snapshot.state.injury
+                injury=replace(injury,conditions=injury.conditions.with_condition(Condition.STAGGERED))
+                body=replace(body,snapshot=replace(body.snapshot,state=replace(body.snapshot.state,injury=injury)))
+            bodies.append(body)
+        state=replace(state,companions=tuple(bodies))
+    state=reserve_native(state)
+    request=build_pc_battlefield_charge(state,target)
+    movement=execute_charge_movement(request,NoRoll())
+    proof=PcBattlefieldChargeProof(request,movement,state.battlefield,
+        battlefield_after_manoeuvre(state,movement,target))
+    state=PcMeleeStep(state,proof).state
+    intent=build_pc_explicit_attack_weapon_intent(state,actor,target,pc_melee_action_id(state,actor),mount_attack=True)
+    return state,build_pc_melee_attack(state,weapon_intent=intent)[0]
+
+
 class PcMountedAttackTests(unittest.TestCase):
+    def test_charge_keeps_rider_and_mount_staggered_independent_for_both_sides(self):
+        from towr.domain.condition_models import Condition
+        from towr.domain.pc_battlefield_manoeuvre_models import current_pc_charge
+        from towr.rules.attack_action_execution import execute_attack_action
+        from tests.unit.test_pc_demigryph import Ones
+        for actor in ('pc1','minion1'):
+            for rider in (False,True):
+                for mount in (False,True):
+                    with self.subTest(actor=actor,rider=rider,mount=mount):
+                        state,request=charged_mount_attack(actor=actor,rider_staggered=rider,mount_staggered=mount)
+                        self.assertEqual(request.charge_movement,current_pc_charge(state,actor))
+                        self.assertIs(request.charge_movement.conditions.has(Condition.STAGGERED),rider)
+                        self.assertIs(request.kernel_request.attack.attacker_is_staggered,mount)
+                        result=execute_attack_action(request,Ones())
+                        self.assertTrue(result.slot.executed)
+                        self.assertEqual(len(result.state.active_turn.action_slots),1)
+
+    def test_mounted_charge_rejects_missing_foreign_retained_or_changed_condition_source(self):
+        from towr.domain.condition_models import Condition
+        _,request=charged_mount_attack(rider_staggered=True)
+        body=request.mount_attacker
+        foreign=replace(body,rider_id='other',snapshot=replace(body.snapshot,
+            state=replace(body.snapshot.state,actor_id='other:mount')))
+        changed=replace(body,snapshot=replace(body.snapshot,state=replace(body.snapshot.state,
+            injury=replace(body.snapshot.state.injury,
+                conditions=body.snapshot.state.injury.conditions.with_condition(Condition.STAGGERED)))))
+        flipped=replace(request.kernel_request,attack=replace(request.kernel_request.attack,attacker_is_staggered=True))
+        for update in (dict(mount_attacker=None),dict(mount_attacker=True),dict(mount_attacker=foreign),
+                dict(mount_attacker=replace(body,retained_since_round=1)),dict(mount_attacker=changed),
+                dict(kernel_request=flipped),dict(target_id='pc1'),dict(slot_index=2)):
+            with self.subTest(update=update),self.assertRaises((TypeError,ValueError)):
+                replace(request,**update)
+
     def test_all_six_mounts_use_their_printed_natural_attack(self):
         for mount in CombatMount:
             with self.subTest(mount=mount):

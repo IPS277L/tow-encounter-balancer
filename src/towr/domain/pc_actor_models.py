@@ -82,8 +82,10 @@ def _companions(state) -> tuple[PcMountCompanionState, ...]:
     rows = state.companions
     if type(rows) is not tuple or any(type(row) is not PcMountCompanionState for row in rows):
         raise TypeError('companion actors require an exact ordered state bank')
-    for row in rows:
-        _readmit_actor_companion(row)
+    from towr.domain._pc_runtime_frame import owned_pc_runtime_frame
+    if owned_pc_runtime_frame(state) is None:
+        for row in rows:
+            _readmit_actor_companion(row)
     if len({row.rider_id for row in rows}) != len(rows):
         raise ValueError('each rider owns exactly one actual mount companion')
     original_ids = (*state.source.pc_activation_order, *state.source.npc_activation_order)
@@ -101,7 +103,9 @@ def pc_companion(state, actor: str) -> PcMountCompanionState | None:
 
 def _original_npc(state, actor):
     snapshot = state.enemy(actor)
-    _readmit_actor_snapshot(snapshot)
+    from towr.domain._pc_runtime_frame import owned_pc_runtime_frame
+    if owned_pc_runtime_frame(state) is None:
+        _readmit_actor_snapshot(snapshot)
     source = next(row for row in state.source.npc_sources if row.state.actor_id == actor)
     if snapshot.definition != source.definition or snapshot.state.side is not source.state.side:
         raise ValueError('NPC actor changed its static definition or source side')

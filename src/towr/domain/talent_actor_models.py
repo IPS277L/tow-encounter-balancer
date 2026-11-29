@@ -191,6 +191,9 @@ def actor_acquired_talents(state, actor_id: str) -> tuple[AcquiredTalent, ...]:
     if actor_id in state.source.pc_activation_order:
         return state.source.participant(actor_id).talents
     if actor_id in state.source.npc_activation_order:
+        from towr.domain._pc_runtime_frame import owned_pc_runtime_frame
+        if owned_pc_runtime_frame(state) is not None:
+            return state.enemy(actor_id).definition.talents
         return npc_definition_acquired_talents(state.enemy(actor_id).definition)
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot
     return npc_definition_acquired_talents(pc_actor_npc_snapshot(state, actor_id).definition)

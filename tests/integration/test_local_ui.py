@@ -82,8 +82,8 @@ class LocalUiTests(unittest.TestCase):
     def test_character_file_validation_is_stateless_and_does_not_generate(self):
         player = json.loads(self.raw)['party'][0]
         npc = dict(weapon_skill=3, strength=3, toughness=3, agility=3, melee=4,
-            athletics=3, defence=4, weapon='staff', armour=armour_document(), abilities=[],talents=[],
-            weapon_grip=None,mount=None,rider_kind=None,agilulf_code_confirmed=None,
+            athletics=3, defence=4, weapons=[dict(id='weapon',weapon='staff',location='held',hand='left')],
+            armour=armour_document(), abilities=[],talents=[],mount=None,rider_kind=None,agilulf_code_confirmed=None,
             throwing=None,brawn=None,ballistic_skill=None)
         with patch('towr.adapters.local_ui.execute_dynamic_encounter') as execute:
             for kind, document in [('player', player), ('npc', npc)]:

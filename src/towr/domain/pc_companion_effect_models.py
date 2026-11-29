@@ -42,6 +42,10 @@ def companion_wound_band_injury(profile, injury):
 
 def companion_profile(state, actor: str) -> MountCompanionProfile:
     """Bind the complete immutable NPC body to its one original mount source."""
+    from towr.domain._pc_runtime_frame import owned_pc_runtime_frame
+    runtime = owned_pc_runtime_frame(state)
+    if runtime is not None:
+        return runtime._owner.companion_profile(runtime,actor)
     companion = pc_companion(state, actor)
     if companion is None:
         raise ValueError('own mount profile requires an actual companion actor')

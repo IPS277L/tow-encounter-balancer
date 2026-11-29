@@ -48,8 +48,8 @@ function planningSearchSpace(data){
  }
  return space;
 }
-// One explicit workload model serves both planning and the displayed estimate.
-// Coefficients are local benchmark guidance, not a machine-speed guarantee.
+// Deterministic workload model for allocation. Displayed time additionally
+// requires a current local measurement; allocation never reads that calibration.
 const searchCostModel=Object.freeze({actorRoundSeconds:.018,actorExponent:1.5,
  npcRangedWeight:.30,pcRangedWeight:1.2,pcMagicWeight:.15,equipmentWeight:.10,
  npcTalentWeight:.025,pcTalentWeight:.05,abilityWeight:.10,capExponent:.25,
@@ -96,16 +96,121 @@ function executionCostEstimate(data){
  const throughput=searchCostModel.processThroughput[Math.min(4,execution.workers)-1];
  return {seconds:cost.seconds/throughput,low:cost.low/throughput,high:cost.high/throughput,startupSeconds:searchCostModel.processStartupSeconds};
 }
-function estimatedSearchTime(data){
+function modelSearchTime(data){
  try{
   const total=data.search?.max_total_trials,cost=executionCostEstimate(data);
   if(!cost||!Number.isSafeInteger(total)||total<1)return null;
   return {low:Math.max(1,Math.ceil(cost.startupSeconds+total*cost.low)),high:Math.max(1,Math.ceil(cost.startupSeconds+total*cost.high))};
  }catch(_){return null;}
 }
+// Local wall time already includes the selected process throughput. The model
+// only normalises observed NPC counts; it never supplies an unmeasured ETA.
+const measuredTimingRevision='prepared-runtime-20261129-2';
+const measuredTimingStorage='towr-measured-search-time:'+measuredTimingRevision;
+const measuredTimingLifetime=7*24*60*60*1000;
+let activeSearchTiming=null;
+function timingSignature(data){
+ try{
+  if(!executionCostEstimate(data))return null;
+  return JSON.stringify({revision:measuredTimingRevision,
+   environment:{platform:typeof navigator==='undefined'?'':navigator.platform,
+    cores:typeof navigator==='undefined'?null:navigator.hardwareConcurrency||null},
+   party:data.party,npc_allies:data.npc_allies||[],search_space:data.search_space||null,
+   npc_count:data.npc_count,targets:data.targets,max_rounds:data.max_rounds,
+   scene:data.scene||null,execution:data.execution,ruleset:data.ruleset,
+   defeat_disposition:data.defeat_disposition,kind:data.kind,schema_version:data.schema_version});
+ }catch(_){return null;}
+}
+function validTimingMeasurement(row,now=Date.now()){
+ return row&&typeof row.signature==='string'&&Number.isFinite(row.factor)&&row.factor>0
+  &&Number.isSafeInteger(row.trials)&&row.trials>=4&&Number.isFinite(row.created)
+  &&row.created<=now&&now-row.created<=measuredTimingLifetime;
+}
+function loadTimingMeasurements(){
+ try{const rows=JSON.parse(localStorage.getItem(measuredTimingStorage)||'[]');return Array.isArray(rows)?rows.filter(row=>validTimingMeasurement(row)):[];}
+ catch(_){return [];}
+}
+let timingMeasurements=loadTimingMeasurements();
+function timingUnits(data,npcs){
+ if(!Number.isSafeInteger(npcs)||npcs<1)return null;
+ try{return executionCostEstimate({...data,npc_count:{minimum:npcs,maximum:npcs}})?.seconds??null;}
+ catch(_){return null;}
+}
+function createSearchTiming(data,now=performance.now()){
+ try{
+  const request=JSON.parse(JSON.stringify(data)),signature=timingSignature(request);
+  if(!signature)return null;
+  const unit=executionCostEstimate(request)?.seconds;
+  return unit?{request,signature,unit,started:now,rows:new Map(),completed:0,current:null}:null;
+ }catch(_){return null;}
+}
+function observeSearchTiming(timing,p){
+ if(!timing||!p||p.trial_budget!==timing.request.search.max_total_trials
+  ||!Number.isSafeInteger(p.total_completed_trials)||p.total_completed_trials<timing.completed
+  ||p.total_completed_trials>p.trial_budget)return;
+ timing.completed=p.total_completed_trials;timing.current=p;
+ if(p.candidate_number>0&&Number.isSafeInteger(p.completed_trials)&&p.completed_trials>=0
+  &&p.completed_trials<=p.total_completed_trials&&timingUnits(timing.request,p.npc_count)){
+  const key=p.stage+':'+p.candidate_number,old=timing.rows.get(key);
+  if(!old||p.completed_trials>=old.completed)timing.rows.set(key,{completed:p.completed_trials,npcs:p.npc_count});
+ }
+}
+function completedTimingUnits(timing){
+ let units=0,seen=0;
+ for(const row of timing.rows.values()){units+=row.completed*timingUnits(timing.request,row.npcs);seen+=row.completed;}
+ // Polling can miss entire quick candidates. They retain the request's mean
+ // weight rather than disappearing from measured completed work.
+ return units+Math.max(0,timing.completed-seen)*timing.unit;
+}
+function liveTimingEstimate(timing,now=performance.now()){
+ if(!timing||timing.completed<4)return null;
+ const elapsed=(now-timing.started)/1000,units=completedTimingUnits(timing);
+ if(!Number.isFinite(elapsed)||elapsed<2||!(units>0))return null;
+ const p=timing.current,total=timing.request.search.max_total_trials;
+ let remaining=(total-timing.completed)*timing.unit;
+ if(p&&p.trial_count>p.completed_trials&&p.npc_count>0){
+  const known=timingUnits(timing.request,p.npc_count);
+  if(known)remaining+=(p.trial_count-p.completed_trials)*(known-timing.unit);
+ }
+ const seconds=elapsed*Math.max(0,remaining)/units;
+ return {low:Math.max(1,Math.ceil(seconds*searchCostModel.lowFactor)),
+  high:Math.max(1,Math.ceil(seconds*searchCostModel.highFactor)),remaining:true,measured:true};
+}
+function rememberCompletedTiming(timing,result,now=performance.now()){
+ if(!timing||!result||timingSignature(result.source_request)!==timing.signature
+  ||!Array.isArray(result.explored)||!Array.isArray(result.validations)
+  ||!Number.isSafeInteger(result.total_trials)||result.total_trials<4)return false;
+ let units=0,completed=0;
+ for(const row of [...(result.explored||[]),...(result.validations||[])]){
+  if(!row||!Array.isArray(row.npcs))return false;
+  const weight=timingUnits(timing.request,row.npcs.length);
+  if(!weight||!Number.isSafeInteger(row.trials)||row.trials<1)return false;
+  units+=weight*row.trials;completed+=row.trials;
+ }
+ const elapsed=(now-timing.started)/1000;
+ if(completed!==result.total_trials||!Number.isFinite(elapsed)||elapsed<2||!(units>0))return false;
+ const row={signature:timing.signature,factor:elapsed/units,trials:completed,created:Date.now()};
+ timingMeasurements=[row,...timingMeasurements.filter(old=>old.signature!==row.signature&&validTimingMeasurement(old))].slice(0,8);
+ try{localStorage.setItem(measuredTimingStorage,JSON.stringify(timingMeasurements));}catch(_){/* Private mode/storage limits do not affect the search. */}
+ return true;
+}
+function estimatedSearchTime(data){
+ try{
+  const signature=timingSignature(data),model=modelSearchTime(data);
+  if(!signature||!model)return null;
+  if(activeSearchTiming?.signature===signature
+   &&activeSearchTiming.request.search.max_total_trials===data.search.max_total_trials){
+   const live=liveTimingEstimate(activeSearchTiming);if(live)return live;
+  }
+  const row=timingMeasurements.find(row=>row.signature===signature&&validTimingMeasurement(row));
+  if(!row||!Number.isFinite(model.high*row.factor))return null;
+  return {low:Math.max(1,Math.ceil(model.low*row.factor)),
+   high:Math.max(1,Math.ceil(model.high*row.factor)),measured:true};
+ }catch(_){return null;}
+}
 function formatSearchTime(estimate){
- if(!estimate)return 'время: нет оценки';
- const range=(low,high,unit)=>'≈ '+low+(low===high?'':'–'+high)+' '+unit;
+ if(!estimate)return 'время: после замера';
+ const range=(low,high,unit)=>(estimate.remaining?'осталось ≈ ':'≈ ')+low+(low===high?'':'–'+high)+' '+unit+(estimate.measured?' · по замеру':'');
  if(estimate.high<60)return range(estimate.low,estimate.high,'с');
  if(estimate.high<3600)return range(Math.max(1,Math.round(estimate.low/60)),Math.max(1,Math.ceil(estimate.high/60)),'мин');
  return range((estimate.low/3600).toFixed(1),(estimate.high/3600).toFixed(1),'ч');

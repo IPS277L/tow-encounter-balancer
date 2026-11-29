@@ -183,6 +183,12 @@ def _usable_pc_grips(member):
 
 def pc_attack_weapon_use(state,actor,target=None):
     """Select actual Attack contributors; a spare hand is not an automatic bonus."""
+    from towr.domain._pc_runtime_frame import pc_owned_query
+    return pc_owned_query(state,'pc-attack-weapon',(actor,target),
+        lambda:_pc_attack_weapon_use(state,actor,target))
+
+
+def _pc_attack_weapon_use(state,actor,target):
     from towr.domain.weapon_use_models import build_weapon_use
     from towr.domain.weapon_effect_preparation import weapon_test_modifiers,weapon_damage_preparation
     from towr.domain.pc_heavy_wound_models import injured_hands
