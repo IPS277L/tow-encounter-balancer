@@ -290,7 +290,7 @@ def build_ongoing_dispel_test(state,instance_id):
         raise ValueError('Dispelling requires actual Talent, life, ability and explicit GM access')
     if not turn.action_slots:raise ValueError('Dispelling requires its actually reserved Ability action')
     slot=turn.action_slots[-1];decl=slot.declaration
-    if (slot.executed or decl.kind is not CombatActionKind.IMPROVISE
+    if (slot.closed or decl.kind is not CombatActionKind.IMPROVISE
             or decl.improvise_kind is not ImproviseKind.ABILITY or decl.improvise_approach_id!=DISPELLER_RULE_ID):
         raise ValueError('Dispelling cannot borrow another action slot')
     previous=_attempts(state,instance_id)
@@ -385,7 +385,7 @@ def selected_ongoing_dispel(state):
     turn=state.round_state.active_turn
     if turn is None or not state.source.ongoing_spells:return None
     if turn.actor_id not in (*state.source.pc_activation_order,*state.source.npc_activation_order):return None
-    if turn.action_slots and not turn.action_slots[-1].executed:
+    if turn.action_slots and not turn.action_slots[-1].closed:
         if turn.action_slots[-1].declaration.improvise_approach_id!=DISPELLER_RULE_ID:return None
         choice=choose_ongoing_dispel(state,turn.actor_id)
         return None if choice is None else choice.instance_id
@@ -401,7 +401,7 @@ def selected_ongoing_dispel(state):
 def is_ongoing_dispel_action(state):
     turn=state.round_state.active_turn
     if turn is None:return False
-    if turn.action_slots and not turn.action_slots[-1].executed:
+    if turn.action_slots and not turn.action_slots[-1].closed:
         declaration=turn.action_slots[-1].declaration
         return declaration.improvise_approach_id==DISPELLER_RULE_ID
     return selected_ongoing_dispel(state) is not None

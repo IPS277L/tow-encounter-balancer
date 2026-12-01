@@ -1,8 +1,8 @@
-"""Bounded native Faith prefix: paid Prayer, observations and real free movement.
+"""Native Morr prefix: paid Prayers, shared mortality and actual combat sources.
 
 This component owns real native history and clock changes. It deliberately
 does not admit unfinished Faith to ordinary combat or a simulation result.
-Further physical combat transitions and multiple protections need their owners.
+The implemented component does not open admission for unfinished Faith effects.
 """
 from dataclasses import fields,replace
 
@@ -11,13 +11,36 @@ from towr.domain.pc_faith_observation_models import (
     PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMorrReleaseProof,
 )
 from towr.domain.pc_initial_morr_prayer_models import PcInitialMorrPrayerResult
+from towr.domain.pc_morr_prayer_models import PcMorrPrayerResult
+from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+from towr.domain.pc_ranald_luck_models import PcRanaldLuckPreludeProof
+from towr.domain.pc_prayer_world_models import PcWorldObservationProof
+from towr.domain.pc_object_prayer_models import PcDeceptionObservationProof
+from towr.domain.pc_justice_models import PcJusticeDefeatProof
+from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
+from towr.domain.pc_hoarfrost_wild_models import PcHoarfrostWildInterruptionProof
+from towr.domain.pc_sigmar_favour_models import PcSigmarRecoveryProof
+from towr.domain.pc_portal_prayer_models import PcPortalMovementProof
+from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof,PcPortalGiveGroundProfileAck
+from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
+from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof,PcDrownedMinionDefeatProof
+from towr.domain.pc_prayer_healing_lifecycle_models import PcFaithHealingBoundaryProof,PcDeferredTearsProof
+from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+from towr.domain.pc_bitter_stagger_models import PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof
+from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof
+from towr.domain.pc_last_rites_models import PcLastRitesMinionAck,PcLastRitesProfileAck,PcCorpseObservationProof
 from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
 from towr.domain.pc_faith_combat_models import PcFaithCombatProof,faith_combat_proof_types,faith_combat_proof_id
 from towr.domain.talent_catalog import TalentId
 
 
-FAITH_NATIVE_PROOFS=(PcInitialMorrPrayerResult,PcFaithGmJudgementProof,
-    PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,PcFaithCombatProof)
+FAITH_NATIVE_PROOFS=(PcInitialMorrPrayerResult,PcMorrPrayerResult,PcPrayerEffectProof,PcRanaldLuckPreludeProof,PcWorldObservationProof,PcDeceptionObservationProof,PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcFaithGmJudgementProof,
+    PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,PcFaithCombatProof,
+    PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcJusticeDefeatProof,PcSigmarRecoveryProof,PcCorpseObservationProof,
+    PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof,PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,PcHoarfrostReactionProof,PcHoarfrostWildInterruptionProof,PcPortalMovementProof,PcPortalDismountMovementProof,
+    PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcPortalGiveGroundProfileAck)
 
 
 def _validate_component_scope(source):
@@ -33,10 +56,17 @@ def _validate_component_scope(source):
 
 
 def _proof_ids(proof):
+    if type(proof) is PcPrayerEffectProof:
+        action=proof.action
+        return (proof.id,action.reservation.request_id,action.prayer.prayers[-1].instance_id,
+            *(() if action.turn_start is None else (action.turn_start.request_id,)))
     if type(proof) is PcInitialMorrPrayerResult:
         return (proof.source_request.id,proof.turn_start.request_id,
             proof.reservation.request_id,proof.protection.contact.activation.instance_id,
             proof.protection.contact.initial.observation_id)
+    if type(proof) is PcMorrPrayerResult:
+        return (proof.id,proof.reservation.request_id,proof.contact.activation.instance_id,
+            proof.contact.initial.observation_id,*( () if proof.turn_start is None else (proof.turn_start.request_id,)))
     return (proof.id,)
 
 
@@ -44,11 +74,11 @@ def _release_authority(values,proof):
     turn=values['round_state'].active_turn
     if turn is None or turn.actor_id!=proof.actor_id:
         raise ValueError('voluntary Morr release requires the actual owner turn')
-    protection=next((row for row in values['morr_protections']
-        if row.contact.activation.instance_id==proof.instance_id),None)
-    if protection is None or protection.contact.activation.actor_id!=proof.actor_id:
+    contact=next((contact for row in values['morr_protections'] for contact in row.current_contacts
+        if contact.activation.instance_id==proof.instance_id),None)
+    if contact is None or contact.activation.actor_id!=proof.actor_id:
         raise ValueError('Morr release requires its actual owned invocation')
-    if protection.current_contact.physically_broken:
+    if contact.physically_broken:
         raise ValueError('Morr release cannot repeat an already broken contact')
     owner=next(row for row in values['faith_actors'] if row.actor_id==proof.actor_id)
     if owner.current_consciousness is None or not owner.current_consciousness.conscious:
@@ -57,7 +87,8 @@ def _release_authority(values,proof):
 
 def _initial_event_ids(source):
     context=None if source.battlefield is None else source.battlefield.faith_context
-    return set() if context is None else {fact.id for fact in (*context.consciousness,*context.terminal_wounds)}
+    return set() if context is None else {fact.id for fact in (*context.consciousness,*context.terminal_wounds,
+        *context.terminal_restorations,*context.ailment_treatments)}
 
 
 def _record_event_ids(proof,record,seen):
@@ -74,6 +105,48 @@ def _record_event_ids(proof,record,seen):
         seen.update(identifiers)
 
 
+def _portal_movement_scope(state,proof):
+    """Bare movement cannot bypass actual declared Portal geometry.
+
+    Concrete phase owners commit their actual path prefixes and costs;
+    an ordinary movement proof cannot stand in for those Portal receipts.
+    """
+    from towr.domain.pc_portal_prayer_models import pc_portal_touches_route
+    from towr.domain.pc_portal_forced_movement_models import pc_portal_forced_movement_pending
+    from towr.domain.pc_falling_models import PcFallingProof
+    from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
+    from towr.domain.faith_portal_forced_models import PortalForcedPhase
+    if pc_portal_forced_movement_pending(state) and type(proof) is not PcPortalForcedMovementProof:
+        raise ValueError('the actual forced Portal route must finish before another transition')
+    falls=tuple(row for row in state.history if type(row) is PcPortalForcedMovementProof
+        and (row.phase is PortalForcedPhase.FALL or row.outcome is not None and row.outcome.hazard is not None))
+    if falls and not state.pending and state.pending_wound is None:
+        settled={row.request.forced_movement.id for row in state.history if type(row) is PcFallingProof
+            and row.request.forced_movement is not None}
+        if any(row.id not in settled for row in falls) and type(proof) is not PcFallingProof:
+            raise ValueError('the actual forced movement must settle its Hazard before another transition')
+    from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
+    from towr.domain.pc_broken_battlefield_models import PcBrokenMoveProof,PcBrokenRunProof
+    if type(proof) is PcBattlefieldMoveProof:
+        actor=proof.actor_id
+        path=() if proof.movement_request is None else proof.movement_request.traversed_zone_ids
+    elif type(proof) is PcFaithFreeMoveResult:
+        actor=proof.request.actor_id;path=proof.request.traversed_zone_ids
+    elif type(proof) is PcBrokenMoveProof:
+        actor=proof.actor_id;path=proof.request.traversed_zone_ids
+    elif type(proof) is PcBrokenRunProof:
+        actor=proof.actor_id;path=(proof.request.destination_zone_id,)
+    elif type(proof) is PcBitterGiveGroundProof:
+        actor=proof.request.mover_id;path=(proof.request.destination_zone_id,)
+    elif type(proof) is PcFallingProof and proof.request.forced_movement is None:
+        actor=proof.actor_id;path=(proof.request.battlefield.spatial.placement_for(actor).zone_id,)
+    elif type(proof) is PcCompanionLandingProof:
+        actor=proof.actor_id;path=(proof.battlefield.spatial.placement_for(actor).zone_id,)
+    else:return
+    if pc_portal_touches_route(state,actor,path):
+        raise ValueError('actual Portal geometry requires its ordered movement owner before a bare move')
+
+
 def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record=None):
     """Apply one canonical event to values from replay or an admitted before.
 
@@ -82,7 +155,52 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     """
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
     from towr.domain.pc_morr_observation_models import _observe_morr_contacts
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    preceding_values=dict(values)
+    _portal_movement_scope(MorrPhysicalView(physical_source,preceding_values),proof)
+    from towr.domain.pc_hoarfrost_models import validate_pc_hoarfrost_choices
+    validate_pc_hoarfrost_choices(MorrPhysicalView(physical_source,preceding_values),proof)
+    from towr.domain.pc_hoarfrost_models import pending_pc_hoarfrost
+    if type(proof) is not PcHoarfrostReactionProof and pending_pc_hoarfrost(MorrPhysicalView(physical_source,preceding_values)) is not None:
+        raise ValueError('the actual new owned Staggered requires its immediate Hoarfrost target Test')
+    from towr.domain.pc_hoarfrost_wild_models import pc_hoarfrost_wild_interruption_pending
+    if (type(proof) is not PcHoarfrostWildInterruptionProof
+            and pc_hoarfrost_wild_interruption_pending(MorrPhysicalView(physical_source,preceding_values))):
+        raise ValueError('actual self-inflicted Hoarfrost Broken must interrupt the unperformed Wild commitment')
+    from towr.domain.turn_models import CombatActionSlotResult,CombatTurnStartResult,CombatRoundAdvanceResult
+    from towr.domain.pc_melee_result_models import PcTurnEndProof,PcIncapacitatedTurnEndProof
+    from towr.domain.pc_justice_models import pc_justice_pending_effect
+    ordinary=(CombatActionSlotResult,CombatTurnStartResult,CombatRoundAdvanceResult,
+        PcTurnEndProof,PcIncapacitatedTurnEndProof,PcPrayerEffectProof,PcMorrPrayerResult,
+        PcWorldObservationProof,PcDeceptionObservationProof,PcFaithGmJudgementProof,PcFaithGmConsciousnessProof)
+    if type(proof) in ordinary and pc_justice_pending_effect(MorrPhysicalView(physical_source,preceding_values)) is not None:
+        raise ValueError('the accepted Sword of Justice Wound consequence must precede ordinary continuation')
+    from towr.domain.pc_terrain_models import expected_pc_terrain_traversal,PcTerrainTraversalProof
+    terrain=expected_pc_terrain_traversal(MorrPhysicalView(physical_source,preceding_values))
+    if terrain is not None and type(proof) is not PcTerrainTraversalProof:
+        raise ValueError('the actual Difficult Terrain crossing must resolve before another transition')
     index=len(values['history'])
+    from towr.domain.pc_prayer_healing_lifecycle_models import pc_deferred_tears_due
+    due=pc_deferred_tears_due(MorrPhysicalView(physical_source,preceding_values))
+    if due and (type(proof) is not PcDeferredTearsProof
+            or proof.healing.attempt.source.activation.instance_id!=due[0].source.activation.instance_id):
+        raise ValueError('complete the actual due Tears healing before another native transition')
+    from towr.domain.pc_bitter_stagger_models import pc_pending_bitter_stagger
+    transferred=pc_pending_bitter_stagger(MorrPhysicalView(physical_source,preceding_values))
+    if transferred is not None and (type(proof) is not PcBitterStaggerProof or proof.effect_id!=transferred.id):
+        raise ValueError('complete the actual Bitter Staggered application before another native transition')
+    from towr.domain.pc_hazard_stagger_models import pending_pc_hazard_stagger,pending_pc_hazard_conditions
+    hazard_view=MorrPhysicalView(physical_source,preceding_values)
+    hazard=pending_pc_hazard_stagger(hazard_view)
+    if hazard is not None and (type(proof) is not PcHazardStaggerProof or proof.hazard_id!=hazard[0].request.id):
+        raise ValueError('complete the actual Hazard Stagger price before another native transition')
+    tail=pending_pc_hazard_conditions(hazard_view)
+    if tail is not None and (type(proof) is not PcHazardConditionsProof or proof.stagger_id!=tail.id):
+        raise ValueError('complete the actual Hazard remaining Conditions before another native transition')
+    if index==0 and type(proof) is not PcRanaldLuckPreludeProof:
+        from towr.domain.pc_ranald_luck_models import scenario_ranald_luck_results
+        if scenario_ranald_luck_results(source):
+            raise ValueError('the actual Ranald session-start game must settle before combat or a new observation')
     if type(proof) not in (*FAITH_NATIVE_PROOFS,*faith_combat_proof_types()):
         raise ValueError('the closed Faith prefix cannot absorb unimplemented physical combat proofs')
     if type(proof) is PcFaithCombatProof:
@@ -100,26 +218,8 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         updates=project_morr_combat_updates(record.source,proof,updates)
         history=(*values['history'],proof)
         values.update(updates)
-        current=values['battlefield'];previous=record.source.battlefield
-        from towr.domain.pc_melee_result_models import PcRecoverProof
-        owner=values['morr_protections'][0].contact.activation.actor_id
-        if owner in source.pc_activation_order:
-            old=record.source.participant(owner)
-            new=next(row for row in values['party'] if row.actor_id==owner)
-            owner_changed=any(getattr(old,name)!=getattr(new,name) for name in
-                ('injury','weapon_inventory','tool_inventory','body_facts'))
-        else:
-            owner_changed=record.source.enemy(owner)!=next(row for row in values['enemies'] if row.state.actor_id==owner)
-        # Only real body/item/position changes or Recover hand use can alter
-        # contact; clock-only events need no additional observations.
-        if (current.spatial.placements!=previous.spatial.placements
-                or current.close_pairs!=previous.close_pairs
-                or current.air_to_ground!=previous.air_to_ground or owner_changed or type(proof) is PcRecoverProof):
-            values['morr_protections']=_observe_morr_contacts(record.source,proof,values['faith_actors'],
-                values['morr_protections'],battlefield=current,
-                physical_party=values['party'],physical_enemies=values['enemies'])
-        from towr.domain.pc_morr_combat_models import sync_morr_native_death
-        values.update(sync_morr_native_death(record.source,values.copy()))
+        from towr.domain.pc_morr_combat_models import settle_morr_contacts
+        settle_morr_contacts(record.source,proof,values)
         values['faith_combat_steps']=(*values['faith_combat_steps'],record)
         physical_source=record.source
     else:
@@ -128,7 +228,135 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         if replace(proof)!=proof:
             raise ValueError('native Faith proof differs from its complete canonical source')
         history=(*values['history'],proof)
-        if type(proof) is PcInitialMorrPrayerResult:
+        if type(proof) is PcRanaldLuckPreludeProof:
+            _match_values(proof.source,values)
+            from towr.domain.pc_ranald_luck_models import apply_pc_ranald_prelude
+            apply_pc_ranald_prelude(proof.source,proof,values)
+            physical_source=proof.source
+        elif type(proof) is PcPortalMovementProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_portal_prayer_models import apply_pc_portal_movement
+            apply_pc_portal_movement(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in (PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof):
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_portal_prayer_models import apply_pc_portal_phase
+            apply_pc_portal_phase(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcPortalGiveGroundProfileAck:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_portal_give_ground_models import apply_pc_portal_give_ground_profile_ack
+            apply_pc_portal_give_ground_profile_ack(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcPortalDismountMovementProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_portal_dismount_models import apply_pc_portal_dismount
+            apply_pc_portal_dismount(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcHoarfrostReactionProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_hoarfrost_models import apply_pc_hoarfrost_reaction
+            apply_pc_hoarfrost_reaction(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcHoarfrostWildInterruptionProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_hoarfrost_wild_models import apply_pc_hoarfrost_wild_interruption
+            apply_pc_hoarfrost_wild_interruption(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcJusticeDefeatProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_justice_models import apply_pc_justice_defeat
+            apply_pc_justice_defeat(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcCorpseObservationProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_last_rites_models import validate_pc_corpse_observation
+            validate_pc_corpse_observation(physical_source,proof)
+        elif type(proof) is PcDeceptionObservationProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_object_prayer_models import validate_pc_deception_observation
+            validate_pc_deception_observation(physical_source,proof)
+        elif type(proof) in (PcFaithHealingBoundaryProof,PcDeferredTearsProof):
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_prayer_healing_lifecycle_models import apply_pc_healing_lifecycle
+            apply_pc_healing_lifecycle(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcBitterHandPreparationProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_bitter_hand_models import apply_pc_bitter_hands
+            apply_pc_bitter_hands(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in (PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof):
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_hazard_stagger_models import (
+                apply_pc_hazard_stagger,apply_pc_hazard_profile_ack,apply_pc_hazard_conditions,
+            )
+            {PcHazardStaggerProof:apply_pc_hazard_stagger,PcHazardProfileAck:apply_pc_hazard_profile_ack,
+                PcHazardConditionsProof:apply_pc_hazard_conditions}[type(proof)](physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in (PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof):
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_bitter_stagger_models import (
+                apply_pc_bitter_stagger,apply_pc_bitter_profile_ack,apply_pc_bitter_give_ground,
+            )
+            apply={PcBitterStaggerProof:apply_pc_bitter_stagger,PcBitterProfileAck:apply_pc_bitter_profile_ack,
+                PcBitterGiveGroundProof:apply_pc_bitter_give_ground}[type(proof)]
+            apply(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcWorldObservationProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            if values['pending_wound'] is not None or values['pending']:
+                raise ValueError('resolve actual Wound/Fate consequences before a world observation')
+            from towr.domain.pc_prayer_world_models import apply_pc_world_observation
+            apply_pc_world_observation(physical_source,proof,values)
+        elif type(proof) in (PcDrownedProfileProof,PcDrownedMinionDefeatProof):
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_drowned_prayer_models import validate_pc_drowned_ack,apply_pc_drowned_ack
+            validate_pc_drowned_ack(physical_source,proof)
+            apply_pc_drowned_ack(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in (PcLastRitesMinionAck,PcLastRitesProfileAck):
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_last_rites_models import apply_pc_last_rites_ack
+            apply_pc_last_rites_ack(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcSigmarRecoveryProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_sigmar_favour_models import apply_pc_sigmar_recovery
+            apply_pc_sigmar_recovery(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcInitialMorrPrayerResult:
             if index!=0 or proof.source_request.source!=initial:
                 raise ValueError('paid initial Prayer cannot be replayed or rebased at a later prefix')
             validate_pc_melee_source_types(proof.source_request.source,initial)
@@ -139,26 +367,174 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
                 for row in values['party'])
             values['enemies']=tuple(replace(row,state=replace(row.state,injury=proof.actor_injury))
                 if row.state.actor_id==actor else row for row in values['enemies'])
+        elif type(proof) in (PcMorrPrayerResult,PcPrayerEffectProof):
+            _match_values(proof.source_request.source,values)
+            physical_source=proof.source_request.source
+            if type(proof) is PcMorrPrayerResult:
+                _apply_paid_prayer(physical_source,proof,values)
+            else:
+                from towr.domain.pc_prayer_projection import apply_pc_prayer_effect
+                apply_pc_prayer_effect(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
         else:
             if proof.after_step_count!=index:
                 raise ValueError('native Faith proof lost its exact actual history prefix')
+            if values['pending_wound'] is not None or values['pending']:
+                raise ValueError('resolve the actual Wound/Fate and mandatory consequences before a new GM/contact event')
             if type(proof) is PcFaithFreeMoveResult:
                 _match_values(proof.request.source,values)
                 physical_source=proof.request.source
                 values['battlefield']=proof.battlefield
             if type(proof) is PcMorrReleaseProof:_release_authority(values,proof)
+            if type(proof) is PcFaithGmConsciousnessProof:
+                _apply_consciousness(physical_source,proof,values)
             actors=fold_pc_faith_actors(source,history)
-            # Replay retains an actual earlier physical source. Its canonical
-            # current tuples provide the same body/item facts as append's
-            # actual before frame, including changes from the preceding event.
-            values['morr_protections']=_observe_morr_contacts(physical_source,proof,actors,
-                values['morr_protections'],battlefield=values['battlefield'],
-                physical_party=values['party'],physical_enemies=values['enemies'])
             values['faith_actors']=actors
-            from towr.domain.pc_morr_combat_models import sync_morr_native_death
-            values.update(sync_morr_native_death(physical_source,values.copy()))
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
     values['history']=history
+    from towr.domain.pc_prayer_condition_models import refresh_pc_prayer_conditions
+    refresh_pc_prayer_conditions(MorrPhysicalView(physical_source,preceding_values),proof,values)
+    from towr.domain.pc_ailment_prayer_models import refresh_pc_ailment_conditions
+    refresh_pc_ailment_conditions(MorrPhysicalView(physical_source,preceding_values),proof,values)
+    _refresh_prayer_resilience(source,physical_source,values)
     return physical_source
+
+
+def _refresh_prayer_resilience(source,before,values):
+    from towr.domain.faith_catalog import PrayerId
+    from towr.domain.pc_prayer_effect_models import PcOngoingPrayerEffect
+    if not any(type(row) is PcPrayerEffectProof and type(row.effect) is PcOngoingPrayerEffect
+            and row.effect.source.activation.prayer_id is PrayerId.SHIELD_OF_MYRMIDIA for row in values['history']):return
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    from towr.domain.pc_npc_resilience_models import npc_current_resilience
+    view=MorrPhysicalView(before,values)
+    values['enemies']=tuple(replace(row,state=replace(row.state,
+        current_resilience=npc_current_resilience(view,row.state.actor_id))) for row in values['enemies'])
+    values['companions']=tuple(replace(row,snapshot=replace(row.snapshot,state=replace(row.snapshot.state,
+        current_resilience=npc_current_resilience(view,row.snapshot.state.actor_id))))
+        for row in values.get('companions',before.companions))
+
+
+def _apply_consciousness(before,proof,values):
+    from towr.domain.faith_morr_consciousness_models import MorrConsciousnessChange
+    from towr.domain.faith_morr_death_models import append_morr_mortality
+    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_morr_body_models import MorrPhysicalView,put_morr_body
+    from towr.domain.condition_models import Condition
+    actor=proof.fact.actor_id
+    owner=next(row for row in values['faith_actors'] if row.actor_id==actor)
+    previous=owner.current_consciousness
+    if previous is None:raise ValueError('consciousness change needs its actual preceding GM fact')
+    protections=list(values['morr_protections'])
+    ledger=next((row for row in protections if row.target_id==actor),None)
+    injury=pc_actor_injury(MorrPhysicalView(before,values),actor)
+    if ledger is not None and ledger.dead:
+        raise ValueError('GM consciousness cannot resurrect a confirmed dead body')
+    from towr.domain.injury_models import ProfileInjuryState
+    if ledger is None and type(injury) is ProfileInjuryState and injury.defeated:
+        from towr.domain.pc_npc_distraction_models import _confirmed_death_source
+        if _confirmed_death_source(values['history'],actor) is not None:
+            raise ValueError('GM consciousness cannot resurrect a confirmed dead Profile')
+    # Preserve the pre-existing cause. Later false observations retain the
+    # same baseline, rather than treating their own flag as an independent one.
+    independent=(ledger.consciousness_independent_conditions if ledger is not None
+        and ledger.consciousness_fact is not None else frozenset())
+    from towr.domain.injury_models import CharacterInjuryState,WoundConditionEffect
+    wound_cause=(type(injury) is CharacterInjuryState and any(type(effect) is WoundConditionEffect
+        and effect.condition is Condition.DEFENCELESS for effect in injury.active_wound_effects))
+    terminal=() if ledger is None else ledger.terminal_wounds
+    terminal_cause=any(not wound.current_facts.conscious for wound in terminal)
+    if (previous.conscious and injury.conditions.has(Condition.DEFENCELESS)
+            and not wound_cause and not terminal_cause):
+        independent=frozenset((Condition.DEFENCELESS,))
+    elif ledger is None and pc_actor_injury(before,actor).conditions.has(Condition.DEFENCELESS):
+        from towr.domain.pc_melee_result_models import prepare_pc_melee_state
+        initial=prepare_pc_melee_state(before.source)
+        if pc_actor_injury(initial,actor).conditions.has(Condition.DEFENCELESS):
+            independent=frozenset((Condition.DEFENCELESS,))
+    receipt=MorrConsciousnessChange(proof,previous,injury,terminal,independent)
+    if ledger is not None:
+        index=protections.index(ledger)
+        protections[index]=append_morr_mortality(ledger,receipt)
+        values['morr_protections']=tuple(protections)
+    put_morr_body(before,values,actor,injury=receipt.state,terminal_body=terminal)
+
+
+def _apply_paid_prayer(before,proof,values):
+    from towr.domain.faith_morr_death_models import MorrMortalityLedger,append_morr_mortality
+    from towr.domain.faith_morr_protection_models import MorrProtectionGrant
+    from towr.domain.faith_morr_body_use_models import MorrBodyUse,MorrBodyUseKind
+    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_morr_body_models import MorrPhysicalView,morr_character_body,put_morr_body
+    from towr.domain.injury_models import CharacterInjuryState,ProfileInjuryState
+    from towr.domain.weapon_inventory_models import WeaponGrip
+    actor=proof.source_request.actor_id;target=proof.source_request.target_id
+    protections=list(values['morr_protections'])
+    for index,ledger in enumerate(protections):
+        if ledger.target_id!=actor:continue
+        if type(ledger.state) is CharacterInjuryState:
+            receipt=MorrBodyUse(proof.id+':body-use',actor,ledger.state,MorrBodyUseKind.PRAYER,
+                (WeaponGrip.LEFT,WeaponGrip.RIGHT),morr_character_body(before,actor).body_facts)
+            ledger=append_morr_mortality(ledger,receipt)
+            if ledger.state!=proof.actor_injury:
+                raise ValueError('paid Prayer body price differs from the actual protected actor')
+            protections[index]=ledger
+    put_morr_body(before,values,actor,injury=proof.actor_injury,
+        terminal_body=next((row.terminal_wounds for row in protections if row.target_id==actor),()))
+    if actor in before.source.pc_activation_order:
+        values['party']=tuple(replace(row,fate=proof.actor_fate) if row.actor_id==actor else row for row in values['party'])
+    view=MorrPhysicalView(before,values)
+    existing=next((row for row in protections if row.target_id==target),None)
+    if existing is not None:
+        index=protections.index(existing)
+        protections[index]=append_morr_mortality(existing,MorrProtectionGrant(proof.prayer,proof.contact,existing.state))
+    else:
+        injury=pc_actor_injury(view,target)
+        context=before.source.battlefield.faith_context
+        terminal=() if context is None else tuple(row for row in context.terminal_wounds if row.target_id==target)
+        decision=None
+        if type(injury) is ProfileInjuryState and injury.defeated:
+            decision=_actual_profile_disposition(before,target)
+        protections.append(MorrMortalityLedger(target,before.source.id,injury,proof.prayer,proof.contact,
+            initial_profile_decision=decision,terminal_wound_facts=terminal))
+    values['morr_protections']=tuple(protections)
+    values['round_state']=proof.prayer.round_state
+
+
+def _actual_profile_disposition(state,target):
+    from towr.domain.faith_morr_hazard_models import hazard_profile_outcome_at,HazardNpcDefeatSource
+    from towr.domain.pc_melee_result_models import PcProfileWoundProof
+    from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof,cleaving_wave_receipt
+    from towr.domain.pc_npc_distraction_models import _confirmed_death_source
+    from towr.domain.faith_prayer_test_models import _same
+    if _confirmed_death_source(state.history,target) is not None:
+        raise ValueError('Morr cannot resurrect a confirmed dead Profile through an older nonlethal disposition')
+    for index in range(len(state.history)-1,-1,-1):
+        proof=state.history[index]
+        if hazard_profile_outcome_at(state.history,index,target) is not None:
+            return HazardNpcDefeatSource(state,index,target)
+        if type(proof) is PcCleavingProfileProof and proof.target_id==target and proof.decision is not None:
+            cleaving_wave_receipt(state.history[:index],proof)
+            return proof.decision
+        if type(proof) is PcBitterProfileAck and proof.target_id==target:
+            from towr.domain.faith_morr_bitter_models import BitterNpcDefeatSource
+            if not _same(proof.source.history,state.history[:index]):
+                raise ValueError('Morr initial Bitter defeat lost its actual accepted prior history')
+            return BitterNpcDefeatSource(proof)
+        if type(proof) is PcDrownedProfileProof and proof.target_id==target and proof.decision is not None:
+            if not _same(proof.source.history,state.history[:index]):
+                raise ValueError('Morr initial Drowned defeat lost its actual accepted prior history')
+            return proof.decision
+        if (type(proof) is PcLastRitesProfileAck and proof.target_id==target
+                and proof.decision is not None):
+            from towr.domain.pc_last_rites_models import pc_last_rites_profile_receipt
+            pc_last_rites_profile_receipt(state.history[:index],proof)
+            return proof.decision
+        if type(proof) is PcProfileWoundProof and proof.decision is not None and proof.decision.target_id==target:
+            return proof.decision
+    raise ValueError('living defeated Profile needs its actual accepted nonlethal disposition')
 
 
 def _prefix_values(source,history,combat_steps=()):
@@ -211,6 +587,9 @@ def project_pc_faith_step(state,proof):
         raise TypeError('native Faith requires its exact state and closed proof family')
     validate_pc_melee_state_source(state)
     _validate_component_scope(state.source)
+    from towr.domain.pc_ranald_luck_models import expected_pc_ranald_prelude
+    if type(proof) is not PcRanaldLuckPreludeProof and expected_pc_ranald_prelude(state) is not None:
+        raise ValueError('the actual Ranald session-start game must settle before combat or a new observation')
     # Old source admission above already verified the full prefix. Collect
     # only its event identities; do not project its history a second time.
     seen=_initial_event_ids(state.source)

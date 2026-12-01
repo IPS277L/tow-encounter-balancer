@@ -90,7 +90,7 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
     if isinstance(proof,PcAttackProof):
         _ready(state)
         turn = combat.active_turn
-        if turn is None or not turn.action_slots or turn.action_slots[-1].executed:
+        if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
             raise ValueError('PC Attack must consume its unused reserved slot once')
         if (pc_melee_selected_action(state) is not CombatActionKind.ATTACK
                 and current_pc_charge(state,combat.active_turn.actor_id) is None):

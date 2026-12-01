@@ -146,10 +146,10 @@ class AutomaticHelpActionRequest:
             raise ValueError('automatic Help beneficiary must be an ally')
         if self.slot_index>len(turn.action_slots):
             raise ValueError('automatic Help requires a reserved slot')
-        if any(not slot.executed for slot in turn.action_slots[:self.slot_index-1]):
+        if any(not slot.closed for slot in turn.action_slots[:self.slot_index-1]):
             raise ValueError('earlier action slots must complete first')
         slot=turn.action_slots[self.slot_index-1]
-        if slot.declaration.kind is not CombatActionKind.HELP or slot.executed:
+        if slot.declaration.kind is not CombatActionKind.HELP or slot.closed:
             raise ValueError('automatic Help requires one unexecuted Help slot')
 
 

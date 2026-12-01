@@ -44,6 +44,8 @@ def validate_terminal_body(body)->None:
             raise TypeError('terminal body retains its canonical current Wound record')
         if not application.facts.matches_wound(current):
             raise ValueError('terminal body facts conflict with the actual current Wound entry')
+        if application.restoration is not None and not current.healed:
+            raise ValueError('restored terminal anatomy requires the actual healed Wound record')
         for item in fields(WoundRecord):
             if item.name in mutable_flags:continue
             actual=getattr(current,item.name);expected=getattr(original,item.name)
@@ -58,19 +60,39 @@ def validate_terminal_body(body)->None:
 def terminal_body_hands(body)->tuple[PcWeaponHand,...]:
     bank=_bank(body)
     return tuple(side for side in PcWeaponHand if all(
-        any(hand.value==side.value for hand in application.facts.usable_hands)
+        any(hand.value==side.value for hand in application.current_facts.usable_hands)
         for application in bank))
 
 
+def terminal_body_excluded_sides(body,excluded_kinds):
+    """Actual absent/crushed limbs participate in anatomical side selection.
+
+    No ordinary Wound20/21 body fact is invented for a C38 injury.
+    A crushed arm is still present; it is excluded only for usable-arm queries.
+    """
+    from towr.domain.pc_heavy_wound_models import PcBodyFactKind as K
+    from towr.domain.faith_terminal_wound_models import MorrLimb
+    missing={limb for application in _bank(body) for limb in application.current_facts.severed_limbs}
+    crushed={limb for application in _bank(body) for limb in application.current_facts.crushed_limbs}
+    blocked=set()
+    for side,arm,leg in ((PcWeaponHand.LEFT,MorrLimb.LEFT_ARM,MorrLimb.LEFT_LEG),
+            (PcWeaponHand.RIGHT,MorrLimb.RIGHT_ARM,MorrLimb.RIGHT_LEG)):
+        if (K.LOST_ARM in excluded_kinds and arm in missing
+                or K.UNUSABLE_ARM in excluded_kinds and arm in crushed
+                or K.LOST_LEG in excluded_kinds and leg in missing):
+            blocked.add(side)
+    return blocked
+
+
 def terminal_body_allows_actions(body)->bool:
-    return all(application.facts.conscious and application.facts.voluntary_actions_allowed
+    return all(application.current_facts.conscious and application.current_facts.voluntary_actions_allowed
         for application in _bank(body))
 
 
 def terminal_body_allows_movement(body)->bool:
-    return all(application.facts.conscious and application.facts.voluntary_movement_allowed
+    return all(application.current_facts.conscious and application.current_facts.voluntary_movement_allowed
         for application in _bank(body))
 
 
 def terminal_body_conscious(body)->bool:
-    return all(application.facts.conscious for application in _bank(body))
+    return all(application.current_facts.conscious for application in _bank(body))

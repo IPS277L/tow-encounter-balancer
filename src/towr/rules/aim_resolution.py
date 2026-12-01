@@ -37,14 +37,14 @@ def _aim_action_slot(request):
     if request.slot_index > len(turn.action_slots):
         raise ValueError("the requested action slot has not been reserved")
     if any(
-        not slot.executed
+        not slot.closed
         for slot in turn.action_slots[: request.slot_index - 1]
     ):
         raise ValueError("earlier action slots must be executed first")
     slot = turn.action_slots[request.slot_index - 1]
     if slot.declaration.kind is not CombatActionKind.AIM:
         raise ValueError("only an Aim action slot can use this executor")
-    if slot.executed:
+    if slot.closed:
         raise ValueError("the Aim action slot has already been executed")
 
     return slot

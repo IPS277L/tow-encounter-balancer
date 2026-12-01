@@ -4,6 +4,7 @@ from fractions import Fraction
 from functools import lru_cache
 from towr.adapters._oath_json import parse_oath_context, oath_context_document, parse_generated_oath_sources, generated_oath_sources_document
 from towr.adapters._faith_json import parse_faith_battle_source
+from towr.adapters._generated_faith_json import parse_generated_faith_sources,generated_faith_sources_document
 from importlib.resources import files
 import json
 
@@ -64,7 +65,7 @@ class DynamicEncounterExecutionError(RuntimeError):
 def _validator(kind):
     if kind not in ('request', 'result', 'error'):
         raise ValueError('unknown dynamic schema kind')
-    names = ['talent-common.schema.json','dynamic-encounter-common.schema.json', 'pc-melee-common.schema.json',
+    names = ['talent-common.schema.json','faith-world-common.schema.json','dynamic-encounter-common.schema.json', 'pc-melee-common.schema.json',
         'pc-melee-simulation-request-v1.schema.json'] + [
         f'dynamic-encounter-{k}-v1.schema.json' for k in ('request', 'result', 'error')]
     docs = {name: json.loads(files('towr.adapters.schemas').joinpath(name).read_text(encoding='utf-8')) for name in names}
@@ -280,6 +281,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 tuple(TalentId(v) for v in values) if name == 'allowed_talents' else
                 tuple(TargetInjuryPolicy(v) for v in values) if name == 'injury_policy' else
                 parse_generated_magic_sources(values,path='/search_space/allowed_magic_sources',error_type=DynamicEncounterInputError) if name == 'allowed_magic_sources' else
+                parse_generated_faith_sources(values,path='/search_space/allowed_faith_sources',error_type=DynamicEncounterInputError) if name == 'allowed_faith_sources' else
                 parse_generated_oath_sources(values,path='/search_space/allowed_oath_sources',error_type=DynamicEncounterInputError) if name == 'allowed_oath_sources' else
                 parse_generated_medical_sources(values,path='/search_space/allowed_medical_sources',error_type=DynamicEncounterInputError) if name == 'allowed_medical_sources' else
                 values if name in ('agilulf_code_confirmed','ogre_fit_confirmed') else tuple(values))
@@ -376,6 +378,7 @@ def encode_dynamic_encounter_result(command, result):
     document = dict(schema_version='1', kind='dynamic_encounter_search_result', request_id=command.request_id,
         source_request=json.loads(command.source_json), resolved_search_space=dict(asdict(command.request.space),
             allowed_magic_sources=generated_magic_sources_document(command.request.space.allowed_magic_sources),
+            allowed_faith_sources=generated_faith_sources_document(command.request.space.allowed_faith_sources),
             allowed_medical_sources=generated_medical_sources_document(command.request.space.allowed_medical_sources),
             allowed_oath_sources=generated_oath_sources_document(command.request.space.allowed_oath_sources)),
         target_criteria=dict(basis='point_estimates',win_rate_tolerance=WIN_RATE_TOLERANCE,

@@ -40,16 +40,19 @@ def _injury(state,actor):
 
 
 def _known_pair(state,actor,attacker,*,allow_friendly_source=False):
-    _id(actor);_id(attacker)
+    _id(actor)
+    if attacker is not None:_id(attacker)
     if type(allow_friendly_source) is not bool:
         raise TypeError('friendly Give Ground source permission must be an exact bool')
+    if attacker is None and not allow_friendly_source:
+        raise ValueError('an Attack retreat requires its actual opposing attacker')
     if actor==attacker and not allow_friendly_source:
         raise ValueError('an actor cannot Give Ground away from itself')
     from towr.domain.pc_actor_models import pc_actor_side
     actors=(*state.source.pc_activation_order,*state.source.npc_activation_order,
         *(row.snapshot.state.actor_id for row in state.companions
           if row.retained_since_round is not None))
-    if actor not in actors or attacker not in actors:
+    if actor not in actors or attacker is not None and attacker not in actors:
         raise ValueError('Give Ground requires two actual source participants')
     if not allow_friendly_source and pc_actor_side(state, actor) is pc_actor_side(state, attacker):
         raise ValueError('Give Ground requires an opposing actual attacker')
@@ -63,13 +66,14 @@ def _enemies(state,actor):
 @dataclass(frozen=True,slots=True)
 class PcGiveGroundContext:
     actor_id: str
-    attacker_id: str
+    attacker_id: str | None
     can_leave: bool
     given_this_round: bool
     destination_zone_id: str | None
 
     def __post_init__(self):
-        _id(self.actor_id);_id(self.attacker_id)
+        _id(self.actor_id)
+        if self.attacker_id is not None:_id(self.attacker_id)
         if type(self.can_leave) is not bool or type(self.given_this_round) is not bool:
             raise TypeError('Give Ground context retains exact boolean facts')
         if self.destination_zone_id is not None:_id(self.destination_zone_id)
@@ -88,6 +92,8 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
     before=state.battlefield
     given=before is not None and actor in before.spatial.gave_ground_entity_ids
     blocked=PcGiveGroundContext(actor,attacker,False,given,None)
+    from towr.domain.pc_drowned_prayer_models import pc_drowned_give_ground_prohibited
+    if pc_drowned_give_ground_prohibited(state,actor):return blocked
     if before is None or state.source.battlefield is None:
         return blocked
     injury=_injury(state,actor)
@@ -107,13 +113,16 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
         from towr.domain.pc_heavy_wound_models import restriction_sources
         if restriction_sources(injury,WoundRestriction.MOVEMENT_IS_DIFFICULT_TERRAIN):
             return blocked
-    from towr.domain.pc_battlefield_movement_models import aerialmovement_permission,movement_keeps_briarroot_close
+    from towr.domain.pc_battlefield_movement_models import battlefield_path_available,movement_keeps_briarroot_close
     from towr.domain.pc_scene_feature_models import difficult_terrain_crossed
     origin=before.spatial.placement_for(actor).zone_id
-    source=GiveGroundRequest(state.source.id+':give-ground-query:'+actor+':'+attacker)
+    source=GiveGroundRequest(state.source.id+':give-ground-query:'+actor+':'+(attacker or 'environment'))
     candidates=[]
     for destination in before.spatial.graph.adjacent_zone_ids(origin):
-        if not aerialmovement_permission(state,actor,(destination,)):
+        if not battlefield_path_available(state,actor,(destination,)):
+            continue
+        from towr.domain.pc_portal_give_ground_models import portal_give_ground_route_unavailable
+        if portal_give_ground_route_unavailable(state,actor,destination):
             continue
         flying=any(battlefield_is_midair(before,zone,zone=True) for zone in (origin,destination))
         if difficult_terrain_crossed(state,actor,before,(destination,),moved=True,flying=flying):
@@ -136,6 +145,16 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
     return PcGiveGroundContext(actor,attacker,True,given,destination)
 
 
+def automatic_pc_stagger_reaction(state, target):
+    """The existing role policy, shared by continuations of the same price."""
+    if target in state.source.pc_activation_order:
+        from towr.domain.pc_melee_models import PcMeleePolicy
+        return state.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_companion
+    return (pc_companion(state, target) is not None
+        or pc_actor_npc_snapshot(state, target).definition.generated_components is not None)
+
+
 class _AttackDecisions:
     def __init__(self,state,request,base):
         self.state=state
@@ -149,13 +168,7 @@ class _AttackDecisions:
         if request.id!=self.request.kernel_request.id+':stagger':
             return self.base.choose_repeated_stagger(request=request,allowed_choices=allowed_choices)
         target=self.request.target_id
-        if target in self.state.source.pc_activation_order:
-            from towr.domain.pc_melee_models import PcMeleePolicy
-            automatic=self.state.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT
-        else:
-            from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_companion
-            automatic=(pc_companion(self.state, target) is not None
-                or pc_actor_npc_snapshot(self.state, target).definition.generated_components is not None)
+        automatic=automatic_pc_stagger_reaction(self.state,target)
         if not automatic:
             return self.base.choose_repeated_stagger(request=request,allowed_choices=allowed_choices)
         context=pc_give_ground_context(self.state,target,self.request.actor_id)
@@ -321,6 +334,9 @@ def project_pc_give_ground(state,proof):
     else:
         from towr.domain.pc_actor_models import pc_actor_npc_update
         updates.update(pc_actor_npc_update(state,proof.actor_id,injury=injury))
+    if type(proof) is PcGiveGroundProof:
+        from towr.domain.pc_movement_body_models import apply_pc_movement_body_price
+        apply_pc_movement_body_price(state,updates,proof.actor_id,proof.request.source.resolution_id+':give-ground-body-use')
     return updates
 
 

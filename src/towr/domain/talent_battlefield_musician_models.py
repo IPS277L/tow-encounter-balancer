@@ -294,7 +294,7 @@ class BattlefieldMusicianActionRequest:
             improvise_kind=ImproviseKind.ABILITY,
             improvise_approach_id=BATTLEFIELD_MUSICIAN_RULE_ID)
         if (slot.declaration != expected or slot.grant not in (ActionSlotGrant.STANDARD, ActionSlotGrant.FATE)
-                or slot.executed or any(not item.executed for item in turn.action_slots[:self.slot_index - 1])):
+                or slot.closed or any(not item.closed for item in turn.action_slots[:self.slot_index - 1])):
             raise ValueError('musician action must execute its unused declared ordinary Ability slot in order')
         if self.actor_conditions.has(Condition.DEFENCELESS):
             raise ValueError('Defenceless musicians cannot take the Leadership action')

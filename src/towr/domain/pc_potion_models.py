@@ -122,6 +122,8 @@ def heal_pc_member(state,actor,before,after,sequence):
     other_sources = frozenset((Condition.DRAINED,) if after.hit_condition_sources else ())
     from towr.domain.pc_magic_models import external_magic_conditions
     other_sources |= external_magic_conditions(state,actor)
+    from towr.domain.pc_prayer_condition_models import pc_prayer_blinded_conditions
+    other_sources |= pc_prayer_blinded_conditions(state,actor)
     from towr.domain.pc_armour_models import external_armour_conditions
     other_sources |= external_armour_conditions(state,actor)
     from towr.domain.pc_briarroot_models import external_briarroot_conditions

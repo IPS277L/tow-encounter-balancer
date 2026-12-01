@@ -40,6 +40,11 @@ def project_pc_priority_step(state,proof,materialize,delegate):
 
 
 def _project_completed_receipts(state,proof,materialize,delegate):
+    from towr.domain.pc_justice_models import pc_justice_empty_turn
+    from towr.domain.pc_melee_result_models import PcIncapacitatedTurnEndProof
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof
+    if type(proof) in (PcIncapacitatedTurnEndProof,PcWeaponHazardProof,PcWeaponHazardCompletionProof) and pc_justice_empty_turn(state):
+        return None  # No voluntary medical/equipment preparation for this turn.
     # These receipts only settle the completed action's one-use Aim. They
     # precede its physical consequences and do not roll or spend an action.
     if type(proof) is PcAimConsumptionProof:
@@ -205,6 +210,10 @@ def _project_bound_equipment(state,proof,materialize,delegate):
     completion=expected_bound_spell_completion(state)
     if completion is not None or type(proof) is PcBoundSpellCompletionProof:
         return materialize(history=(*state.history,proof),**project_bound_spell_completion(state,proof))
+    from towr.domain.pc_justice_models import pc_justice_empty_turn
+    from towr.domain.pc_melee_result_models import PcIncapacitatedTurnEndProof
+    if type(proof) is PcIncapacitatedTurnEndProof and pc_justice_empty_turn(state):
+        return None
     preparation=expected_bound_weapon_preparation(state)
     if preparation is not None or type(proof) is PcBoundWeaponPreparationProof:
         updates=project_pc_bound_weapon(state,proof)

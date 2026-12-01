@@ -41,6 +41,7 @@ FATE_BURN_RULE_ID = "RULE-FATE-003:burn"
 FATE_UNMITIGATED_SUCCESS_RULE_ID = "RULE-FATE-003:unmitigated-success"
 FATE_NEAR_MISS_RULE_ID = "RULE-FATE-003:near-miss"
 FATE_LAST_STAND_RULE_ID = "RULE-FATE-003:last-stand"
+FATE_RANALD_LUCK_RULE_ID = "RULE-FAITH-003:ranalds_luck"
 
 
 class FateSpendKind(str, Enum):
@@ -53,6 +54,29 @@ class FateSpendKind(str, Enum):
 class FateSpendFunding(str, Enum):
     SESSION_POOL = "session_pool"
     LUCKY_FREE = "lucky_free"
+    TEMPORARY_CREDIT = "temporary_credit"
+
+
+class FateTemporaryCreditKind(str, Enum):
+    RANALD_LUCK = "ranald_luck"
+
+
+@dataclass(frozen=True, slots=True)
+class FateTemporaryCredit:
+    """One session-bound, spend-only credit; its full granting proof lives outside Fate."""
+
+    id: str
+    session_id: str
+    actor_id: str
+    kind: FateTemporaryCreditKind = FateTemporaryCreditKind.RANALD_LUCK
+    amount: int = field(init=False, default=1)
+    rule_id: str = field(init=False, default=FATE_RANALD_LUCK_RULE_ID)
+
+    def __post_init__(self) -> None:
+        for value in (self.id, self.session_id, self.actor_id):
+            _validate_non_empty_string(value, "temporary Fate credit identity")
+        if type(self.kind) is not FateTemporaryCreditKind:
+            raise TypeError("temporary Fate requires its closed credit kind")
 
 
 class FateBurnKind(str, Enum):
@@ -70,6 +94,7 @@ class FateSpendRecord:
     subject_id: str
     rule_id: str
     funding: FateSpendFunding = FateSpendFunding.SESSION_POOL
+    temporary_credit_id: str | None = None
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Fate spend id")
@@ -81,6 +106,10 @@ class FateSpendRecord:
         _validate_non_empty_string(self.rule_id, "Fate spend rule_id")
         if not isinstance(self.funding, FateSpendFunding):
             raise TypeError("funding must be a FateSpendFunding")
+        if self.funding is FateSpendFunding.TEMPORARY_CREDIT:
+            _validate_non_empty_string(self.temporary_credit_id, "spent temporary Fate credit ID")
+        elif self.temporary_credit_id is not None:
+            raise ValueError("ordinary or Lucky Fate cannot consume a temporary credit")
         if (
             self.kind is FateSpendKind.GLORIOUS_TEST
             and self.rule_id != FATE_GLORIOUS_RULE_ID
@@ -204,6 +233,7 @@ class FateSessionState:
     burns: tuple[FateBurnRecord, ...] = field(default_factory=tuple)
     resource_event_ids: tuple[str, ...] = field(default_factory=tuple)
     rule_id: str = FATE_SESSION_RULE_ID
+    temporary_credits: tuple[FateTemporaryCredit, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.session_id, "Fate session_id")
@@ -219,6 +249,20 @@ class FateSessionState:
         spends = tuple(self.spends)
         if not all(isinstance(item, FateSpendRecord) for item in spends):
             raise TypeError("spends must contain FateSpendRecord values")
+        credits = tuple(self.temporary_credits)
+        for credit in credits:
+            if (type(credit) is not FateTemporaryCredit or type(credit.amount) is not int
+                    or credit != replace(credit)):
+                raise ValueError("temporary Fate requires its canonical source record")
+            if (credit.session_id, credit.actor_id) != (self.session_id, self.actor_id):
+                raise ValueError("temporary Fate cannot transfer to another actor or session")
+        credit_ids = tuple(item.id for item in credits)
+        if len(set(credit_ids)) != len(credits) or len({item.kind for item in credits}) != len(credits):
+            raise ValueError("a temporary Fate source may grant only once per actor/session")
+        spent_credit_ids = tuple(item.temporary_credit_id for item in spends
+            if item.funding is FateSpendFunding.TEMPORARY_CREDIT)
+        if len(set(spent_credit_ids)) != len(spent_credit_ids) or not set(spent_credit_ids) <= set(credit_ids):
+            raise ValueError("temporary Fate spends require distinct actual credits")
         if not isinstance(self.has_lucky, bool):
             raise TypeError("has_lucky must be a bool")
         paid_spends = sum(item.session_cost for item in spends)
@@ -321,6 +365,8 @@ class FateSessionState:
             )
         if set(spend_ids) & set(resource_event_ids):
             raise ValueError("Fate spend and resource event IDs must be distinct")
+        if set(credit_ids) & (set(spend_ids) | set(resource_event_ids)):
+            raise ValueError("temporary Fate source IDs cannot alias resource actions")
         if resource_event_ids:
             rating = self.rating + len(burns)
             spend_limit = records_by_id[
@@ -341,6 +387,7 @@ class FateSessionState:
         object.__setattr__(self, "refreshes", refreshes)
         object.__setattr__(self, "burns", burns)
         object.__setattr__(self, "resource_event_ids", resource_event_ids)
+        object.__setattr__(self, "temporary_credits", credits)
 
     @property
     def remaining_spends(self) -> int:
@@ -353,6 +400,19 @@ class FateSessionState:
         return self.has_lucky and not self.spends
 
     @property
+    def remaining_temporary_spends(self) -> int:
+        return len(self.temporary_credits) - sum(
+            item.funding is FateSpendFunding.TEMPORARY_CREDIT for item in self.spends)
+
+    @property
+    def total_remaining_spends(self) -> int:
+        return self.remaining_spends + self.remaining_temporary_spends + int(self.lucky_free_spend_available)
+
+    @property
+    def can_burn(self) -> bool:
+        return self.rating > 0
+
+    @property
     def session_refresh_rating(self) -> int:
         deferred_burns = sum(
             not item.current_session_allowance_reduced
@@ -362,7 +422,7 @@ class FateSessionState:
 
     @property
     def can_spend(self) -> bool:
-        return self.lucky_free_spend_available or self.remaining_spends > 0
+        return self.total_remaining_spends > 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -1040,7 +1100,7 @@ class FateSecondActionSpendResult:
             or slot.index != 2
             or slot.declaration != slot_request.declaration
             or slot.grant is not ActionSlotGrant.FATE
-            or slot.execution is not None
+            or slot.closed
             or self.slot_result.state != expected_round_state
             or self.slot_result.applied_rule_ids
             != (ACTION_BUDGET_RULE_ID, self.rule_id)
@@ -1342,6 +1402,7 @@ def _expected_fate_glorious_spend(
         subject_id=request.test.id,
         rule_id=request.rule_id,
         funding=_fate_spend_funding(request.state),
+        temporary_credit_id=_fate_spend_credit_id(request.state),
     )
     proof = FateGloriousProof(
         id=proof_id,
@@ -1382,6 +1443,7 @@ def _expected_fate_second_action_spend(
         subject_id=slot_request.id,
         rule_id=request.rule_id,
         funding=_fate_spend_funding(request.state),
+        temporary_credit_id=_fate_spend_credit_id(request.state),
     )
     proof = FateSecondActionProof(
         id=f"{request.id}:proof",
@@ -1409,6 +1471,7 @@ def _expected_fate_tactical_retreat_spend(
         subject_id=request.retreat.id,
         rule_id=request.rule_id,
         funding=_fate_spend_funding(request.state),
+        temporary_credit_id=_fate_spend_credit_id(request.state),
     )
     proof = FateTacticalRetreatProof(
         id=f"{request.id}:proof",
@@ -1454,7 +1517,16 @@ def _expected_fate_refresh(
 def _fate_spend_funding(state: FateSessionState) -> FateSpendFunding:
     if state.lucky_free_spend_available:
         return FateSpendFunding.LUCKY_FREE
+    if state.remaining_spends == 0 and state.remaining_temporary_spends > 0:
+        return FateSpendFunding.TEMPORARY_CREDIT
     return FateSpendFunding.SESSION_POOL
+
+
+def _fate_spend_credit_id(state: FateSessionState) -> str | None:
+    if _fate_spend_funding(state) is not FateSpendFunding.TEMPORARY_CREDIT:
+        return None
+    spent = {item.temporary_credit_id for item in state.spends}
+    return next(item.id for item in state.temporary_credits if item.id not in spent)
 
 
 def _fate_spend_rule_ids(
@@ -1464,6 +1536,8 @@ def _fate_spend_rule_ids(
     funding_rules = (
         (FATE_LUCKY_RULE_ID,)
         if state.lucky_free_spend_available
+        else (FATE_RANALD_LUCK_RULE_ID,)
+        if _fate_spend_funding(state) is FateSpendFunding.TEMPORARY_CREDIT
         else ()
     )
     return tuple(

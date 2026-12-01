@@ -1,9 +1,10 @@
-"""Source-complete ongoing Prayers, PG1.4 VII138/140–141/145/148–149.
+"""Source-complete paid Prayer activations, PG1.4 VII138–149.
 
 The native owner admits the action and supplies its currently effective bank:
 observance, lifetime and the Shield's current Short Range are not guessed here.
-This component implements accepted ADR-0141 C33B for two printed +1 effects;
-it neither activates arbitrary Prayers nor defines an effect language.
+An instance witnesses activation, not the execution of its particular effect.
+The small effect helpers below implement only their explicitly named Prayers;
+other typed effect owners must still prove actual targets and consequences.
 """
 from __future__ import annotations
 from dataclasses import dataclass,field,replace
@@ -12,15 +13,14 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from towr.domain.pc_battlefield_models import PcBattlefieldState
 
-from towr.domain.faith_catalog import PrayerDuration,PrayerId,prayer_definition
+from towr.domain.faith_catalog import PrayerDuration,PrayerEffect,PrayerId,PrayerTiming,prayer_definition
 from towr.domain.faith_models import FaithAccess
 from towr.domain.weapon_catalog import WeaponKind
-from towr.domain.spatial_models import SpatialBattleState,SpatialEntityPlacement,ZoneGraph
+from towr.domain.spatial_models import SpatialBattleState,SpatialEntityPlacement,ZoneConnection,ZoneGraph
 from towr.domain.weapon_use_models import WeaponUse
 
 
 _NUMERIC_PRAYERS=frozenset((PrayerId.WINTERS_BITE,PrayerId.SHIELD_OF_MYRMIDIA))
-_SUPPORTED_PRAYERS=_NUMERIC_PRAYERS|frozenset((PrayerId.STAGS_LEAP,PrayerId.MARTYR,PrayerId.STAY_MORRS_HAND))
 _AXES=frozenset((WeaponKind.AXE,WeaponKind.GREATAXE,WeaponKind.THROWING_AXE,
     WeaponKind.HEADSMANS_AXE))
 
@@ -48,8 +48,9 @@ class PrayerInstance:
             _id(getattr(self,name),'Prayer '+name)
         if type(self.prayer_id) is not PrayerId:
             raise TypeError('Prayer instance requires its exact typed Prayer')
-        if self.prayer_id not in _SUPPORTED_PRAYERS:
-            raise ValueError('this ongoing Prayer owner is not connected to the chosen Prayer')
+        definition=prayer_definition(self.prayer_id)
+        if definition.timing is not PrayerTiming.ACTION:
+            raise ValueError('a session-start Prayer cannot borrow an ordinary action activation')
         if type(self.activation_round) is not int or self.activation_round<1:
             raise ValueError('Prayer activation requires its positive actual round')
         if type(self.target_ids) is not tuple or not self.target_ids:
@@ -63,20 +64,22 @@ class PrayerInstance:
             raise ValueError('cached Faith entitlement differs from its acquisitions')
         if self.prayer_id not in self.source.prayers:
             raise ValueError('Prayer is not granted by the actual Faith acquisitions')
-        if self.prayer_id is PrayerId.WINTERS_BITE:
+        if definition.effect_category is PrayerEffect.WEAPON_BLESSING:
             if type(self.weapon_use) is not WeaponUse:
-                raise TypeError('Winter\u2019s Bite requires the actual held axe source')
+                raise TypeError('a weapon Prayer requires the actual held physical weapon source')
             replace(self.weapon_use)
-            if self.weapon_use.actor_id!=self.actor_id or self.weapon_use.kind not in _AXES:
-                raise ValueError('Winter\u2019s Bite requires the praying actor\u2019s held axe')
+            if self.weapon_use.actor_id!=self.actor_id or self.weapon_use.primary is None:
+                raise ValueError('a weapon Prayer requires the praying actor\u2019s held physical weapon')
             if self.target_ids!=(self.weapon_use.primary_item_id,):
-                raise ValueError('Winter\u2019s Bite targets one actual physical axe unit')
+                raise ValueError('a weapon Prayer targets one actual physical primary weapon unit')
+            if self.prayer_id is PrayerId.WINTERS_BITE and self.weapon_use.kind not in _AXES:
+                raise ValueError('Winter\u2019s Bite requires the praying actor\u2019s held axe')
         elif self.weapon_use is not None:
             raise ValueError('this Prayer does not bless a physical weapon')
         elif self.prayer_id in (PrayerId.SHIELD_OF_MYRMIDIA,PrayerId.STAGS_LEAP):
             if self.target_ids!=(self.actor_id,):
                 raise ValueError('this Prayer targets its owner; an aura derives current allies from the battlefield')
-        elif len(self.target_ids)!=1:
+        elif self.prayer_id in (PrayerId.MARTYR,PrayerId.STAY_MORRS_HAND) and len(self.target_ids)!=1:
             raise ValueError('this Prayer chooses exactly one actual target')
 
     @property
@@ -146,10 +149,26 @@ def prayer_bonus(instances:tuple[PrayerInstance,...],target_id:str,prayer_id:Pra
 def _spatial(spatial):
     if type(spatial) is not SpatialBattleState or type(spatial.graph) is not ZoneGraph:
         raise TypeError('Shield requires its exact actual spatial battle state')
+    if type(spatial.round_number) is not int:
+        raise TypeError('Prayer positions retain an exact actual round, not a boolean')
+    for name in ('gave_ground_entity_ids','free_move_used_entity_ids','difficult_terrain_tested_entity_ids'):
+        values=getattr(spatial,name)
+        if type(values) is not tuple:raise TypeError('Prayer positions retain immutable movement histories')
+        for value in values:_id(value,'Prayer movement actor')
     if type(spatial.placements) is not tuple or any(type(row) is not SpatialEntityPlacement for row in spatial.placements):
         raise TypeError('Shield retains immutable typed current placements')
+    graph=spatial.graph
+    if (type(graph.zone_ids) is not tuple or type(graph.connections) is not tuple
+            or any(type(row) is not ZoneConnection for row in graph.connections)):
+        raise TypeError('Prayer positions retain an immutable typed Zone graph')
+    for zone in graph.zone_ids:_id(zone,'Prayer Zone')
+    for connection in graph.connections:
+        _id(connection.first_zone_id,'Prayer Zone');_id(connection.second_zone_id,'Prayer Zone')
+        replace(connection)
     if replace(spatial.graph)!=spatial.graph:raise ValueError('Shield graph differs from its actual source')
-    for row in spatial.placements:replace(row)
+    for row in spatial.placements:
+        for name in ('entity_id','side_id','zone_id'):_id(getattr(row,name),'Prayer position '+name)
+        replace(row)
     if replace(spatial)!=spatial:raise ValueError('Shield positions differ from their canonical source')
 
 

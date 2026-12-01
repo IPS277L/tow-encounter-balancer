@@ -245,7 +245,7 @@ def build_pc_aim_second_action(state):
         return None
     fate = member.fate
     cost = 0 if fate.lucky_free_spend_available else 1
-    if not fate.can_spend or fate.remaining_spends-cost < policy.minimum_remaining_session_spends:
+    if not fate.can_spend or (fate.remaining_spends+fate.remaining_temporary_spends)-cost < policy.minimum_remaining_session_spends:
         return None
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     action = pc_melee_action_id(state,actor)+':aim-second'
@@ -282,7 +282,7 @@ def project_pc_aim_step(state, proof):
         raise ValueError('Aim changed its actual Awareness, actor, target or held weapon source')
     result = proof.result
     turn = state.round_state.active_turn
-    if (len(turn.action_slots) < request.slot_index or turn.action_slots[request.slot_index-1].executed
+    if (len(turn.action_slots) < request.slot_index or turn.action_slots[request.slot_index-1].closed
             or turn.action_slots[request.slot_index-1].declaration.kind is not CombatActionKind.AIM):
         raise ValueError('Aim requires its one unused standard Aim slot')
     from towr.domain.pc_fate_test_models import validate_pc_test_fate

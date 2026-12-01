@@ -34,7 +34,7 @@ from towr.rules.turn_resolution import reserve_combat_action_slot
 def spend_fate_for_glorious(
     request: FateGloriousSpendRequest,
 ) -> FateGloriousSpendResult:
-    """Spend one session Fate before or after the initial roll."""
+    """Spend available Fate before or after the initial roll, retaining its funding source."""
     if request.rule_id != FATE_GLORIOUS_RULE_ID:
         raise ValueError("Fate Glorious spend uses an unknown rule")
     spend, proof, state, test = _expected_fate_glorious_spend(request)

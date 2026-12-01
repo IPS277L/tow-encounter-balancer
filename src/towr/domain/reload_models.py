@@ -267,7 +267,7 @@ class ReloadActionExecutionResult:
         if previous_turn is None or current_turn is None:
             raise ValueError("reload requires an active turn")
         previous_slot = previous_turn.action_slots[source.slot_index - 1]
-        if previous_slot.executed or not self.slot.executed:
+        if previous_slot.closed or not self.slot.executed:
             raise ValueError("reload must execute one unexecuted slot")
         receipt = self.slot.execution
         assert isinstance(receipt, ActionExecutionReceipt)
@@ -306,7 +306,7 @@ def _validate_reload_action_context(
     if request.slot_index > len(turn.action_slots):
         raise ValueError("the requested action slot has not been reserved")
     if any(
-        not slot.executed
+        not slot.closed
         for slot in turn.action_slots[: request.slot_index - 1]
     ):
         raise ValueError("earlier action slots must be executed first")
@@ -323,7 +323,7 @@ def _validate_reload_action_context(
         raise ValueError("reload weapon must match the action slot")
     if declaration.improvise_produces_attack:
         raise ValueError("reload is not an Attack")
-    if slot.executed:
+    if slot.closed:
         raise ValueError("the reload action slot has already been executed")
 
 

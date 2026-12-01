@@ -327,6 +327,7 @@ def _damage_spec(spec) -> None:
     _typed(spec, DamageImpactSpec)
     _boolean(spec.ignores_armour)
     _boolean(spec.magical_source)
+    _boolean(spec.armour_ignoring_magical_source)
     replace(spec.damage)
     replace(spec.resilience)
     for values in (spec.damage_modifiers, spec.resilience_modifiers):
@@ -536,7 +537,7 @@ def _actual_attack(request, actual: AttackResult) -> None:
         modifiers=effective_damage_modifiers(spec)
         damage = (spec.damage.base + margin * spec.damage.success_multiplier
             +sum(modifier.amount for modifier in modifiers))
-        resilience = ((spec.resilience.toughness if effective_ignores_armour(spec) else spec.resilience.total)
+        resilience = ((spec.resilience.without_armour if effective_ignores_armour(spec) else spec.resilience.total)
             +sum(modifier.amount for modifier in spec.resilience_modifiers))
         rules=tuple(modifier.rule_id for modifier in (*modifiers,*spec.resilience_modifiers))
         if armour_ward_cancels_effects(spec):

@@ -198,6 +198,12 @@ def build_pc_battlefield(spec: PcBattlefieldSpec, party_ids: tuple[str, ...],
     graph = ZoneGraph((*zone_ids, *air_ids), (*ground_edges,
         *(ZoneConnection(air, ground) for air, ground in mapping),
         *(ZoneConnection(first, second) for first, second in zip(air_ids, air_ids[1:]))))
+    if spec.faith_context is not None and spec.faith_context.world is not None:
+        world=spec.faith_context.world
+        # Explicit world actors may be outside the battle. Their registry is
+        # GM evidence, never permission to add a combat side, placement or turn.
+        world.validate_scene(spec.faith_context.gm_confirmation_id,
+            tuple(dict.fromkeys((*party_ids,*enemy_ids,*world.actor_ids))),graph.zone_ids)
     placements = tuple(
         SpatialEntityPlacement(actor_id, 'players_and_allies', f'{arena_id}:zone:0')
         for actor_id in party_ids) + tuple(

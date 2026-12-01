@@ -40,7 +40,7 @@ def execute_skill_improvise_action(
     if request.slot_index > len(turn.action_slots):
         raise ValueError("the requested action slot has not been reserved")
     if any(
-        not slot.executed
+        not slot.closed
         for slot in turn.action_slots[: request.slot_index - 1]
     ):
         raise ValueError("earlier action slots must be executed first")
@@ -55,7 +55,7 @@ def execute_skill_improvise_action(
         raise ValueError("Skill Improvise approach must match the action slot")
     if declaration.improvise_produces_attack:
         raise ValueError("attacking Skill Improvise needs an attack executor")
-    if slot.executed:
+    if slot.closed:
         raise ValueError("the Skill Improvise slot has already been executed")
     if request.actor_conditions.has(Condition.DEFENCELESS):
         raise ValueError("Defenceless characters cannot take actions")

@@ -70,7 +70,7 @@ def _canonical_attack(request, attack):
     damage_modifiers=effective_damage_modifiers(request.impact_spec) if numeric else ()
     damage = (request.impact_spec.damage.base + margin * request.impact_spec.damage.success_multiplier
         + sum(m.amount for m in damage_modifiers)) if hit and numeric else None
-    resilience = ((request.impact_spec.resilience.toughness if effective_ignores_armour(request.impact_spec)
+    resilience = ((request.impact_spec.resilience.without_armour if effective_ignores_armour(request.impact_spec)
         else request.impact_spec.resilience.total)+sum(m.amount for m in request.impact_spec.resilience_modifiers)) if hit and numeric else None
     impact = (ImpactOutcome.WOUND if damage > resilience else ImpactOutcome.STAGGERED) if hit and numeric else None
     miss,miss_rules=(MissConsequence.NONE,()) if hit else _resolve_miss_consequence(request)

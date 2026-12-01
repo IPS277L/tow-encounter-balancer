@@ -65,7 +65,9 @@ def restriction_sources(injury, restriction):
 
 
 def available_sides(member, excluded_kinds):
+    from towr.domain.pc_terminal_body_models import terminal_body_excluded_sides
     blocked = {fact.side for fact in member.body_facts if fact.kind in excluded_kinds}
+    blocked.update(terminal_body_excluded_sides(member,excluded_kinds))
     return tuple(side for side in PcWeaponHand if side not in blocked)
 
 

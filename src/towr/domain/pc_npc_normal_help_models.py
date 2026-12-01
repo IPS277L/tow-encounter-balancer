@@ -36,7 +36,7 @@ def npc_help_weapon_use(state,actor,skill):
 def npc_help_test(state,actor,test_id,skill):
     from towr.domain.generated_npc_models import generated_npc_combat_ratings
     from towr.domain.pc_armour_models import actor_armour_test_modifiers,actor_armour_quality_modifiers
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.weapon_effect_preparation import weapon_test_modifiers
     source=state.enemy(actor).definition.generated_components
     if source is None:
@@ -54,7 +54,7 @@ def npc_help_test(state,actor,test_id,skill):
     use=npc_help_weapon_use(state,actor,skill)
     modifiers=(() if use is None else weapon_test_modifiers(use,conditions,
         talents=source.talents).modifiers)
-    dice,qualities=magic_test_modifiers(state,actor,skill)
+    dice,qualities=pc_ongoing_test_modifiers(state,actor,skill)
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
     body_dice,body_qualities=npc_champion_test_modifiers(state,actor,skill)
     modifiers=(*modifiers,*actor_armour_test_modifiers(state,actor,skill),*dice,*body_dice)
@@ -96,8 +96,9 @@ def _can_help_skill(state,actor,skill):
 
 
 def _available(state,actor):
-    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_actor_models import pc_actor_injury,pc_combatant_actor_ids
     if actor not in (*state.source.pc_activation_order,*state.source.npc_activation_order):return False
+    if actor not in pc_combatant_actor_ids(state):return False
     if actor not in state.source.pc_activation_order and state.enemy(actor).definition.generated_components is None:return False
     injury=pc_actor_injury(state,actor)
     return (not injury_is_defeated(injury) and actor not in state.exited_npc_ids
@@ -224,6 +225,8 @@ def build_npc_normal_help_action(state):
     if choice is None:raise ValueError('NPC has no selected ordinary Help')
     actor=state.round_state.active_turn.actor_id
     action_id=pc_melee_action_id(state,actor)
+    from towr.domain.pc_morr_combat_models import validate_morr_help_preparation
+    validate_morr_help_preparation(state,actor,choice.policy.skill)
     return HelpActionExecutionRequest(action_id+':help:execute',state.round_state,actor,
         _conditions(state,actor),choice.policy.beneficiary_id,choice.beneficiary_test_id,1,
         npc_help_test(state,actor,action_id+':help:test',choice.policy.skill),

@@ -123,7 +123,7 @@ def _close_companion_targets(state, actor):
 def expected_pc_warped_form_activation(state):
     turn = state.round_state.active_turn
     if (turn is None or state.pending or state.pending_wound is not None
-            or not turn.action_slots or not all(slot.executed for slot in turn.action_slots)):
+            or not turn.action_slots or not all(slot.closed for slot in turn.action_slots)):
         return None
     policy = next((p for p in state.source.npc_warped_form_policies if p.actor_id == turn.actor_id), None)
     if policy is None:

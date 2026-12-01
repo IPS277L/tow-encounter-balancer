@@ -34,7 +34,10 @@ class PcFaithMovementTests(TestCase):
         observation=PcFaithGmConsciousnessProof(FaithConsciousnessFact('gm:unconscious','pc',False),
             state.source.battlefield.faith_context.gm_confirmation_id,len(state.history))
         unconscious=PcMeleeStep(state,observation).state
-        self.assertEqual(unconscious.party,state.party)
+        from towr.domain.condition_models import Condition
+        self.assertTrue(unconscious.participant('pc').injury.conditions.has(Condition.DEFENCELESS))
+        self.assertEqual(replace(unconscious.participant('pc'),injury=state.participant('pc').injury),
+            state.participant('pc'))
         with self.assertRaisesRegex(ValueError,'explicit current consciousness'):
             move(unconscious)
 
@@ -124,8 +127,11 @@ class PcFaithMovementTests(TestCase):
         initial=prepare_pc_melee_state(description)
         paid=execute_initial_pc_morr_prayer(build_initial_pc_morr_prayer(initial,'pc','pc'))
         state=PcMeleeStep(initial,paid).state
-        with self.assertRaisesRegex(ValueError,'terrain needs its actual Test'):
-            move(state)
+        moved=PcMeleeStep(state,move(state)).state
+        from towr.domain.pc_terrain_models import expected_pc_terrain_traversal
+        self.assertIsNotNone(expected_pc_terrain_traversal(moved))
+        with self.assertRaisesRegex(ValueError,'Difficult Terrain crossing'):
+            PcMeleeStep(moved,judgement(moved,FaithObservanceKind.BREACH))
 
     def test_movement_retains_the_entire_actual_preceding_gm_prefix(self):
         state=paid_step().state

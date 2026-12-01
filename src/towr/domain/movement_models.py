@@ -857,7 +857,7 @@ class MoveCarefullyActionExecutionResult:
         if self.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state lacks the Move Carefully slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: self.slot_index - 1]
         ):
             raise ValueError("earlier action slots must be executed first")
@@ -868,7 +868,7 @@ class MoveCarefullyActionExecutionResult:
             is not ManoeuvreKind.MOVE_CAREFULLY
         ):
             raise ValueError("result requires a Move Carefully slot")
-        if previous_slot.executed:
+        if previous_slot.closed:
             raise ValueError("previous Move Carefully slot must be unexecuted")
         if not self.slot.executed:
             raise ValueError("result Move Carefully slot must be executed")
@@ -1190,7 +1190,7 @@ class RunActionExecutionResult:
             raise ValueError("previous state does not contain the Run slot")
         previous_slot = previous_turn.action_slots[self.slot_index - 1]
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: self.slot_index - 1]
         ):
             raise ValueError("Run result requires executed earlier slots")
@@ -1199,7 +1199,7 @@ class RunActionExecutionResult:
             or previous_slot.declaration.manoeuvre is not ManoeuvreKind.RUN
         ):
             raise ValueError("Run result requires a reserved Run slot")
-        if previous_slot.executed:
+        if previous_slot.closed:
             raise ValueError("previous Run slot must be unexecuted")
         if not self.slot.executed:
             raise ValueError("result Run slot must be executed")
@@ -1419,7 +1419,7 @@ class DifficultTerrainRunActionExecutionResult:
         if self.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state does not contain the Run slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: self.slot_index - 1]
         ):
             raise ValueError("Run result requires executed earlier slots")
@@ -1429,7 +1429,7 @@ class DifficultTerrainRunActionExecutionResult:
             or previous_slot.declaration.manoeuvre is not ManoeuvreKind.RUN
         ):
             raise ValueError("Run result requires a reserved Run slot")
-        if previous_slot.executed:
+        if previous_slot.closed:
             raise ValueError("previous Run slot must be unexecuted")
         if not self.slot.executed:
             raise ValueError("result Run slot must be executed")

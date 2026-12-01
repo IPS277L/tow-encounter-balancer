@@ -77,20 +77,22 @@ def _project_pc_step_updates(state,proof):
     """
     if type(state) is not PcMeleeState:
         raise TypeError('PC changes require their exact complete before owner')
-    # Champion's separate consequence owner returns full frames. Refuse only
-    # its applicable branches before calling it, retaining ordinary dispatch.
-    from towr.domain.pc_npc_champion_models import is_npc_champion,PcNpcChampionRecoverProof
-    turn=state.round_state.active_turn
-    actor=state.pending_actor_id if state.pending_actor_id is not None else (None if turn is None else turn.actor_id)
-    champion_consequences=(PcWoundCompletionProof,PcEnduranceProof,PcWoundChoiceProof,
-        PcHandDropProof,PcBodyConsequenceProof)
-    if is_npc_champion(state,actor) and (type(proof) in champion_consequences
-            or turn is not None and turn.actor_id==actor
-            and type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,PcNpcChampionRecoverProof)):
-        raise ValueError('Champion continuation needs its own canonical update projector')
+    from towr.domain.pc_npc_champion_models import project_npc_champion_step_updates
+    champion=project_npc_champion_step_updates(state,proof)
+    if champion is not None:return champion
     def no_frame_projector(projector,*args):
+        from towr.domain.pc_countercasting_models import project_pc_casting_window,project_pc_casting_window_updates
+        from towr.domain.pc_magic_models import project_pc_magic_step_updates
+        from towr.domain._pc_cleaving_blow_projection import project_cleaving_step,project_cleaving_step_updates
+        from towr.domain.pc_companion_turn_models import project_companion_turn,project_companion_turn_updates
+        if projector is project_pc_casting_window:return project_pc_casting_window_updates(*args)
+        if projector is project_pc_magic_step:return project_pc_magic_step_updates(*args)
+        if projector is project_cleaving_step:return project_cleaving_step_updates(*args)
+        if projector is project_companion_turn:return project_companion_turn_updates(*args)
         raise ValueError('this component has no canonical updates for '+projector.__name__)
     updates=_project_pc_step(state,proof,lambda **changes:changes,no_frame_projector)
+    from towr.domain.pc_npc_champion_models import npc_champion_aftermath_updates
+    updates=npc_champion_aftermath_updates(state,updates,proof)
     if type(updates) is not dict or updates.get('history')!=(*state.history,proof):
         raise TypeError('PC update projection must retain its exact actual proof history')
     return updates
@@ -100,6 +102,23 @@ def _project_pc_step(state,proof,materialize,delegate):
     projected=project_pc_priority_step(state,proof,materialize,delegate)
     if projected is not None:
         return projected
+    from towr.domain.pc_justice_models import pc_justice_empty_turn
+    if type(proof) is PcIncapacitatedTurnEndProof and pc_justice_empty_turn(state):
+        # Mandatory physical/area/fire owners above have first refusal. A
+        # living defeated body then gets its genuine end phase, with no
+        # tactical swap, Aim, pickup, Reload or paid Recover in between.
+        if expected_pc_npc_distraction_expiry(state) is not None:
+            raise ValueError('confirmed focus death must settle before the living defeated end phase')
+        def finish_empty(**updates):
+            from towr.domain.pc_tool_models import reconcile_native_tool_losses
+            updates=reconcile_native_tool_losses(state,proof,updates)
+            updates=weighted_nets_after_equipment(state,proof,updates)
+            updates=_inventory_conditions(state,updates)
+            updates.setdefault('magic_modifiers',consume_magic_modifiers(state.magic_modifiers,proof))
+            if not updates.get('pending',state.pending) and updates.get('pending_wound',state.pending_wound) is None:
+                updates['pending_actor_id']=None
+            return materialize(history=(*state.history,proof),**updates)
+        return project_pc_clock_end(state,proof,finish_empty)
     from towr.domain.pc_shield_models import (PcShieldApproachProof,expected_pc_shield_approach,
         pc_shield_approach_updates)
     from towr.domain.pc_npc_shield_models import PcNpcShieldRecoverProof,npc_shield_pickup_updates

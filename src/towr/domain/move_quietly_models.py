@@ -379,7 +379,7 @@ class MoveQuietlyActionExecutionResult:
         if self.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state lacks the Move Quietly slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: self.slot_index - 1]
         ):
             raise ValueError("earlier action slots must be executed first")
@@ -390,7 +390,7 @@ class MoveQuietlyActionExecutionResult:
             is not ManoeuvreKind.MOVE_QUIETLY
         ):
             raise ValueError("result requires a Move Quietly slot")
-        if previous_slot.executed or not self.slot.executed:
+        if previous_slot.closed or not self.slot.executed:
             raise ValueError("Move Quietly must execute one unexecuted slot")
         receipt = self.slot.execution
         assert isinstance(receipt, ActionExecutionReceipt)

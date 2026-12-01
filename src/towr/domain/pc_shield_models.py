@@ -146,7 +146,9 @@ def pc_shield_resilience(state: PcMeleeState, actor: str) -> ResilienceProfile:
             and source.armour.benefit is BodyArmour.METEORIC_IRON))
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_armour_bane_models import armour_bane_resilience
-    return armour_bane_resilience(state,actor,ongoing_armour_resilience(state,actor,base))
+    from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
+    return armour_bane_resilience(state,actor,pc_prayer_resilience(state,actor,
+        ongoing_armour_resilience(state,actor,base)))
 
 
 def pc_defence_hand(member: PcMeleeParticipantState, attack_skill: Skill) -> PcWeaponHand | PcTwoHandedGrip | None:
@@ -532,6 +534,7 @@ def validate_pc_shields(state):
     from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
+    from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
     expected = {actor: None for actor in state.source.pc_activation_order}
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
@@ -544,7 +547,7 @@ def validate_pc_shields(state):
                     raise ValueError('terminal Shield loss cannot duplicate a grounded Shield')
                 expected[actor]=shield.ground
         if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
-                PcBoundWeaponPreparationProof):
+                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof):
             replace(proof)
             proof=proof.equipment
         if type(proof) is PcMusicianEquipmentProof and proof.actor_id in expected:

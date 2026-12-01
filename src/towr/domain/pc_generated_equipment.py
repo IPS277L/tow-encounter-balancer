@@ -39,11 +39,14 @@ def generated_attack_modifiers(definition: NpcDefinition, conditions: ConditionS
 
 
 def generated_damage_modifiers(definition: NpcDefinition,
-        target_resilience: ResilienceProfile,*,weapon_use=None) -> tuple[DamageModifier,...]:
+        target_resilience: ResilienceProfile,*,weapon_use=None,enchanted_item_ids=()) -> tuple[DamageModifier,...]:
     components = definition.generated_components
+    if enchanted_item_ids and (components is None or weapon_use is None):
+        raise ValueError('enchanted Damage requires its actual generated actor and physical WeaponUse')
     if components is not None and weapon_use is not None:
         from towr.domain.weapon_effect_preparation import weapon_damage_preparation
-        return weapon_damage_preparation(weapon_use,components.strength,target_resilience).modifiers
+        return weapon_damage_preparation(weapon_use,components.strength,target_resilience,
+            enchanted_item_ids=enchanted_item_ids).modifiers
     return (() if components is None else
         pc_weapon_damage_modifiers(PcMeleeWeapon(components.weapon.value),target_resilience))
 
@@ -59,7 +62,7 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
     """
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     from towr.domain.pc_npc_grudge_models import pc_npc_grudge_melee_modifiers
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
 
     if defender_id not in state.source.npc_activation_order:
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
@@ -129,7 +132,7 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
             from towr.domain.weapon_effect_preparation import weapon_test_modifiers
             modifiers.extend(weapon_test_modifiers(actual_use,injury.conditions,
                 against_charge=against_charge,talents=components.talents).modifiers)
-        modifiers.extend(magic_test_modifiers(state,defender_id,option.skill)[0])
+        modifiers.extend(pc_ongoing_test_modifiers(state,defender_id,option.skill)[0])
         from towr.domain.pc_armour_models import actor_armour_test_modifiers
         modifiers.extend(actor_armour_test_modifiers(state,defender_id,option.skill,oppose_attack=True))
         from towr.domain.pc_deep_formation_models import deep_formation_modifiers
@@ -141,7 +144,7 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         body_dice,body_quality=npc_champion_test_modifiers(state,defender_id,option.skill,oppose_attack=True)
         modifiers.extend(body_dice)
         test=TestRequest(test_id,option.test_profile,tuple(modifiers),tuple(dict.fromkeys(
-            (*magic_test_modifiers(state,defender_id,option.skill)[1],*body_quality))))
+            (*pc_ongoing_test_modifiers(state,defender_id,option.skill)[1],*body_quality))))
         if injury.conditions.has(Condition.DRAINED):
             from dataclasses import replace
             test=replace(test,quality_modifiers=tuple(q for q in test.quality_modifiers

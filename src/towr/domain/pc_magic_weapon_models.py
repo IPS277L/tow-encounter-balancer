@@ -243,6 +243,29 @@ class PcScarabChargeProof:
     transition: WeaponScarabWoundCharge
 
 
+def scarab_portal_price_charge(use,inventory,price,completion=None):
+    """Credit only the literal original-impact price, after real Wound acceptance."""
+    from towr.domain.pc_portal_give_ground_models import RefusedGiveGroundPrice
+    from towr.domain.weapon_magic_lifecycle import prepare_scarab_wound_charge
+    from towr.rules.stagger_impact_resolution import profile_wound_request_for_impact
+    if type(price) is not RefusedGiveGroundPrice:
+        raise TypeError('Scarab Portal credit needs its actual paired impact price')
+    replace(price)
+    impact=price.result
+    if impact.profile_wound is not None:
+        if completion is not None:raise ValueError('profile price cannot borrow a Character completion')
+        source=profile_wound_request_for_impact(price.request,
+            replace(price.request.target_state,conditions=impact.stagger.state))
+        return prepare_scarab_wound_charge(use,inventory,impact.profile_wound,profile_request=source)
+    if impact.pending_character_wound is None:return None
+    if completion is None:return None
+    from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleCompletionResult
+    if (type(completion) is not CharacterWoundLifecycleCompletionResult
+            or completion.source_request.roll!=impact.pending_character_wound):
+        raise ValueError('Scarab Portal credit changed its actual Wound completion source')
+    return prepare_scarab_wound_charge(use,inventory,completion)
+
+
 def expected_scarab_charge(state):
     from towr.domain.pc_melee_result_models import PcAttackProof,PcWoundCompletionProof
     from towr.domain.weapon_magic_lifecycle import prepare_scarab_wound_charge
@@ -265,6 +288,25 @@ def expected_scarab_charge(state):
         actor=attack.request.actor_id
         transition=prepare_scarab_wound_charge(use,actor_inventory(state,actor),completion)
         return PcScarabChargeProof(attack.request.id,actor,transition)
+    if getattr(state,'faith_actors',()):
+        from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof,RefusedGiveGroundPrice
+        for price in state.history:
+            if type(price) is not PcPortalGiveGroundProof or price.id in spent or price.fallback_result is None:continue
+            attack=price.request.pending.producer
+            if type(attack) not in (PcAttackProof,PcImmediateStrikeProof):continue
+            use=attack.weapon_intent.attack_use
+            if use is None or not any(use.inventory.item(item).kind is WeaponKind.SCARAB_KNIFE for item in use.item_ids):continue
+            impact=price.fallback_result
+            completion=None
+            if impact.pending_character_wound is not None:
+                completion=next((row.completion for row in state.history if type(row) is PcWoundCompletionProof
+                    and row.completion.source_request.roll==impact.pending_character_wound),None)
+            actor=attack.request.actor_id
+            paired=RefusedGiveGroundPrice(price.request.pending.impact,price.request.pending.selected_stagger,
+                price.fallback_request,impact)
+            transition=scarab_portal_price_charge(use,actor_inventory(state,actor),paired,completion)
+            if transition is None:continue
+            return PcScarabChargeProof(price.id,actor,transition)
     return None
 
 

@@ -40,14 +40,24 @@ class DamageProfile:
 
 @dataclass(frozen=True, slots=True)
 class ResilienceProfile:
+    """Effective protection; non-armour protection is part of ``bonus``.
+
+    After a source-bound Armour Bane reduction both components retain their
+    own bounded remainder, so ignoring Armour applies that loss after Armour
+    removal as well. The complete loss history belongs to the encounter.
+    """
     toughness: int
     bonus: int = 0
     armoured: bool | None = field(default=None, kw_only=True)
     mundane_armour_ward: bool = field(default=False, kw_only=True)
+    non_armour_bonus: int = field(default=0, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_negative_int(self.toughness, "toughness")
         _validate_non_negative_int(self.bonus, "resilience bonus")
+        _validate_non_negative_int(self.non_armour_bonus, "non-armour resilience bonus")
+        if self.non_armour_bonus > self.bonus:
+            raise ValueError("non-armour Resilience must be part of the total bonus")
         if self.armoured is not None and type(self.armoured) is not bool:
             raise TypeError("armoured must be an exact boolean or None")
         _validate_bool(self.mundane_armour_ward, "mundane_armour_ward")
@@ -57,8 +67,12 @@ class ResilienceProfile:
         return self.toughness + self.bonus
 
     @property
+    def without_armour(self) -> int:
+        return self.toughness + self.non_armour_bonus
+
+    @property
     def is_armoured(self) -> bool:
-        return self.armoured if self.armoured is not None else self.bonus > 0
+        return self.armoured if self.armoured is not None else self.bonus > self.non_armour_bonus
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,8 +103,8 @@ class ResilienceModifier:
 class DamageImpactSpec:
     """Base weapon impact; contributor modifiers retain their own origins.
 
-    ``magical_source`` describes this primary Damage/ignores-armour source. It
-    never grants magical provenance to another weapon's DamageModifier.
+    ``magical_source`` describes the primary weapon. A separate magical
+    armour-ignoring effect does not enchant its base damage or contributors.
     """
     damage: DamageProfile
     resilience: ResilienceProfile
@@ -100,6 +114,7 @@ class DamageImpactSpec:
         default_factory=tuple
     )
     magical_source: bool = field(default=False, kw_only=True)
+    armour_ignoring_magical_source: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.damage, DamageProfile):
@@ -108,6 +123,9 @@ class DamageImpactSpec:
             raise TypeError("resilience must be a ResilienceProfile")
         _validate_bool(self.ignores_armour, "ignores_armour")
         _validate_bool(self.magical_source, "magical_source")
+        _validate_bool(self.armour_ignoring_magical_source, "armour_ignoring_magical_source")
+        if self.armour_ignoring_magical_source and not self.ignores_armour:
+            raise ValueError('a magical armour-ignoring source requires its actual active effect')
         object.__setattr__(self, "damage_modifiers", tuple(self.damage_modifiers))
         object.__setattr__(
             self,
@@ -132,9 +150,11 @@ def _target_armour_ward(spec: DamageImpactSpec) -> bool:
     if not isinstance(spec, DamageImpactSpec):
         raise TypeError('armour protection requires a DamageImpactSpec')
     _validate_bool(spec.magical_source, 'magical_source')
+    _validate_bool(spec.armour_ignoring_magical_source, 'armour_ignoring_magical_source')
     _validate_bool(spec.ignores_armour, 'ignores_armour')
     if not isinstance(spec.resilience, ResilienceProfile):
         raise TypeError('armour protection requires its full ResilienceProfile')
+    spec.resilience.__post_init__()
     _validate_bool(spec.resilience.mundane_armour_ward, 'mundane_armour_ward')
     return spec.resilience.mundane_armour_ward
 
@@ -161,14 +181,14 @@ def effective_damage_modifiers(spec: DamageImpactSpec) -> tuple[DamageModifier, 
 def effective_ignores_armour(spec: DamageImpactSpec) -> bool:
     """Retain a weapon's printed trait, cancel only its mundane application."""
     ward = _target_armour_ward(spec)
-    return spec.ignores_armour and (spec.magical_source or not ward)
+    return spec.ignores_armour and (spec.magical_source or spec.armour_ignoring_magical_source or not ward)
 
 
 def armour_ward_cancels_effects(spec: DamageImpactSpec) -> bool:
     """Whether this damage event actually invokes the GM85 protection rule."""
     ward = _target_armour_ward(spec)
     modifiers = effective_damage_modifiers(spec)
-    return ward and ((spec.ignores_armour and not spec.magical_source)
+    return ward and ((spec.ignores_armour and not spec.magical_source and not spec.armour_ignoring_magical_source)
         or len(modifiers) != len(spec.damage_modifiers))
 
 

@@ -1,4 +1,4 @@
-"""Seven bundled PC schemas: offline closure and strict public shapes."""
+"""Current PC schemas and shared resources: offline closure and public shapes."""
 from copy import deepcopy
 from importlib.resources import files
 import json
@@ -42,7 +42,11 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
             'pickaxe','flail','billhook','halberd','glaive','greataxe','greatsword','greathammer']
         common=json.loads(files('towr.adapters.schemas').joinpath('pc-melee-common.schema.json')
             .read_text(encoding='utf-8'))
-        self.assertEqual(common['$defs']['pc']['properties']['weapon'],{'enum':weapons+['pistol','repeater_handbow','repeater_pistol','shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','sling','blunderbuss','hochland_long_rifle','weighted_net']})
+        from towr.domain.weapon_catalog import WeaponKind
+        declared=common['$defs']['pc']['properties']['weapon']
+        self.assertEqual(set(declared),{'enum'})
+        self.assertEqual(set(declared['enum']),{kind.value for kind in WeaponKind})
+        self.assertEqual(len(declared['enum']),len(WeaponKind))
         for balance,variable_grip in ((balance,grip) for balance in (False,True)
                 for grip in ('left','right','both')):
             raw=document(balance=balance,party_size=len(weapons))
@@ -199,7 +203,10 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
             'skills':['melee','defence','athletics','endurance','shooting','dexterity','willpower','throwing','brawn'],
             'maximum_initial_successes':1,'minimum_remaining_spends':0})
         schema.validate_pc_melee_simulation_document(raw)
-        for field,value in (('skills',[]),('skills',['melee','melee']),('skills',['awareness']),
+        awareness=deepcopy(raw)
+        awareness['scenario']['party'][0]['glorious_policy']['skills']=['awareness']
+        schema.validate_pc_melee_simulation_document(awareness)
+        for field,value in (('skills',[]),('skills',['melee','melee']),
                 ('skills',['unknown']),('skills',['Brawn']),('skills',[True]),
                 ('maximum_initial_successes',True),('minimum_remaining_spends',False),
                 ('maximum_initial_successes',-1),('minimum_remaining_spends',-1)):
@@ -281,13 +288,13 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
             changed['scenario']['enemies'][1]['definition']['wound_limit']=limit
             schema.validate_pc_melee_simulation_document(changed)
 
-    def test_all_seven_current_documents_and_their_refs_resolve_offline(self):
-        names=['pc-melee-common.schema.json', *[
+    def test_current_documents_and_shared_refs_resolve_offline(self):
+        names=['pc-melee-common.schema.json','talent-common.schema.json','faith-world-common.schema.json', *[
             f'pc-melee-{family}-{kind}-v1.schema.json'
             for family in ('simulation','balance') for kind in ('request','result','error')]]
         resources=files('towr.adapters.schemas')
         documents=[json.loads(resources.joinpath(name).read_text(encoding='utf-8')) for name in names]
-        self.assertEqual(len({document['$id'] for document in documents}),7)
+        self.assertEqual(len({document['$id'] for document in documents}),len(names))
         registry=Registry().with_resources((doc['$id'],Resource.from_contents(doc)) for doc in documents)
         refs=[]
         def collect(value,base):

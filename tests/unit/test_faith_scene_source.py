@@ -7,8 +7,8 @@ from unittest import TestCase
 
 from tests.support.faith_terminal_facts import terminal_facts
 from towr.adapters._faith_json import parse_faith_scene_context,faith_scene_context_document
-from towr.domain.faith_scene_models import FaithConsciousnessFact,FaithSceneContext
-from towr.domain.faith_terminal_wound_models import MorrLimb,MorrTorsoOutcome
+from towr.domain.faith_scene_models import FaithConsciousnessFact,FaithCreatureFact,FaithSceneContext
+from towr.domain.faith_terminal_wound_models import MorrLimb,MorrTorsoOutcome,FaithTerminalRestorationOutcome
 from towr.domain.injury_models import WoundEntryId
 from towr.domain.weapon_inventory_models import WeaponGrip
 
@@ -19,6 +19,118 @@ def source():
 
 
 class FaithSceneSourceTests(TestCase):
+    def test_initial_ailments_roundtrip_only_actual_symptoms_not_future_transfers(self):
+        from towr.domain.faith_ailment_prayer_models import FaithAilment,FaithAilmentState,FaithAilmentKind,FaithAilmentPenalty,FaithBitterTreatmentFacts
+        from towr.domain.condition_models import Condition
+        from towr.domain.test_models import Skill
+        illness=FaithAilment('fever','gm:fever',FaithAilmentKind.DISEASE,
+            frozenset((Condition.DRAINED,)),(FaithAilmentPenalty(Skill.ENDURANCE,-2),))
+        treatment=FaithBitterTreatmentFacts('treatment','gm:treatment','priest','hero',('fever',),(0,1))
+        actual=replace(source(),ailments=(FaithAilmentState('hero',(illness,)),),ailment_treatments=(treatment,))
+        wire=faith_scene_context_document(actual)
+        self.assertEqual(parse_faith_scene_context(json.loads(json.dumps(wire))),actual)
+        self.assertNotIn('transferred',wire['ailments'][0])
+        self.assertEqual(wire['ailment_treatments'][0]['complication_on_success_counts'],[0,1])
+        self.assertNotIn('complication',wire['ailment_treatments'][0])
+        self.assertIsNone(wire['ailment_treatments'][0]['priest_defeat_disposition'])
+        wrong=deepcopy(wire);wrong['ailments'][0]['transferred']=[]
+        with self.assertRaises(ValueError):parse_faith_scene_context(wrong)
+        wrong=deepcopy(wire);wrong['ailments'][0]['ailments'][0]['penalties'][0]['amount']=True
+        with self.assertRaises(TypeError):parse_faith_scene_context(wrong)
+        wrong=deepcopy(wire);wrong['ailments'][0]['ailments'][0]['conditions']=['drained','drained']
+        with self.assertRaises(ValueError):parse_faith_scene_context(wrong)
+        with self.assertRaises(ValueError):actual.validate_actors(('priest','other'))
+        for counts in ([True],[0,0],[-1]):
+            wrong=deepcopy(wire);wrong['ailment_treatments'][0]['complication_on_success_counts']=counts
+            with self.subTest(counts=counts),self.assertRaises(TypeError):parse_faith_scene_context(wrong)
+        wrong=deepcopy(wire);wrong['ailment_treatments'][0]['available_ailment_ids']=['absent']
+        with self.assertRaises(ValueError):parse_faith_scene_context(wrong)
+
+    def test_world_context_remains_explicit_gm_world_without_inventing_native_combatants(self):
+        from towr.domain.faith_world_context_models import FaithWorldContext,BeastCommandOffer
+        world=FaithWorldContext('gm:scene',('priest','deer'),beast_orders=(
+            BeastCommandOffer('gm:deer','deer','wait',True,False,False,('priest',)),))
+        context=replace(source(),world=world)
+        context.validate_actors(('priest','hero'))
+        self.assertEqual(parse_faith_scene_context(faith_scene_context_document(context)),context)
+        self.assertNotIn('deer',{row.actor_id for row in context.creatures})
+        with self.assertRaises(ValueError):replace(context,gm_confirmation_id='another:scene')
+        malformed=faith_scene_context_document(context)
+        malformed['world']['future_prayer_result']={}
+        with self.assertRaises(ValueError):parse_faith_scene_context(malformed)
+
+    def test_world_zone_binding_uses_the_real_battlefield_without_adding_world_actors(self):
+        from towr.domain.faith_world_context_models import FaithWorldContext
+        from towr.domain.faith_world_models import LivingCensus,LivingIndividual
+        from towr.domain.pc_battlefield_models import PcBattlefieldSpec,build_pc_battlefield
+        from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+        world=FaithWorldContext('gm:scene',('priest','deer'),living_census=LivingCensus('gm:census',
+            ('actual:zone:0',),(LivingIndividual('deer','deer','actual:zone:0','near-oak'),)))
+        spec=PcBattlefieldSpec(RangedWeaponRange.CLOSE,RangedWeaponRange.LONG,faith_context=replace(source(),world=world))
+        field=build_pc_battlefield(spec,('priest','hero'),('enemy',),'actual')
+        self.assertNotIn('deer',{row.entity_id for row in field.spatial.placements})
+        with self.assertRaisesRegex(ValueError,'unknown actual scene Zones'):
+            build_pc_battlefield(spec,('priest','hero'),('enemy',),'other')
+
+    def test_terminal_recovery_is_explicit_input_bound_to_original_damage_not_an_actual_healing(self):
+        outcome=FaithTerminalRestorationOutcome('restore:hero','gm:recovery','hero',WoundEntryId.APPALLING_STRIKE,
+            True,(WeaponGrip.LEFT,WeaponGrip.RIGHT),True,False)
+        context=replace(source(),terminal_restorations=(outcome,))
+        wire=faith_scene_context_document(context)
+        self.assertEqual(wire['terminal_restorations'][0]['usable_hands'],['left','right'])
+        self.assertEqual(parse_faith_scene_context(json.loads(json.dumps(wire))),context)
+        self.assertEqual(context.terminal_wounds,source().terminal_wounds)
+        self.assertNotIn('healed',wire['terminal_restorations'][0])
+        for values in ((outcome,replace(outcome,id='alias')),):
+            with self.assertRaises(ValueError):replace(source(),terminal_restorations=values)
+        with self.assertRaises(ValueError):replace(context,terminal_wounds=())
+        with self.assertRaises(ValueError):replace(context,terminal_restorations=(replace(outcome,id=context.consciousness[0].id),))
+        arm=replace(context.terminal_wounds[0],severed_limbs=(MorrLimb.RIGHT_ARM,),usable_hands=())
+        with self.assertRaisesRegex(ValueError,'severed arm'):
+            replace(context,terminal_wounds=(arm,*context.terminal_wounds[1:]))
+        for field,value in (('conscious',1),('usable_hands',True),('voluntary_actions_allowed',None)):
+            malformed=deepcopy(wire);malformed['terminal_restorations'][0][field]=value
+            with self.subTest(field=field),self.assertRaises(TypeError):parse_faith_scene_context(malformed)
+
+    def test_creature_facts_roundtrip_distinguishes_undead_living_and_unknown(self):
+        context=replace(source(),creatures=(FaithCreatureFact('hero',False),FaithCreatureFact('other',True)))
+        context.validate_actors(('priest','hero','other'))
+        document=faith_scene_context_document(context)
+        self.assertEqual(document['creatures'],[
+            {'actor_id':'hero','undead':False},{'actor_id':'other','undead':True}])
+        self.assertNotIn('priest',{fact.actor_id for fact in context.creatures})
+        self.assertEqual(parse_faith_scene_context(json.loads(json.dumps(document))),context)
+        self.assertEqual(pickle.loads(pickle.dumps(context)),context)
+        with self.assertRaises(FrozenInstanceError):context.creatures[0].undead=True
+        self.assertEqual(parse_faith_scene_context(faith_scene_context_document(source())).creatures,())
+        empty=faith_scene_context_document(source());empty['creatures']=[]
+        self.assertEqual(parse_faith_scene_context(empty),source())
+        with self.assertRaises(ValueError):context.validate_actors(('priest','hero'))
+
+    def test_creature_facts_require_exact_booleans_unique_actors_and_declared_fields(self):
+        for args in (('',True),('hero',1),('hero',0),('hero',None),('hero','false')):
+            with self.subTest(args=args),self.assertRaises(TypeError):FaithCreatureFact(*args)
+        for creatures in ([],({'actor_id':'hero','undead':True},)):
+            with self.subTest(creatures=creatures),self.assertRaises(TypeError):
+                replace(source(),creatures=creatures)
+        for second in (True,False):
+            with self.subTest(second=second),self.assertRaises(ValueError):
+                replace(source(),creatures=(FaithCreatureFact('hero',True),FaithCreatureFact('hero',second)))
+        for row in ({'actor_id':'hero'},{'undead':True},{'actor_id':'hero','undead':True,'invented':1}):
+            wire=faith_scene_context_document(source());wire['creatures']=[row]
+            with self.subTest(row=row),self.assertRaises(ValueError):parse_faith_scene_context(wire)
+        for values in (None,(),True,[{'actor_id':'hero','undead':1}]):
+            wire=faith_scene_context_document(source());wire['creatures']=values
+            with self.subTest(values=values),self.assertRaises(TypeError):parse_faith_scene_context(wire)
+
+    def test_forged_creature_fact_is_rechecked_by_output_and_actor_validation(self):
+        context=replace(source(),creatures=(FaithCreatureFact('hero',True),))
+        for field,value in (('actor_id',''),('undead',1)):
+            forged=deepcopy(context);object.__setattr__(forged.creatures[0],field,value)
+            for operation in (lambda:faith_scene_context_document(forged),
+                    lambda:forged.validate_actors(('priest','hero'))):
+                with self.subTest(field=field),self.assertRaises(TypeError):operation()
+
     def test_sources_preserve_explicit_opposite_consciousness_and_terminal_facts(self):
         context=source()
         context.validate_actors(('priest','hero','other'))

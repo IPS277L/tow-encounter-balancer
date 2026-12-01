@@ -20,7 +20,7 @@ from towr.domain.tool_inventory_models import ToolItemSource, initial_tool_inven
 from towr.domain.medical_preparation_models import MedicalPreparationFacts
 from towr.domain.surgery_failure_resolution_models import SurgeryRiskPolicy
 from towr.domain.fate_models import (
-    FateBurnRecord, FateRefreshRecord, FateSessionState, FateSpendRecord,
+    FateBurnRecord, FateRefreshRecord, FateSessionState, FateSpendRecord, FateTemporaryCredit,
 )
 from towr.domain.injury_models import ProfileInjuryState
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
@@ -994,6 +994,25 @@ class PcMeleeScenario:
         elif self.blunderbuss_nearby is not None:
             raise ValueError('Blunderbuss nearby source requires a Blunderbuss PC')
         _validate_short_range_opening(self)
+        context=None if self.battlefield is None else self.battlefield.faith_context
+        if context is not None and context.portal_scene is not None:
+            from towr.domain.pc_battlefield_models import build_pc_battlefield
+            from towr.domain.pc_mount_models import initial_pc_mounts
+            from towr.domain.pc_companion_models import mount_companion_actor_id
+            initial_field=build_pc_battlefield(self.battlefield,player_ids,enemy_ids,self.facts.zone_id)
+            mounts=initial_pc_mounts(self)
+            known=tuple(dict.fromkeys((*all_ids,
+                *(mount_companion_actor_id(row.actor_id) for row in mounts),
+                *(() if context.world is None else context.world.actor_ids))))
+            context.portal_scene.validate_scene(context.gm_confirmation_id,known,initial_field.spatial.graph)
+            initial_zones={row.entity_id:row.zone_id for row in initial_field.spatial.placements}
+            # An attached animal references its rider's physical position; this
+            # check does not create a second placement or an independent turn.
+            initial_zones.update((mount_companion_actor_id(row.actor_id),initial_zones[row.actor_id])
+                for row in mounts)
+            if any(row.actor_id in initial_zones and row.zone_id!=initial_zones[row.actor_id]
+                    for row in context.portal_scene.initial_sides):
+                raise ValueError('Portal initial side changed its actual body initial Zone')
         from towr.domain.pc_falling_models import validate_pc_falling_scene
         validate_pc_falling_scene(self)
         from towr.domain.pc_weapon_area_models import validate_weapon_area_scene
@@ -1002,6 +1021,9 @@ class PcMeleeScenario:
         validate_agilulf_defeat_policies(self)
         from towr.domain.pc_ongoing_spell_models import validate_initial_ongoing_spells
         validate_initial_ongoing_spells(self)
+        if any(member.fate.temporary_credits for member in self.party):
+            from towr.domain.pc_ranald_luck_models import scenario_validate_initial_fate_credits
+            scenario_validate_initial_fate_credits(self)
 
     def participant(self, actor_id: str) -> PcMeleeParticipant:
         _identifier(actor_id, "PC actor")
@@ -1111,6 +1133,9 @@ def validate_pc_melee_scenario_admission(scenario: PcMeleeScenario) -> None:
 
 def validate_pc_melee_scenario_execution_scope(scenario: PcMeleeScenario) -> None:
     """Require effect coverage after a boundary readmitted the complete source."""
+    context=None if scenario.battlefield is None else scenario.battlefield.faith_context
+    if context is not None and context.ailments:
+        raise ValueError('initial ailments require the connected Faith journal; ordinary battle admission remains closed until ongoing symptoms are supported')
     from towr.domain.talent_actor_models import validate_pc_talent_execution,validate_generated_talent_execution
     for member in scenario.party:
         validate_pc_talent_execution(member)
@@ -1123,7 +1148,7 @@ def _readmit_fate(fate: FateSessionState, actor_id: str) -> None:
     _typed(fate, FateSessionState, "PC Fate state")
     _typed(fate.has_lucky, bool, "Lucky fact")
     for name, cls in (("spends", FateSpendRecord), ("refreshes", FateRefreshRecord),
-                      ("burns", FateBurnRecord)):
+                      ("burns", FateBurnRecord), ("temporary_credits", FateTemporaryCredit)):
         for item in _canonical_tuple(getattr(fate, name), f"Fate {name}"):
             _typed(item, cls, f"Fate {name} record")
             replace(item)
@@ -1145,8 +1170,9 @@ def _readmit_profile_enemy(enemy: NpcParticipantSnapshot, *, side=CombatSide.OPP
         _identifier(value, name)
     _typed(definition.injury_policy, TargetInjuryPolicy, "Minion injury policy")
     _typed(state.side, CombatSide, "Minion side")
-    if definition.injury_policy not in (TargetInjuryPolicy.MINION, TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.CHAMPION) or state.side is not side:
-        raise ValueError("NPC source must retain its actual side and supported Minion, Brute or generated Champion role")
+    if definition.injury_policy not in (TargetInjuryPolicy.MINION,TargetInjuryPolicy.BRUTE,
+            TargetInjuryPolicy.MONSTROSITY,TargetInjuryPolicy.CHAMPION) or state.side is not side:
+        raise ValueError("NPC source must retain its actual side and supported profile or generated Champion role")
     if definition.injury_policy is TargetInjuryPolicy.CHAMPION:
         if definition.generated_components is None:
             raise ValueError('Champion admission requires its complete generated actor source')

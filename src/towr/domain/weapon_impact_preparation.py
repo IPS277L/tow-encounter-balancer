@@ -174,8 +174,8 @@ class WeaponImpactPreparation:
 
 def prepare_weapon_impact(use: WeaponUse, strength: int, target_resilience: ResilienceProfile, *,
         actor_mounted: bool = False, charging: bool = False,
-        dragon_fire: bool = False) -> WeaponImpactPreparation:
+        dragon_fire: bool = False,enchanted_item_ids:tuple[str,...]=()) -> WeaponImpactPreparation:
     damage = weapon_damage_preparation(use, strength, target_resilience,
-        actor_mounted=actor_mounted, charging=charging)
+        actor_mounted=actor_mounted, charging=charging,enchanted_item_ids=enchanted_item_ids)
     impact, conditions, wounds = _parts(damage, dragon_fire)
     return WeaponImpactPreparation(damage, dragon_fire, impact, conditions, wounds)

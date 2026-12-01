@@ -83,13 +83,13 @@ class AttackActionExecutionRequest:
                     or attack.attacker_is_staggered is not animal.state.injury.conditions.has(Condition.STAGGERED)):
                 raise ValueError('mounted Attack is detached from its rider, animal or Conditions')
         if self.charge_movement is not None:
-            from towr.domain.charge_models import ChargeMovementResult
+            from towr.domain.charge_models import ChargeMovementResult,charge_movement_clock_matches
             if type(self.charge_movement) is not ChargeMovementResult:
                 raise TypeError('Charge attack requires its exact completed movement phase')
             phase = replace(self.charge_movement)
             if (not phase.attack_allowed or phase.actor_id != self.actor_id
                     or phase.target_id != self.target_id or phase.slot_index != self.slot_index
-                    or phase.round_state != self.state or not self.kernel_request.attack.is_close_range
+                    or not charge_movement_clock_matches(phase,self.state) or not self.kernel_request.attack.is_close_range
                     or self.mount_attacker is None and self.kernel_request.attack.attacker_is_staggered
                         is not phase.conditions.has(Condition.STAGGERED)):
                 raise ValueError('Charge attack is detached from its actual movement, actor, target or slot')
@@ -536,7 +536,7 @@ def _validate_execution_transition(
     if slot_index > len(previous_turn.action_slots):
         raise ValueError("previous state does not contain the action slot")
     previous_slot = previous_turn.action_slots[slot_index - 1]
-    if previous_slot.executed:
+    if previous_slot.closed:
         raise ValueError("previous action slot must be unexecuted")
     if not slot.executed:
         raise ValueError("result action slot must be executed")

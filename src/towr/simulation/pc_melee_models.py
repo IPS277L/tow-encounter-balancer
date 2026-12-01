@@ -89,7 +89,10 @@ def validate_aim_counts(counts, scenario, *, trials, actions, started_rounds, gl
     if tuple(row.actor_id for row in glorious_counts) != tuple(member.actor_id for member in scenario.party):
         raise ValueError('joint Fate observations require complete source-ordered Glorious rows')
     glorious = {row.actor_id:row.count for row in glorious_counts}
+    from towr.domain.pc_ranald_luck_models import scenario_pc_fate_source
     for member,aim,second in zip(scenario.party,counts.action_counts,counts.second_action_spend_counts,strict=True):
+        fate = scenario_pc_fate_source(scenario, member.actor_id)
+        spendable = fate.remaining_spends+fate.remaining_temporary_spends
         if aim.count > min(started_rounds,trials*scenario.max_rounds):
             raise ValueError('Aim count exceeds the one-Aim-per-own-turn budget')
         if aim.count and member.pc.awareness is None:
@@ -104,11 +107,11 @@ def validate_aim_counts(counts, scenario, *, trials, actions, started_rounds, gl
                 raise ValueError('Second Action count requires its explicit policy')
         else:
             reserve = policy.minimum_remaining_session_spends
-            available = max(0,member.fate.remaining_spends-reserve)
-            available += int(member.fate.lucky_free_spend_available and member.fate.remaining_spends >= reserve)
+            available = max(0,spendable-reserve)
+            available += int(fate.lucky_free_spend_available and spendable >= reserve)
             if second.count > trials*available:
                 raise ValueError('Second Action count exceeds the selected reserve/funding budget')
-        resource = member.fate.remaining_spends+int(member.fate.lucky_free_spend_available)
+        resource = fate.total_remaining_spends
         if second.count+glorious.get(member.actor_id,0) > trials*resource:
             raise ValueError('Glorious and Second Action cannot spend the same Fate resource')
 
@@ -384,12 +387,14 @@ class PcGloriousSpendCount:
             raise ValueError('Glorious count must be nonnegative')
 
 
-def glorious_spend_budget(member) -> int:
+def glorious_spend_budget(member, *, fate=None) -> int:
     if member.glorious_policy is None:
         return 0
     reserve = member.glorious_policy.minimum_remaining_spends
-    return (max(0,member.fate.remaining_spends-reserve)
-        + int(member.fate.lucky_free_spend_available and member.fate.remaining_spends >= reserve))
+    fate = member.fate if fate is None else fate
+    spendable = fate.remaining_spends+fate.remaining_temporary_spends
+    return (max(0,spendable-reserve)
+        + int(fate.lucky_free_spend_available and spendable >= reserve))
 
 
 def validate_glorious_counts(counts, scenario, *, trials: int, spend_trials: int | None) -> None:
@@ -409,7 +414,9 @@ def validate_glorious_counts(counts, scenario, *, trials: int, spend_trials: int
     if not 0 <= spend_trials <= trials or spend_trials > total or (total > 0) != (spend_trials > 0):
         raise ValueError('Glorious counts contradict the batch denominator')
     for member,item in zip(scenario.party,counts,strict=True):
-        if item.count > spend_trials*glorious_spend_budget(member):
+        from towr.domain.pc_ranald_luck_models import scenario_pc_fate_source
+        fate = scenario_pc_fate_source(scenario, member.actor_id)
+        if item.count > spend_trials*glorious_spend_budget(member, fate=fate):
             raise ValueError('Glorious count exceeds the selected session resource budget')
 
 

@@ -145,7 +145,8 @@ def validate_automatic_combat_scenario(scenario: PcMeleeScenario) -> None:
     if scenario.battlefield is None and (not scenario.facts.all_opponents_close or scenario.short_range_opening is not None
             or any(member.pc.weapon in PC_RANGED_WEAPONS and member.pc.weapon not in supported for member in scenario.party)):
         raise ValueError('automatic combat requires all-Close melee or supported one-handed ranged weapons')
-    if any(enemy.definition.injury_policy not in (TargetInjuryPolicy.MINION,TargetInjuryPolicy.CHAMPION)
+    if any(enemy.definition.injury_policy not in (TargetInjuryPolicy.MINION,TargetInjuryPolicy.BRUTE,
+                TargetInjuryPolicy.MONSTROSITY,TargetInjuryPolicy.CHAMPION)
             or enemy.definition.injury_policy is TargetInjuryPolicy.CHAMPION
                 and enemy.definition.generated_components is None
             or enemy.definition.generated_components is None and len(enemy.definition.attacks) != 1
@@ -160,7 +161,7 @@ def validate_automatic_combat_scenario(scenario: PcMeleeScenario) -> None:
                 if enemy.definition.generated_components is not None else 1)
             or enemy.definition.protection[0].skill not in (Skill.ATHLETICS, Skill.DEFENCE, Skill.MELEE)
             for enemy in scenario.npc_sources):
-        raise ValueError('automatic tactics require ordinary Minions or complete generated Minion/Champion sources')
+        raise ValueError('automatic tactics require ordinary single-Attack Profile NPCs or complete generated Minion/Champion sources')
     if any(member.wizard is not None for member in scenario.party):
         if scenario.facts.daylight_confirmed is not True or (scenario.facts.can_leave_zone and scenario.battlefield is None) or any(not enemy.definition.source_rule_id.startswith('authored:')
                 for enemy in scenario.npc_sources):
@@ -215,9 +216,9 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
         pc_wild_test_variant,pc_test_distribution)
     from towr.domain.pc_musician_effect_models import musician_defends_ties
     unavailable = (*state.round_state.completed_turn_entity_ids, *state.round_state.excluded_turn_entity_ids)
-    from towr.domain.pc_actor_models import pc_active_actor_ids
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids
     from towr.domain.turn_models import CombatSide
-    enemies = pc_active_actor_ids(state, CombatSide.OPPOSITION)
+    enemies = pc_combatant_actor_ids(state, CombatSide.OPPOSITION)
     plans: dict[str, PcTacticalChoice] = {}
     attacks: dict[tuple[str, int, str | None, bool, str | None, bool], tuple[float, str | None]] = {}
     help_continuations={}
@@ -259,7 +260,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
         weapon = pc_active_weapon(view, actor)
         from towr.domain.pc_weapon_inventory import pc_attack_weapon_use,pc_weapon_target_modifiers
         from towr.domain.weapon_effect_preparation import weapon_damage_preparation
-        from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers
+        from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
         best = (0.0, None)
         from towr.domain.pc_battlefield_movement_models import _enemies
         for enemy_id in _enemies(state, actor):
@@ -267,7 +268,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 continue
             enemy = pc_actor_npc_snapshot(state, enemy_id)
             modifiers = []
-            if pc_battlefield_allows_outnumbering(state,actor):
+            if pc_battlefield_allows_outnumbering(state,actor,target_id=enemy_id):
                 modifiers.append(DiceModifier('RULE-COMBAT-007:outnumbering', 1))
             if enemy.state.injury.conditions.has(Condition.PRONE) and pc_npc_allows_enemy_higher_ground(enemy.definition):
                 modifiers.append(DiceModifier('RULE-COMBAT-007:higher-ground', 1))
@@ -290,10 +291,18 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             from towr.domain.pc_melee_models import PcTwoHandedGrip
             damage = pc_weapon_damage(weapon, pc.strength,
                 two_handed=member.weapon_hand is PcTwoHandedGrip.BOTH)
-            prepared=weapon_damage_preparation(use,pc.strength,enemy.state.current_resilience)
+            from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+            prepared=weapon_damage_preparation(use,pc.strength,enemy.state.current_resilience,
+                actor_mounted=pc_is_mounted(view,actor),
+                enchanted_item_ids=pc_prayer_enchanted_item_ids(view,use))
             impact=DamageImpactSpec(prepared.damage,enemy.state.current_resilience,
+                ignores_armour=prepared.ignores_armour,
                 damage_modifiers=prepared.modifiers,magical_source=prepared.magical_source)
+            from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+            impact=pc_faith_weapon_impact(view,use,enemy_id,impact)
             base=damage.base+sum(mod.amount for mod in effective_damage_modifiers(impact))
+            resistance=(impact.resilience.without_armour if effective_ignores_armour(impact)
+                else impact.resilience.total)
             defenceless = enemy.state.injury.conditions.has(Condition.DEFENCELESS)
             from towr.domain.pc_generated_talents import has_generated_talent
             from towr.domain.generated_npc_models import TalentId
@@ -302,7 +311,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 and not wild and not member.injury.conditions.has(Condition.STAGGERED)
                 and has_generated_talent(enemy.definition,TalentId.DEFENSIVE_STANCE))
             value = _impact_value(pc_test_distribution(state,actor,Skill.MELEE,request), (1.0,) if defenceless else _distribution(protection),
-                base, enemy.state.current_resilience.total, damage.success_multiplier,
+                base, resistance, damage.success_multiplier,
                 enemy.state.injury.conditions.has(Condition.STAGGERED), defenceless,stance,
                 defender_wins_ties=musician_defends_ties(view,enemy_id))
             if best[1] is None or value > best[0]+1e-12:
@@ -344,7 +353,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             if attack.skill is Skill.SHOOTING:
                 from towr.domain.pc_generated_ranged_advice import (
                     pc_close_shooting_protection,npc_repeater_bonus)
-                from towr.domain.pc_magic_models import magic_test_modifiers
+                from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
                 from towr.domain.ranged_weapon_profiles import (RangedWeaponId,
                     ranged_weapon_reload_profile,REPEATER_SHOOTING_BONUS_RULE_ID)
                 modifiers = list(pc_npc_attack_modifiers(enemy.definition,enemy.state.injury.conditions,
@@ -352,7 +361,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 if target_conditions.has(Condition.PRONE):
                     modifiers.append(DiceModifier('RULE-HEALTH-008:prone-shooting',-1))
                 modifiers.extend(pc_npc_distraction_test_modifiers(forecast,enemy_id,target))
-                dice,qualities=magic_test_modifiers(forecast,enemy_id,Skill.SHOOTING)
+                dice,qualities=pc_ongoing_test_modifiers(forecast,enemy_id,Skill.SHOOTING)
                 from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
                 body_dice,body_quality=npc_champion_test_modifiers(forecast,enemy_id,Skill.SHOOTING,attack=True)
                 modifiers.extend(dice)
@@ -375,10 +384,27 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     profile=ranged_weapon_reload_profile(pc_npc_ranged_weapon(forecast,enemy_id).weapon_id)
                     attacker=replace(attacker,dice_modifiers=(*attacker.dice_modifiers,
                         DiceModifier(REPEATER_SHOOTING_BONUS_RULE_ID,profile.optional_shooting_bonus_dice)))
-                resistance=resilience.toughness if attack.ignores_armour and not resilience.mundane_armour_ward else resilience.total
+                from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
+                from towr.domain.weapon_effect_preparation import weapon_damage_preparation
+                from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+                from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+                from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
+                use=(npc_attack_weapon_use(forecast,enemy_id,target)
+                    if enemy.definition.generated_components is not None else None)
+                if use is None:
+                    impact=DamageImpactSpec(attack.damage,resilience,ignores_armour=attack.ignores_armour)
+                else:
+                    prepared=weapon_damage_preparation(use,enemy.definition.generated_components.strength,resilience,
+                        actor_mounted=pc_is_mounted(forecast,enemy_id),
+                        enchanted_item_ids=pc_prayer_enchanted_item_ids(forecast,use))
+                    impact=DamageImpactSpec(prepared.damage,resilience,ignores_armour=prepared.ignores_armour,
+                        damage_modifiers=prepared.modifiers,magical_source=prepared.magical_source)
+                impact=pc_faith_weapon_impact(forecast,use,target,impact)
+                resistance=resilience.without_armour if effective_ignores_armour(impact) else resilience.total
+                base=impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact))
                 value+=_impact_value(_distribution(attacker),(1.0,) if defenceless else
                     pc_test_distribution(forecast,target,skill,defender,include_policy=True),
-                    attack.damage.base,resistance,attack.damage.success_multiplier,
+                    base,resistance,impact.damage.success_multiplier,
                     target_conditions.has(Condition.STAGGERED),defenceless,
                     defender_wins_ties=musician_defends_ties(forecast,target))
                 continue
@@ -390,11 +416,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             modifiers = []
             if attack.skill is not Skill.THROWING and target_conditions.has(Condition.PRONE):
                 modifiers.append(DiceModifier('RULE-COMBAT-007:higher-ground', 1))
-            if attack.skill is not Skill.THROWING and pc_battlefield_allows_outnumbering(forecast,enemy_id):
+            if attack.skill is not Skill.THROWING and pc_battlefield_allows_outnumbering(forecast,enemy_id,target_id=target):
                 modifiers.append(pc_npc_outnumbering_modifier(enemy.definition))
             modifiers.extend(pc_npc_attack_modifiers(enemy.definition, attack_conditions,
                 target_conditions=target_conditions, attacker_wounds=injury_wound_count(enemy.state.injury)))
-            from towr.domain.pc_generated_equipment import generated_attack_modifiers,generated_damage_modifiers
+            from towr.domain.pc_generated_equipment import generated_attack_modifiers
             from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
             npc_use=(npc_attack_weapon_use(forecast,enemy_id,target) if enemy.definition.generated_components is not None else None)
             modifiers.extend(generated_attack_modifiers(enemy.definition,attack_conditions,
@@ -403,11 +429,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             modifiers.extend(pc_npc_distraction_test_modifiers(forecast, enemy_id, target))
             if enemy.state.injury.conditions.has(Condition.DRAINED):
                 modifiers = [modifier for modifier in modifiers if modifier.amount <= 0]
-            from towr.domain.pc_magic_models import magic_test_modifiers
+            from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
             from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
             body_dice,body_quality=npc_champion_test_modifiers(forecast,enemy_id,attack.skill,attack=True)
             attacker = TestRequest('tactics:incoming', attack.test_profile,
-                (*modifiers,*magic_test_modifiers(forecast,enemy_id,attack.skill)[0],*body_dice),
+                (*modifiers,*pc_ongoing_test_modifiers(forecast,enemy_id,attack.skill)[0],*body_dice),
                 (*((QualityModifier(WILD_ATTACK_RULE_ID,TestQuality.GLORIOUS),) if wild else ()),*body_quality))
             if attack.skill is Skill.BRAWN and forecast.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT:
                 from towr.domain.pc_generated_ranged_advice import pc_brawn_protection
@@ -442,9 +468,13 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 resilience=pc_shield_resilience(forecast,target)
                 impact=hammerhand_impact(hammerhand,enemy_id,npc_use,
                     enemy.definition.generated_components.strength,resilience)
+                from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+                from towr.domain.attack_models import effective_damage_modifiers
+                impact=pc_faith_weapon_impact(forecast,npc_use,target,impact)
                 value+=_impact_value(_distribution(attacker),
                     (1.0,) if target_conditions.has(Condition.DEFENCELESS) else pc_test_distribution(forecast,target,skill,defender),
-                    impact.damage.base,resilience.total+int(enhancement=='toughness'),impact.damage.success_multiplier,
+                    impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact)),
+                    resilience.total+int(enhancement=='toughness'),impact.damage.success_multiplier,
                     target_conditions.has(Condition.STAGGERED),target_conditions.has(Condition.DEFENCELESS),
                     defender_wins_ties=musician_defends_ties(forecast,target))
                 continue
@@ -462,11 +492,23 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                         target_conditions.has(Condition.STAGGERED),
                         defender_wins_ties=musician_defends_ties(forecast,target))
                 continue
-            from towr.domain.pc_armour_models import advised_damage_modifiers
             resilience=pc_shield_resilience(forecast,target)
-            base = damage.base+sum(modifier.amount for modifier in advised_damage_modifiers(
-                pc_npc_damage_modifiers(enemy.definition)
-                + generated_damage_modifiers(enemy.definition,resilience,weapon_use=npc_use),resilience))
+            from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
+            if npc_use is None:
+                impact=DamageImpactSpec(damage,resilience,ignores_armour=attack.ignores_armour,
+                    damage_modifiers=pc_npc_damage_modifiers(enemy.definition))
+            else:
+                from towr.domain.weapon_effect_preparation import weapon_damage_preparation
+                from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+                prepared=weapon_damage_preparation(npc_use,enemy.definition.generated_components.strength,resilience,
+                    actor_mounted=pc_is_mounted(forecast,enemy_id),
+                    enchanted_item_ids=pc_prayer_enchanted_item_ids(forecast,npc_use))
+                impact=DamageImpactSpec(prepared.damage,resilience,ignores_armour=prepared.ignores_armour,
+                    damage_modifiers=prepared.modifiers,magical_source=prepared.magical_source)
+            from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+            impact=pc_faith_weapon_impact(forecast,npc_use,target,impact)
+            base=impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact))
+            resistance=resilience.without_armour if effective_ignores_armour(impact) else resilience.total
             from towr.domain.generated_npc_models import TalentId
             from towr.domain.pc_heavy_wound_models import has_ongoing_condition
             stance = (attack.skill is Skill.MELEE and skill is Skill.DEFENCE and target_conditions.has(Condition.STAGGERED)
@@ -474,7 +516,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 and not attack_conditions.has(Condition.STAGGERED)
                 and pc_has_combat_talent(forecast,target,TalentId.DEFENSIVE_STANCE))
             value += _impact_value(_distribution(attacker), pc_test_distribution(forecast,target,skill,defender), base,
-                pc_shield_resilience(forecast, target).total+int(enhancement == 'toughness'), damage.success_multiplier,
+                resistance+int(enhancement == 'toughness'), impact.damage.success_multiplier,
                 target_conditions.has(Condition.STAGGERED), defensive_stance=stance,
                 defender_wins_ties=musician_defends_ties(forecast,target))
         return value
@@ -710,8 +752,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
         for ally in state.party:
             if ally.injury.dead or ally.injury.conditions.has(Condition.DEFENCELESS):
                 continue
-            stagger = pc_recover_removable(ally, Condition.STAGGERED)
-            prone = pc_recover_removable(ally, Condition.PRONE)
+            stagger = pc_recover_removable(ally, Condition.STAGGERED,state=state)
+            prone = pc_recover_removable(ally, Condition.PRONE,state=state)
             if not (stagger or prone):
                 continue
             if prone and restriction_sources(ally.injury, WoundRestriction.REMOVING_PRONE_CAUSES_CRITICAL):
@@ -721,7 +763,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             if prone:
                 if ally.actor_id not in unavailable and ally.actor_id != actor:
                     value += best_attack(ally.actor_id)[0]
-            if ally.actor_id != actor and pc_recover_removable(member, Condition.STAGGERED) and not stagger:
+            if ally.actor_id != actor and pc_recover_removable(member, Condition.STAGGERED,state=state) and not stagger:
                 value += min(1.0, max(0.0, incoming_risk(actor)-incoming_risk(actor, stagger_removed=True)))
             consider(CombatActionKind.RECOVER, ally.actor_id, value, 'restore_useful_ally_or_remove_stagger')
 
@@ -844,28 +886,18 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             consider(CombatActionKind.HELP,ally_id,value,'help_allied_npc_attack',policy)
         wizard = state.source.participant(actor).wizard
         if wizard is not None:
-            from towr.domain.pc_magic_models import magic_hand,spell_choice,casting_lore_choice
+            from towr.domain.pc_magic_models import magic_hand,casting_lore_choice
+            from towr.domain.pc_casting_intent_models import prepare_casting_intent,casting_choice_value
             from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
             if (wizard.arcane_paraphernalia and wizard.memorised_spells
                     and magic_hand(state,actor) is not None and not actor_bound_to_chivalric_combat(state,actor)):
                 request = _pc_test(state,actor,pc_melee_action_id(state,actor)+':willpower',Skill.WILLPOWER,casting=True)
+                lore=casting_lore_choice(state,actor)
+                intent,request=prepare_casting_intent(state,actor,lore,request)
                 from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
                 request = replace(request,reroll_locks=(*request.reroll_locks,rule_of_nine_reroll_lock()))
                 distribution = _distribution(request)
-                accumulated = member.magic.casting_successes
-                value = 0.0
-                from towr.domain.pc_magic_source_models import pc_spell_definition
-                lore=casting_lore_choice(state,actor)
-                minimum_cv=min(pc_spell_definition(spell).casting_value for spell in wizard.memorised_spells
-                    if pc_spell_definition(spell).lore_id==lore)
-                for successes, probability in enumerate(distribution):
-                    if accumulated+successes >= minimum_cv:
-                        value += probability*spell_choice(state,actor,successes,
-                            lore_id=lore,available_successes=accumulated+successes)[2]
-                    elif state.round_state.round_number < state.source.max_rounds:
-                        value += probability*0.6*sum(chance*spell_choice(state,actor,final,
-                            lore_id=lore,available_successes=accumulated+successes+final)[2]
-                            for final,chance in enumerate(distribution) if accumulated+successes+final>=minimum_cv)
+                value=casting_choice_value(state,actor,distribution,lore,intent=intent)
                 value *= 1-min(0.4,member.magic.miscast_dice/(wizard.wizard_level+1)*0.2)
                 consider(CombatActionKind.IMPROVISE, actor, value, 'cast_best_available_elemental_spell')
             if member.magic.casting_lore_id is None and member.magic.miscast_dice:

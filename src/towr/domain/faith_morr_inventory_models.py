@@ -57,7 +57,7 @@ class MorrTerminalCarrying:
                 raise TypeError('terminal Carrying retains exact complete physical inventories')
             _readmit_children(inventory)
         usable=tuple(hand for hand in (WeaponGrip.LEFT,WeaponGrip.RIGHT)
-            if all(hand in application.facts.usable_hands for application in self.terminal_wounds))
+            if all(hand in application.current_facts.usable_hands for application in self.terminal_wounds))
         def lost(item):
             hands=(WeaponGrip.LEFT,WeaponGrip.RIGHT) if item.grip is WeaponGrip.BOTH else (item.grip,)
             return item.location is WeaponItemLocation.HELD and any(hand not in usable for hand in hands)

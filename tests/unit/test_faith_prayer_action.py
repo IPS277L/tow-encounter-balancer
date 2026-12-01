@@ -238,7 +238,7 @@ class FaithPrayerActionTests(TestCase):
         with self.assertRaises(ValueError):replace(prepared,round_state=wrong.state)
         with self.assertRaises(TypeError):replace(prepared,slot_index=True)
         with self.assertRaises(TypeError):faith_prayer_declaration('shield_of_myrmidia')
-        with self.assertRaises(ValueError):faith_prayer_declaration(PrayerId.BLAZING_SUN)
+        with self.assertRaises(ValueError):faith_prayer_declaration(PrayerId.RANALDS_LUCK)
 
     def test_result_reprojection_rejects_replaced_bank_clock_ledger_and_rules(self):
         prepared=request()

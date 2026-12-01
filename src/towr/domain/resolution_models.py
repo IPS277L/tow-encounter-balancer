@@ -61,6 +61,8 @@ from towr.domain.spatial_models import SpatialBattleState, SpatialEntityPlacemen
 from towr.domain.test_models import Skill, TestQuality, TestRequest, TestResult
 
 if TYPE_CHECKING:
+    from towr.domain.faith_ranald_fall_models import RanaldFallReduction
+    from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
     from towr.domain.wound_lifecycle_models import (
         CharacterWoundLifecycleCompletionResult,
         CharacterWoundLifecycleRollResult,
@@ -777,20 +779,30 @@ class HazardExposureRequest:
         RepeatedConditionReplacement, ...
     ] = field(default_factory=tuple)
     acrobatic_fall: AcrobaticFallReduction | None = field(default=None, kw_only=True)
+    ranald_fall: RanaldFallReduction | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.resolution_id, "resolution_id")
         _validate_non_empty_string(self.test_id, "test_id")
         if not isinstance(self.rating, int) or isinstance(self.rating, bool):
             raise TypeError("rating must be an integer")
-        if self.acrobatic_fall is None:
+        if self.ranald_fall is not None:
+            from towr.domain.faith_ranald_fall_models import RanaldFallReduction
+            if type(self.ranald_fall) is not RanaldFallReduction or replace(self.ranald_fall)!=self.ranald_fall:
+                raise TypeError('fall Hazard retains its actual current Ranald reduction')
+            if self.rating!=self.ranald_fall.rating or self.avoidance_skill is not Skill.ATHLETICS:
+                raise ValueError('Ranald reduction must match the actual Athletics falling Hazard')
+            if self.acrobatic_fall is None and self.ranald_fall.base_rating<1:
+                raise ValueError('Ranald alone reduces an actual positive original fall Hazard')
+        if self.acrobatic_fall is None and self.ranald_fall is None:
             if self.rating < 1:
                 raise ValueError("rating must be positive")
-        else:
+        elif self.acrobatic_fall is not None:
             if type(self.acrobatic_fall) is not AcrobaticFallReduction:
                 raise TypeError('fall Hazard requires its exact Acrobatic reduction witness')
             replace(self.acrobatic_fall)
-            if self.rating != self.acrobatic_fall.rating:
+            expected=self.rating if self.ranald_fall is None else self.ranald_fall.base_rating
+            if expected != self.acrobatic_fall.rating:
                 raise ValueError('fall Hazard rating differs from its actual Acrobatic source and GM base')
             if self.avoidance_skill is not Skill.ATHLETICS:
                 raise ValueError('Acrobatic fall reduction applies to a declared Athletics fall Hazard')
@@ -1211,8 +1223,13 @@ class StaggerImpactRequest:
     minion_stagger_defeat: MinionStaggerDefeatSpec | None = None
     first_stagger_wound: FirstStaggerWoundSpec | None = field(default=None, kw_only=True)
     fixed_character_wound: FixedWoundSelection | None = field(default=None, kw_only=True)
+    living_profile_harm: MorrProfileHarmPermission | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.living_profile_harm is not None:
+            from towr.domain.morr_profile_harm_models import validate_living_profile_harm
+            validate_living_profile_harm(self.living_profile_harm,target_id=self.target_id,
+                state=self.target_state,source_id=self.id+':wound')
         _validate_minion_stagger_defeat(self.minion_stagger_defeat, self.target_policy, self.target_state)
         _validate_first_stagger_wound(self.first_stagger_wound, self.target_policy,
             self.target_state, self.minion_stagger_defeat)
@@ -1572,8 +1589,13 @@ class HazardResolutionRequest:
     additional_profile_wounds: tuple[AdditionalProfileWound, ...] = field(
         default_factory=tuple
     )
+    living_profile_harm: MorrProfileHarmPermission | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.living_profile_harm is not None:
+            from towr.domain.morr_profile_harm_models import validate_living_profile_harm
+            validate_living_profile_harm(self.living_profile_harm,target_id=self.target_id,
+                state=self.target_state,source_id=self.id+':wound')
         _validate_non_empty_string(self.id, "Hazard resolution request id")
         _validate_non_empty_string(self.target_id, "target_id")
         if not isinstance(self.exposure, HazardExposureRequest):
@@ -1581,6 +1603,8 @@ class HazardResolutionRequest:
         replace(self.exposure)
         if self.exposure.acrobatic_fall is not None:
             validate_acrobatic_source(self.exposure.acrobatic_fall.source,self.target_id)
+        if self.exposure.ranald_fall is not None and self.exposure.ranald_fall.observance.source.actor_id!=self.target_id:
+            raise ValueError('Ranald falling protection belongs to another actual target')
         if not isinstance(self.avoidance_test, TestResult):
             raise TypeError("avoidance_test must be a TestResult")
         if self.avoidance_test.trace.request_id != self.exposure.test_id:
@@ -1661,8 +1685,13 @@ class KernelAttackRequest:
     minion_stagger_defeat: MinionStaggerDefeatSpec | None = None
     first_stagger_wound: FirstStaggerWoundSpec | None = field(default=None, kw_only=True)
     fixed_character_wound: FixedWoundSelection | None = field(default=None, kw_only=True)
+    living_profile_harm: MorrProfileHarmPermission | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.living_profile_harm is not None:
+            from towr.domain.morr_profile_harm_models import validate_living_profile_harm
+            validate_living_profile_harm(self.living_profile_harm,target_id=self.target_id,
+                state=self.target_state,source_id=self.id+':wound')
         _validate_minion_stagger_defeat(self.minion_stagger_defeat, self.target_policy, self.target_state)
         _validate_first_stagger_wound(self.first_stagger_wound, self.target_policy,
             self.target_state, self.minion_stagger_defeat)

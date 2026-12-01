@@ -39,20 +39,22 @@ class Constant:
         return self.value
 
 
-def patient_scene():
+def patient_scene(*,enemy_count=3):
     base=source()
     priest=base.party[0]
     patient=replace(priest,actor_id='patient',talents=(),faith=None,talent_facts=None,
         fate=replace(priest.fate,actor_id='patient'),pc=replace(priest.pc,id='patient-profile'),
         defeat_decisions=tuple(replace(value,attacker_id='patient') for value in priest.defeat_decisions),
         combat_equipment=())
-    context=replace(base.battlefield.faith_context,terminal_wounds=terminal_facts('patient'))
-    ids=('minion1','minion2','minion3')
+    ids=tuple('minion'+str(index+1) for index in range(enemy_count))
+    from towr.domain.faith_scene_models import FaithCreatureFact
+    context=replace(base.battlefield.faith_context,terminal_wounds=terminal_facts('patient'),
+        creatures=tuple(FaithCreatureFact(actor,False) for actor in ids))
     party=tuple(replace(row,target_priority=ids,defeat_decisions=tuple(
         replace(row.defeat_decisions[0],target_id=actor) for actor in ids)) for row in (priest,patient))
     enemies=tuple(replace(row,definition=replace(row.definition,protection=(
         NpcProtectionProfile('authored:athletics',Skill.ATHLETICS,InlineProfile(2,4)),)))
-        for row in make_pc_melee_scenario(enemy_count=3).enemies)
+        for row in make_pc_melee_scenario(enemy_count=enemy_count).enemies)
     return replace(base,party=party,pc_activation_order=('pc','patient'),
         enemies=enemies,enemy_activation_order=ids,
         enemy_target_priority=('patient','pc'),battlefield=replace(base.battlefield,faith_context=context),max_rounds=2)
@@ -85,12 +87,13 @@ def start_attack(state):
     return state
 
 
-def strike(state,values=()):
+def strike(state,values=(),*,attacker_value=1,test_decisions=None):
     from towr.domain.pc_weapon_intent_models import build_pc_attack_weapon_intent
     intent=build_pc_attack_weapon_intent(state)
     request,protection_request=build_pc_melee_attack(state,weapon_intent=intent)
-    attacker=resolve_test(request.kernel_request.attack.attacker_test,Constant(1))
-    defender=resolve_test(request.kernel_request.attack.defender_test,Constant(10))
+    attacker=resolve_test(request.kernel_request.attack.attacker_test,Constant(attacker_value),decisions=test_decisions)
+    defender=(None if request.kernel_request.attack.defender_test is None
+        else resolve_test(request.kernel_request.attack.defender_test,Constant(10),decisions=test_decisions))
     attack=_resolve_attack_after_tests(request.kernel_request.attack,attacker,defender)
     rng=SequenceRandom(values)
     from towr.engine.pc_melee_runner import _Decisions
@@ -98,10 +101,11 @@ def strike(state,values=()):
     resolution=_resolve_kernel_attack_after_test(request.kernel_request,attack,rng,
         decisions=pc_attack_decisions(state,request,_Decisions()))
     execution=_complete_attack_action(request,resolution)
-    pc=request.actor_id if request.actor_id in state.source.pc_activation_order else request.target_id
-    test=(request.kernel_request.attack.attacker_test if request.actor_id==pc
+    pc=(request.actor_id if request.actor_id in state.source.pc_activation_order else
+        request.target_id if request.target_id in state.source.pc_activation_order else None)
+    test=(None if pc is None else request.kernel_request.attack.attacker_test if request.actor_id==pc
         else request.kernel_request.attack.defender_test)
-    decline=PcFateDecline(pc,test.id,'test',state.source.participant(pc).fate_policy)
+    decline=None if test is None else PcFateDecline(pc,test.id,'test',state.source.participant(pc).fate_policy)
     proof=PcAttackProof(request,prepare_protection(protection_request),execution,decline,weapon_intent=intent)
     from towr.domain.pc_magic_weapon_models import prepare_magic_weapon_attack
     proof=replace(proof,magic_weapon=prepare_magic_weapon_attack(state,request,execution,intent))
@@ -124,6 +128,21 @@ def complete_wound(state):
 
 
 class PcMorrCombatTests(TestCase):
+    def test_new_gm_body_facts_wait_for_the_actual_wound_and_mandatory_responses(self):
+        from towr.domain.pc_faith_observation_models import PcFaithGmConsciousnessProof
+        from towr.domain.faith_scene_models import FaithConsciousnessFact
+        from towr.domain.condition_models import Condition
+        pending=self.struck
+        fact=FaithConsciousnessFact('gm:between-complete-injuries','pc',False)
+        proof=PcFaithGmConsciousnessProof(fact,
+            pending.source.battlefield.faith_context.gm_confirmation_id,len(pending.history))
+        with self.assertRaisesRegex(ValueError,'Wound/Fate and mandatory consequences'):
+            PcMeleeStep(pending,proof)
+        committed=self.first
+        after=PcMeleeStep(committed,replace(proof,after_step_count=len(committed.history))).state
+        self.assertFalse(after.faith_actors[0].current_consciousness.conscious)
+        self.assertTrue(after.participant('pc').injury.conditions.has(Condition.DEFENCELESS))
+
     @classmethod
     def setUpClass(cls):
         cls.paid=paid_patient()
@@ -166,6 +185,35 @@ class PcMorrCombatTests(TestCase):
         self.assertIn('patient',ended.round_state.excluded_turn_entity_ids)
         self.assertEqual(ended.round_state.active_turn,state.round_state.active_turn)
         self.assertEqual(ended.participant('patient').daily_wounds,state.participant('patient').daily_wounds)
+
+    def test_actual_carried_weapon_draw_breaks_contact_before_confirming_patient_death(self):
+        from towr.domain.pc_weapon_inventory import expected_pc_weapon_swap
+        from towr.domain.weapon_inventory_models import WeaponItemLocation
+        state=self.next_turn
+        proof=expected_pc_weapon_swap(state)
+        self.assertIsNotNone(proof,'the actual automatic tactic must prepare its carried weapon')
+        self.assertTrue(proof.changes_equipment)
+        before=state.participant('pc').weapon_inventory
+        self.assertTrue(all(item.location is WeaponItemLocation.CARRIED for item in before.items))
+        ended=commit(state,proof)
+        contact=ended.morr_protections[0].current_contact
+        self.assertTrue(contact.physically_broken)
+        self.assertFalse(contact.active)
+        self.assertFalse(contact.latest.touching_confirmed)
+        self.assertEqual(contact.latest.inventory,ended.participant('pc').weapon_inventory)
+        self.assertEqual(ended.participant('pc').weapon_inventory,proof.state)
+        self.assertEqual(tuple(item.id for item in proof.state.items),tuple(item.id for item in before.items))
+        self.assertTrue(ended.participant('patient').injury.dead)
+        self.assertIn('patient',ended.round_state.excluded_turn_entity_ids)
+        self.assertEqual(ended.participant('patient').daily_wounds,state.participant('patient').daily_wounds)
+        self.assertEqual(ended.round_state.active_turn,state.round_state.active_turn)
+        self.assertIs(ended.history[-1],proof)
+        # Restored observance cannot repair physical contact or resurrect.
+        restored=PcMeleeStep(ended,judgement(ended,FaithObservanceKind.BREACH)).state
+        amends=judgement(restored,FaithObservanceKind.AMENDS,'gm:amends-after-draw')
+        restored=PcMeleeStep(restored,amends).state
+        self.assertFalse(restored.morr_protections[0].current_contact.active)
+        self.assertTrue(restored.participant('patient').injury.dead)
 
     def test_actual_movement_after_terminal_wound_ends_contact_and_confirms_death(self):
         from towr.domain.pc_faith_movement_models import build_pc_faith_free_move,execute_pc_faith_free_move

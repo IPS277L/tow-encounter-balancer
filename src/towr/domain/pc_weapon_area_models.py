@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from towr.domain.attack_models import AttackOutcome, HazardImpactSpec
 from towr.domain.condition_models import Condition, ConditionApplicationResult
 from towr.domain.injury_models import (
-    CharacterInjuryState, CharacterWoundRequest, ProfileInjuryState, WoundDiceModifier,
+    CharacterInjuryState, CharacterWoundRequest, CharacterWoundType, ProfileInjuryState, WoundDiceModifier,
     ProfileNpcType, ProfileStateChangeRequest, ProfileWoundResult, WoundNegationOption,
 )
 from towr.domain.pc_battlefield_models import PcBattlefieldState, battlefield_range
@@ -245,10 +245,14 @@ def _hazard_request(state, actor, event, rating, rule):
     pc = actor in state.source.pc_activation_order
     from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
     from towr.domain.pc_oath_models import pc_oath_wound_options
+    from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test
+    champion=is_npc_champion(state,actor)
+    talents=(state.source.participant(actor).talents if pc else
+        pc_actor_npc_snapshot(state,actor).definition.talents if champion else ())
     return PcWeaponHazardRequest(identifier, event, actor, exposure, test, injury,
-        pc_after_test(state, actor) if pc else injury,
+        pc_after_test(state, actor) if pc else npc_champion_after_test(state,actor) if champion else injury,
         TargetInjuryPolicy.PLAYER if pc else pc_actor_npc_snapshot(state,actor).definition.injury_policy,
-        wound_dice_modifiers=hardy_wound_dice_modifiers(state.source.participant(actor).talents) if pc else (),
+        wound_dice_modifiers=hardy_wound_dice_modifiers(talents),
         wound_negation_options=pc_oath_wound_options(state,actor))
 
 
@@ -277,13 +281,14 @@ def expected_ablaze_hazard(state):
     if state.pending or state.pending_wound is not None or state.magic_pending is not None or current_weapon_area(state) is not None:
         return None
     turn = state.round_state.active_turn
-    if turn is None or any(not slot.executed for slot in turn.action_slots):
+    if turn is None or any(not slot.closed for slot in turn.action_slots):
         return None
     actor = turn.actor_id
     if not turn.action_slots and not _injury(state, actor).conditions.has(Condition.DEFENCELESS):
+        from towr.domain.pc_justice_models import pc_justice_empty_turn
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         from towr.domain.pc_companion_turn_models import expected_companion_wait
-        if not pc_broken_turn_blocked(state) and expected_companion_wait(state) is None:
+        if not pc_justice_empty_turn(state) and not pc_broken_turn_blocked(state) and expected_companion_wait(state) is None:
             return None
     from towr.domain.pc_demigryph_models import build_pc_demigryph_strike
     from towr.domain.pc_aim_models import build_pc_aim_second_action
@@ -349,13 +354,14 @@ def _canonical_hazard(request, test, result):
     if not shortfall:
         expected = HazardResolutionResult(request.id, injury, True, test.effective_successes, rating, 0,
             None, None, None, (), (), (rule,))
-    elif request.target_policy is TargetInjuryPolicy.PLAYER:
+    elif request.target_policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION):
         pending = result.pending_character_wound
         if pending is None:
             raise ValueError('failed weapon Hazard must retain the real PC Wound lifecycle')
         replace(pending)
         expected_source = CharacterWoundLifecycleRollRequest(request.id + ':wound-lifecycle', request.actor_id,
             CharacterWoundRequest(request.id + ':wound', injury, base_dice=shortfall,
+                subject_type=CharacterWoundType.PLAYER if request.target_policy is TargetInjuryPolicy.PLAYER else CharacterWoundType.CHAMPION,
                 dice_modifiers=request.wound_dice_modifiers,negation_options=request.wound_negation_options))
         _same(pending.source_request, expected_source, 'Hazard Wound changed its source/shortfall')
         if pending.wound_result.negated_by_rule_id != selected:
@@ -427,6 +433,11 @@ def project_weapon_area_step(state, proof):
         updates['pending_wound'] = proof.result.pending_character_wound
         if proof.result.pending_character_wound is not None:
             updates['pending_actor_id'] = actor
+    elif type(request.target_injury) is CharacterInjuryState:
+        if proof.npc_disposition is not None:
+            raise ValueError('Champion Hazard retains table Wounds instead of a profile disposition')
+        updates['pending_wound']=proof.result.pending_character_wound
+        if proof.result.pending_character_wound is not None:updates['pending_actor_id']=actor
     else:
         from towr.domain.pc_falling_models import falling_npc_disposition
         disposition = (falling_npc_disposition(state.source, actor)
@@ -458,10 +469,22 @@ def validate_weapon_area_scene(source):
     has_area = has_area or any(item.kind in area_kinds for enemy in source.npc_sources
         if enemy.definition.generated_components is not None for item in enemy.definition.generated_components.weapons)
     if not has_area:
+        from towr.domain.faith_catalog import PrayerId
+        from towr.domain.faith_models import faith_access
+        from towr.domain.faith_weapon_prayer_models import faith_prayer_weapon_kinds
+        hammers=faith_prayer_weapon_kinds(PrayerId.HAMMER_OF_SIGMAR)
+        has_area=any(PrayerId.HAMMER_OF_SIGMAR in faith_access(member.talents).prayers
+            and any(unit.kind in hammers for unit in initial_pc_weapon_inventory(member).items)
+            for member in source.party)
+        has_area=has_area or any(PrayerId.HAMMER_OF_SIGMAR in faith_access(enemy.definition.talents).prayers
+            and any(item.kind in hammers for item in enemy.definition.generated_components.weapons)
+            for enemy in source.npc_sources if enemy.definition.generated_components is not None)
+    if not has_area:
         return
     for enemy in source.npc_sources:
         if enemy.definition.generated_components is None:
             raise ValueError('weapon area needs full generated NPC skill and injury sources')
         if not any(profile.skill is Skill.ENDURANCE for profile in enemy.definition.protection):
             raise ValueError('Oil/Blast/fire scene requires actual NPC Endurance, never an invented default')
-        falling_npc_disposition(source, enemy.state.actor_id)
+        if enemy.definition.injury_policy is not TargetInjuryPolicy.CHAMPION:
+            falling_npc_disposition(source, enemy.state.actor_id)

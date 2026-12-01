@@ -68,13 +68,17 @@ def bash_follow_up_value(state,actor,target,attack,protection,*,parent_damage=No
     mods=(*mods,*actor_armour_test_modifiers(state,actor,Skill.MELEE))
     if conditions.has(Condition.DRAINED):mods=tuple(mod for mod in mods if mod.amount<=0)
     test=TestRequest('tactics:bash:attack',profile,mods)
-    damage=weapon_damage_preparation(use,strength,resilience,actor_mounted=pc_is_mounted(state,actor),charging=False)
+    from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+    damage=weapon_damage_preparation(use,strength,resilience,actor_mounted=pc_is_mounted(state,actor),charging=False,
+        enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
     if damage.damage is None:return 0.0
     impact=DamageImpactSpec(damage.damage,resilience,damage.ignores_armour,damage.modifiers,
         magical_source=damage.magical_source)
+    from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+    impact=pc_faith_weapon_impact(state,use,target,impact)
     base=damage.damage.base+sum(mod.amount for mod in effective_damage_modifiers(impact))
     continuation=_impact_value(_distribution(test),_distribution(defence),base,
-        resilience.toughness if effective_ignores_armour(impact) else resilience.total,
+        resilience.without_armour if effective_ignores_armour(impact) else resilience.total,
         damage.damage.success_multiplier,True,
         defender_wins_ties=musician_defends_ties(state,target))
     # Releasing a working Shield has a real defensive opportunity cost.

@@ -60,7 +60,11 @@ def resolve_pc_turn_end(state: PcMeleeState, rng: RandomSource, decisions: TestD
     if not combat.active_turn.action_slots:
         defenceless = (is_pc or champion) and pc_actor_injury(state, actor).conditions.has(Condition.DEFENCELESS)
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
-        rule = 'RULE-HEALTH-008:broken-blocked-turn' if pc_broken_turn_blocked(state) and (not defenceless) else 'RULE-HEALTH-008:defenceless-turn'
+        from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+        justice=actor in pc_justice_defeated_actor_ids(state)
+        rule = ('RULE-FAITH-003:justice-defeated-turn' if justice and not defenceless else
+            'RULE-HEALTH-008:broken-blocked-turn' if pc_broken_turn_blocked(state) and not defenceless else
+            'RULE-HEALTH-008:defenceless-turn')
         clock = replace(combat, active_turn=None, completed_turn_entity_ids=(*combat.completed_turn_entity_ids, actor))
         result = CombatTurnEndResult(action_id + ':end', clock, combat.active_turn, clock.next_side, clock.round_complete, ('RULE-COMBAT-001:rounds-sides-turns', rule))
         return PcIncapacitatedTurnEndProof(result, critical)

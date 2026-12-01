@@ -38,6 +38,8 @@ def help_side_order(state,actor):
 
 def help_recipient_attack(state,actor,*,planned_choice=None):
     """Current attainable Attack and physical item, with no resource mutation."""
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids
+    if actor not in pc_combatant_actor_ids(state):return None
     from towr.domain.pc_medical_models import effective_medical_injury
     from towr.domain.pc_melee_result_models import pc_attack_skill,pc_selected_npc_attack_profile,_pc_recover_needed
     from towr.domain.turn_models import CombatActionKind
@@ -176,6 +178,8 @@ def build_pc_help_action(state):
     strategy = pc_selected_help_policy(state)
     action_id = pc_melee_action_id(state,actor)
     skill = strategy.skill
+    from towr.domain.pc_morr_combat_models import validate_morr_help_preparation
+    validate_morr_help_preparation(state,actor,skill)
     intended = (pc_melee_action_id(state,beneficiary)+':attack' if strategy.target is PcHelpTarget.ATTACK else
         pc_melee_action_id(state,pc_help_incoming_actor(state))+':protection')
     test=_pc_test(state,actor,action_id+':help:test',skill,weapon_use=pc_help_weapon_use(state))

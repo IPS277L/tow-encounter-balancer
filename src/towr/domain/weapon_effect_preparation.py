@@ -311,8 +311,9 @@ def weapon_test_modifiers(use:WeaponUse|WeaponProtectionUse,conditions:Condition
         _test_contributions(use,conditions,actual,talents=talents,**context),talents=talents,**context)
 
 
-def _damage_contributions(use,target_resilience,*,actor_mounted,charging):
-    return tuple(WeaponDamageContribution(item.id,modifier) for item in _test_items(use)
+def _damage_contributions(use,target_resilience,*,actor_mounted,charging,enchanted_item_ids=()):
+    return tuple(WeaponDamageContribution(item.id,replace(modifier,magical_source=True)
+        if item.id in enchanted_item_ids else modifier) for item in _test_items(use)
         for modifier in weapon_kind_damage_modifiers(item.kind,target_resilience,
             actor_mounted=actor_mounted,charging=charging))
 
@@ -325,9 +326,14 @@ class WeaponDamagePreparation:
     contributions:tuple[WeaponDamageContribution,...]
     actor_mounted:bool=field(default=False,kw_only=True)
     charging:bool=field(default=False,kw_only=True)
+    enchanted_item_ids:tuple[str,...]=field(default=(),kw_only=True)
 
     def __post_init__(self):
         _use(self.use,damage=True)
+        if (type(self.enchanted_item_ids) is not tuple
+                or any(type(item) is not str or item not in self.use.item_ids for item in self.enchanted_item_ids)
+                or len(set(self.enchanted_item_ids))!=len(self.enchanted_item_ids)):
+            raise ValueError('weapon enchantments retain distinct actual contributing physical item IDs')
         if type(self.strength) is not int:
             raise TypeError('weapon Damage requires exact actual Strength')
         if self.strength<1:
@@ -342,7 +348,7 @@ class WeaponDamagePreparation:
         for item in self.contributions:
             replace(item)
         if self.contributions!=_damage_contributions(self.use,self.target_resilience,
-                actor_mounted=self.actor_mounted,charging=self.charging):
+                actor_mounted=self.actor_mounted,charging=self.charging,enchanted_item_ids=self.enchanted_item_ids):
             raise ValueError('weapon Damage contributions differ from their actual selected item sources')
 
     @property
@@ -357,7 +363,7 @@ class WeaponDamagePreparation:
 
     @property
     def magical_source(self)->bool:
-        return self.use.primary_profile.magical
+        return self.use.primary_profile.magical or self.use.primary_item_id in self.enchanted_item_ids
 
     @property
     def ignores_armour(self)->bool:
@@ -365,9 +371,10 @@ class WeaponDamagePreparation:
 
 
 def weapon_damage_preparation(use:WeaponUse,strength:int,target_resilience:ResilienceProfile,*,
-        actor_mounted:bool=False,charging:bool=False)->WeaponDamagePreparation:
+        actor_mounted:bool=False,charging:bool=False,enchanted_item_ids:tuple[str,...]=())->WeaponDamagePreparation:
     """One primary base plus independently sourced contributor Damage Traits."""
     _use(use,damage=True)
     return WeaponDamagePreparation(use,strength,target_resilience,
-        _damage_contributions(use,target_resilience,actor_mounted=actor_mounted,charging=charging),
-        actor_mounted=actor_mounted,charging=charging)
+        _damage_contributions(use,target_resilience,actor_mounted=actor_mounted,charging=charging,
+            enchanted_item_ids=enchanted_item_ids),
+        actor_mounted=actor_mounted,charging=charging,enchanted_item_ids=enchanted_item_ids)

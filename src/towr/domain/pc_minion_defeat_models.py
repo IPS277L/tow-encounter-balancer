@@ -90,13 +90,18 @@ def validate_pc_minion_defeat_equipment(state) -> None:
         count=state.pending.count(defeat.cause)
         if count!=int(target not in acknowledged):
             raise ValueError('repeated-Stagger defeat must await or consume exactly one actual acknowledgement')
+    from towr.domain.pc_last_rites_models import pc_last_rites_cleared_actor_ids
+    acknowledged.update(pc_last_rites_cleared_actor_ids(state))
     for enemy,old in zip(state.enemies,state.source.npc_sources,strict=True):
         target=enemy.state.actor_id
         defeat=routed.get(target)
-        from towr.domain.injury_models import ProfileDecapitationCause,ProfileDirectDeathCause,ProfileInjuryState
+        from towr.domain.injury_models import ProfileDecapitationCause,ProfileDirectDeathCause,ProfileInjuryState,LastRitesMinionDestructionCause
         from towr.domain.injury_models import CharacterInjuryState
         cause=None if type(enemy.state.injury) is CharacterInjuryState else enemy.state.injury.defeat_cause
-        if type(cause) is ProfileDirectDeathCause:
+        if type(cause) is LastRitesMinionDestructionCause:
+            from towr.domain.pc_last_rites_models import validate_pc_last_rites_minion_equipment
+            if validate_pc_last_rites_minion_equipment(state,target,cause):acknowledged.add(target)
+        elif type(cause) is ProfileDirectDeathCause:
             from towr.domain.pc_magic_models import PcMagicEffectProof,PcMiscastRollProof,_ReplayD10
             from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
             from towr.domain.magic_models import MiscastTableEntryId

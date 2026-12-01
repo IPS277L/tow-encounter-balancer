@@ -384,6 +384,15 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
         replace(member)
     bank = initial_pc_mounts(state.source)
     for index, proof in enumerate(state.history):
+        from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+        if type(proof) is PcPortalDismountMovementProof:
+            from towr.domain.faith_prayer_test_models import _same
+            replace(proof)
+            previous=next((row for row in bank if row.actor_id==proof.actor_id),None)
+            if index!=proof.history_index or not _same(previous,proof.previous_mount):
+                raise ValueError('voluntary Portal dismount changed its actual mounted source prefix')
+            bank=tuple(proof.mount if row.actor_id==proof.actor_id else row for row in bank)
+            continue
         from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
         if type(proof) is PcCompanionDepartureProof:
             replace(proof)
@@ -410,7 +419,9 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
         if previous != proof.previous:
             raise ValueError('dismount proof changes an unavailable or already-departed mount')
         expected_injury_type = (CharacterInjuryState
-            if proof.actor_id in state.source.pc_activation_order else ProfileInjuryState)
+            if proof.actor_id in state.source.pc_activation_order
+                or state.source.enemy(proof.actor_id).definition.injury_policy is TargetInjuryPolicy.CHAMPION
+            else ProfileInjuryState)
         if type(proof.source_injury) is not expected_injury_type:
             raise TypeError('dismount injury witness differs from the actual rider kind')
         if proof.brawn_drag is not None:

@@ -124,7 +124,7 @@ from towr.rules.test_resolution import RerollAllFailures, resolve_test
 def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: TestDecisionProvider) -> PcMeleeProof:
     """Resolve one step of the reserved action; never mutate state or journal."""
     turn = state.round_state.active_turn
-    if turn is None or not turn.action_slots or turn.action_slots[-1].executed:
+    if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
         raise ValueError('action execution requires an unexecuted reserved slot')
     actor = turn.actor_id
     from towr.domain.pc_medical_tactics import committed_medical_intent
@@ -198,6 +198,11 @@ def _resolve_medical_step(state, rng, decisions, medical_intent):
 
 def _resolve_manoeuvre_step(state, rng, decisions):
     """Execute the reserved movement with its actual scene and Tests."""
+    from towr.domain.pc_portal_manoeuvre_models import (
+        pc_portal_manoeuvre_pending,build_pc_portal_manoeuvre,execute_pc_portal_manoeuvre,
+    )
+    if pc_portal_manoeuvre_pending(state):
+        return execute_pc_portal_manoeuvre(build_pc_portal_manoeuvre(state),rng,decisions)
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
     proposal = proposed_pc_battlefield_manoeuvre(state)

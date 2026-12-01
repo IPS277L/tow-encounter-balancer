@@ -6,6 +6,7 @@ The selected stance trades a genuinely available new Staggered application.
 from __future__ import annotations
 
 from towr.domain.injury_models import injury_is_defeated
+from towr.domain.injury_models import CharacterInjuryState,ProfileInjuryState
 from towr.domain.pc_demigryph_models import pc_kernel_attack_types
 
 from dataclasses import dataclass,field,replace
@@ -95,6 +96,33 @@ class PcDefensiveStanceProof:
         replace(self.source)
 
 
+@dataclass(frozen=True,slots=True)
+class WildAttackBodyPrice:
+    """The actual voluntary price, distinct from an Attack or Stagger impact."""
+    proof:PcWildAttackProof
+    previous_state:CharacterInjuryState|ProfileInjuryState
+    state:CharacterInjuryState|ProfileInjuryState=field(init=False)
+
+    def __post_init__(self):
+        if type(self.proof) is not PcWildAttackProof:
+            raise TypeError('Wild Attack body price retains its actual committed source')
+        replace(self.proof)
+        if type(self.previous_state) not in (CharacterInjuryState,ProfileInjuryState):
+            raise TypeError('Wild Attack body price retains its exact preceding body')
+        replace(self.previous_state)
+        if injury_is_defeated(self.previous_state):
+            raise ValueError('Wild Attack requires an able living body')
+        if self.previous_state.conditions.has(Condition.STAGGERED) or self.previous_state.conditions.has(Condition.DRAINED):
+            raise ValueError('Wild Attack cannot repay its voluntary price while Staggered or Drained')
+        object.__setattr__(self,'state',replace(self.previous_state,
+            conditions=self.previous_state.conditions.with_condition(Condition.STAGGERED)))
+
+    @property
+    def target_id(self):return self.proof.actor_id
+    @property
+    def source_id(self):return self.proof.action_id+':wild-attack-price'
+
+
 def has_generated_talent(definition: NpcDefinition,talent: TalentId) -> bool:
     components = definition.generated_components
     from towr.domain.talent_models import has_talent
@@ -145,6 +173,9 @@ def pending_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
     action_id = (bash.grant.id if bash is not None and bash.grant.actor_id == turn.actor_id
         else pc_melee_action_id(state,turn.actor_id))
     for proof in reversed(state.history):
+        from towr.domain.pc_hoarfrost_wild_models import PcHoarfrostWildInterruptionProof
+        if type(proof) is PcHoarfrostWildInterruptionProof and proof.actor_id==turn.actor_id:
+            if proof.price.action_id==action_id:return None
         if (type(proof) is PcImmediateStrikeProof and proof.request.actor_id == turn.actor_id
                 and proof.request.id == action_id):
             return None
@@ -161,6 +192,9 @@ def pending_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
 
 
 def expected_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
+    turn=state.round_state.active_turn
+    if turn is not None and pending_wild_glorious(state,turn.actor_id) is not None:
+        return None
     from towr.domain.pc_bash_wild_attack import expected_bash_wild_attack
     bash = expected_bash_wild_attack(state)
     if bash is not None:
@@ -213,10 +247,37 @@ def expected_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
 
 
 def generated_attack_quality(state: PcMeleeState,actor_id: str) -> tuple[QualityModifier,...]:
-    source = pending_wild_attack(state)
+    source = pending_wild_glorious(state,actor_id)
     return ((QualityModifier(WILD_ATTACK_RULE_ID,TestQuality.GLORIOUS),)
-        if source is not None and source.actor_id == actor_id
+        if source is not None
         and not actor_conditions(state,actor_id).has(Condition.DRAINED) else ())
+
+
+def _completed_melee_actors(proof):
+    """Finite actual Tests; declared/abandoned actions never consume a bonus."""
+    from towr.domain.pc_demigryph_models import pc_kernel_attack_types,pc_kernel_resolution
+    from towr.domain.pc_melee_result_models import PcHelpProof
+    if type(proof) in pc_kernel_attack_types():
+        attack=pc_kernel_resolution(proof).attack
+        use=proof.weapon_intent
+        return tuple(actor for actor,skill,result in (
+            (proof.request.actor_id,use.attack_skill,attack.attacker_test),
+            (proof.request.target_id,use.protection_skill,attack.defender_test))
+            if skill is Skill.MELEE and result is not None)
+    if type(proof) is PcHelpProof and proof.request.help_skill is Skill.MELEE:
+        return (proof.request.actor_id,)
+    return ()
+
+
+def pending_wild_glorious(state,actor):
+    """PG81's paid next Melee Test survives interruption and turn boundaries."""
+    pending=None
+    for proof in state.history:
+        if type(proof) is PcWildAttackProof and proof.actor_id==actor:
+            if pending is None:pending=proof
+        elif pending is not None and actor in _completed_melee_actors(proof):
+            pending=None
+    return pending
 
 
 def expected_defensive_stance(state: PcMeleeState) -> PcDefensiveStanceProof | None:

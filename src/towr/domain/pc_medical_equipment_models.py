@@ -71,7 +71,12 @@ def _body_injury(state,actor,touched,*,recover=False):
         CombatActionKind.RECOVER if recover else None)
 
 
-def _proof(state,actor,choice,weapons,tools,*,pickup=False):
+def build_hand_equipment_proof(state,actor,tool_item_id,weapons,tools,*,pickup=False):
+    """Build a physical hand arrangement; the caller owns its action policy.
+
+    This shared owner keeps real Shield ground, complete weapon/tool resources
+    and incidental/Recover injury prices for either native participant role.
+    """
     from towr.domain.pc_melee_result_models import PcMeleeParticipantState,pc_melee_action_id
     value=_body(state,actor);before=_participant(value)
     touched=_touched(before.tool_inventory,tools,before.weapon_inventory,weapons)
@@ -104,7 +109,7 @@ def _proof(state,actor,choice,weapons,tools,*,pickup=False):
             wields_weapon=any(item.location is WeaponItemLocation.HELD for item in weapons.items),
             available_attack_ids=npc_inventory_attack_ids(after.definition,weapons)))
     return PcMusicianEquipmentProof(actor,pc_melee_action_id(state,actor),state.round_state,len(state.history),
-        choice.kit_id,pickup,value,after,previous_npc_shield,npc_shield,state.battlefield,battlefield)
+        tool_item_id,pickup,value,after,previous_npc_shield,npc_shield,state.battlefield,battlefield)
 
 
 def expected_medical_preparation(state):
@@ -142,7 +147,7 @@ def expected_medical_preparation(state):
         if item.location is WeaponItemLocation.HELD and item.id!=choice.kit_id
             and selected.intersection(item.occupied_hands) else item for item in before.tool_inventory.items))
     if weapons==before.weapon_inventory and tools==before.tool_inventory:return None
-    return PcMedicalEquipmentProof(choice,_proof(state,actor,choice,weapons,tools))
+    return PcMedicalEquipmentProof(choice,build_hand_equipment_proof(state,actor,choice.kit_id,weapons,tools))
 
 
 def _equipment_updates(state,equipment):
@@ -201,7 +206,7 @@ def complete_medical_tool_recover(state,result):
     # Reuse the physical tool owner, with the medical body owner applying the
     # actual Champion/PC hand consequences rather than a role-based shortcut.
     before=_participant(planned.previous);after=_participant(planned.state)
-    equipment=_proof(state,intent.actor_id,intent.choice,after.weapon_inventory,after.tool_inventory,pickup=True)
+    equipment=build_hand_equipment_proof(state,intent.actor_id,intent.choice.kit_id,after.weapon_inventory,after.tool_inventory,pickup=True)
     return PcMedicalToolRecoverProof(intent.choice,result,equipment)
 
 

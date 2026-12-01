@@ -1,4 +1,4 @@
-"""Literal Favour components, PG1.4 VII141/143/146/148–149; Drained V123.
+"""Literal Favour components, PG1.4 VII141/143/145/146/148–149; Drained V123.
 
 This is preparation for the shared Faith owner, not public battle admission.
 Acquisition, current observance and physical sources stay distinct. There is
@@ -15,12 +15,15 @@ from towr.domain.talent_models import AcquiredTalent,DeityId,TalentOwnerFacts
 from towr.domain.test_models import TestRequest,QualityModifier,TestQuality,QualityModifierSource
 from towr.domain.turn_models import CombatRoundState,CombatTurnParticipant,CombatTurnState
 from towr.domain.weapon_catalog import WeaponKind
+from towr.domain.weapon_inventory_models import WeaponGrip,WeaponInventoryState
 from towr.domain.weapon_use_models import WeaponUse
 
 
 SIGMAR_RECOVERY_RULE_ID='RULE-FAITH-003:sigmar-stagger-recovery'
 SIGMAR_DAMAGE_RULE_ID='RULE-FAITH-003:sigmar-hammer-damage'
 MYRMIDIA_DAMAGE_RULE_ID='RULE-FAITH-003:myrmidia-spear-damage'
+MYRMIDIA_SHIELD_RULE_ID='RULE-FAITH-003:myrmidia-shield-outnumbering'
+MORR_DAMAGE_RULE_ID='RULE-FAITH-003:morr-undead-damage'
 RANALD_FALL_RULE_ID='RULE-FAITH-003:ranald-falling-hazard'
 
 
@@ -64,13 +67,21 @@ def _source(source):
     if replace(source)!=source:raise ValueError('cached Favour access differs from its actual acquisition source')
 
 
-def faith_favour_weapon_damage(source:FaithFavourSource,use:WeaponUse)->tuple[DamageModifier,...]:
-    """One primary weapon's bonus; a secondary weapon never adds base Damage."""
+def faith_favour_weapon_damage(source:FaithFavourSource,use:WeaponUse,*,
+        target_undead:bool=False)->tuple[DamageModifier,...]:
+    """One held primary weapon's bonus; target facts belong to the scene owner.
+
+    A missing undead confirmation grants no Morr bonus. This does not classify
+    an unknown target as living, bless the weapon or add offhand base Damage.
+    """
     _source(source)
+    if type(target_undead) is not bool:raise TypeError('Favour target undead requires an exact boolean')
     if type(use) is not WeaponUse:raise TypeError('Favour Damage requires an actual held weapon use')
     replace(use)
     if use.actor_id!=source.actor_id:raise ValueError('Favour cannot borrow another actor\'s weapon use')
     if not source.active:return ()
+    if source.access.deity is DeityId.MORR and target_undead and use.primary_item_id is not None:
+        return (DamageModifier(MORR_DAMAGE_RULE_ID,1),)
     if source.access.deity is DeityId.SIGMAR and use.kind in (
             WeaponKind.WARHAMMER,WeaponKind.GREATHAMMER,WeaponKind.GROTARGGS_HAMMER):
         return (DamageModifier(SIGMAR_DAMAGE_RULE_ID,1),)
@@ -86,6 +97,30 @@ def ranald_falling_hazard(source:FaithFavourSource,hazard:int)->int:
     _source(source)
     if type(hazard) is not int or hazard<0:raise TypeError('fall Hazard must be an exact nonnegative rating')
     return hazard//2 if source.active and source.access.deity is DeityId.RANALD else hazard
+
+
+def myrmidia_prevents_outnumbering(observance,actor_id:str,inventory:WeaponInventoryState,
+        usable_hands:tuple[WeaponGrip,...])->bool:
+    """PG148: holding a usable Shield suffices; no Protection Test is required.
+
+    The native owner binds the complete inventory to this actor. Item origin
+    namespaces do not select its current holder; a carried/dropped Shield has
+    no current ``shield_hand`` in that inventory.
+    """
+    from towr.domain.faith_observance_models import FaithObservanceLedger,_ledger
+    if type(observance) is not FaithObservanceLedger:
+        raise TypeError('Myrmidia Shield Favour retains its actual current Faith ledger')
+    _ledger(observance)
+    _identifier(actor_id,'Shield Favour actual owner')
+    if actor_id!=observance.source.actor_id:
+        raise ValueError('Shield Favour cannot borrow another actor\u2019s current inventory')
+    if type(inventory) is not WeaponInventoryState or replace(inventory)!=inventory:
+        raise TypeError('Shield Favour requires its canonical actual owned inventory')
+    if (type(usable_hands) is not tuple or any(type(hand) is not WeaponGrip for hand in usable_hands)
+            or WeaponGrip.BOTH in usable_hands or len(set(usable_hands))!=len(usable_hands)):
+        raise TypeError('Shield Favour retains the exact distinct usable Left/Right hands')
+    return (observance.benefits_active and observance.source.access.deity is DeityId.MYRMIDIA
+        and inventory.shield_hand is not None and inventory.shield_hand in usable_hands)
 
 
 def faith_favour_test(source:FaithFavourSource,test:TestRequest,purpose:FaithFavourTestPurpose,

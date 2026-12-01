@@ -190,14 +190,14 @@ class HelpActionExecutionResult:
         if source.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state lacks the Help slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: source.slot_index - 1]
         ):
             raise ValueError("earlier action slots must be executed first")
         previous_slot = previous_turn.action_slots[source.slot_index - 1]
         if previous_slot.declaration.kind is not CombatActionKind.HELP:
             raise ValueError("result requires a Help slot")
-        if previous_slot.executed or not self.slot.executed:
+        if previous_slot.closed or not self.slot.executed:
             raise ValueError("Help must execute one unexecuted slot")
         receipt = self.slot.execution
         assert isinstance(receipt, ActionExecutionReceipt)
@@ -296,14 +296,14 @@ def _validate_help_action(request: HelpActionExecutionRequest) -> None:
     if request.slot_index > len(turn.action_slots):
         raise ValueError("the requested action slot has not been reserved")
     if any(
-        not slot.executed
+        not slot.closed
         for slot in turn.action_slots[: request.slot_index - 1]
     ):
         raise ValueError("earlier action slots must be executed first")
     slot = turn.action_slots[request.slot_index - 1]
     if slot.declaration.kind is not CombatActionKind.HELP:
         raise ValueError("only a Help action slot can use this executor")
-    if slot.executed:
+    if slot.closed:
         raise ValueError("the Help action slot has already been executed")
     if request.actor_conditions.has(Condition.DEAFENED):
         raise ValueError("Deafened characters cannot use Help")

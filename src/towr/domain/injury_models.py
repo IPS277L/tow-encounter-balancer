@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from towr.domain.condition_models import Condition, ConditionState
+
+if TYPE_CHECKING:
+    from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
 
 
 class WoundEntryId(str, Enum):
@@ -782,12 +786,25 @@ class ProfileDirectDeathCause:
 
 
 @dataclass(frozen=True, slots=True)
+class LastRitesMinionDestructionCause:
+    """PG145 destroys an undead Minion without inventing a Wound."""
+    source_id: str
+    rule_id: str = 'RULE-FAITH-003:last-rites'
+
+    def __post_init__(self) -> None:
+        if type(self.source_id) is not str or not self.source_id.strip():
+            raise TypeError('Last Rites destruction requires its exact actual source')
+        if type(self.rule_id) is not str or self.rule_id != 'RULE-FAITH-003:last-rites':
+            raise ValueError('Last Rites destruction requires its canonical Prayer Rule ID')
+
+
+@dataclass(frozen=True, slots=True)
 class ProfileInjuryState:
     wounds: int
     wound_limit: int
     conditions: ConditionState = field(default_factory=ConditionState)
     defeated: bool = False
-    defeat_cause: MinionStaggerDefeatCause | ProfileDecapitationCause | ProfileDirectDeathCause | None = None
+    defeat_cause: MinionStaggerDefeatCause | ProfileDecapitationCause | ProfileDirectDeathCause | LastRitesMinionDestructionCause | None = None
 
     def __post_init__(self) -> None:
         _validate_non_negative_int(self.wounds, "wounds")
@@ -798,10 +815,15 @@ class ProfileInjuryState:
             raise TypeError("conditions must be a ConditionState")
         _validate_bool(self.defeated, "defeated")
         if self.defeat_cause is not None:
-            if type(self.defeat_cause) not in (MinionStaggerDefeatCause, ProfileDecapitationCause, ProfileDirectDeathCause):
+            if type(self.defeat_cause) not in (MinionStaggerDefeatCause, ProfileDecapitationCause, ProfileDirectDeathCause,
+                    LastRitesMinionDestructionCause):
                 raise TypeError("profile defeat requires its exact typed printed cause")
             replace(self.defeat_cause)
-            if type(self.defeat_cause) is ProfileDirectDeathCause:
+            if type(self.defeat_cause) is LastRitesMinionDestructionCause:
+                if (type(self.wound_limit) is not int or self.wound_limit != 1
+                        or type(self.defeated) is not bool or not self.defeated):
+                    raise ValueError('Last Rites destroys an undead Minion without manufacturing a Wound')
+            elif type(self.defeat_cause) is ProfileDirectDeathCause:
                 if type(self.defeated) is not bool or not self.defeated:
                     raise ValueError('direct profile death requires an actually defeated target')
             elif type(self.defeat_cause) is ProfileDecapitationCause:
@@ -865,9 +887,16 @@ class ProfileWoundRequest:
     base_wounds: int = 1
     decapitation_cause: ProfileDecapitationCause | None = field(default=None, kw_only=True)
     negation_options: tuple[WoundNegationOption, ...] = field(default=(), kw_only=True)
+    target_id: str | None = field(default=None, kw_only=True)
+    living_profile_harm: MorrProfileHarmPermission | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_request_id(self.id, "profile wound request")
+        if self.target_id is not None:_validate_request_id(self.target_id,'profile Wound target')
+        if self.living_profile_harm is not None:
+            from towr.domain.morr_profile_harm_models import validate_living_profile_harm
+            validate_living_profile_harm(self.living_profile_harm,target_id=self.target_id,
+                state=self.state,source_id=self.id)
         if not isinstance(self.npc_type, ProfileNpcType):
             raise TypeError("npc_type must be a ProfileNpcType")
         if not isinstance(self.state, ProfileInjuryState):
@@ -935,7 +964,7 @@ def _validate_profile_wound_source(request):
     if (type(request.additional_wounds) is not tuple or type(request.negation_options) is not tuple
             or any(type(item) is not AdditionalProfileWound for item in request.additional_wounds)):
         raise TypeError('profile Wounds retain exact immutable additional Wounds and negation options')
-    if request.state.defeated:
+    if request.state.defeated and request.living_profile_harm is None:
         raise ValueError('a defeated NPC cannot suffer another Wound')
 
 
@@ -956,7 +985,8 @@ def _expected_profile_wound_result(request, negated_by_rule_id=None):
             request.decapitation_cause)
     else:
         injury = request.state
-    return ProfileWoundResult(request.id, injury, requested, injury.wounds - request.state.wounds,
+    inflicted=(remaining if request.living_profile_harm is not None else injury.wounds-request.state.wounds)
+    return ProfileWoundResult(request.id, injury, requested, inflicted,
         ProfileStateChangeRequest(request.npc_type, request.state.wounds, injury.wounds, injury.defeated),
         (*tuple(item.rule_id for item in request.additional_wounds),
             *((request.decapitation_cause.rule_id,) if request.decapitation_cause is not None else ()),

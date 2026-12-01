@@ -92,6 +92,8 @@ def select_bash_weapon(state, actor_id: str, target_id: str) -> BashWeaponSelect
     it is a deterministic local heuristic, not a simulated win probability.
     Charge-only dice/Damage are deliberately absent, even in a mounted turn.
     """
+    from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+    from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
     for actor in (actor_id, target_id):
         if type(actor) is not str or not actor.strip():
             raise TypeError('Bash selection requires exact nonempty actor identifiers')
@@ -158,13 +160,15 @@ def select_bash_weapon(state, actor_id: str, target_id: str) -> BashWeaponSelect
         parameters = _expected_initial_roll_parameters(TestRequest('bash:weapon:estimate', profile, modifiers))
         successes = parameters[5] * parameters[6] / 10
         prepared = weapon_damage_preparation(use, strength, resilience,
-            actor_mounted=actor_mounted, charging=False)
+            actor_mounted=actor_mounted, charging=False,
+            enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
         pressure = 0.0
         if prepared.damage is not None:
             impact = DamageImpactSpec(prepared.damage, resilience,
                 ignores_armour=prepared.ignores_armour, damage_modifiers=prepared.modifiers,
                 magical_source=prepared.magical_source)
-            protection = resilience.toughness if effective_ignores_armour(impact) else resilience.total
+            impact=pc_faith_weapon_impact(state,use,target_id,impact)
+            protection = resilience.without_armour if effective_ignores_armour(impact) else resilience.total
             pressure = max(0.0, prepared.damage.base + sum(mod.amount for mod in
                 effective_damage_modifiers(impact)) + successes - protection)
         stowed = (0 if equip is None else sum(previous.location is WeaponItemLocation.HELD

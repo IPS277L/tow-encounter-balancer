@@ -95,7 +95,7 @@ def _run_pc_melee_loop(state,rng,consume,complete):
             else:
                 state = consume(state,preparation)
             continue
-        if not turn.action_slots[-1].executed:
+        if not turn.action_slots[-1].closed:
             state = consume(state,resolve_reserved_pc_step(state, rng, decisions))
             continue
         extra = resolve_pc_extra_step(state, rng, decisions)

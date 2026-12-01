@@ -116,7 +116,7 @@ def fold_pc_faith_actors(source:PcMeleeScenario,history)->tuple[PcFaithActor,...
     if context is None:
         raise ValueError('native Faith observations require the actual explicit scene GM context')
     context.validate_actors((*source.pc_activation_order,*source.npc_activation_order))
-    seen={fact.id for fact in (*context.consciousness,*context.terminal_wounds)}
+    seen={fact.id for fact in (*context.consciousness,*context.terminal_wounds,*context.terminal_restorations)}
     for index,proof in observations:
         if replace(proof)!=proof:
             raise ValueError('native Faith observation differs from its complete canonical source')

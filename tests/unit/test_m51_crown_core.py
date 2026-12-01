@@ -172,10 +172,13 @@ class BrawnPreparationTests(unittest.TestCase):
         self.assertFalse(result.attack.attacker_test.dice_modifiers)
         self.assertTrue(result.attack.is_close_range)
 
-    def test_brawn_rejects_weapon_hands_and_non_close_profile_or_target(self):
-        for hands in (RangedWeaponHands.ONE_HANDED,RangedWeaponHands.TWO_HANDED):
-            with self.subTest(hands=hands),self.assertRaises(ValueError):
-                replace(brawn_profile(),hands=hands)
+    def test_brawn_allows_one_handed_implement_but_rejects_two_hands_and_non_close(self):
+        # Brawn also permits the one-handed Knuckledusters source (PG92).
+        one_handed = replace(brawn_profile(),hands=RangedWeaponHands.ONE_HANDED)
+        self.assertIs(one_handed.hands,RangedWeaponHands.ONE_HANDED)
+        self.assertIs(one_handed.skill,Skill.BRAWN)
+        with self.assertRaises(ValueError):
+            replace(brawn_profile(),hands=RangedWeaponHands.TWO_HANDED)
         for changes in (dict(range_min=Range.SHORT,range_max=Range.SHORT),dict(range_max=Range.SHORT)):
             with self.subTest(changes=changes),self.assertRaises(ValueError):
                 replace(brawn_profile(),**changes)

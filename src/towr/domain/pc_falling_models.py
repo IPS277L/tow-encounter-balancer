@@ -32,6 +32,8 @@ from towr.domain.wound_lifecycle_models import (
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcFateDecline,PcMeleeState
     from towr.domain.fate_models import FateGloriousSpendResult
+    from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
+    from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
 
 
 FALLING_RULE_ID='RULE-HAZARD-001:scene-falling'
@@ -68,12 +70,109 @@ def falling_npc_disposition(source,actor):
     return next(iter(dispositions))
 
 
+def falling_forced_hazard(request):
+    """The concrete GM fact belongs to this actual forced Hazard, not an attacker."""
+    if type(request) is not PcFallingRequest:
+        raise TypeError('falling mortality retains its exact actual Hazard preparation')
+    forced=request.forced_movement
+    if forced is None or forced.outcome is None or forced.outcome.hazard is None:return None
+    from towr.domain.faith_portal_forced_models import PortalForcedHazardFact
+    hazard=forced.outcome.hazard
+    if type(hazard) is not PortalForcedHazardFact:
+        raise TypeError('falling mortality retains its complete concrete GM Hazard fact')
+    replace(hazard)
+    if (forced.actor_id!=request.actor_id or request.exposure.rule_id!=hazard.id
+            or request.exposure.inflicts_wound is not hazard.failure_causes_wound
+            or request.exposure.failure_conditions!=hazard.failure_conditions):
+        raise ValueError('falling mortality changed the actual forced Hazard source')
+    return hazard
+
+
+def falling_profile_disposition(state,actor,result,*,request=None):
+    """Only an actual newly inflicted profile defeat needs its GM outcome."""
+    from towr.domain.pc_actor_models import pc_companion
+    if request is not None and (type(request) is not PcFallingRequest or request.actor_id!=actor):
+        raise ValueError('falling disposition must retain the actual affected body')
+    hazard=None if request is None else falling_forced_hazard(request)
+    wound=result.profile_wound
+    if wound is None or wound.wounds_inflicted<=0 or not wound.state.defeated:return None
+    if hazard is not None and hazard.profile_defeat_disposition is not None:
+        return forced_hazard_profile_disposition(hazard,wound)
+    if hazard is not None:
+        raise ValueError('actual concrete Hazard profile defeat requires its own GM outcome')
+    return falling_npc_disposition(state.source,actor) if pc_companion(state,actor) is None else None
+
+
+def forced_hazard_profile_disposition(hazard,wound):
+    """Query a concrete GM outcome only after an actual accepted Profile defeat.
+
+    The actual Wound request/result is admitted by its owner, not inferred from
+    this conditional GM policy or from a raw defeated snapshot.
+    """
+    from towr.domain.faith_portal_forced_models import PortalForcedHazardFact
+    if type(hazard) is not PortalForcedHazardFact or type(wound) is not ProfileWoundResult:
+        raise TypeError('forced Hazard disposition retains its exact GM fact and actual Profile Wound')
+    replace(hazard)
+    if (type(wound.wounds_inflicted) is not int or wound.wounds_inflicted<0
+            or type(wound.state) is not ProfileInjuryState):
+        raise TypeError('forced Hazard disposition retains the actual Profile Wound outcome')
+    replace(wound.state)
+    return hazard.profile_defeat_disposition if wound.wounds_inflicted>0 and wound.state.defeated else None
+
+
+def validate_falling_companion_mortality(state,actor,rating,inflicts_wound,*,hazard=None,stagger_price=False):
+    """No fabricated GM killing decision for a protected retained animal."""
+    from towr.domain.pc_actor_models import pc_companion,pc_actor_injury
+    if type(stagger_price) is not bool:raise TypeError('Hazard price phase must be an exact boolean')
+    if hazard is not None:
+        from towr.domain.faith_portal_forced_models import PortalForcedHazardFact
+        if type(hazard) is not PortalForcedHazardFact:
+            raise TypeError('companion mortality retains its actual concrete GM Hazard')
+        replace(hazard)
+        if not stagger_price and hazard.failure_causes_wound is not inflicts_wound:
+            raise ValueError('companion mortality changed the actual Hazard Wound consequence')
+        if stagger_price and Condition.STAGGERED not in hazard.failure_conditions:
+            raise ValueError('Hazard price must retain its actual Staggered source')
+    body=pc_companion(state,actor)
+    if body is None or not inflicts_wound or rating<=0:return
+    ledger=next((row for row in getattr(state,'morr_protections',()) if row.target_id==actor and not row.dead),None)
+    if ledger is None:return
+    injury=pc_actor_injury(state,actor)
+    if stagger_price:
+        from towr.domain.pc_undead_minion_models import pc_undead_minion_source
+        if (not injury.conditions.has(Condition.STAGGERED)
+                or pc_undead_minion_source(state,actor) is not None):return
+        # A paid ordinary Wound removes the previous Staggered. If that first
+        # Wound is negated, the separate repeated price can inflict one Wound.
+        rating=1
+    if rating>=max(1,injury.wound_limit-injury.wounds):
+        if hazard is not None and hazard.profile_defeat_disposition is not None:return
+        raise ValueError('a possibly fatal protected companion Hazard needs its actual GM mortality source; unsupported before RNG')
+
+
+def validate_concrete_hazard_mortality(state,actor,hazard,rating):
+    """An environmental defeat does not borrow an unrelated Attack decision."""
+    if hazard is None or rating<=0:return
+    from towr.domain.pc_actor_models import pc_actor_injury
+    injury=pc_actor_injury(state,actor)
+    if type(injury) is not ProfileInjuryState or hazard.profile_defeat_disposition is not None:return
+    direct=hazard.failure_causes_wound and rating>=max(1,injury.wound_limit-injury.wounds)
+    price=(Condition.STAGGERED in hazard.failure_conditions and injury.conditions.has(Condition.STAGGERED)
+        and 1>=max(1,injury.wound_limit-injury.wounds))
+    if price:
+        from towr.domain.pc_undead_minion_models import pc_undead_minion_source
+        price=pc_undead_minion_source(state,actor) is None
+    if direct or price:
+        raise ValueError('a possibly defeating concrete Hazard requires its own GM profile outcome before RNG')
+
+
 def validate_pc_falling_scene(source):
     if source.battlefield is None or source.battlefield.airspace is None:
         return
     for enemy in source.npc_sources:
         components=enemy.definition.generated_components
-        if components is not None and components.mount is CombatMount.PEGASUS:
+        if (components is not None and components.mount is CombatMount.PEGASUS
+                and enemy.definition.injury_policy is not TargetInjuryPolicy.CHAMPION):
             falling_npc_disposition(source,enemy.state.actor_id)
 
 
@@ -103,9 +202,12 @@ def prepare_hazard_avoidance(state,actor,exposure,*,environmental=False):
         if option.skill is exposure.avoidance_skill),None)
     if profile is None:
         raise ValueError('Hazard avoidance needs an explicit NPC Skill profile')
-    from towr.domain.pc_magic_models import magic_test_modifiers
-    dice,qualities=magic_test_modifiers(state,actor,exposure.avoidance_skill)
-    modifiers=(*dice,*actor_armour_test_modifiers(state,actor,exposure.avoidance_skill,
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
+    dice,qualities=pc_ongoing_test_modifiers(state,actor,exposure.avoidance_skill)
+    from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
+    wound,wound_qualities=npc_champion_test_modifiers(state,actor,exposure.avoidance_skill)
+    qualities=(*qualities,*wound_qualities)
+    modifiers=(*dice,*wound,*actor_armour_test_modifiers(state,actor,exposure.avoidance_skill,
         environmental=environmental))
     if enemy.state.injury.conditions.has(Condition.DRAINED):
         modifiers=tuple(modifier for modifier in modifiers if modifier.amount<=0)
@@ -116,8 +218,8 @@ def prepare_hazard_avoidance(state,actor,exposure,*,environmental=False):
 class PcFallingRequest:
     id: str
     actor_id: str
-    dismount_history_index: int
-    source_dismount: PcDismountProof
+    dismount_history_index: int|None
+    source_dismount: PcDismountProof|None
     previous_battlefield: PcBattlefieldState
     battlefield: PcBattlefieldState
     exposure: HazardExposureRequest
@@ -127,13 +229,32 @@ class PcFallingRequest:
     target_policy: TargetInjuryPolicy
     wound_dice_modifiers: tuple[WoundDiceModifier,...] = field(default=(),kw_only=True)
     wound_negation_options: tuple[WoundNegationOption,...] = field(default=(),kw_only=True)
+    forced_movement: PcPortalForcedMovementProof|None = field(default=None,kw_only=True)
+    living_profile_harm: MorrProfileHarmPermission|None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         _identifier(self.id);_identifier(self.actor_id)
-        if type(self.dismount_history_index) is not int or self.dismount_history_index<0:
-            raise ValueError('falling requires its actual dismount history index')
-        if type(self.source_dismount) is not PcDismountProof or self.source_dismount.actor_id!=self.actor_id:
-            raise ValueError('falling must retain this actor\'s forced dismount')
+        if self.living_profile_harm is not None:
+            from towr.domain.morr_profile_harm_models import validate_living_profile_harm
+            validate_living_profile_harm(self.living_profile_harm,target_id=self.actor_id,
+                state=self.target_injury,source_id=self.id+':wound')
+        if self.forced_movement is None:
+            if type(self.dismount_history_index) is not int or self.dismount_history_index<0:
+                raise ValueError('falling requires its actual dismount history index')
+            if type(self.source_dismount) is not PcDismountProof or self.source_dismount.actor_id!=self.actor_id:
+                raise ValueError('falling must retain this actor\'s forced dismount')
+        else:
+            from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
+            from towr.domain.faith_portal_forced_models import PortalForcedPhase
+            proof=self.forced_movement
+            if type(proof) is not PcPortalForcedMovementProof or proof.actor_id!=self.actor_id:
+                raise TypeError('forced-route Hazard retains its actual admitted physical movement')
+            if proof.phase is PortalForcedPhase.FALL:
+                if self.source_dismount is not proof.producer or self.dismount_history_index!=proof.producer_index:
+                    raise ValueError('forced-route Hazard changed the original real dismount')
+            elif (self.source_dismount is not None or self.dismount_history_index is not None
+                    or proof.outcome is None or proof.outcome.hazard is None):
+                raise ValueError('ordinary Pegasus landing cannot invent a dismount or automatic Hazard')
         for item,kind in ((self.previous_battlefield,PcBattlefieldState),
                 (self.battlefield,PcBattlefieldState),(self.exposure,HazardExposureRequest)):
             if type(item) is not kind:
@@ -142,6 +263,8 @@ class PcFallingRequest:
         if (self.exposure.acrobatic_fall is not None
                 and self.exposure.acrobatic_fall.source.actor_id!=self.actor_id):
             raise ValueError('falling Acrobatic source belongs to another actor')
+        if self.exposure.ranald_fall is not None and self.exposure.ranald_fall.observance.source.actor_id!=self.actor_id:
+            raise ValueError('falling Ranald source belongs to another actor')
         if self.avoidance_test is not None:
             if type(self.avoidance_test) is not TestRequest or self.avoidance_test.id!=self.exposure.test_id:
                 raise ValueError('falling avoidance must preserve the exposure Test')
@@ -150,14 +273,17 @@ class PcFallingRequest:
                 or type(self.target_injury) is not type(self.previous_injury)):
             raise TypeError('falling injury states must retain their exact body type')
         replace(self.previous_injury);replace(self.target_injury)
-        if self.target_policy not in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.MINION):
-            raise ValueError('this falling owner requires an admitted PC or generated Minion')
+        if type(self.target_policy) is not TargetInjuryPolicy:
+            raise TypeError('falling keeps its actual Character or profile injury policy')
+        character=self.target_policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION)
+        if character!=(type(self.target_injury) is CharacterInjuryState):
+            raise ValueError('falling cannot replace a Champion with a profile or grant NPC Fate')
         if type(self.wound_dice_modifiers) is not tuple or any(
                 type(modifier) is not WoundDiceModifier for modifier in self.wound_dice_modifiers):
             raise TypeError('falling requires exact typed Wounds Table modifiers')
         for modifier in self.wound_dice_modifiers:
             replace(modifier)
-        if self.wound_dice_modifiers and self.target_policy is not TargetInjuryPolicy.PLAYER:
+        if self.wound_dice_modifiers and not character:
             raise ValueError('profile falling does not roll the character Wounds Table')
         if type(self.wound_negation_options) is not tuple or any(
                 type(option) is not WoundNegationOption for option in self.wound_negation_options):
@@ -187,52 +313,103 @@ class PcFallingAcknowledgementProof:
     result: HazardResolutionResult
 
 
+def falling_hazard_rating(state,actor,hazard):
+    """The same actual fall reductions for preflight and eventual Hazard."""
+    from towr.domain.pc_acrobatic_models import actor_acrobatic_source
+    from towr.domain.talent_acrobatic_models import AcrobaticFallReduction
+    base_rating=state.source.battlefield.airspace.fall_hazard_rating if hazard is None else hazard.rating
+    acrobatic=actor_acrobatic_source(state,actor)
+    reduction=AcrobaticFallReduction(acrobatic,base_rating) if acrobatic is not None else None
+    rating=base_rating if reduction is None else reduction.rating
+    ranald=None
+    if getattr(state,'faith_actors',()):
+        from towr.domain.pc_faith_models import actor_faith
+        from towr.domain.talent_models import DeityId
+        from towr.domain.faith_ranald_fall_models import RanaldFallReduction
+        owner=actor_faith(state,actor)
+        if owner is not None and owner.observance.benefits_active and owner.observance.source.access.deity is DeityId.RANALD:
+            ranald=RanaldFallReduction(owner.observance,rating);rating=ranald.rating
+    # C48's alternate collision Hazard is its own actual environmental source;
+    # only a genuine fall retains the fall-specific Talent/Favour reductions.
+    from towr.domain.faith_portal_forced_models import PortalForcedHazardKind
+    if hazard is not None and hazard.kind is not PortalForcedHazardKind.FALL:
+        reduction=ranald=None;rating=hazard.rating
+    return rating,reduction,ranald
+
+
+def _prepare_falling_request(state,actor,identifier,index,dismount,battlefield,*,forced=None):
+    from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot
+    from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test
+    from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+    from towr.domain.pc_oath_models import pc_oath_wound_options
+    from towr.domain.pc_melee_result_models import pc_after_test
+    hazard=None if forced is None or forced.outcome is None else forced.outcome.hazard
+    rating,reduction,ranald=falling_hazard_rating(state,actor,hazard)
+    exposure=HazardExposureRequest(identifier,identifier+':athletics',rating,Skill.ATHLETICS,
+        FALLING_RULE_ID if hazard is None else hazard.id,
+        True if hazard is None else hazard.failure_causes_wound,
+        (Condition.PRONE,) if hazard is None else hazard.failure_conditions,
+        acrobatic_fall=reduction,ranald_fall=ranald)
+    validate_falling_companion_mortality(state,actor,rating,exposure.inflicts_wound,hazard=hazard)
+    validate_concrete_hazard_mortality(state,actor,hazard,rating)
+    if rating>0 and Condition.STAGGERED in exposure.failure_conditions:
+        validate_falling_companion_mortality(state,actor,1,True,hazard=hazard,stagger_price=True)
+    injury=pc_actor_injury(state,actor);pc=actor in state.source.pc_activation_order
+    champion=False if pc else is_npc_champion(state,actor)
+    from towr.domain.pc_prayer_rally_models import _confirmed_dead
+    alive=not _confirmed_dead(state,actor,injury) if getattr(state,'faith_actors',()) else not injury_is_defeated(injury)
+    test=prepare_hazard_avoidance(state,actor,exposure,environmental=True) if alive else None
+    target=(pc_after_test(state,actor) if pc else npc_champion_after_test(state,actor) if champion else injury) if alive else injury
+    talents=(state.source.participant(actor).talents if pc else
+        pc_actor_npc_snapshot(state,actor).definition.talents if champion else ())
+    policy=TargetInjuryPolicy.PLAYER if pc else pc_actor_npc_snapshot(state,actor).definition.injury_policy
+    permission=None
+    if type(injury) is ProfileInjuryState and injury.defeated and alive:
+        from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
+        ledger=next((row for row in state.morr_protections if row.target_id==actor and not row.dead),None)
+        if ledger is None:raise ValueError('further falling Hazard harm requires its actual living Profile permission')
+        permission=MorrProfileHarmPermission(ledger,identifier+':wound')
+    return PcFallingRequest(identifier,actor,index,dismount,state.battlefield,battlefield,exposure,test,
+        injury,target,policy,wound_dice_modifiers=hardy_wound_dice_modifiers(talents),
+        wound_negation_options=pc_oath_wound_options(state,actor),forced_movement=forced,living_profile_harm=permission)
+
+
 def expected_pc_falling_request(state):
-    if state.battlefield is None or state.source.battlefield.airspace is None:
-        return None
-    if state.pending or state.pending_wound is not None:
-        return None
+    if state.battlefield is None or state.source.battlefield.airspace is None:return None
+    if state.pending or state.pending_wound is not None:return None
+    from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
+    from towr.domain.faith_portal_forced_models import PortalForcedPhase
+    settled={proof.request.forced_movement.id for proof in state.history
+        if type(proof) is PcFallingProof and proof.request.forced_movement is not None}
+    for proof in state.history:
+        if type(proof) is not PcPortalForcedMovementProof or proof.id in settled:continue
+        if proof.phase is PortalForcedPhase.COMPULSORY_LANDING and (proof.outcome is None or proof.outcome.hazard is None):continue
+        _same(proof.battlefield,state.battlefield,
+            'forced-route Hazard must settle at its actual reached position before further movement')
+        fall=proof.phase is PortalForcedPhase.FALL
+        return _prepare_falling_request(state,proof.actor_id,proof.id+':hazard',
+            proof.producer_index if fall else None,proof.producer if fall else None,state.battlefield,forced=proof)
     used={proof.request.dismount_history_index for proof in state.history if type(proof) is PcFallingProof}
+    used.update(proof.producer_index for proof in state.history if type(proof) is PcPortalForcedMovementProof
+        and proof.phase is PortalForcedPhase.FALL)
     for index,proof in enumerate(state.history):
-        if type(proof) is not PcDismountProof or index in used:
-            continue
+        if type(proof) is not PcDismountProof or index in used:continue
         actor=proof.actor_id
-        if not battlefield_is_midair(state.battlefield,actor):
-            continue
+        if not battlefield_is_midair(state.battlefield,actor):continue
         origin=state.battlefield.spatial.placement_for(actor).zone_id
         landing=battlefield_ground_below(state.battlefield,origin)
-        battlefield=with_actor_placement(state.battlefield,actor,landing)
-        identifier=state.source.id+':fall:'+str(index)+':'+actor
-        from towr.domain.pc_acrobatic_models import actor_acrobatic_source
-        from towr.domain.talent_acrobatic_models import AcrobaticFallReduction
-        acrobatic=actor_acrobatic_source(state,actor)
-        base_rating=state.source.battlefield.airspace.fall_hazard_rating
-        reduction=AcrobaticFallReduction(acrobatic,base_rating) if acrobatic is not None else None
-        exposure=HazardExposureRequest(identifier,identifier+':athletics',
-            base_rating if reduction is None else reduction.rating,Skill.ATHLETICS,FALLING_RULE_ID,
-            True,(Condition.PRONE,),acrobatic_fall=reduction)
-        injury=_injury(state,actor)
-        is_pc=actor in state.source.pc_activation_order
-        alive=not (injury_is_defeated(injury))
-        test=prepare_hazard_avoidance(state,actor,exposure,environmental=True) if alive else None
-        if is_pc and alive:
-            from towr.domain.pc_melee_result_models import pc_after_test
-            target=pc_after_test(state,actor)
-        else:
-            target=injury
-        from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
-        from towr.domain.pc_oath_models import pc_oath_wound_options
-        return PcFallingRequest(identifier,actor,index,proof,state.battlefield,battlefield,
-            exposure,test,injury,target,TargetInjuryPolicy.PLAYER if is_pc else TargetInjuryPolicy.MINION,
-            wound_dice_modifiers=hardy_wound_dice_modifiers(state.source.participant(actor).talents) if is_pc else (),
-            wound_negation_options=pc_oath_wound_options(state,actor))
+        from towr.domain.pc_portal_prayer_models import pc_portal_touches_route
+        if pc_portal_touches_route(state,actor,(landing,)):
+            raise ValueError('falling across a declared Portal route requires its actual ordered forced movement first')
+        return _prepare_falling_request(state,actor,state.source.id+':fall:'+str(index)+':'+actor,
+            index,proof,with_actor_placement(state.battlefield,actor,landing))
     return None
 
 
 def falling_hazard_request(request,test):
     return HazardResolutionRequest(request.id,request.actor_id,request.exposure,test,
         request.target_policy,request.target_injury,wound_dice_modifiers=request.wound_dice_modifiers,
-        wound_negation_options=request.wound_negation_options)
+        wound_negation_options=request.wound_negation_options,living_profile_harm=request.living_profile_harm)
 
 
 def _prone_application(identifier,injury):
@@ -242,42 +419,44 @@ def _prone_application(identifier,injury):
 
 
 def _canonical_hazard(request,test,result):
-    """Validate retained outcomes without executing a second Hazard or Wound roll."""
-    if type(result) is not HazardResolutionResult:
-        raise TypeError('falling must retain its actual Hazard result')
-    rating=request.exposure.rating
-    shortfall=max(0,rating-test.effective_successes)
-    injury=request.target_injury
+    """Replay real Hazard arithmetic/Conditions without rolling another Wound."""
+    from towr.domain.injury_models import CharacterWoundType
+    from towr.rules.hazard_resolution import _apply_failure_conditions
+    if type(result) is not HazardResolutionResult:raise TypeError('falling keeps its actual typed Hazard result')
+    rating=request.exposure.rating;shortfall=max(0,rating-test.effective_successes)
+    injury=request.target_injury;rule=request.exposure.rule_id
     selected=request.wound_negation_options[0].rule_id if request.wound_negation_options else None
     consumed=(ConsumeWoundNegationRequest(request.id,selected),) if selected is not None else ()
     if not shortfall:
         expected=HazardResolutionResult(request.id,injury,True,test.effective_successes,rating,0,
-            None,None,None,(),(),(FALLING_RULE_ID,))
-    elif request.target_policy is TargetInjuryPolicy.PLAYER:
+            None,None,None,(),(),(rule,))
+    elif request.exposure.inflicts_wound and request.target_policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION):
         pending=result.pending_character_wound
-        if pending is None:
-            raise ValueError('failed falling Hazard must retain its real PC Wound lifecycle')
+        if pending is None:raise ValueError('failed falling Hazard lost its real Character Wound lifecycle')
         replace(pending)
         source=CharacterWoundLifecycleRollRequest(request.id+':wound-lifecycle',request.actor_id,
             CharacterWoundRequest(request.id+':wound',injury,base_dice=shortfall,
+                subject_type=CharacterWoundType.PLAYER if request.target_policy is TargetInjuryPolicy.PLAYER else CharacterWoundType.CHAMPION,
                 dice_modifiers=request.wound_dice_modifiers,negation_options=request.wound_negation_options))
-        _same(pending.source_request,source,'falling Wound changed its actual shortfall/body source')
-        if pending.wound_result.negated_by_rule_id!=selected:
-            raise ValueError('falling Wound changed its actual automatic negation choice')
+        _same(pending.source_request,source,'falling Wound changed its actual shortfall/body/type source')
+        if pending.wound_result.negated_by_rule_id!=selected:raise ValueError('falling Wound changed automatic negation')
         expected=HazardResolutionResult(request.id,pending.wound_result.state,False,test.effective_successes,
-            rating,shortfall,pending.wound_result,None,None,(),consumed,(FALLING_RULE_ID,),
+            rating,shortfall,pending.wound_result,None,None,(),consumed,(rule,),
             pending_character_wound=pending,deferred_failure_exposure=request.exposure)
     else:
-        source=ProfileWoundRequest(request.id+':wound',ProfileNpcType.MINION,injury,
-            base_wounds=shortfall,negation_options=request.wound_negation_options)
-        profile=_expected_profile_wound_result(source,selected)
-        wounded=profile.state
-        changes=(profile.state_change,) if profile.wounds_inflicted else ()
-        application=_prone_application(request.id,wounded)
-        after=replace(wounded,conditions=application.state)
-        expected=HazardResolutionResult(request.id,after,False,test.effective_successes,rating,shortfall,
-            None,None,profile,(Condition.PRONE,),(*consumed,*changes),(FALLING_RULE_ID,),
-            condition_applications=(application,))
+        profile=None;follow=()
+        if request.exposure.inflicts_wound:
+            source=ProfileWoundRequest(request.id+':wound',ProfileNpcType(request.target_policy.value),injury,
+                base_wounds=shortfall,negation_options=request.wound_negation_options,
+                target_id=request.actor_id,living_profile_harm=request.living_profile_harm)
+            profile=_expected_profile_wound_result(source,selected);injury=profile.state
+            follow=(*consumed,*((profile.state_change,) if profile.wounds_inflicted else ()))
+        state,conditions,applications=_apply_failure_conditions(request.id,injury,
+            request.exposure.failure_conditions,request.exposure.repeated_condition_replacements,
+            rule,request.exposure.classification)
+        rules=tuple(dict.fromkeys((rule,*(value for application in applications for value in application.applied_rule_ids))))
+        expected=HazardResolutionResult(request.id,state,False,test.effective_successes,rating,shortfall,
+            None,None,profile,conditions,follow,rules,condition_applications=applications)
     _same(result,expected,'falling Hazard changed its canonical Test/Wound/Condition outcome')
 
 
@@ -306,6 +485,17 @@ def build_pc_falling_acknowledgement(state):
         apply_hazard_character_wound_completion(proof.result,completion))
 
 
+def falling_condition_state(state,actor,result):
+    """Materialize the completed Wound and only the paid Conditions prefix."""
+    from towr.domain.hazard_condition_phase_models import HazardConditionPhase
+    injury=HazardConditionPhase(result).state
+    from towr.domain.pc_actor_models import pc_companion
+    if pc_companion(state,actor) is not None:
+        from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
+        injury=companion_wound_band_injury(companion_profile(state,actor),injury)
+    return injury
+
+
 def project_pc_falling_step(state,proof):
     if type(proof) is PcFallingAcknowledgementProof:
         source=falling_acknowledgement_source(state)
@@ -313,17 +503,16 @@ def project_pc_falling_step(state,proof):
             raise ValueError('falling acknowledgement is detached or repeated')
         previous,completion=source
         _same(proof.completion,completion,'falling acknowledgement replaced the actual Wound completion')
-        application=_prone_application(previous.request.id,completion.state)
-        injury=replace(completion.state,conditions=application.state)
-        expected=replace(previous.result,state=injury,wound_effect=completion.wound_effect,
-            failure_conditions=(Condition.PRONE,),condition_applications=(application,),
-            follow_ups=(() if completion.wound_effect is None else completion.wound_effect.follow_ups),
-            pending_character_wound=None,deferred_failure_exposure=None,character_wound_completion=completion)
+        from towr.rules.hazard_resolution import apply_hazard_character_wound_completion
+        expected=apply_hazard_character_wound_completion(previous.result,completion)
         _same(proof,PcFallingAcknowledgementProof(previous.request.id,completion,expected),
             'falling acknowledgement changed its deferred failure effects')
         actor=previous.actor_id
-        member=state.participant(actor)
-        return dict(party=tuple(replace(item,injury=injury) if item.actor_id==actor else item for item in state.party))
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        injury=falling_condition_state(state,actor,expected)
+        if actor in state.source.pc_activation_order:
+            return dict(party=tuple(replace(item,injury=injury) if item.actor_id==actor else item for item in state.party))
+        return pc_actor_npc_update(state,actor,injury=injury)
     if type(proof) is not PcFallingProof or type(proof.request) is not PcFallingRequest:
         raise TypeError('falling requires its exact source-bound proof')
     request=expected_pc_falling_request(state)
@@ -351,27 +540,31 @@ def project_pc_falling_step(state,proof):
             raise ValueError('NPC falling cannot invent PC Fate')
         _test_result(request.avoidance_test,proof.test)
     _canonical_hazard(request,proof.test,proof.result)
+    phase_injury=falling_condition_state(state,actor,proof.result)
     if is_pc:
-        updates['party']=tuple(replace(member,injury=proof.result.state,
+        updates['party']=tuple(replace(member,injury=phase_injury,
             fate=member.fate if fate is None else fate) if member.actor_id==actor else member for member in state.party)
-        updates['pending_wound']=proof.result.pending_character_wound
-        if proof.result.pending_character_wound is not None:
-            updates['pending_actor_id']=actor
     else:
-        disposition=falling_npc_disposition(state.source,actor) if proof.result.profile_wound is not None else None
+        from towr.domain.pc_actor_models import pc_actor_npc_update,pc_companion
+        injury=phase_injury
+        if pc_companion(state,actor) is not None:
+            from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
+            injury=companion_wound_band_injury(companion_profile(state,actor),injury)
+        updates.update(pc_actor_npc_update(state,actor,injury=injury))
+        disposition=falling_profile_disposition(state,actor,proof.result,request=request)
         if proof.npc_disposition is not disposition:
-            raise ValueError('NPC falling must acknowledge the actual agreed GM defeat disposition')
-        updates['enemies']=tuple(replace(enemy,state=replace(enemy.state,injury=proof.result.state))
-            if enemy.state.actor_id==actor else enemy for enemy in state.enemies)
-        clock=state.round_state
-        if (proof.result.state.defeated
-                and actor not in (*clock.completed_turn_entity_ids,*clock.excluded_turn_entity_ids)):
-            # A fall during someone else's Attack must retain that actual
-            # paid turn. An active defeated rider cannot keep an open turn.
-            active=clock.active_turn
-            updates['round_state']=replace(clock,
-                active_turn=None if active is not None and active.actor_id==actor else active,
-                excluded_turn_entity_ids=(*clock.excluded_turn_entity_ids,actor))
+            raise ValueError('NPC falling must retain the actual agreed profile defeat disposition, without NPC Fate')
+        if type(proof.result.state) is ProfileInjuryState and proof.result.state.defeated:
+            clock=state.round_state
+            if (actor in tuple(row.entity_id for row in clock.participants)
+                    and actor not in (*clock.completed_turn_entity_ids,*clock.excluded_turn_entity_ids)):
+                active=clock.active_turn
+                updates['round_state']=replace(clock,
+                    active_turn=None if active is not None and active.actor_id==actor else active,
+                    excluded_turn_entity_ids=(*clock.excluded_turn_entity_ids,actor))
+    if type(request.target_injury) is CharacterInjuryState:
+        updates['pending_wound']=proof.result.pending_character_wound
+        if proof.result.pending_character_wound is not None:updates['pending_actor_id']=actor
     from towr.domain.pc_magic_models import consume_magic_modifiers
     updates['magic_modifiers']=consume_magic_modifiers(state.magic_modifiers,proof)
     return updates

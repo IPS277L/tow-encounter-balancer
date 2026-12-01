@@ -147,6 +147,23 @@ def pc_npc_prone_profile_wound_state(definition: NpcDefinition,injury: ProfileIn
     return replace(injury,conditions=injury.conditions.with_condition(Condition.PRONE))
 
 
+def profile_wound_condition_sources(definition: NpcDefinition,injury: ProfileInjuryState,
+        change: ProfileStateChangeRequest):
+    """Printed Condition sources at an already authenticated actual ACK.
+
+    The calling native receipt binds the health change. Masking unrelated
+    flags here prevents a Portal/ailment flag becoming a printed Wound source.
+    """
+    from towr.domain.condition_models import ConditionState
+    if type(injury) is not ProfileInjuryState or type(change) is not ProfileStateChangeRequest:
+        raise TypeError('profile Condition sources retain the actual typed injury/change')
+    intrinsic=replace(injury,conditions=ConditionState())
+    for apply in (official_profile_wound_state,elf_merchant_profile_wound_state,
+            pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state):
+        intrinsic=apply(definition,intrinsic,change)
+    return intrinsic.conditions.conditions
+
+
 def pc_npc_broken_turn_unsupported(state: PcMeleeState) -> PcNpcBrokenTurnUnsupported | PcNpcBrokenWaveTurnUnsupported | None:
     """Keep the observed prefix; stop before a Broken Official's own unstarted turn."""
     combat = state.round_state

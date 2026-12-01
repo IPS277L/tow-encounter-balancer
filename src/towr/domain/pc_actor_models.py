@@ -225,8 +225,19 @@ def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...
 
 def pc_opponent_ids(state, actor: str) -> tuple[str, ...]:
     side = pc_actor_side(state, actor)
-    return pc_active_actor_ids(state,
+    return pc_combatant_actor_ids(state,
         CombatSide.OPPOSITION if side is CombatSide.PLAYERS_AND_ALLIES else CombatSide.PLAYERS_AND_ALLIES)
+
+
+def pc_combatant_actor_ids(state, side: CombatSide | None = None) -> tuple[str,...]:
+    """Voluntary action/target candidates, separate from physically living bodies.
+
+    A living Justice defeat preserves the raw round/area body list so that
+    existing fire and wound end phases continue while this battle continues.
+    """
+    from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+    defeated=frozenset(pc_justice_defeated_actor_ids(state))
+    return tuple(actor for actor in pc_active_actor_ids(state,side) if actor not in defeated)
 
 
 def pc_actor_npc_update(state, actor: str, *, injury=None, snapshot=None) -> dict:

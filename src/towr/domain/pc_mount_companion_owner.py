@@ -28,7 +28,7 @@ def initial_pc_companions(source):
         else:
             member=source.enemy(rider).definition.generated_components
             barding=member.armour.barding
-            side=CombatSide.OPPOSITION
+            side=source.enemy(rider).state.side
         snapshot=initial_mount_companion_snapshot(actor,side,mount.mount,barding=barding)
         rows.append(PcMountCompanionState(rider,snapshot))
     if len({row.snapshot.state.actor_id for row in rows})!=len(rows):
@@ -47,13 +47,26 @@ def validate_pc_companions(state):
     retained = {row.rider_id: None for row in initial}
     stored_usage = {row.rider_id: None for row in initial}
     departed = set()
+    last_rites_cleared=set()
+    from towr.domain.pc_last_rites_models import PcLastRitesMinionAck
     for index, proof in enumerate(state.history):
+        from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+        if type(proof) is PcPortalDismountMovementProof:
+            replace(proof)
+            rider=proof.actor_id
+            if (index!=proof.history_index or rider not in retained or rider in departed or retained[rider] is not None
+                    or proof.previous_body.retained_since_round is not None):
+                raise ValueError('voluntary Portal retention lost its actual available ridden animal prefix')
+            retained[rider]=proof.body.retained_since_round
+            stored_usage[rider]=proof.body.stored_spatial_usage
+            continue
+        if type(proof) is PcLastRitesMinionAck:last_rites_cleared.add(proof.target_id)
         from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
         if type(proof) is PcCompanionDepartureProof:
             replace(proof)
-            from towr.domain.pc_mount_retention_models import actor_back_in_saddle_source
+            from towr.domain.pc_mount_retention_models import actor_retained_mount_source
             if (index != proof.history_index or proof.rider_id not in retained or proof.rider_id in departed
-                    or proof.source != actor_back_in_saddle_source(state,proof.rider_id)
+                    or proof.source != actor_retained_mount_source(state,proof.rider_id)
                     or proof.source_history_index >= index
                     or proof.source_proof != state.history[proof.source_history_index]
                     or proof.previous.retained_since_round != retained[proof.rider_id]):
@@ -102,6 +115,11 @@ def validate_pc_companions(state):
             raise ValueError('mount companion Resilience differs from its own equipment and actual losses')
         if row.retained_since_round != retained[row.rider_id]:
             raise ValueError('mount companion retention differs from its actual history')
+        from towr.domain.injury_models import LastRitesMinionDestructionCause
+        if (type(actual.state.injury.defeat_cause) is LastRitesMinionDestructionCause
+                or actual.state.actor_id in last_rites_cleared):
+            from towr.domain.pc_last_rites_models import validate_pc_last_rites_companion_equipment
+            validate_pc_last_rites_companion_equipment(state,row)
         if row.stored_spatial_usage != stored_usage[row.rider_id]:
             raise ValueError('mount companion lost or changed its stored actual movement budgets')
         if row.retained_since_round is not None:

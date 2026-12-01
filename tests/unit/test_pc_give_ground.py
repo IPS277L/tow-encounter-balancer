@@ -36,6 +36,18 @@ from towr.domain.spatial_models import SpatialEntityPlacement
 from tests.unit.test_k1_spatial_resolution import state as k1_state,request as k1_request
 
 
+class EnvironmentalGiveGroundTests(unittest.TestCase):
+    def test_environment_has_a_real_adjacent_route_without_an_attacker(self):
+        state=initial_pc_melee_state(magic_battle('staff'))
+        with self.assertRaises(ValueError):pc_give_ground_context(state,'pc',None)
+        actual=pc_give_ground_context(state,'pc',None,allow_friendly_source=True)
+        self.assertIsNone(actual.attacker_id)
+        self.assertTrue(actual.can_leave)
+        origin=state.battlefield.spatial.placement_for('pc').zone_id
+        self.assertIn(actual.destination_zone_id,state.battlefield.spatial.graph.adjacent_zone_ids(origin))
+        self.assertFalse(actual.given_this_round)
+
+
 class SufferWound(RerollAllFailures):
     def choose_repeated_stagger(self,*,request,allowed_choices):
         return StaggerChoice.SUFFER_WOUND
@@ -53,11 +65,11 @@ def injury_view(state,actor,injury):
     return view
 
 
-def phase(*,npc_moves=True,after_effect=False):
+def phase(*,npc_moves=True,after_effect=False,injury=None):
     source=magic_battle('staff',pc_ws=6 if npc_moves else 1,npc_ws=1 if npc_moves else 6)
     state=initial_pc_melee_state(source)
     actor,target=('pc',source.enemy_activation_order[0]) if npc_moves else (source.enemy_activation_order[0],'pc')
-    body=state.enemy(target).state.injury if npc_moves else state.participant(target).injury
+    body=(state.enemy(target).state.injury if npc_moves else state.participant(target).injury) if injury is None else injury
     state=injury_view(state,target,replace(body,conditions=body.conditions.with_condition(Condition.STAGGERED)))
     clock=state.round_state
     if not npc_moves:clock=replace(clock,completed_turn_entity_ids=source.pc_activation_order)
@@ -92,6 +104,33 @@ def project_prepared(state,proof):
 
 
 class PcGiveGroundTests(unittest.TestCase):
+    def test_terminal_gm_movement_permission_is_real_even_without_defenceless(self):
+        from tests.unit.test_faith_morr_death import protection,fixed_wound
+        from towr.domain.faith_morr_death_models import append_morr_mortality,MorrFixedCharacterWound
+        original=initial_pc_melee_state(magic_battle('staff'))
+        for allowed in (False,True):
+            with self.subTest(allowed=allowed):
+                ledger=protection(target_id='pc',battle_id=original.source.id)
+                ledger=replace(ledger,terminal_wound_facts=tuple(replace(fact,
+                    voluntary_movement_allowed=allowed) for fact in ledger.terminal_wound_facts))
+                ledger=append_morr_mortality(ledger,MorrFixedCharacterWound(fixed_wound(24,target_id='pc')))
+                self.assertFalse(ledger.state.conditions.has(Condition.DEFENCELESS))
+                state=copy(original)
+                object.__setattr__(state,'party',tuple(replace(row,injury=ledger.state,terminal_body=ledger.terminal_wounds)
+                    if row.actor_id=='pc' else row for row in original.party))
+                object.__setattr__(state,'morr_protections',(ledger,))
+                self.assertEqual(pc_give_ground_context(state,'pc',state.source.enemy_activation_order[0]).can_leave,allowed)
+
+    def test_actual_retreat_pays_existing_non_recover_w14_price_without_new_wound(self):
+        from tests.unit.test_faith_morr_death import fixed_wound
+        body=fixed_wound(14,target_id='pc').state
+        state=phase(npc_moves=False,injury=body)
+        following=project_prepared(state,expected_pc_give_ground(state))
+        self.assertTrue(following.participant('pc').injury.conditions.has(Condition.CRITICALLY_INJURED))
+        self.assertEqual(following.participant('pc').injury.wounds,body.wounds)
+        self.assertEqual(following.participant('pc').fate,state.participant('pc').fate)
+        self.assertEqual(following.round_state,state.round_state)
+
     def test_actual_open_route_is_adjacent_away_and_stationary_does_not_invent_one(self):
         source=magic_battle('staff')
         state=initial_pc_melee_state(source)

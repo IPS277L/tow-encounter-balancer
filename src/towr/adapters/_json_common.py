@@ -20,6 +20,8 @@ def resilience_document(profile: ResilienceProfile) -> dict:
         raise TypeError('Resilience serialization requires its exact typed profile')
     profile.__post_init__()
     document = {'toughness': profile.toughness, 'bonus': profile.bonus}
+    if profile.non_armour_bonus:
+        document['non_armour_bonus'] = profile.non_armour_bonus
     if profile.armoured is not None:
         document['armoured'] = profile.armoured
     if profile.mundane_armour_ward:

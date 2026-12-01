@@ -239,6 +239,10 @@
         },
         "mundane_armour_ward": {
           "type": "boolean"
+        },
+        "non_armour_bonus": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
@@ -405,7 +409,8 @@
               "enum": [
                 "minion",
                 "brute",
-                "champion"
+                "champion",
+                "monstrosity"
               ]
             },
             "wound_limit": {
@@ -1561,8 +1566,12 @@
         "funding": {
           "enum": [
             "session_pool",
-            "lucky_free"
+            "lucky_free",
+            "temporary_credit"
           ]
+        },
+        "temporary_credit_id": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/identifier"
         }
       },
       "required": [
@@ -1574,7 +1583,33 @@
         "rule_id",
         "funding"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "funding": {
+                "const": "temporary_credit"
+              }
+            },
+            "required": [
+              "funding"
+            ]
+          },
+          "then": {
+            "required": [
+              "temporary_credit_id"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "temporary_credit_id"
+              ]
+            }
+          }
+        }
+      ]
     },
     "fate_refresh": {
       "type": "object",
@@ -1734,6 +1769,14 @@
         },
         "rule_id": {
           "const": "RULE-FATE-001:session-resource"
+        },
+        "temporary_credits": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:towr:pc-melee:common:1#/$defs/fate_temporary_credit"
+          },
+          "maxItems": 1,
+          "uniqueItems": true
         }
       },
       "required": [
@@ -9279,6 +9322,23 @@
       ],
       "additionalProperties": false
     },
+    "faith_creature_fact": {
+      "type": "object",
+      "properties": {
+        "actor_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "undead": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "actor_id",
+        "undead"
+      ],
+      "additionalProperties": false
+    },
     "faith_terminal_wound_facts": {
       "type": "object",
       "properties": {
@@ -9393,12 +9453,806 @@
             "$ref": "#/$defs/faith_terminal_wound_facts"
           },
           "uniqueItems": true
+        },
+        "creatures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_creature_fact"
+          },
+          "uniqueItems": true
+        },
+        "terminal_restorations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_terminal_restoration_outcome"
+          },
+          "uniqueItems": true
+        },
+        "world": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:faith-world:common:1#/$defs/context"
+            }
+          ]
+        },
+        "ailments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_initial_ailment_state"
+          },
+          "uniqueItems": true
+        },
+        "ailment_treatments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_bitter_treatment_facts"
+          },
+          "uniqueItems": true
+        },
+        "portal_scene": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/faith_portal_scene"
+            }
+          ]
         }
       },
       "required": [
         "gm_confirmation_id",
         "consciousness",
         "terminal_wounds"
+      ],
+      "additionalProperties": false
+    },
+    "faith_terminal_restoration_outcome": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entry_id": {
+          "enum": [
+            "appalling_strike",
+            "bisection",
+            "pierced_heart",
+            "decapitation"
+          ]
+        },
+        "conscious": {
+          "type": "boolean"
+        },
+        "usable_hands": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "voluntary_actions_allowed": {
+          "type": "boolean"
+        },
+        "voluntary_movement_allowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "target_id",
+        "entry_id",
+        "conscious",
+        "usable_hands",
+        "voluntary_actions_allowed",
+        "voluntary_movement_allowed"
+      ],
+      "additionalProperties": false
+    },
+    "fate_temporary_credit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/identifier"
+        },
+        "session_id": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/identifier"
+        },
+        "kind": {
+          "const": "ranald_luck"
+        }
+      },
+      "required": [
+        "id",
+        "session_id",
+        "actor_id",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "faith_initial_ailment_state": {
+      "type": "object",
+      "properties": {
+        "actor_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "ailments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_ailment"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "actor_id",
+        "ailments"
+      ],
+      "additionalProperties": false
+    },
+    "faith_ailment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "kind": {
+          "enum": [
+            "poison",
+            "disease"
+          ]
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "ablaze",
+              "blinded",
+              "broken",
+              "burdened",
+              "critically_injured",
+              "deafened",
+              "defenceless",
+              "distracted",
+              "drained",
+              "prone",
+              "staggered"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "penalties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_ailment_penalty"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "kind",
+        "conditions",
+        "penalties"
+      ],
+      "additionalProperties": false
+    },
+    "faith_ailment_penalty": {
+      "type": "object",
+      "properties": {
+        "skill": {
+          "enum": [
+            "melee",
+            "defence",
+            "shooting",
+            "throwing",
+            "brawn",
+            "toil",
+            "survival",
+            "endurance",
+            "awareness",
+            "dexterity",
+            "athletics",
+            "stealth",
+            "willpower",
+            "recall",
+            "leadership",
+            "charm"
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "maximum": -1
+        }
+      },
+      "required": [
+        "skill",
+        "amount"
+      ],
+      "additionalProperties": false
+    },
+    "faith_bitter_treatment_facts": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "actor_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "available_ailment_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "complication_on_success_counts": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uniqueItems": true
+        },
+        "priest_defeat_disposition": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "killed",
+                "knocked_out",
+                "disarmed_and_surrendered"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "actor_id",
+        "target_id",
+        "available_ailment_ids",
+        "complication_on_success_counts"
+      ],
+      "additionalProperties": false
+    },
+    "faith_portal_shape": {
+      "type": "object",
+      "properties": {
+        "boundary_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "kind": {
+          "enum": [
+            "line",
+            "circle",
+            "other"
+          ]
+        },
+        "zone_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "boundary_id",
+        "gm_confirmation_id",
+        "kind",
+        "zone_ids"
+      ],
+      "additionalProperties": false
+    },
+    "faith_portal_route": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "origin_zone_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "destination_zone_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "relation": {
+          "enum": [
+            "clear",
+            "crossing"
+          ]
+        },
+        "crossing_zone_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from_side": {
+          "anyOf": [
+            {
+              "enum": [
+                "first",
+                "second"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "to_side": {
+          "anyOf": [
+            {
+              "enum": [
+                "first",
+                "second"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "crossing_order": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "origin_zone_id",
+        "destination_zone_id",
+        "relation"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "relation": {
+                "const": "crossing"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "crossing_zone_id",
+              "from_side",
+              "to_side",
+              "crossing_order"
+            ],
+            "properties": {
+              "crossing_zone_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "from_side": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              "to_side": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              "crossing_order": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "from_side": {
+                    "const": "first"
+                  },
+                  "to_side": {
+                    "const": "second"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "from_side": {
+                    "const": "second"
+                  },
+                  "to_side": {
+                    "const": "first"
+                  }
+                }
+              }
+            ]
+          },
+          "else": {
+            "properties": {
+              "crossing_zone_id": {
+                "type": "null"
+              },
+              "from_side": {
+                "type": "null"
+              },
+              "to_side": {
+                "type": "null"
+              },
+              "crossing_order": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "faith_portal_boundary": {
+      "type": "object",
+      "properties": {
+        "shape": {
+          "$ref": "#/$defs/faith_portal_shape"
+        },
+        "accessible_actor_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_portal_route"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "shape",
+        "accessible_actor_ids",
+        "routes"
+      ],
+      "additionalProperties": false
+    },
+    "faith_portal_mind": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "actor_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "mind": {
+          "enum": [
+            "mindless",
+            "sentient"
+          ]
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "mind"
+      ],
+      "additionalProperties": false
+    },
+    "faith_portal_side": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "boundary_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "actor_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "zone_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "side": {
+          "enum": [
+            "first",
+            "second"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "boundary_id",
+        "actor_id",
+        "zone_id",
+        "side"
+      ],
+      "additionalProperties": false
+    },
+    "faith_portal_scene": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "boundaries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_portal_boundary"
+          },
+          "uniqueItems": true
+        },
+        "undead_minds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_portal_mind"
+          },
+          "uniqueItems": true
+        },
+        "initial_sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_portal_side"
+          },
+          "uniqueItems": true
+        },
+        "forced_outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/faith_portal_forced_outcome"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id"
+      ],
+      "additionalProperties": false
+    },
+    "faith_portal_forced_hazard": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "rating": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failure_causes_wound": {
+          "type": "boolean"
+        },
+        "profile_defeat_disposition": {
+          "enum": [
+            "killed",
+            "knocked_out",
+            null
+          ]
+        },
+        "failure_conditions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "ablaze",
+              "blinded",
+              "broken",
+              "burdened",
+              "deafened",
+              "defenceless",
+              "distracted",
+              "drained",
+              "prone",
+              "staggered",
+              "critically_injured"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "kind": {
+          "enum": [
+            "fall",
+            "environmental"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "rating",
+        "failure_causes_wound",
+        "failure_conditions",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "faith_portal_forced_outcome": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "boundary_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "route_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "blocked_zone_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "phase": {
+          "enum": [
+            "fall",
+            "compulsory_landing"
+          ]
+        },
+        "resolution_zone_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "resolution_path_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "hazard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/faith_portal_forced_hazard"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "boundary_id",
+        "route_id",
+        "blocked_zone_id",
+        "phase",
+        "resolution_zone_ids",
+        "resolution_path_ids"
       ],
       "additionalProperties": false
     }

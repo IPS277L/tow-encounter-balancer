@@ -90,7 +90,7 @@ def rapid_reload_forecast_eligible(state: PcMeleeState, actor: str, *, future_tu
 
 def pending_rapid_reload(state: PcMeleeState) -> RapidReloadGrant | None:
     turn = state.round_state.active_turn
-    if turn is None or len(turn.action_slots) != 2 or turn.action_slots[-1].executed:
+    if turn is None or len(turn.action_slots) != 2 or turn.action_slots[-1].closed:
         return None
     grant = turn.action_slots[-1].rapid_reload
     if grant is None:
@@ -252,7 +252,7 @@ def _npc_automatic_mode(state: PcMeleeState, actor: str, target: str) -> bool:
     from towr.domain.pc_npc_ranged_models import pc_npc_ranged_profile_modifiers
     from towr.domain.pc_npc_aim_models import npc_aim_attack_modifiers
     from towr.domain.pc_npc_help_models import build_pc_npc_attack_help
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_generated_ranged_advice import npc_repeater_bonus
     from towr.domain.pc_mount_models import pc_is_mounted
     from towr.domain.test_models import TestRequest, Skill, DiceModifier
@@ -274,7 +274,7 @@ def _npc_automatic_mode(state: PcMeleeState, actor: str, target: str) -> bool:
         modifiers = (*modifiers, DiceModifier('RULE-HEALTH-008:prone-shooting', -1))
     if conditions.has(Condition.DRAINED):
         modifiers = tuple(value for value in modifiers if value.amount <= 0)
-    dice, qualities = magic_test_modifiers(state, actor, Skill.SHOOTING)
+    dice, qualities = pc_ongoing_test_modifiers(state, actor, Skill.SHOOTING)
     test = TestRequest(action+':attack', profile.test_profile, (*modifiers, *dice), qualities)
     test, _ = build_pc_npc_attack_help(state, actor, test)
     skill = intent.protection_skill

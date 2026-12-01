@@ -430,13 +430,13 @@ def build_pc_npc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequ
 def npc_ranged_reload_test(state: PcMeleeState,actor_id: str,test_id: str) -> TestRequest:
     """One prepared Dexterity Test for execution and finite forecast, no RNG."""
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     enemy=state.enemy(actor_id)
     profile=pc_active_npc_ranged_profile(state,actor_id)
     if ranged_weapon_reload_profile(profile.weapon_id).trigger is RangedReloadTrigger.FREE_WITH_ATTACK:
         raise ValueError('Free-with-Attack bows have no Exacting Dexterity Test')
     modifiers=pc_npc_distraction_test_modifiers(state,actor_id,None)
-    magic_dice,qualities=magic_test_modifiers(state,actor_id,Skill.DEXTERITY)
+    magic_dice,qualities=pc_ongoing_test_modifiers(state,actor_id,Skill.DEXTERITY)
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
     from towr.domain.pc_medical_models import effective_medical_injury
     from towr.domain.test_models import TestQuality

@@ -90,8 +90,17 @@ def pc_broken_has_enemy_in_zone(state,actor):
 
 def pc_broken_turn_blocked(state):
     actor=_actor(state)
-    return actor is not None and any(type(proof) is PcBrokenBlockedProof and proof.actor_id==actor
-        and proof.source_round.round_number==state.round_state.round_number for proof in state.history)
+    if actor is None:return False
+    from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+    for proof in state.history:
+        if (type(proof) is PcBrokenBlockedProof and proof.actor_id==actor
+                and proof.source_round.round_number==state.round_state.round_number):return True
+        if (type(proof) is PcPortalManoeuvreProof and proof.actor_id==actor
+                and proof.source.round_state.round_number==state.round_state.round_number
+                and type(proof.request.intent) in (PcBrokenMoveProof,PcBrokenRunProof)
+                and any(segment.blocked for segment in proof.segments)):
+            return True
+    return False
 
 
 def pc_broken_standard_recover_selected(state):
@@ -100,7 +109,7 @@ def pc_broken_standard_recover_selected(state):
     if actor is None or pc_broken_turn_blocked(state) or pc_broken_has_enemy_in_zone(state,actor):return False
     if _conditions(state,actor).has(Condition.DEFENCELESS):return False
     turn=state.round_state.active_turn
-    return not turn.action_slots or not turn.action_slots[-1].executed
+    return not turn.action_slots or not turn.action_slots[-1].closed
 
 
 def _route(state,actor,limit):
@@ -108,19 +117,27 @@ def _route(state,actor,limit):
     spatial=state.battlefield.spatial
     origin=spatial.placement_for(actor).zone_id
     unsafe={spatial.placement_for(enemy).zone_id for enemy in _enemies(state,actor)}
-    pending=deque(((origin,()),));visited={origin}
-    while pending:
-        current,path=pending.popleft()
-        if path and current not in unsafe:
-            return path[:limit],current
-        for zone in spatial.graph.adjacent_zone_ids(current):
-            if zone in visited:continue
-            route=(*path,zone)
-            # Future phases will recheck their own source. An origin's Close
-            # restriction cannot be bypassed by pretending takeoff occurred.
-            if not battlefield_path_available(state,actor,route[:limit]):continue
-            visited.add(zone);pending.append((zone,route))
-    return None
+    from towr.domain.pc_battlefield_manoeuvre_models import _portal_route_preference
+    def search(avoid_known):
+        pending=deque(((origin,()),));visited={origin}
+        while pending:
+            current,path=pending.popleft()
+            if path and current not in unsafe:
+                return path[:limit],current
+            for zone in spatial.graph.adjacent_zone_ids(current):
+                if zone in visited:continue
+                route=(*path,zone)
+                # Future phases recheck their own source; this query only
+                # prefers an actual current legal prefix over a known ward.
+                if not battlefield_path_available(state,actor,route[:limit]):continue
+                if avoid_known and _portal_route_preference(state,actor,route[:limit]):continue
+                visited.add(zone);pending.append((zone,route))
+        return None
+    preferred=search(True)
+    if preferred is not None:return preferred
+    # No legal alternative is known. Preserve the existing actual attempt;
+    # neither invent a Recover nor label unknown geometry as permission.
+    return search(False)
 
 
 def _plan(state):
@@ -141,7 +158,7 @@ def _plan(state):
     turn=state.round_state.active_turn
     if turn.action_slots:
         slot=turn.action_slots[-1]
-        if (slot.executed or slot.declaration.kind is not CombatActionKind.MANOEUVRE
+        if (slot.closed or slot.declaration.kind is not CombatActionKind.MANOEUVRE
                 or slot.declaration.manoeuvre is not ManoeuvreKind.RUN):
             return actor,'blocked',PcBrokenBlockReason.ACTION_UNAVAILABLE
     route=_route(state,actor,1)
@@ -215,4 +232,11 @@ def project_pc_broken_battlefield(state,proof):
         updates['party']=_party_update(state,proof.actor_id,injury=critical_for_action(
             state.participant(proof.actor_id),CombatActionKind.MANOEUVRE
                 if type(proof) is PcBrokenRunProof else None))
+    else:
+        from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_body,npc_champion_updates
+        if is_npc_champion(state,proof.actor_id):
+            from towr.domain.pc_heavy_wound_models import critical_for_action
+            body=npc_champion_body(state,proof.actor_id)
+            updates.update(npc_champion_updates(state,proof.actor_id,injury=critical_for_action(
+                body,CombatActionKind.MANOEUVRE if type(proof) is PcBrokenRunProof else None)))
     return updates

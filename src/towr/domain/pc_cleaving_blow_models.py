@@ -138,6 +138,8 @@ def cleaving_wound_triggers(state):
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types,pc_kernel_resolution
     from towr.domain.pc_melee_result_models import PcWoundCompletionProof
     from towr.domain.pc_blunderbuss_models import PcBlunderbussTargetProof,PcBlunderbussNearbyProof
+    from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
+    from towr.domain.faith_prayer_test_models import _same
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleOutcome
     attacks = {p.request.kernel_request.id:(i,p) for i,p in enumerate(state.history)
@@ -188,6 +190,22 @@ def cleaving_wound_triggers(state):
                 raise ValueError('secondary weapon Wound lost its actual Attack')
             for target in proof.result.targets:
                 add(entry,target.impact,target.target_id,i)
+        elif type(proof) is PcPortalGiveGroundProof and proof.fallback_result is not None:
+            if not _same(proof.source.history,state.history[:i]):
+                raise ValueError('Cleaving price Wound lost its actual preceding physical history')
+            original=proof.request.pending.producer
+            if type(original) in pc_kernel_attack_types():
+                entry=attacks.get(original.request.kernel_request.id)
+                if (entry is None or entry[0]!=proof.request.pending.history_index
+                        or not _same(entry[1],original)):
+                    raise ValueError('Cleaving price Wound replaced its actual primary weapon impact')
+            elif type(original) is PcBlunderbussTargetProof:
+                entry=attacks.get(original.resolution_id)
+                if entry is None:
+                    raise ValueError('Cleaving price Wound lost its actual direct weapon-property source')
+            else:
+                continue  # Bitter, Warped Form and Cleaving itself are not weapon Wounds.
+            add(entry,proof.fallback_result,proof.actor_id,i)
     return tuple(sorted(found,key=lambda t:t.source_index))
 
 
@@ -199,10 +217,13 @@ def current_cleaving_wave(state):
 
 
 def cleaving_target_ids(state,trigger):
-    from towr.domain.pc_actor_models import pc_opponent_ids
+    from towr.domain.pc_actor_models import pc_active_actor_ids,pc_actor_side
+    from towr.domain.turn_models import CombatSide
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-    live=pc_opponent_ids(state,trigger.actor_id)
+    side=pc_actor_side(state,trigger.actor_id)
+    live=pc_active_actor_ids(state,CombatSide.OPPOSITION if side is CombatSide.PLAYERS_AND_ALLIES
+        else CombatSide.PLAYERS_AND_ALLIES)
     priority=(state.source.enemy_target_priority if trigger.actor_id in state.source.npc_activation_order
         else tuple(enemy.state.actor_id for enemy in state.source.npc_sources))
     order=tuple(dict.fromkeys((*priority,*live)))
@@ -295,7 +316,11 @@ def cleaving_profile_decision(state,target):
     actor=wave.trigger.actor_id
     if actor in state.source.pc_activation_order:
         return state.source.participant(actor).defeat_decision(target.request.target_id)
-    return None
+    decision=next((row for row in state.source.npc_defeat_decisions
+        if row.attacker_id==actor and row.target_id==target.request.target_id),None)
+    if decision is None:
+        raise ValueError('Cleaving NPC profile defeat requires its actual causer-approved GM disposition')
+    return decision
 
 
 def cleaving_wave_receipt(history,ack):

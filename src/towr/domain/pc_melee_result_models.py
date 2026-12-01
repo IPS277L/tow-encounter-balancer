@@ -1,5 +1,6 @@
 """Source-bound journal for the bounded PC melee encounter (ADR-0065)."""
 from __future__ import annotations
+from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
 
 from towr.domain.pc_demigryph_models import pc_kernel_attack_types
 from towr.domain.pc_ongoing_lifetime_models import PcSpellRoundAdvanceProof
@@ -28,7 +29,7 @@ from towr.domain.pc_potion_models import (PcPotionRecoverProof, ENHANCEMENT_CHAR
     pc_effective_definition, selected_pc_potion)
 from towr.domain.pc_magic_models import (PcMagicPending,PcMagicModifier,PcMagicTask,
     PcCastingProof,PcMagicInterruptionProof,PcMiscastRollProof,PcMagicEffectProof,PcMagicCleanupProof,PcNpcMagicRecoverProof,
-    PcMagicUnsupported,pc_magic_unsupported,expected_magic_interruption,magic_test_modifiers)
+    PcMagicUnsupported,pc_magic_unsupported,expected_magic_interruption)
 from towr.domain.pc_countercasting_models import (PcCastingTestProof,PcCastingCommitProof,
     PcCountercastingProof,PcCountercastingMiscastProof,expected_countercasting_miscast,
     PcCastingWindow,validate_casting_window)
@@ -65,7 +66,7 @@ from towr.domain.pc_npc_ability_models import (pc_npc_outnumbering_modifier,pc_n
 from towr.domain.pc_npc_wound_models import PcNpcBrokenTurnUnsupported, PcNpcBrokenWaveTurnUnsupported, pc_npc_broken_turn_unsupported
 from towr.domain.pc_npc_exit_models import PcNpcExitProof
 from towr.domain.pc_minion_defeat_models import validate_pc_minion_defeat_equipment
-from towr.domain.pc_npc_distraction_models import (PcNpcDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcDistractionExpiredProof,
+from towr.domain.pc_npc_distraction_models import (PcNpcDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource,PcNpcDistractionExpiredProof,
     validate_pc_npc_distractions,expected_pc_npc_distraction_expiry,pc_npc_distraction_test_modifiers)
 from towr.domain.pc_npc_grudge_models import (PcNpcGrudgeDistractionSource,PcNpcGrudgeEncounterProof,
     pc_npc_grudge_melee_modifiers,expected_pc_npc_grudge_encounter)
@@ -160,7 +161,7 @@ from towr.domain.injury_models import (
     ProfileStateChangeRequest, WoundConditionEffect, WoundConsequence, WoundConsequenceRequest,
     WoundEffectDuration, WoundEnduranceFailure, WoundEnduranceTestRequest, WoundEnduranceTestResult,
     WoundRestriction, WoundRestrictionEffect, WoundChoiceRequest, WoundChoiceResult, WoundChoice, WoundEntryId,
-    MinionStaggerDefeatCause,
+    MinionStaggerDefeatCause, LastRitesMinionDestructionCause,
 )
 from towr.domain.pc_heavy_wound_models import (PcBodyFact, PcBodyFactKind, available_sides, usable_hands, injured_hands, usable_weapon_hand, has_ongoing_condition, critical_for_hand)
 from towr.domain.critical_injury_models import CriticalInjuryTestResult
@@ -219,7 +220,7 @@ PcMeleePending = (
     WoundEnduranceTestRequest | WoundConsequenceRequest | WoundChoiceRequest
     | AttackerStaggerRequest | ProfileStateChangeRequest | HazardExposureRequest
     | GiveGroundRequest | ConditionAfterGiveGroundRequest | BrawnDisplacementRequest
-    | MinionStaggerDefeatCause | ConsumeWoundNegationRequest | NearbyTargetsStaggerRequest
+    | MinionStaggerDefeatCause | LastRitesMinionDestructionCause | ConsumeWoundNegationRequest | NearbyTargetsStaggerRequest
 )
 
 
@@ -404,7 +405,7 @@ class _PcMeleeFrame:
     magic_modifiers: tuple[PcMagicModifier, ...] = field(default=(),kw_only=True)
     magic_notes: tuple[PcMagicTask, ...] = field(default=(),kw_only=True)
     npc_magic: tuple[PcNpcMagicState,...] = field(default=(),kw_only=True)
-    npc_distractions: tuple[PcNpcDistractionSource | PcNpcGrudgeDistractionSource | PcNpcWaveDistractionSource | PcNpcCleavingDistractionSource, ...] = ()
+    npc_distractions: tuple[PcNpcDistractionSource | PcNpcGrudgeDistractionSource | PcNpcWaveDistractionSource | PcNpcCleavingDistractionSource | PcNpcPortalPriceDistractionSource, ...] = ()
     approached_npc_ids: tuple[str, ...] = field(default=(),kw_only=True)
     battlefield: PcBattlefieldState | None = field(default=None,kw_only=True)
     mounts: tuple[PcMountedState, ...] = field(default=(),kw_only=True)
@@ -525,17 +526,26 @@ class _PcMeleeFrame:
                 raise ValueError('held weapon grip must preserve its one/two-handed source')
             expected_fate = source.fate
             for proof in self.history:
+                from towr.domain.pc_ranald_luck_models import pc_ranald_fate_after_proof
+                expected_fate=pc_ranald_fate_after_proof(member.actor_id,expected_fate,proof)
                 glorious = (proof.glorious if isinstance(proof,(PcMedicalTreatmentProof,PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMusicianActionProof,PcAttackProof,PcDemigryphStrikeProof,PcImmediateStrikeProof,PcFallingProof,PcWeaponHazardProof,PcExtinguishProof,PcTerrainTraversalProof,PcHammerRetrievalProof,PcEnduranceProof,PcHelpProof,PcRangedReloadProof,PcAimProof,PcCastingProof,PcCastingTestProof,PcCountercastingProof,PcOngoingDispelTestProof,PcOngoingMaintenanceProof,PcBattlefieldChargeProof,PcBattlefieldRunProof,PcNetReleaseProof,PcBriarrootReleaseProof)) else
+                    proof.glorious if isinstance(proof,PcHoarfrostReactionProof) else
                     proof.critical.glorious if isinstance(proof,(PcTurnEndProof,PcIncapacitatedTurnEndProof))
                     and proof.critical is not None else None)
                 if glorious is not None and glorious.previous_state.actor_id == member.actor_id:
                     if glorious.previous_state != expected_fate:
                         raise ValueError('PC Fate spends must extend the actual resource history')
                     expected_fate = glorious.state
-                if type(proof) is PcAimSecondActionProof and proof.result.previous_state.actor_id == member.actor_id:
-                    if proof.result.previous_state != expected_fate:
+                second=(proof.result if type(proof) is PcAimSecondActionProof else
+                    proof.source_request.second_action if type(proof) in (PcMorrPrayerResult,PcPrayerEffectProof) else None)
+                if second is not None and second.previous_state.actor_id == member.actor_id:
+                    if second.previous_state != expected_fate:
                         raise ValueError('second action must extend its actual PC Fate resource history')
-                    expected_fate = proof.result.state
+                    expected_fate = second.state
+                from towr.domain.pc_prayer_test_fate_models import pc_prayer_fate_after_proof
+                expected_fate=pc_prayer_fate_after_proof(member.actor_id,expected_fate,proof)
+                from towr.domain.pc_portal_prayer_models import pc_portal_fate_after_proof
+                expected_fate=pc_portal_fate_after_proof(member.actor_id,expected_fate,proof)
                 if isinstance(proof, PcWoundCompletionProof) and proof.completion.fate_burn is not None:
                     burn = proof.completion.fate_burn
                     if burn.previous_state.actor_id == member.actor_id:
@@ -574,8 +584,18 @@ class _PcMeleeFrame:
                         and companion_attack_pending_owner(self) != self.pending_actor_id):
                     from towr.domain.pc_give_ground_models import pc_give_ground_pending_actor
                     from towr.domain.pc_brawn_displacement_models import brawn_displacement_pending_actor
+                    from towr.domain.pc_drowned_prayer_models import pc_drowned_pending_actor
+                    from towr.domain.pc_last_rites_models import pc_last_rites_pending_actor
+                    from towr.domain.pc_bitter_stagger_models import pc_bitter_pending_actor
+                    from towr.domain.pc_hazard_stagger_models import pc_hazard_pending_actor
+                    from towr.domain.pc_portal_give_ground_models import pc_portal_give_ground_pending_actor
                     if (pc_give_ground_pending_actor(self)!=self.pending_actor_id
-                            and brawn_displacement_pending_actor(self)!=self.pending_actor_id):
+                            and brawn_displacement_pending_actor(self)!=self.pending_actor_id
+                            and pc_drowned_pending_actor(self)!=self.pending_actor_id
+                            and pc_last_rites_pending_actor(self)!=self.pending_actor_id
+                            and pc_bitter_pending_actor(self)!=self.pending_actor_id
+                            and pc_hazard_pending_actor(self)!=self.pending_actor_id
+                            and pc_portal_give_ground_pending_actor(self)!=self.pending_actor_id):
                         raise ValueError('NPC pending owner requires its actual wave or Give Ground queue')
             if self.pending_wound is not None and self.pending_wound.source_request.target_id != self.pending_actor_id:
                 raise ValueError('pending Wound belongs to another PC')
@@ -602,13 +622,17 @@ class _PcMeleeFrame:
 
     @property
     def live_party(self) -> tuple[PcMeleeParticipantState, ...]:
-        return tuple(m for m in self.party if not m.injury.dead)
+        from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+        defeated=frozenset(pc_justice_defeated_actor_ids(self))
+        return tuple(m for m in self.party if not m.injury.dead and m.actor_id not in defeated)
 
     @property
     def live_enemies(self) -> tuple[NpcParticipantSnapshot, ...]:
         exited = self.exited_npc_ids
+        from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+        defeated=frozenset(pc_justice_defeated_actor_ids(self))
         return tuple(e for e in self.enemies if e.state.side is CombatSide.OPPOSITION
-            and not injury_is_defeated(e.state.injury) and e.state.actor_id not in exited)
+            and not injury_is_defeated(e.state.injury) and e.state.actor_id not in (*exited,*defeated))
 
     @property
     def exited_npc_ids(self) -> tuple[str, ...]:
@@ -664,8 +688,8 @@ def _prepared_pc_melee_state(source: PcMeleeScenario) -> PcMeleeState:
         potions=member.consumables, tool_inventory=initial_tool_inventory(member.actor_id,member.pc.tools),
         magic=WizardMagicState() if source_actor_magic_capable(source,member.actor_id) else None) for member in source.party)
     from towr.domain.pc_ongoing_spell_models import initial_ongoing_npc_snapshots
-    return PcMeleeState(source, CombatRoundState(1, participants), party,
-        initial_ongoing_npc_snapshots(source,initial_pc_npc_weapon_inventories(source)),
+    values=dict(source=source,round_state=CombatRoundState(1,participants),party=party,
+        enemies=initial_ongoing_npc_snapshots(source,initial_pc_npc_weapon_inventories(source)),
         faith_actors=initial_pc_faith(source),
         oaths=initial_pc_oaths(source),
         mounts=initial_pc_mounts(source),
@@ -676,6 +700,10 @@ def _prepared_pc_melee_state(source: PcMeleeScenario) -> PcMeleeState:
         npc_magic=initial_npc_magic(source),
         battlefield=(build_pc_battlefield(source.battlefield, source.player_activation_order,
             source.enemy_activation_order, source.facts.zone_id) if source.battlefield is not None else None))
+    from towr.domain.pc_ailment_prayer_models import apply_initial_pc_ailments,validate_pc_initial_ailments
+    validate_pc_initial_ailments(source)
+    apply_initial_pc_ailments(source,values)
+    return PcMeleeState(**values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -833,6 +861,26 @@ from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMe
 from towr.domain.pc_bound_object_models import (PcBoundWeaponPreparationProof,
     PcBoundWeaponDestructionProof,PcBoundSpellCompletionProof)
 from towr.domain.pc_initial_morr_prayer_models import PcInitialMorrPrayerResult
+from towr.domain.pc_morr_prayer_models import PcMorrPrayerResult
+from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+from towr.domain.pc_ranald_luck_models import PcRanaldLuckPreludeProof
+from towr.domain.pc_prayer_world_models import PcWorldObservationProof
+from towr.domain.pc_object_prayer_models import PcDeceptionObservationProof
+from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof,PcDrownedMinionDefeatProof
+from towr.domain.pc_prayer_healing_lifecycle_models import PcFaithHealingBoundaryProof,PcDeferredTearsProof
+from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+from towr.domain.pc_bitter_stagger_models import PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof
+from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof
+from towr.domain.pc_last_rites_models import PcLastRitesMinionAck,PcLastRitesProfileAck,PcCorpseObservationProof
+from towr.domain.pc_justice_models import PcJusticeDefeatProof
+from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
+from towr.domain.pc_hoarfrost_wild_models import PcHoarfrostWildInterruptionProof
+from towr.domain.pc_sigmar_favour_models import PcSigmarRecoveryProof
+from towr.domain.pc_portal_prayer_models import PcPortalMovementProof
+from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof,PcPortalGiveGroundProfileAck
+from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
 from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
 from towr.domain.pc_faith_combat_models import PcFaithCombatProof
 from towr.domain.pc_faith_observation_models import (
@@ -840,7 +888,10 @@ from towr.domain.pc_faith_observation_models import (
 )
 
 PcMeleeProof = (
-    PcInitialMorrPrayerResult | PcFaithGmJudgementProof | PcFaithGmConsciousnessProof | PcMorrReleaseProof | PcFaithFreeMoveResult | PcFaithCombatProof |
+    PcFaithHealingBoundaryProof | PcDeferredTearsProof | PcBitterHandPreparationProof |
+    PcBitterStaggerProof | PcBitterProfileAck | PcBitterGiveGroundProof |
+    PcHazardStaggerProof | PcHazardProfileAck | PcHazardConditionsProof |
+    PcInitialMorrPrayerResult | PcMorrPrayerResult | PcPrayerEffectProof | PcRanaldLuckPreludeProof | PcWorldObservationProof | PcDeceptionObservationProof | PcDrownedProfileProof | PcDrownedMinionDefeatProof | PcLastRitesMinionAck | PcLastRitesProfileAck | PcCorpseObservationProof | PcJusticeDefeatProof | PcSigmarRecoveryProof | PcFaithGmJudgementProof | PcFaithGmConsciousnessProof | PcMorrReleaseProof | PcFaithFreeMoveResult | PcFaithCombatProof |
     PcBoundWeaponPreparationProof | PcBoundWeaponDestructionProof | PcBoundSpellCompletionProof |
     PcMedicalIntentProof | PcMedicalEquipmentProof | PcMedicalToolRecoverProof |
     PcMedicalTreatmentProof | PcMedicalTreatmentApplicationProof | PcMedicalSuppressionProof | PcMedicalSurgeryProof | PcMedicalRiskProof |
@@ -869,6 +920,8 @@ PcMeleeProof = (
     | PcBlunderbussTargetProof | PcBlunderbussProfileProof | PcBlunderbussEndProof | PcBlunderbussMinionDefeatProof
     | PcDismountProof | PcMountRetentionProof | PcCompanionWaitProof | PcCompanionDepartureProof | PcCompanionLandingProof | PcBackInSaddleMoveProof | PcBackInSaddleRecoverProof
     | PcNetReleaseProof | PcNetPickupProof | PcNetApproachProof | PcNetIncidentalPickupProof | PcLadyPrayerProof | PcOathNegationAckProof
+    | PcHoarfrostReactionProof | PcHoarfrostWildInterruptionProof | PcPortalMovementProof | PcPortalDismountMovementProof
+    | PcPortalManoeuvreProof | PcPortalGiveGroundProof | PcPortalForcedMovementProof | PcPortalGiveGroundProfileAck
 )
 
 
@@ -959,8 +1012,10 @@ class PcMeleeScenarioResult:
 
 def pc_melee_defeated_pc_ids(state):
     pending_actor = state.pending_actor_id if state.pending_wound is not None else None
+    from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+    justice=frozenset(pc_justice_defeated_actor_ids(state))
     return tuple(member.actor_id for member in state.party
-        if member.injury.dead and member.actor_id != pending_actor)
+        if (member.injury.dead and member.actor_id != pending_actor) or member.actor_id in justice)
 
 
 def pc_proof_executes_action(proof):
@@ -971,6 +1026,12 @@ def pc_proof_executes_action(proof):
 
 def validate_pc_melee_terminal(current,outcome,unsupported):
     """Canonical terminal guards shared by cold replay and owned runtime."""
+    from towr.domain.pc_justice_models import expected_pc_justice_defeat
+    if expected_pc_justice_defeat(current) is not None:
+        raise ValueError('terminal result skipped its actual accepted Sword of Justice Wound consequence')
+    from towr.domain.pc_hoarfrost_models import pending_pc_hoarfrost
+    if pending_pc_hoarfrost(current) is not None:
+        raise ValueError('terminal result skipped its actual immediate Hoarfrost target Test')
     actual_stop = pc_melee_unsupported(current)
     from towr.domain.pc_companion_departure_models import expected_companion_departure
     if expected_companion_departure(current) is not None:
@@ -1040,11 +1101,11 @@ def validate_pc_melee_terminal(current,outcome,unsupported):
         raise ValueError('terminal result skipped the active dead PC real turn end phase')
     if (actual_stop is None and active is not None and active.actor_id in current.source.npc_activation_order
             and current.enemy(active.actor_id).definition.id=='pc-book-npc:great_stag'
-            and active.action_slots and all(slot.executed for slot in active.action_slots)):
+            and active.action_slots and all(slot.closed for slot in active.action_slots)):
         raise ValueError('terminal result skipped the Great Stag completed turn or Crown opportunity')
     if (actual_stop is None and active is not None and active.actor_id in current.source.pc_activation_order
             and current.participant(active.actor_id).injury.conditions.has(Condition.CRITICALLY_INJURED)
-            and active.action_slots and active.action_slots[0].executed):
+            and active.action_slots and active.action_slots[0].closed):
         raise ValueError('terminal result skipped the active PC mandatory Critical end phase')
     expected = (PcMeleeOutcome.UNSUPPORTED_PATH if actual_stop else
         PcMeleeOutcome.PARTY_DEFEATED if not current.live_party else
@@ -1081,7 +1142,7 @@ def _pc_wound_unsupported(state: PcMeleeState) -> PcMeleeUnsupported | None:
                     continue  # A one-hand Casting action does not need its primary weapon grip.
             turn = state.round_state.active_turn
             if (turn is not None and turn.actor_id == member.actor_id
-                    and turn.action_slots and all(slot.executed for slot in turn.action_slots)
+                    and turn.action_slots and all(slot.closed for slot in turn.action_slots)
                     and any(type(proof) is PcPotionRecoverProof and proof.actor_id == member.actor_id
                         and proof.result.round_state.round_number == state.round_state.round_number
                         for proof in reversed(state.history))):
@@ -1507,7 +1568,7 @@ def _pc_test(state: PcMeleeState, actor_id: str, test_id: str, skill: Skill,
         actor_mounted=pc_is_mounted(state,actor_id),
         charging=charge is not None and charge.actor_id==actor_id and not oppose_attack,
         talents=state.source.participant(actor_id).talents).modifiers)
-    magic_dice,magic_qualities = magic_test_modifiers(state,actor_id,skill)
+    magic_dice,magic_qualities = pc_ongoing_test_modifiers(state,actor_id,skill)
     from towr.domain.pc_armour_models import actor_armour_test_modifiers,actor_armour_quality_modifiers
     modifiers = (*dice_modifiers,*weapon_modifiers,*magic_dice,
         *actor_armour_test_modifiers(state,actor_id,skill,oppose_attack=oppose_attack,control_mount=control_mount))
@@ -1517,8 +1578,6 @@ def _pc_test(state: PcMeleeState, actor_id: str, test_id: str, skill: Skill,
     if drained:
         modifiers = tuple(m for m in modifiers if m.amount <= 0)
     qualities = list(magic_qualities)
-    if skill is Skill.MELEE:
-        qualities.extend(generated_attack_quality(state,actor_id))
     if skill in (Skill.MELEE,Skill.SHOOTING,Skill.THROWING,Skill.BRAWN):
         qualities.extend(actor_armour_quality_modifiers(state,actor_id,
             charge_attack=charge is not None and charge.actor_id==actor_id))
@@ -1677,7 +1736,7 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
         modifiers.extend(pc_charge_attack_modifiers(state,actor,target))
     damage_modifiers = ()
     wound_dice_modifiers = ()
-    if state.source.facts.outnumbering_bonus_approved and pc_battlefield_allows_outnumbering(state,actor):
+    if state.source.facts.outnumbering_bonus_approved and pc_battlefield_allows_outnumbering(state,actor,target_id=target):
         modifiers.append(DiceModifier('RULE-COMBAT-007:outnumbering',1) if pc_attacks else
             pc_npc_outnumbering_modifier(state.enemy(actor).definition))
     if pc_attacks:
@@ -1769,9 +1828,9 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
         if enemy.state.injury.conditions.has(Condition.DRAINED):
             modifiers = [m for m in modifiers if m.amount <= 0]
         attacker = TestRequest(action_id + ':attack', profile.test_profile,
-            (*modifiers,*magic_test_modifiers(state,actor,profile.skill)[0]),
-            (*pc_bestigor_attack_quality(state, actor),*generated_attack_quality(state,actor),
-                *magic_test_modifiers(state,actor,profile.skill)[1]))
+            (*modifiers,*pc_ongoing_test_modifiers(state,actor,profile.skill)[0]),
+            (*pc_bestigor_attack_quality(state, actor),
+                *pc_ongoing_test_modifiers(state,actor,profile.skill)[1]))
         from towr.domain.pc_npc_help_models import build_pc_npc_attack_help
         from towr.domain.pc_armour_models import actor_armour_quality_modifiers
         attacker=replace(attacker,quality_modifiers=(*attacker.quality_modifiers,
@@ -1836,9 +1895,10 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
     actual_use = weapon_use if pc_attacks else npc_use
     if actual_use is not None:
         from towr.domain.weapon_impact_preparation import prepare_weapon_impact
+        from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
         preparation=prepare_weapon_impact(actual_use,pc.strength if pc_attacks else enemy.definition.generated_components.strength,
             resilience,actor_mounted=pc_is_mounted(state,actor),charging=charge is not None,
-            dragon_fire=intent.dragon_fire)
+            dragon_fire=intent.dragon_fire,enchanted_item_ids=pc_prayer_enchanted_item_ids(state,actual_use))
         impact=preparation.impact_spec
         if not pc_attacks or target_snapshot.definition.injury_policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION):
             wound_dice_modifiers=(*wound_dice_modifiers,*(m for m in preparation.wound_dice_modifiers
@@ -1853,15 +1913,22 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
     elif intent.hammerhand_effect is not None:
         strength=(pc.strength if pc_attacks else enemy.definition.generated_components.strength)
         impact=hammerhand_impact(intent.hammerhand_effect,actor,actual_use,strength,resilience)
+    if isinstance(impact,DamageImpactSpec):
+        from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+        impact=pc_faith_weapon_impact(state,actual_use,target,impact)
     from towr.domain.pc_magic_weapon_models import magic_weapon_attack_test
     attacker=replace(attacker,dice_modifiers=(*attacker.dice_modifiers,*visibility.modifiers))
     if not visibility.visible and intent.attack_skill in (Skill.SHOOTING,Skill.THROWING):
         attacker=replace(attacker,quality_modifiers=tuple(dict.fromkeys((*attacker.quality_modifiers,
             QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM)))))
     attacker=magic_weapon_attack_test(intent,attacker)
+    from towr.domain.pc_ulric_favour_models import pc_ulric_attack_test
+    attacker=pc_ulric_attack_test(state,actual_use,attacker)
     from towr.domain.pc_oath_models import filter_honour_test
     attacker=filter_honour_test(attacker)
     weapon_effects=(() if actual_use is None else preparation.secondary_effects)
+    from towr.domain.pc_hammer_prayer_models import pc_hammer_hit_effects
+    prayer_effects=pc_hammer_hit_effects(state,actual_use)
     from towr.domain.pc_musician_effect_models import pc_attack_tie_break
     attack = AttackRequest(action_id + ':attack-request', attacker, None,impact,
         pc_enemy_range(state,actor,target).value == 'close', attacker_conditions.has(Condition.STAGGERED),
@@ -1870,7 +1937,7 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
             if pc_attacks and shooting and weapon is PcMeleeWeapon.BLUNDERBUSS else () if pc_attacks else profile.secondary_effects),
             *pc_mounted_attack_effects(state,actor,target,is_charge=charge is not None,
                 attack_skill=intent.attack_skill if pc_attacks else profile.skill),
-            *weapon_effects))))
+            *weapon_effects,*prayer_effects))))
     defenceless = target_injury.conditions.has(Condition.DEFENCELESS)
     from towr.domain.protection_models import HalflingStealthProtectionPermission
     stealth_permission = (HalflingStealthProtectionPermission(target,target_snapshot.definition)
@@ -1886,14 +1953,22 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
     from towr.domain.pc_briarroot_models import briarroot_allows_give_ground
     from towr.domain.pc_give_ground_models import pc_give_ground_context
     give_ground=pc_give_ground_context(state,target,actor)
+    living_harm=None
+    from towr.domain.injury_models import ProfileInjuryState
+    if type(target_injury) is ProfileInjuryState and target_injury.defeated:
+        ledger=next((row for row in state.morr_protections if row.target_id==target and not row.dead),None)
+        if ledger is not None:
+            from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
+            living_harm=MorrProfileHarmPermission(ledger,action_id+':kernel:wound')
     kernel = KernelAttackRequest(action_id + ':kernel',target,prepared_attack,
         TargetInjuryPolicy.PLAYER if target_is_pc else target_snapshot.definition.injury_policy, target_injury,
         give_ground.can_leave and (pc_attacks or pc_npc_allows_give_ground(enemy.definition))
             and briarroot_allows_give_ground(state,target)
             and (actual_use is None or not preparation.forbids_give_ground),
         give_ground.given_this_round,physical_attack=True,wound_dice_modifiers=wound_dice_modifiers,minion_stagger_defeat=(
-            pc_npc_stagger_defeat_spec(target_snapshot.definition) if not target_is_pc else None),
-        first_stagger_wound=(pc_flagellant_first_stagger_spec(state,target) if not target_is_pc else None))
+            pc_npc_stagger_defeat_spec(target_snapshot.definition) if not target_is_pc and living_harm is None else None),
+        first_stagger_wound=(pc_flagellant_first_stagger_spec(state,target) if not target_is_pc else None),
+        living_profile_harm=living_harm)
     from towr.domain.pc_undead_minion_models import pc_undead_minion_source
     undead = pc_undead_minion_source(state, target)
     if undead is not None:
@@ -2130,6 +2205,8 @@ def validate_pc_melee_combat_shape(combat: CombatRoundState) -> None:
             replace(slot)
             if slot.execution is not None:
                 replace(slot.execution)
+            if slot.abandonment is not None:
+                replace(slot.abandonment)
 
 
 def validate_pc_melee_source_types(recorded: object, canonical: object) -> None:
@@ -2246,7 +2323,7 @@ def validate_pc_melee_state_source(state: PcMeleeState) -> None:
                     or type(pending.previous_wounds) is not int or type(pending.current_wounds) is not int
                     or type(pending.defeated) is not bool):
                 raise TypeError('profile change requires typed integer/bool values')
-        elif type(pending) is MinionStaggerDefeatCause:
+        elif type(pending) in (MinionStaggerDefeatCause,LastRitesMinionDestructionCause):
             replace(pending)
         elif type(pending) is ConsumeWoundNegationRequest:
             replace(pending)

@@ -21,6 +21,10 @@ def medical_external_conditions(state,actor):
         if type(effect) is WoundConditionEffect)
     external=injury.conditions.conditions-wound_conditions
     external|=external_magic_conditions(state,actor)
+    from towr.domain.pc_prayer_condition_models import pc_prayer_blinded_conditions
+    external|=pc_prayer_blinded_conditions(state,actor)
+    from towr.domain.pc_justice_models import pc_justice_conditions
+    external|=pc_justice_conditions(state,actor)
     external|=external_armour_conditions(state,actor)
     external|=external_briarroot_conditions(state,actor)
     external|=external_inventory_conditions(state,actor)

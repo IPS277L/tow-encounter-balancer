@@ -17,7 +17,7 @@ from towr.domain.pc_falling_models import (
     expected_pc_falling_request,
     falling_acknowledgement_source,
     falling_hazard_request,
-    falling_npc_disposition,
+    falling_npc_disposition,falling_profile_disposition,
 )
 from towr.domain.pc_magic_models import (
     PcMagicCleanupProof,
@@ -62,6 +62,14 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
 def _settle_previous_effect(state, rng, decisions):
     """Settle Aim, Oath, medical or finite-charge receipts first."""
     scenario = state.source
+    from towr.domain.pc_hazard_stagger_models import (
+        expected_pc_hazard_profile_ack,expected_pc_hazard_conditions,resolve_pc_hazard_stagger,
+    )
+    for query in (expected_pc_hazard_profile_ack,expected_pc_hazard_conditions):
+        proof=query(state)
+        if proof is not None:return proof
+    hazard=resolve_pc_hazard_stagger(state,rng,decisions)
+    if hazard is not None:return hazard
     consumption = None
     if pc_mechanism_active(state, PcMechanism.AIM):
         consumption = expected_pc_aim_consumption(state)
@@ -117,6 +125,13 @@ def _resolve_physical_reaction(state, rng, decisions):
             decline = glorious = None
         completed = _complete_difficult_terrain_after_test(replace(terrain.traversal, athletics_test=effective), test)
         return PcTerrainTraversalProof(terrain, completed, decline, glorious)
+    from towr.domain.pc_portal_give_ground_models import (
+        expected_pc_portal_give_ground_profile_ack,build_pc_portal_give_ground,execute_pc_portal_give_ground,
+    )
+    price_ack=expected_pc_portal_give_ground_profile_ack(state)
+    if price_ack is not None:return price_ack
+    portal_ground=build_pc_portal_give_ground(state)
+    if portal_ground is not None:return execute_pc_portal_give_ground(portal_ground,rng,decisions)
     from towr.domain.pc_give_ground_models import expected_pc_give_ground
     ground = expected_pc_give_ground(state)
     if ground is not None:
@@ -128,6 +143,11 @@ def _resolve_physical_reaction(state, rng, decisions):
     from towr.domain.pc_broken_battlefield_models import expected_pc_broken_battlefield_step
     broken = expected_pc_broken_battlefield_step(state)
     if broken is not None:
+        from towr.domain.pc_portal_manoeuvre_models import (
+            pc_portal_manoeuvre_pending,build_pc_portal_manoeuvre,execute_pc_portal_manoeuvre,
+        )
+        if pc_portal_manoeuvre_pending(state):
+            return execute_pc_portal_manoeuvre(build_pc_portal_manoeuvre(state),rng,decisions)
         return broken
     shield_drop = expected_pc_shield_drop(state)
     if shield_drop is not None:
@@ -148,6 +168,9 @@ def _resolve_physical_reaction(state, rng, decisions):
         return retention
     if falling_acknowledgement_source(state) is not None:
         return build_pc_falling_acknowledgement(state)
+    from towr.domain.pc_portal_forced_movement_models import expected_pc_portal_forced_movement,execute_pc_portal_forced_movement
+    forced=expected_pc_portal_forced_movement(state)
+    if forced is not None:return execute_pc_portal_forced_movement(forced,rng,decisions)
     falling = expected_pc_falling_request(state)
     if falling is not None:
         test = decline = glorious = result = disposition = None
@@ -157,8 +180,7 @@ def _resolve_physical_reaction(state, rng, decisions):
             else:
                 test = resolve_test(falling.avoidance_test, rng, decisions=decisions)
             result = resolve_hazard(falling_hazard_request(falling, test), rng, decisions=decisions)
-            if falling.actor_id in scenario.npc_activation_order and result.profile_wound is not None:
-                disposition = falling_npc_disposition(scenario, falling.actor_id)
+            disposition = falling_profile_disposition(state, falling.actor_id, result,request=falling)
         return PcFallingProof(falling, test, result, decline, glorious, disposition)
     from towr.domain.pc_companion_departure_models import expected_companion_departure
     departure = expected_companion_departure(state)

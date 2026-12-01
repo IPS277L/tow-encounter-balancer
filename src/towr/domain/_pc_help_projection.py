@@ -20,7 +20,7 @@ def project_pc_help_step(state,proof,finish):
         from towr.domain.automatic_help_models import expected_automatic_help_action
         _ready(state)
         turn = combat.active_turn
-        if (turn is None or len(turn.action_slots)!=1 or turn.action_slots[0].executed
+        if (turn is None or len(turn.action_slots)!=1 or turn.action_slots[0].closed
                 or pc_melee_selected_action(state) is not CombatActionKind.HELP):
             raise ValueError('NPC Help must consume its selected unused standard slot once')
         expected = build_pc_npc_help_action(state)
@@ -34,7 +34,7 @@ def project_pc_help_step(state,proof,finish):
         from towr.domain.pc_weapon_intent_models import weapon_use_hand
         _ready(state)
         turn = combat.active_turn
-        if (turn is None or len(turn.action_slots) != 1 or turn.action_slots[0].executed
+        if (turn is None or len(turn.action_slots) != 1 or turn.action_slots[0].closed
                 or pc_melee_selected_action(state) is not CombatActionKind.HELP):
             raise ValueError('Help must consume its selected unused standard slot once')
         actor=turn.actor_id
@@ -53,6 +53,12 @@ def project_pc_help_step(state,proof,finish):
             updates={}
             if use is not None:
                 updates['enemies']=npc_ranged_inventory_update_enemies(state.enemies,actor,use.weapon_state)
+            from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_body,npc_champion_after_test
+            if is_npc_champion(state,actor):
+                injury=npc_champion_after_test(state,actor,critical_for_action(npc_champion_body(state,actor),
+                    CombatActionKind.HELP,used_hand=weapon_use_hand(weapon_use)))
+                updates['enemies']=tuple(replace(enemy,state=replace(enemy.state,injury=injury))
+                    if enemy.state.actor_id==actor else enemy for enemy in updates.get('enemies',state.enemies))
         else:
             from towr.domain.pc_help_models import pc_help_weapon_use,pc_help_beneficiary_weapon,pc_selected_help_policy
             from towr.domain.pc_ranged_models import complete_pc_ranged_help

@@ -10,6 +10,15 @@ from towr.domain.pc_cleaving_blow_models import (
 
 
 def project_cleaving_step(state,proof):
+    return _project_cleaving_step(state,proof,lambda **updates:replace(state,**updates))
+
+
+def project_cleaving_step_updates(state,proof):
+    """The same actual wave consumer, without an intermediate battle frame."""
+    return _project_cleaving_step(state,proof,lambda **updates:updates)
+
+
+def _project_cleaving_step(state,proof,materialize):
     from towr.domain.pc_melee_result_models import _party_update,validate_pc_melee_source_types
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_actor_npc_update,pc_companion
     from towr.domain.pc_warped_form_models import canonical_warped_form_impact
@@ -25,7 +34,7 @@ def project_cleaving_step(state,proof):
         updates=weighted_nets_after_equipment(state,proof,updates)
         if not updates.get('pending',state.pending) and updates.get('pending_wound',state.pending_wound) is None:
             updates['pending_actor_id']=None
-        return replace(state,history=(*state.history,proof),**updates)
+        return materialize(history=(*state.history,proof),**updates)
 
     replace(proof)
     if type(proof) is PcCleavingStartProof:

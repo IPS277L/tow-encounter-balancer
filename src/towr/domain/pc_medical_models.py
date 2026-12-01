@@ -256,6 +256,9 @@ def medical_action_injury(state,actor,hand_use,kind,*,consume_test=False):
 
 
 def medical_test(state,actor,identifier,skill,*,target=None):
+    if type(skill) is not Skill or skill not in (Skill.RECALL,Skill.DEXTERITY):
+        raise ValueError('medical treatment and surgery require their actual Recall or Dexterity Test')
+    from towr.domain.pc_faith_favour_models import pc_faith_medical_test
     facts=medical_facts(state,actor)
     if facts is None: raise ValueError('medical Test needs the actual actor preparation')
     modifiers=tuple(DiceModifier(rule,amount) for rule,amount in (
@@ -263,13 +266,13 @@ def medical_test(state,actor,identifier,skill,*,target=None):
         ('RULE-EQUIPMENT-TOOLS:makeshift-medical',medical_tool_penalty(state,actor))) if amount)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        return _pc_test(state,actor,identifier,skill,modifiers,weapon_use=None)
+        return pc_faith_medical_test(state,actor,_pc_test(state,actor,identifier,skill,modifiers,weapon_use=None))
     description=medical_description(state,actor)
     profile=description.recall_profile if skill is Skill.RECALL else description.dexterity_profile
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
-    md,mq=magic_test_modifiers(state,actor,skill)
+    md,mq=pc_ongoing_test_modifiers(state,actor,skill)
     dice=(*md,*modifiers,*actor_armour_test_modifiers(state,actor,skill),
         *pc_npc_distraction_test_modifiers(state,actor,None))
     injury=effective_medical_injury(state,actor)
@@ -280,7 +283,7 @@ def medical_test(state,actor,identifier,skill,*,target=None):
     if injury.conditions.has(Condition.DRAINED):
         dice=tuple(m for m in dice if m.amount<=0);mq=tuple(q for q in mq if q.quality is not TestQuality.GLORIOUS)
     from towr.domain.pc_oath_models import filter_honour_test
-    return filter_honour_test(TestRequest(identifier,profile,dice,mq))
+    return filter_honour_test(pc_faith_medical_test(state,actor,TestRequest(identifier,profile,dice,mq)))
 
 
 def _patient(state,actor,target,sequence):

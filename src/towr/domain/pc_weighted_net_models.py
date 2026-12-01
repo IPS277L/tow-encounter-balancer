@@ -301,7 +301,7 @@ def _close_actors(state,first,second):
 
 def _recover_actor(state):
     turn = state.round_state.active_turn
-    if (turn is None or not turn.action_slots or turn.action_slots[-1].executed
+    if (turn is None or not turn.action_slots or turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.RECOVER
             or state.pending or state.pending_wound is not None or state.magic_pending is not None):
         raise ValueError('Net recovery requires the actual unused Recover action after mandatory work')
@@ -327,12 +327,12 @@ def _brawn_test(state,actor,test_id):
     components = enemy.definition.generated_components
     if components is None or components.brawn is None:
         raise ValueError('NPC Net release requires its explicit Brawn source')
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     modifiers = pc_npc_distraction_test_modifiers(state,actor,None)
     if enemy.state.injury.conditions.has(Condition.DRAINED):
         modifiers = tuple(modifier for modifier in modifiers if modifier.amount <= 0)
-    magic,quality = magic_test_modifiers(state,actor,Skill.BRAWN)
+    magic,quality = pc_ongoing_test_modifiers(state,actor,Skill.BRAWN)
     return TestRequest(test_id,InlineProfile(components.strength,components.brawn),(*modifiers,*magic),quality)
 
 
@@ -915,6 +915,8 @@ def weighted_nets_after_equipment(state,proof,updates):
             net_condition_sources=tuple(item.binding for item in bank
                 if item.location is PcNetLocation.BOUND and item.bound_target_id == member.actor_id))
     enemies = []
+    from towr.domain.pc_last_rites_models import pc_last_rites_cleared_actor_ids
+    last_rites_cleared=set(pc_last_rites_cleared_actor_ids(state))
     for enemy in values.get('enemies',state.enemies):
         physical = next((item for item in bank if item.owner_id == enemy.state.actor_id),None)
         if enemy.definition.generated_components is not None:
@@ -954,6 +956,11 @@ def weighted_nets_after_equipment(state,proof,updates):
             elif type(proof) is PcNetPickupProof and physical.location is PcNetLocation.HELD:
                 enemy = replace(enemy,state=replace(enemy.state,wields_weapon=True,
                     available_attack_ids=tuple(profile.id for profile in enemy.definition.attacks)))
+        if enemy.state.actor_id in last_rites_cleared:
+            # Inventory synchronization cannot undo an actual direct-death
+            # availability ACK. The original items still have their physical
+            # owner; no pickup or re-arming happened during this unrelated step.
+            enemy=replace(enemy,state=replace(enemy.state,wields_weapon=False,available_attack_ids=()))
         enemies.append(enemy)
     values['weighted_nets'] = bank
     if tuple(party) != state.party or 'party' in values:

@@ -12,6 +12,7 @@ from towr.domain.faith_favour_models import (
     FaithFavourSource,SigmarFavourLedger,SigmarStaggerRecovery,
     FaithFavourTestPurpose,faith_favour_test,faith_favour_weapon_damage,
     ranald_falling_hazard,recover_sigmar_staggered,
+    myrmidia_prevents_outnumbering,
 )
 from towr.domain.talent_models import DeityId,TalentOwnerFacts
 from towr.domain.talent_catalog import TalentOrigin
@@ -20,7 +21,7 @@ from towr.domain.turn_models import (
     CombatRoundState,CombatSide,CombatTurnParticipant,CombatTurnStartRequest,
 )
 from towr.domain.weapon_catalog import WeaponKind
-from towr.domain.weapon_inventory_models import WeaponGrip,initial_weapon_inventory
+from towr.domain.weapon_inventory_models import WeaponGrip,WeaponInventoryState,initial_weapon_inventory
 from towr.domain.weapon_use_models import build_weapon_use
 from towr.rules.turn_resolution import start_combat_turn
 
@@ -45,6 +46,32 @@ def weapon(kind,*,actor='devout'):
 
 
 class FaithFavourComponentsTests(TestCase):
+    def test_myrmidia_held_shield_prevents_outnumbering_without_a_protection_test(self):
+        from towr.domain.faith_observance_models import (
+            FaithObservanceLedger,FaithObservanceEvent,FaithObservanceKind,
+        )
+        for actor in ('pc','npc'):
+            source=FaithObservanceLedger(favour(DeityId.MYRMIDIA,actor=actor))
+            shield=WeaponInventoryState(shield_hand=WeaponGrip.RIGHT)
+            with self.subTest(actor=actor):
+                self.assertTrue(myrmidia_prevents_outnumbering(source,actor,shield,(WeaponGrip.RIGHT,)))
+                self.assertFalse(myrmidia_prevents_outnumbering(source,actor,shield,(WeaponGrip.LEFT,)))
+                self.assertFalse(myrmidia_prevents_outnumbering(source,actor,shield,()))
+                self.assertFalse(myrmidia_prevents_outnumbering(source,actor,replace(shield,shield_hand=None),
+                    (WeaponGrip.LEFT,WeaponGrip.RIGHT)))
+                breach=FaithObservanceEvent('breach',actor,'battle',FaithObservanceKind.BREACH,'act')
+                suspended=replace(source,entries=(breach,))
+                self.assertFalse(myrmidia_prevents_outnumbering(suspended,actor,shield,(WeaponGrip.RIGHT,)))
+                with self.assertRaises(ValueError):
+                    myrmidia_prevents_outnumbering(source,'foreign',shield,(WeaponGrip.RIGHT,))
+                for hands in (True,[WeaponGrip.RIGHT],(WeaponGrip.BOTH,),(WeaponGrip.RIGHT,WeaponGrip.RIGHT)):
+                    with self.assertRaises(TypeError):
+                        myrmidia_prevents_outnumbering(source,actor,shield,hands)
+        other=FaithObservanceLedger(favour(DeityId.SIGMAR))
+        self.assertFalse(myrmidia_prevents_outnumbering(other,'devout',shield,(WeaponGrip.RIGHT,)))
+        with self.assertRaises(TypeError):
+            myrmidia_prevents_outnumbering(True,'devout',shield,(WeaponGrip.RIGHT,))
+
     def test_taal_and_shallya_only_make_qualifying_actual_tests_glorious(self):
         test=TestRequest('actual:test',TestProfile(3,5),dice_modifiers=(DiceModifier('scene:rain',-1),),
             quality_modifiers=(QualityModifier('injury:rib',TestQuality.GRIM),))
@@ -84,6 +111,41 @@ class FaithFavourComponentsTests(TestCase):
         self.assertEqual(faith_favour_weapon_damage(favour(DeityId.ULRIC),weapon(WeaponKind.WARHAMMER)),())
         with self.assertRaises(ValueError):
             faith_favour_weapon_damage(favour(),weapon(WeaponKind.WARHAMMER,actor='borrowed'))
+
+    def test_morr_damage_requires_confirmed_undead_and_an_actual_wielded_weapon(self):
+        source=favour(DeityId.MORR)
+        for kind in (WeaponKind.SWORD,WeaponKind.WARHAMMER,WeaponKind.PISTOL):
+            use=weapon(kind)
+            with self.subTest(kind=kind):
+                modifiers=faith_favour_weapon_damage(source,use,target_undead=True)
+                self.assertEqual(tuple((value.rule_id,value.amount,value.magical_source) for value in modifiers),
+                    (('RULE-FAITH-003:morr-undead-damage',1,False),))
+                self.assertEqual(faith_favour_weapon_damage(source,use),())
+                self.assertEqual(faith_favour_weapon_damage(source,use,target_undead=False),())
+                self.assertEqual(faith_favour_weapon_damage(favour(DeityId.MORR,active=False),use,
+                    target_undead=True),())
+        inventory=weapon(WeaponKind.SWORD).inventory
+        unarmed=build_weapon_use('devout',inventory,None)
+        self.assertEqual(faith_favour_weapon_damage(source,unarmed,target_undead=True),())
+        with self.assertRaises(ValueError):
+            faith_favour_weapon_damage(source,weapon(WeaponKind.SWORD,actor='other'),target_undead=True)
+        for value in (0,1,None,'true'):
+            with self.subTest(value=value),self.assertRaises(TypeError):
+                faith_favour_weapon_damage(source,weapon(WeaponKind.SWORD),target_undead=value)
+
+    def test_morr_damage_does_not_count_two_held_weapons_twice_or_change_other_deities(self):
+        from towr.domain.weapon_inventory_models import WeaponItemSource,WeaponItemLocation
+        inventory=initial_weapon_inventory('devout',(
+            WeaponItemSource('sword',WeaponKind.SWORD,WeaponItemLocation.HELD,WeaponGrip.LEFT),
+            WeaponItemSource('dagger',WeaponKind.DAGGER,WeaponItemLocation.HELD,WeaponGrip.RIGHT)))
+        primary,secondary=inventory.items
+        use=build_weapon_use('devout',inventory,primary.id,(secondary.id,))
+        self.assertEqual(tuple(value.amount for value in faith_favour_weapon_damage(favour(DeityId.MORR),
+            use,target_undead=True)),(1,))
+        for deity,kind in ((DeityId.SIGMAR,WeaponKind.WARHAMMER),(DeityId.MYRMIDIA,WeaponKind.FOOT_SPEAR)):
+            source=favour(deity);held=weapon(kind)
+            self.assertEqual(faith_favour_weapon_damage(source,held,target_undead=True),
+                faith_favour_weapon_damage(source,held))
 
     def test_repreparation_removes_only_stale_own_glorious(self):
         from towr.domain.test_models import QualityModifierSource,FATE_GLORIOUS_RULE_ID

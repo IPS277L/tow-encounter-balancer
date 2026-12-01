@@ -15,7 +15,10 @@ from towr.domain.recover_models import (
 from towr.domain.turn_models import CombatActionKind
 
 
-def pc_recover_removable(member, condition):
+def pc_recover_removable(member, condition,*,state=None):
+    if state is not None:
+        from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+        if condition in pc_prayer_ongoing_conditions(state,member.actor_id):return False
     return (not member.injury.dead and member.injury.conditions.has(condition)
         and not has_ongoing_condition(member.injury,condition))
 
@@ -34,7 +37,7 @@ def pc_ally_recover_beneficiary(state):
     ally = state.participant(strategy.beneficiary_id)
     if member.injury.dead or member.injury.conditions.has(Condition.DEFENCELESS):
         return None
-    if any(pc_recover_removable(ally,condition) for condition in (Condition.STAGGERED,Condition.PRONE)):
+    if any(pc_recover_removable(ally,condition,state=state) for condition in (Condition.STAGGERED,Condition.PRONE)):
         return ally.actor_id
     return None
 
@@ -50,7 +53,7 @@ def pc_recover_targets(state):
     result = []
     for condition in (Condition.STAGGERED,Condition.PRONE):
         selected = next((candidate for candidate in candidates
-            if candidate is not None and pc_recover_removable(candidate,condition)),None)
+            if candidate is not None and pc_recover_removable(candidate,condition,state=state)),None)
         result.append(None if selected is None else RecoverConditionTarget(selected.actor_id,
             selected.injury.conditions,None if selected.actor_id==actor else True))
     return tuple(result)

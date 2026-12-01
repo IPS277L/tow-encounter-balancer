@@ -599,7 +599,7 @@ def build_briarroot_weapon_pickup(state,actor,weapon_id):
     turn=_own_turn(state,actor)
     if actor in state.source.pc_activation_order:
         raise ValueError('PC weapon pickup uses its ordinary standard Recover owner')
-    if not turn.action_slots or turn.action_slots[-1].executed or turn.action_slots[-1].declaration.kind is not CombatActionKind.RECOVER:
+    if not turn.action_slots or turn.action_slots[-1].closed or turn.action_slots[-1].declaration.kind is not CombatActionKind.RECOVER:
         raise ValueError('weapon pickup requires its actual unexecuted Recover slot')
     if not can_pickup_briarroot_weapon(state,actor,weapon_id):
         raise ValueError('NPC weapon Recover requires its actual Close dropped unit and free grip')

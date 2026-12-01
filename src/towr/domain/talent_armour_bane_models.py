@@ -68,7 +68,11 @@ def lower_armour_bane_resilience(before:ResilienceProfile)->ResilienceProfile:
         raise TypeError('Armour Bane requires the actual target ResilienceProfile')
     replace(before)
     bonus=max(0,before.bonus-1)
-    return replace(before,bonus=bonus,armoured=False if bonus==0 else before.armoured)
+    # C42: remove Armour first for an ignoring Attack, then apply the same
+    # actual loss to the independent protection. Neither comparison goes
+    # below Toughness; this does not assign damage to a physical item.
+    return replace(before,bonus=bonus,non_armour_bonus=max(0,before.non_armour_bonus-1),
+        armoured=False if bonus==0 else before.armoured)
 
 
 def armour_bane_eligible_sources(use:WeaponUse,

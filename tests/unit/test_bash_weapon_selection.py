@@ -67,7 +67,7 @@ def preparation(items, *, npc=False, shield=False, mount=None):
             battlefield=battlefield)
     initial = initial_pc_melee_state(source)
     state = SimpleNamespace(source=source, party=initial.party, enemies=initial.enemies,
-        round_state=initial.round_state, mounts=initial.mounts, history=(),
+        round_state=initial.round_state, mounts=initial.mounts, companions=initial.companions, history=(),
         briarroot_bindings=(), exited_npc_ids=())
     state.participant = lambda actor: next(member for member in state.party if member.actor_id == actor)
     state.enemy = lambda actor: next(enemy for enemy in state.enemies if enemy.state.actor_id == actor)

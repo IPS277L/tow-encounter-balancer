@@ -53,7 +53,7 @@ def execute_run_action(
     if request.slot_index > len(turn.action_slots):
         raise ValueError("the requested action slot has not been reserved")
     earlier_slots = turn.action_slots[: request.slot_index - 1]
-    if any(not slot.executed for slot in earlier_slots):
+    if any(not slot.closed for slot in earlier_slots):
         raise ValueError("earlier action slots must be executed first")
 
     slot = turn.action_slots[request.slot_index - 1]
@@ -62,7 +62,7 @@ def execute_run_action(
         or slot.declaration.manoeuvre is not ManoeuvreKind.RUN
     ):
         raise ValueError("only a Run Manoeuvre slot can use this executor")
-    if slot.executed:
+    if slot.closed:
         raise ValueError("the Run action slot has already been executed")
 
     if request.speed is MovementSpeed.SLOW:
@@ -168,7 +168,7 @@ def execute_difficult_terrain_run_action(
     if source.slot_index > len(turn.action_slots):
         raise ValueError("the requested action slot has not been reserved")
     earlier_slots = turn.action_slots[: source.slot_index - 1]
-    if any(not slot.executed for slot in earlier_slots):
+    if any(not slot.closed for slot in earlier_slots):
         raise ValueError("earlier action slots must be executed first")
     slot = turn.action_slots[source.slot_index - 1]
     if (
@@ -176,7 +176,7 @@ def execute_difficult_terrain_run_action(
         or slot.declaration.manoeuvre is not ManoeuvreKind.RUN
     ):
         raise ValueError("only a Run Manoeuvre slot can use this executor")
-    if slot.executed:
+    if slot.closed:
         raise ValueError("the Run action slot has already been executed")
     if source.speed is MovementSpeed.SLOW:
         raise ValueError("Slow creatures cannot Run")

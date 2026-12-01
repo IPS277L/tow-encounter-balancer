@@ -14,12 +14,13 @@ from towr.domain.pc_melee_result_models import (
 
 
 def pc_wound_expiry_independent_conditions(state,actor):
+    from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
     from towr.domain.pc_magic_models import external_magic_conditions
     from towr.domain.pc_armour_models import external_armour_conditions
     from towr.domain.pc_briarroot_models import external_briarroot_conditions
     from towr.domain.pc_inventory_conditions import external_inventory_conditions
     member=state.participant(actor)
-    return (external_magic_conditions(state,actor) | external_armour_conditions(state,actor)
+    return (external_magic_conditions(state,actor) | pc_prayer_ongoing_conditions(state,actor) | external_armour_conditions(state,actor)
         | external_briarroot_conditions(state,actor) | external_inventory_conditions(state,actor)
         | (frozenset((Condition.DRAINED,)) if member.hit_condition_sources else frozenset())
         | (frozenset((Condition.BURDENED,)) if member.net_condition_sources else frozenset()))
@@ -43,14 +44,17 @@ def project_heavy_turn_end(state,proof,finish):
         blocked=pc_broken_turn_blocked(state)
         from towr.domain.pc_terminal_body_models import terminal_body_allows_actions
         terminal=is_pc and not terminal_body_allows_actions(state.participant(turn.actor_id))
-        if turn.action_slots or not (defenceless or blocked or terminal):
+        from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+        justice=turn.actor_id in pc_justice_defeated_actor_ids(state)
+        if turn.action_slots or not (defenceless or blocked or terminal or justice):
             raise ValueError('actionless end requires actual incapacity or a source-bound blocked Broken turn')
         rules = ('RULE-COMBAT-001:rounds-sides-turns',
             'RULE-HEALTH-008:defenceless-turn' if defenceless else
-            'RULE-FAITH-003:terminal-incapacity-turn' if terminal else 'RULE-HEALTH-008:broken-blocked-turn')
+            'RULE-FAITH-003:terminal-incapacity-turn' if terminal else
+            'RULE-FAITH-003:justice-defeated-turn' if justice else 'RULE-HEALTH-008:broken-blocked-turn')
     else:
-        if not turn.action_slots or any(not slot.executed for slot in turn.action_slots):
-            raise ValueError('ordinary turn end requires all its reserved actions to be executed')
+        if not turn.action_slots or any(not slot.closed for slot in turn.action_slots):
+            raise ValueError('ordinary turn end requires all its reserved action budgets to be closed')
         rules = ('RULE-COMBAT-001:rounds-sides-turns',)
     expected_clock = replace(combat,active_turn=None,completed_turn_entity_ids=(*combat.completed_turn_entity_ids,turn.actor_id))
     expected = (action_id+':end',expected_clock,turn,expected_clock.next_side,expected_clock.round_complete,rules)

@@ -198,6 +198,78 @@ class CompanionDepartureTests(unittest.TestCase):
         proof = expected_companion_departure(completed)
         self.assertIs(proof.round_state,completed.round_state)
 
+    def test_real_morr_ledger_delays_departure_until_contact_ends_and_keeps_original_cause(self):
+        from tests.unit.test_faith_morr_death import protection, released
+        from towr.domain.faith_morr_death_models import MorrProfileWound, append_morr_mortality
+        from towr.rules.kernel import profile_wound_request_for_kernel
+        state = view(npc=True)
+        original = state.enemy('minion1').state.injury
+        acknowledgement = npc_attack_defeat(state)
+        attack = state.history[-2]
+        result = attack.execution.resolution.profile_wound
+        request = profile_wound_request_for_kernel(attack.request.kernel_request, attack.execution.resolution)
+        # Prepared source-query view: real paid protection, actual K1 harm and
+        # contact release. This is not a fabricated complete native journal.
+        ledger = protection(original, target_id='minion1')
+        ledger = append_morr_mortality(ledger, MorrProfileWound('minion1', request, result,
+            acknowledgement.decision))
+        state.morr_protections = (ledger,)
+        self.assertTrue(state.enemy('minion1').state.injury.defeated)
+        self.assertFalse(ledger.dead)
+        self.assertIsNone(expected_companion_departure(state))
+        state.morr_protections = (append_morr_mortality(ledger, released(ledger.current_contact)),)
+        departure = expected_companion_departure(state)
+        self.assertIs(departure.source_proof, acknowledgement)
+        self.assertEqual(departure.previous.snapshot, departure.state.snapshot)
+
+    def test_actual_fled_source_survives_live_morr_mask_but_knockout_is_not_departure(self):
+        from tests.helpers import SequenceRandom
+        from tests.unit.test_faith_cleaving_mortality import wave_impact
+        from tests.unit.test_faith_morr_death import protection
+        from towr.domain.faith_morr_cleaving_models import MorrCleavingMinionDefeat
+        from towr.domain.faith_morr_death_models import append_morr_mortality, MorrProfileWound
+        from towr.domain.pc_cleaving_blow_models import PcCleavingTargetProof, PcCleavingMinionDefeatProof
+        from towr.domain.pc_companion_departure_models import _confirmation
+        from towr.domain.pc_npc_ability_models import pc_npc_stagger_defeat_spec
+        from towr.domain.pc_npc_catalog import create_pc_book_npc, PcBookNpcProfile
+        from towr.domain.resolution_models import StaggerImpactRequest
+        from towr.rules.stagger_impact_resolution import resolve_stagger_impact
+        from towr.rules.kernel import profile_wound_request_for_kernel
+
+        # A query-only source view uses the real printed Goblin, actual K1
+        # fleeing result and paid Morr ledger; it claims no native mount scene.
+        original = create_pc_book_npc(PcBookNpcProfile.GOBLIN_WARRIOR_SPEAR, 'npc')
+        injury = replace(original.state.injury,
+            conditions=original.state.injury.conditions.with_condition(Condition.STAGGERED))
+        wave, _ = wave_impact()
+        request = StaggerImpactRequest(wave.wave_id + ':target:npc', 'npc',
+            original.definition.injury_policy, injury, False, False,
+            minion_stagger_defeat=pc_npc_stagger_defeat_spec(original.definition))
+        impact = resolve_stagger_impact(request, SequenceRandom(()))
+        target = PcCleavingTargetProof(wave.wave_id, request, impact)
+        ack = PcCleavingMinionDefeatProof(wave.wave_id, 'npc', impact.minion_stagger_defeat.cause)
+        ledger = append_morr_mortality(protection(injury, target_id='npc'),
+            MorrCleavingMinionDefeat('battle', wave, target))
+        current = replace(original, state=replace(original.state, injury=ledger.state))
+        source = SimpleNamespace(pc_activation_order=(), npc_activation_order=('npc',),
+            npc_sources=(original,), enemy=lambda actor: original)
+        prepared = SimpleNamespace(source=source, enemy=lambda actor: current,
+            companions=(), history=(wave, target, ack), exited_npc_ids=(), morr_protections=(ledger,))
+        self.assertTrue(ledger.state.defeated)
+        self.assertFalse(ledger.dead)
+        self.assertIs(_confirmation(prepared, 'npc')[1], ack)
+
+        knockout = view(npc=True, disposition=NpcDefeatDisposition.KNOCKED_OUT)
+        initial = knockout.enemy('minion1').state.injury
+        acknowledgement = npc_attack_defeat(knockout, disposition=NpcDefeatDisposition.KNOCKED_OUT)
+        attack = knockout.history[-2]
+        wound = attack.execution.resolution.profile_wound
+        request = profile_wound_request_for_kernel(attack.request.kernel_request, attack.execution.resolution)
+        knockout.morr_protections = (append_morr_mortality(protection(initial, target_id='minion1'),
+            MorrProfileWound('minion1', request, wound, acknowledgement.decision)),)
+        self.assertFalse(knockout.morr_protections[0].dead)
+        self.assertIsNone(expected_companion_departure(knockout))
+
     def test_knockout_defenceless_raw_death_pending_work_or_missing_talent_does_not_depart(self):
         state = view(npc=True,disposition=NpcDefeatDisposition.KNOCKED_OUT)
         npc_attack_defeat(state,disposition=NpcDefeatDisposition.KNOCKED_OUT)

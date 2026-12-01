@@ -24,6 +24,18 @@ def actor_back_in_saddle_source(state, rider):
     return None if talent is None else BackInSaddleSource(rider, row.snapshot.state.actor_id, talent)
 
 
+def actor_retained_mount_source(state,rider):
+    """Actual retention entitlement; the Talent remains specific to its bonus."""
+    source=actor_back_in_saddle_source(state,rider)
+    if source is not None:return source
+    if not getattr(state,'faith_actors',()):return None
+    from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof,PortalRetainedBodySource
+    for row in reversed(state.history):
+        if type(row) is PcPortalDismountMovementProof and row.actor_id==rider:
+            return PortalRetainedBodySource(row)
+    return None
+
+
 def _retained_battlefield(previous, rider, companion, stored_usage):
     if type(previous) is not PcBattlefieldState:
         raise TypeError('retained mount requires its actual typed battlefield')

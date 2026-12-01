@@ -149,6 +149,34 @@ class CombatActionDeclaration:
         )
 
 
+@dataclass(frozen=True,slots=True)
+class CombatActionAbandonment:
+    """An occupied budget whose committed action never executed.
+
+    C46's actual Broken interruption owns admission. This is deliberately
+    distinct from an Attack/Help execution and grants no action benefits.
+    """
+    id:str
+    source_id:str
+    actor_id:str
+    round_number:int
+    slot_index:int
+    declaration:CombatActionDeclaration
+    rule_id:str='RULE-HEALTH-008:broken-committed-action'
+
+    def __post_init__(self):
+        for value in (self.id,self.source_id,self.actor_id):
+            if type(value) is not str or not value.strip():
+                raise TypeError('abandoned action retains exact nonempty source and actor IDs')
+        if type(self.round_number) is not int or self.round_number<1 or type(self.slot_index) is not int or self.slot_index not in (1,2):
+            raise ValueError('abandoned action retains its actual positive round and slot')
+        if type(self.declaration) is not CombatActionDeclaration:
+            raise TypeError('abandoned action retains its exact original declaration')
+        replace(self.declaration)
+        if type(self.rule_id) is not str or self.rule_id!='RULE-HEALTH-008:broken-committed-action':
+            raise ValueError('abandonment requires its actual compulsory Broken source')
+
+
 @dataclass(frozen=True, slots=True)
 class CombatTurnParticipant:
     entity_id: str
@@ -289,6 +317,7 @@ class CombatActionSlot:
     grant: ActionSlotGrant
     grant_rule_id: str | None = None
     execution: ActionExecutionReceipt | None = None
+    abandonment:CombatActionAbandonment|None=field(default=None,kw_only=True)
     enduring_strength: EnduringStrengthGrant | None = None
     crown_of_antlers: CrownOfAntlersGrant | None = field(default=None, kw_only=True)
     duellist_blades: DuellistBladesGrant | None = field(default=None, kw_only=True)
@@ -303,6 +332,13 @@ class CombatActionSlot:
             raise TypeError("declaration must be a CombatActionDeclaration")
         if not isinstance(self.grant, ActionSlotGrant):
             raise TypeError("grant must be an ActionSlotGrant")
+        if self.abandonment is not None:
+            if type(self.abandonment) is not CombatActionAbandonment:
+                raise TypeError('abandoned slot retains its exact typed non-execution receipt')
+            replace(self.abandonment)
+            if (self.execution is not None or self.abandonment.slot_index!=self.index
+                    or self.abandonment.declaration!=self.declaration):
+                raise ValueError('a slot cannot execute and abandon or replace its committed declaration')
         if self.grant is ActionSlotGrant.ABILITY:
             if self.grant_rule_id is None:
                 raise ValueError("Ability action grant requires a Rule ID")
@@ -383,6 +419,10 @@ class CombatActionSlot:
     def executed(self) -> bool:
         return self.execution is not None
 
+    @property
+    def closed(self) -> bool:
+        return self.executed or self.abandonment is not None
+
 
 @dataclass(frozen=True, slots=True)
 class CombatTurnState:
@@ -399,6 +439,8 @@ class CombatTurnState:
             raise TypeError("action_slots must contain CombatActionSlot values")
         if len(slots) > 2:
             raise ValueError("a turn cannot contain more than two actions")
+        if any(slot.abandonment is not None and slot.abandonment.actor_id!=self.actor_id for slot in slots):
+            raise ValueError('abandoned slot belongs to another actual turn actor')
         if tuple(item.index for item in slots) != tuple(
             range(1, len(slots) + 1)
         ):
@@ -459,8 +501,9 @@ class CombatTurnState:
             for item in slots
             if item.execution is not None
         )
-        if len(set(execution_ids)) != len(execution_ids):
-            raise ValueError("action execution receipt IDs must be unique")
+        closure_ids=(*execution_ids,*(item.abandonment.id for item in slots if item.abandonment is not None))
+        if len(set(closure_ids)) != len(closure_ids):
+            raise ValueError("action closure receipt IDs must be unique")
         if any(
             item.execution is not None
             and item.execution.actor_id != self.actor_id
@@ -518,6 +561,9 @@ class CombatRoundState:
         if self.active_turn is not None:
             if not isinstance(self.active_turn, CombatTurnState):
                 raise TypeError("active_turn must be a CombatTurnState")
+            if any(slot.abandonment is not None and slot.abandonment.round_number!=self.round_number
+                    for slot in self.active_turn.action_slots):
+                raise ValueError('abandoned slot belongs to another actual combat round')
             if any(slot.crown_of_antlers is not None or slot.duellist_blades is not None
                     for slot in self.active_turn.action_slots):
                 replace(self.active_turn)

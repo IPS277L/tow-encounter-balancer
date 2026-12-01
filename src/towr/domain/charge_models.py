@@ -94,9 +94,9 @@ class ChargeMovementRequest:
                 or self.slot_index > len(turn.action_slots)):
             raise ValueError('Charge movement requires its actual reserved turn and spatial round')
         slot = turn.action_slots[self.slot_index-1]
-        if (slot.executed or slot.declaration.kind is not CombatActionKind.MANOEUVRE
+        if (slot.closed or slot.declaration.kind is not CombatActionKind.MANOEUVRE
                 or slot.declaration.manoeuvre is not ManoeuvreKind.CHARGE
-                or any(not earlier.executed for earlier in turn.action_slots[:self.slot_index-1])):
+                or any(not earlier.closed for earlier in turn.action_slots[:self.slot_index-1])):
             raise ValueError('Charge movement requires the unused reserved Charge slot')
         if (self.speed is MovementSpeed.SLOW or self.actor_began_turn_in_enemy_close_range
                 or any(self.actor_conditions.has(condition) for condition in (
@@ -235,6 +235,22 @@ class ChargeMovementResult:
     @property
     def slot_index(self):
         return self.source_request.slot_index
+
+
+def charge_movement_clock_matches(phase: ChargeMovementResult, current: CombatRoundState) -> bool:
+    """Independent casualties may exclude turns without changing this paid action.
+
+    The native owner authenticates those casualties. This comparison keeps the
+    original movement proof and requires the complete action/round clock;
+    it never authorises another slot, retargeting or restoring an excluded turn.
+    """
+    if type(phase) is not ChargeMovementResult or type(current) is not CombatRoundState:
+        return False
+    original=phase.round_state
+    added=set(current.excluded_turn_entity_ids)-set(original.excluded_turn_entity_ids)
+    return (set(original.excluded_turn_entity_ids)<=set(current.excluded_turn_entity_ids)
+        and phase.actor_id not in added and phase.target_id not in added
+        and replace(original,excluded_turn_entity_ids=current.excluded_turn_entity_ids)==current)
 
 
 _ATTACK_SKILLS = (
@@ -447,7 +463,7 @@ class ChargeActionExecutionResult:
         if self.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state does not contain the Charge slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: self.slot_index - 1]
         ):
             raise ValueError("Charge result requires executed earlier slots")
@@ -457,7 +473,7 @@ class ChargeActionExecutionResult:
             or previous_slot.declaration.manoeuvre is not ManoeuvreKind.CHARGE
         ):
             raise ValueError("Charge result requires a reserved Charge slot")
-        if previous_slot.executed:
+        if previous_slot.closed:
             raise ValueError("previous Charge slot must be unexecuted")
         if not self.slot.executed:
             raise ValueError("result Charge slot must be executed")
@@ -752,7 +768,7 @@ class DifficultTerrainChargeActionExecutionResult:
         if self.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state does not contain the Charge slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: self.slot_index - 1]
         ):
             raise ValueError("Charge result requires executed earlier slots")
@@ -762,7 +778,7 @@ class DifficultTerrainChargeActionExecutionResult:
             or previous_slot.declaration.manoeuvre is not ManoeuvreKind.CHARGE
         ):
             raise ValueError("Charge result requires a reserved Charge slot")
-        if previous_slot.executed:
+        if previous_slot.closed:
             raise ValueError("previous Charge slot must be unexecuted")
         if not self.slot.executed:
             raise ValueError("result Charge slot must be executed")
@@ -1084,7 +1100,7 @@ class LongChargeActionExecutionResult:
         if self.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state lacks the Long Charge slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: self.slot_index - 1]
         ):
             raise ValueError("Long Charge requires executed earlier slots")
@@ -1094,7 +1110,7 @@ class LongChargeActionExecutionResult:
             or previous_slot.declaration.manoeuvre is not ManoeuvreKind.CHARGE
         ):
             raise ValueError("Long Charge requires a reserved Charge slot")
-        if previous_slot.executed:
+        if previous_slot.closed:
             raise ValueError("previous Long Charge slot must be unexecuted")
         if not self.slot.executed:
             raise ValueError("result Long Charge slot must be executed")

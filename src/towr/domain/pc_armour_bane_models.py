@@ -44,6 +44,7 @@ def armour_bane_attack_updates(state,application,updates):
         return updates
     from towr.domain.pc_npc_resilience_models import npc_base_equipment_resilience
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
+    from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     actor=application.target_id
     companion=None if actor in state.source.npc_activation_order else pc_companion(state,actor)
@@ -56,7 +57,8 @@ def armour_bane_attack_updates(state,application,updates):
         if (current.snapshot.definition!=actual.definition or current.snapshot.state.actor_id!=actor
                 or current.snapshot.state.side is not actual.state.side):
             raise ValueError('Armour Bane cannot replace the actual mount body, identity or side')
-        base=ongoing_armour_resilience(state,actor,npc_base_equipment_resilience(state,actor))
+        base=pc_prayer_resilience(state,actor,
+            ongoing_armour_resilience(state,actor,npc_base_equipment_resilience(state,actor)))
         resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
         body=replace(current,snapshot=replace(current.snapshot,
             state=replace(current.snapshot.state,current_resilience=resilience)))
@@ -64,7 +66,8 @@ def armour_bane_attack_updates(state,application,updates):
     enemies=updates.get('enemies',state.enemies)
     target=next(enemy for enemy in enemies if enemy.state.actor_id==actor)
     shield=(target.state.holds_shield if target.definition.generated_components is not None else None)
-    base=ongoing_armour_resilience(state,actor,npc_base_equipment_resilience(state,actor,shield_held=shield))
+    base=pc_prayer_resilience(state,actor,
+        ongoing_armour_resilience(state,actor,npc_base_equipment_resilience(state,actor,shield_held=shield)))
     resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
     return dict(updates,enemies=tuple(replace(enemy,state=replace(enemy.state,current_resilience=resilience))
         if enemy.state.actor_id==actor else enemy for enemy in enemies))
@@ -91,8 +94,10 @@ def armour_bane_resilience_from_sources(base:ResilienceProfile,
         if source.target_id!=target or source.attack_id in identifiers:
             raise ValueError('Armour Bane composition cannot mix targets or repeat an Attack')
         identifiers.add(source.attack_id)
-    bonus=max(0,base.bonus-sum(source.reduction for source in sources))
-    return replace(base,bonus=bonus,armoured=False if bonus==0 else base.armoured)
+    loss=sum(source.reduction for source in sources)
+    bonus=max(0,base.bonus-loss)
+    return replace(base,bonus=bonus,non_armour_bonus=max(0,base.non_armour_bonus-loss),
+        armoured=False if bonus==0 else base.armoured)
 
 
 def armour_bane_applications(state,actor_id:str)->tuple[ArmourBaneApplication,...]:

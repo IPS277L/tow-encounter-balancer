@@ -147,6 +147,8 @@ def resolve_hazard(
                     base_wounds=shortfall,
                     additional_wounds=request.additional_profile_wounds,
                     negation_options=request.wound_negation_options,
+                    target_id=request.target_id,
+                    living_profile_harm=request.living_profile_harm,
                 ), decisions=decisions,
             )
             state = profile_wound.state

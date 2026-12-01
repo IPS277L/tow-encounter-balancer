@@ -25,6 +25,7 @@ from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind, pc_m
 from towr.domain.test_models import TestResult, DiceModifier, QualityModifier, TestQuality, Skill
 from towr.domain.turn_models import CombatActionKind
 from towr.domain.ongoing_spell_lifetime_models import OngoingSpellLifetimeOrigin
+from towr.domain.pc_casting_intent_models import PcCastingIntent
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState, PcFateDecline
@@ -90,6 +91,7 @@ class PcCastingProof:
     fate_decline: PcFateDecline | None
     glorious: FateGloriousSpendResult | None
     ongoing_origin: OngoingSpellLifetimeOrigin | None = field(default=None,kw_only=True)
+    intent: PcCastingIntent | None = field(default=None,kw_only=True)
 
     @property
     def actor_id(self):
@@ -251,7 +253,7 @@ def consume_magic_modifiers(modifiers, proof):
     used, removed, visited = set(), set(), set()
     paths = {'execution','resolution','result','casting','test','test_result','attack',
         'attacker_test','defender_test','critical','completion','wound_effect','exacting','awareness_test_result','athletics_test_result',
-        'help_test_result','recall_test_result'}
+        'help_test_result','recall_test_result','effect','healing','willpower','opposed','initiator','opponent'}
     def visit(value):
         if id(value) in visited:
             return
@@ -285,7 +287,7 @@ def casting_lore_choice(state, actor):
     lores=tuple(dict.fromkeys(pc_spell_definition(spell).lore_id for spell in wizard.memorised_spells))
     turn=state.round_state.active_turn
     from towr.domain.turn_models import ImproviseKind
-    if turn is not None and turn.actor_id==actor and turn.action_slots and not turn.action_slots[-1].executed:
+    if turn is not None and turn.actor_id==actor and turn.action_slots and not turn.action_slots[-1].closed:
         declaration=turn.action_slots[-1].declaration
         if declaration.improvise_kind is ImproviseKind.SPELL:
             if declaration.improvise_approach_id not in lores:
@@ -317,8 +319,10 @@ def build_pc_casting_request(state):
     magic=actor_magic_state(state,actor)
     lore=casting_lore_choice(state,actor)
     action_id = pc_melee_action_id(state,actor)
-    request = CastingTestRequest(action_id+':casting',actor,lore,
-        actor_willpower_test(state,actor,action_id+':willpower',casting=True),magic)
+    from towr.domain.pc_casting_intent_models import prepare_casting_intent
+    _,test=prepare_casting_intent(state,actor,lore,
+        actor_willpower_test(state,actor,action_id+':willpower',casting=True))
+    request = CastingTestRequest(action_id+':casting',actor,lore,test,magic)
     return CastingAttemptExecutionRequest(action_id+':casting:execute',state.round_state,actor,1,request)
 
 
@@ -351,7 +355,8 @@ def _magic_potency_modifiers(state,actor):
     return generated_spell_potency_modifiers(pc_actor_npc_snapshot(state,actor))
 
 
-def spell_choice(state, actor, potency, *, maximum_targets=None, lore_id=None, available_successes=None):
+def spell_choice(state, actor, potency, *, maximum_targets=None, lore_id=None, available_successes=None,
+        only_spell=None,target_priority=None):
     """Choose spell and distinct current targets using printed direct Damage."""
     if potency < 1:
         return None, (), 0.0
@@ -363,18 +368,22 @@ def spell_choice(state, actor, potency, *, maximum_targets=None, lore_id=None, a
     from towr.domain.pc_magic_actor_models import actor_magic_state
     lore_id=lore_id or actor_magic_state(state,actor).casting_lore_id
     live = _spell_target_ids(state,actor)
+    if target_priority is not None:
+        live=tuple(target for target in target_priority if target in live)
     best = (None, (), 0.0)
     for spell in wizard.memorised_spells:
+        if only_spell is not None and spell is not only_spell:continue
         definition = pc_spell_definition(spell)
         if (lore_id is not None and definition.lore_id!=lore_id
                 or available_successes is not None and available_successes<definition.casting_value):
             continue
         if spell is PcSpellId.HAMMERHAND:
+            if target_priority is not None and actor not in target_priority:continue
             from towr.domain.pc_ongoing_spell_models import active_hammerhand_effect
             from towr.domain.pc_hammerhand_models import hammerhand_cast_value
             if active_hammerhand_effect(state,actor) is None:
                 utility=hammerhand_cast_value(state,actor,potency)
-                if utility>best[2]+1e-12:best=spell,(actor,),utility
+                if utility>best[2]+1e-12 or only_spell is not None:best=spell,(actor,),utility
             continue
         quota = potency if spell is PcSpellId.FIRE_BREATH else 1
         if maximum_targets is not None:
@@ -398,7 +407,7 @@ def spell_choice(state, actor, potency, *, maximum_targets=None, lore_id=None, a
                 1.0 if (pc_spell_damage(spell,effective_potency,resilience.is_armoured) > resilience.total
                     or pc_actor_injury(state,enemy).conditions.has(Condition.STAGGERED)) else 0.5)
             values.append((enemy,value))
-        values.sort(key=lambda item:-item[1])
+        if target_priority is None:values.sort(key=lambda item:-item[1])
         if spell is PcSpellId.FIRE_BREATH and state.battlefield is not None:
             spatial=state.battlefield.spatial
             zones=tuple(dict.fromkeys(spatial.placement_for(target).zone_id for target,_ in values))
@@ -408,7 +417,7 @@ def spell_choice(state, actor, potency, *, maximum_targets=None, lore_id=None, a
         else:
             selected = values[:quota]
         utility = sum(value for _,value in selected)
-        if utility > best[2]+1e-12:
+        if utility > best[2]+1e-12 or only_spell is not None and selected:
             best = spell, tuple(target for target,_ in selected), utility
     return best
 
@@ -450,9 +459,18 @@ def complete_pc_casting(state, test, decline, glorious, *, request_override=None
         fate_glorious=glorious if counter is not None else None)
     post_pool = (counter.state if counter is not None else
         replace(casting.state,miscast_dice=casting.state.miscast_dice+casting.miscast_dice_added))
-    spell, targets, _ = spell_choice(state,request.actor_id,casting.latest_roll_successes,
-        maximum_targets=1 if test.honour_bound is not None else None,
-        lore_id=request.casting_request.lore_id,available_successes=post_pool.casting_successes)
+    from towr.domain.pc_casting_intent_models import prepare_casting_intent,committed_spell_choice
+    from towr.domain.pc_magic_actor_models import actor_willpower_test
+    intent=(state.casting_window.start.intent if request_override is not None else
+        prepare_casting_intent(state,request.actor_id,request.casting_request.lore_id,
+            actor_willpower_test(state,request.actor_id,request.casting_request.test.id,casting=True))[0])
+    options=dict(maximum_targets=1 if test.honour_bound is not None else None,
+        available_successes=post_pool.casting_successes)
+    if intent is None:
+        spell,targets,_=spell_choice(state,request.actor_id,casting.latest_roll_successes,
+            lore_id=request.casting_request.lore_id,**options)
+    else:
+        spell,targets,_=committed_spell_choice(state,request.actor_id,casting.latest_roll_successes,intent,**options)
     from towr.domain.pc_actor_models import pc_active_actor_ids,pc_actor_injury
     if (request.actor_id not in pc_active_actor_ids(state)
             or pc_actor_injury(state,request.actor_id).conditions.has(Condition.DEFENCELESS)):
@@ -493,7 +511,7 @@ def complete_pc_casting(state, test, decline, glorious, *, request_override=None
                 state.source.id,preflight_request,resolved),preparation or post,
                 tuple(row.entity_id for row in execution.state.participants))
     return PcCastingProof(request,execution,post,preparation,spell if source is not None else None,
-        resolved,decline,glorious,ongoing_origin=origin)
+        resolved,decline,glorious,ongoing_origin=origin,intent=intent)
 
 
 def casting_pending(proof, state):
@@ -660,6 +678,53 @@ def _magic_profile_defeat(state,target):
     return decision,next(iter(dispositions))
 
 
+def magic_effect_profile_wound_request(state, task=None):
+    """The exact current profile Wound source shared with mortality receipts."""
+    from towr.domain.injury_models import ProfileWoundRequest,ProfileNpcType
+    from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot
+    from towr.domain.pc_oath_models import pc_oath_wound_options
+    task=state.magic_pending.tasks[0] if task is None else task
+    injury=pc_actor_injury(state,task.target_id)
+    permission=None
+    if injury.defeated:
+        from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
+        ledger=next((row for row in state.morr_protections if row.target_id==task.target_id and not row.dead),None)
+        if ledger is None:raise ValueError('further magical harm requires its actual living Profile protection')
+        permission=MorrProfileHarmPermission(ledger,task.id+':wound')
+    return ProfileWoundRequest(task.id+':wound',
+        ProfileNpcType(pc_actor_npc_snapshot(state,task.target_id).definition.injury_policy.value),
+        injury,negation_options=pc_oath_wound_options(state,task.target_id),living_profile_harm=permission)
+
+
+def magic_effect_stagger_request(state, task=None):
+    """The same actual Staggered source used by resolution and Faith ledgers."""
+    from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot
+    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
+    from towr.domain.undead_minion_models import undead_minion_stagger_defeat_spec
+    from towr.domain.pc_oath_models import pc_oath_wound_options
+    from towr.domain.talent_actor_models import actor_acquired_talents
+    from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+    from towr.domain.resolution_models import StaggerImpactRequest,TargetInjuryPolicy
+    task=state.magic_pending.tasks[0] if task is None else task
+    injury=pc_actor_injury(state,task.target_id)
+    is_pc=task.target_id in state.source.pc_activation_order
+    policy=TargetInjuryPolicy.PLAYER if is_pc else pc_actor_npc_snapshot(state,task.target_id).definition.injury_policy
+    from towr.domain.pc_flagellant_models import pc_flagellant_first_stagger_spec
+    first=None if is_pc else pc_flagellant_first_stagger_spec(state,task.target_id)
+    permission=None
+    if type(injury) is ProfileInjuryState and injury.defeated:
+        from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
+        ledger=next((row for row in state.morr_protections if row.target_id==task.target_id and not row.dead),None)
+        if ledger is None:raise ValueError('further magical Stagger requires its actual living Profile protection')
+        permission=MorrProfileHarmPermission(ledger,task.id+':wound')
+    return StaggerImpactRequest(task.id,task.target_id,policy,injury,False,False,
+        minion_stagger_defeat=undead_minion_stagger_defeat_spec(pc_undead_minion_source(state,task.target_id),task.target_id),
+        wound_dice_modifiers=hardy_wound_dice_modifiers(actor_acquired_talents(state,task.target_id))
+            if type(injury) is CharacterInjuryState else (),
+        wound_negation_options=pc_oath_wound_options(state,task.target_id),living_profile_harm=permission,
+        first_stagger_wound=first)
+
+
 def build_magic_effect(state, rng):
     """Resolve one committed task through its actual Character/profile owner."""
     from towr.domain.injury_models import (CharacterWoundRequest, FixedCharacterWoundRequest,
@@ -686,7 +751,9 @@ def build_magic_effect(state, rng):
     character=type(injury) is CharacterInjuryState
     companion = pc_companion(state, task.target_id)
     previous = injury if companion is not None or task.kind is PcMagicTaskKind.DEATH else None
-    if injury_is_defeated(injury) and task.kind is not PcMagicTaskKind.NOTE:
+    protected_profile=(type(injury) is ProfileInjuryState and any(
+        row.target_id==task.target_id and not row.dead for row in state.morr_protections))
+    if injury_is_defeated(injury) and not protected_profile and task.kind is not PcMagicTaskKind.NOTE:
         return PcMagicEffectProof(task, previous_injury=previous)
     subject=CharacterWoundType.PLAYER if is_pc else CharacterWoundType.CHAMPION
     talents=actor_acquired_talents(state,task.target_id)
@@ -701,25 +768,14 @@ def build_magic_effect(state, rng):
             rng,decisions=decisions)
 
     def stagger():
-        from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-        from towr.domain.undead_minion_models import undead_minion_stagger_defeat_spec
-        enemy=None if is_pc else pc_actor_npc_snapshot(state,task.target_id)
-        policy=TargetInjuryPolicy.PLAYER if is_pc else enemy.definition.injury_policy
-        undead=pc_undead_minion_source(state,task.target_id)
-        defeat=undead_minion_stagger_defeat_spec(undead,task.target_id)
-        return resolve_stagger_impact(StaggerImpactRequest(task.id,task.target_id,policy,injury,False,False,
-            minion_stagger_defeat=defeat,
-            wound_dice_modifiers=hardy_wound_dice_modifiers(talents) if character else (),
-            wound_negation_options=options),rng,decisions=decisions)
+        return resolve_stagger_impact(magic_effect_stagger_request(state,task),rng,decisions=decisions)
 
     if task.kind in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.FIXED_EARS,PcMagicTaskKind.RANDOM_WOUND):
         direct=(task.kind is not PcMagicTaskKind.DAMAGE or task.value>_magic_resilience(state,task.target_id).total)
         if not direct:
             result=stagger()
         elif not character:
-            enemy=pc_actor_npc_snapshot(state,task.target_id)
-            result=resolve_profile_wound(ProfileWoundRequest(task.id+':wound',
-                ProfileNpcType(enemy.definition.injury_policy.value),injury,negation_options=options),decisions=decisions)
+            result=resolve_profile_wound(magic_effect_profile_wound_request(state,task),decisions=decisions)
         elif task.kind is not PcMagicTaskKind.FIXED_EARS:
             result=wound()
         elif options:
@@ -743,7 +799,12 @@ def build_magic_effect(state, rng):
         result = resolve_condition_application(ConditionApplicationRequest(task.id,injury.conditions,condition,
             'RULE-MISCAST-TABLE:'+task.note.value, immunities=undead_minion_effect_immunities(
                 pc_undead_minion_source(state,task.target_id),task.target_id)))
-    if not character and result is not None and type(result.state) is ProfileInjuryState and result.state.defeated:
+    profile_wound=(result.profile_wound if type(result) is StaggerImpactResult else
+        result if type(result) is ProfileWoundResult else None)
+    caused_defeat=(profile_wound is not None and profile_wound.wounds_inflicted>0
+        or type(result) is StaggerImpactResult and result.minion_stagger_defeat is not None)
+    if (not character and caused_defeat and type(result.state) is ProfileInjuryState
+            and result.state.defeated):
         decision,disposition=_magic_profile_defeat(state,task.target_id)
     if task.kind is PcMagicTaskKind.DEATH and not character:
         disposition=NpcDefeatDisposition.KILLED
@@ -786,6 +847,15 @@ def casting_test_actor_updates(state,actor,magic,fate):
 
 
 def project_pc_magic_step(state, proof):
+    return _project_pc_magic_step(state,proof,lambda **updates:replace(state,**updates))
+
+
+def project_pc_magic_step_updates(state, proof):
+    """The same canonical transition without constructing an intermediate frame."""
+    return _project_pc_magic_step(state,proof,lambda **updates:updates)
+
+
+def _project_pc_magic_step(state, proof, materialize):
     from towr.domain.pc_melee_result_models import (_ready,_party_update,_enemy_update,
         pc_melee_selected_action,pc_after_test,validate_pc_melee_source_types)
     from towr.domain.pc_heavy_wound_models import critical_for_action
@@ -801,7 +871,7 @@ def project_pc_magic_step(state, proof):
 
     def finish(**updates):
         updates.setdefault('magic_modifiers',consume_magic_modifiers(state.magic_modifiers,proof))
-        return replace(state,history=(*state.history,proof),**updates)
+        return materialize(history=(*state.history,proof),**updates)
 
     if state.pending or state.pending_wound is not None:
         raise ValueError('magic cannot skip an actual pending Wound consequence')
@@ -875,7 +945,8 @@ def project_pc_magic_step(state, proof):
         updates = dict(magic_pending=replace(pending,tasks=pending.tasks[1:]))
         is_pc = task.target_id in state.source.pc_activation_order
         injury = pc_actor_injury(state, task.target_id)
-        active = not injury_is_defeated(injury)
+        active = not injury_is_defeated(injury) or type(injury) is ProfileInjuryState and any(
+            row.target_id==task.target_id and not row.dead for row in state.morr_protections)
 
         def changed_health(changed,**metadata):
             if is_pc:

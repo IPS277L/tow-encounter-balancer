@@ -21,7 +21,7 @@ from towr.domain.ranged_weapon_profiles import (
 
 def initial_fate_budget(state,actor):
     fate=state.participant(actor).fate
-    return fate.remaining_spends,fate.lucky_free_spend_available
+    return fate.remaining_spends+fate.remaining_temporary_spends,fate.lucky_free_spend_available
 
 
 def pc_fate_branches(state,actor,skill,request,budget):
@@ -105,7 +105,7 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
             if bonus and not member.injury.conditions.has(Condition.DRAINED):
                 modifiers.append(ranged_weapon_reload_profile(RangedWeaponId(weapon.value)).optional_bonus_modifier())
         elif not throwing:
-            if pc_battlefield_allows_outnumbering(state,actor):
+            if pc_battlefield_allows_outnumbering(state,actor,target_id=target):
                 modifiers.append(DiceModifier('RULE-COMBAT-007:outnumbering',1))
             if enemy.state.injury.conditions.has(Condition.PRONE) and pc_npc_allows_enemy_higher_ground(enemy.definition):modifiers.append(DiceModifier('RULE-COMBAT-007:higher-ground',1))
         if (shooting or throwing) and not ignore_aim:
@@ -146,14 +146,19 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
             impact=hammerhand_impact(hammerhand,actor,use,pc.strength,enemy.state.current_resilience)
             damage=impact.damage
         else:
-            prepared=weapon_damage_preparation(use,pc.strength,enemy.state.current_resilience)
+            from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+            prepared=weapon_damage_preparation(use,pc.strength,enemy.state.current_resilience,
+                actor_mounted=pc_is_mounted(state,actor),
+                enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
             damage=prepared.damage
             if damage is None:continue
             impact=DamageImpactSpec(damage,enemy.state.current_resilience,
                 prepared.ignores_armour,prepared.modifiers,magical_source=prepared.magical_source)
+        from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+        impact=pc_faith_weapon_impact(state,use,target,impact)
         base=damage.base+sum(m.amount for m in effective_damage_modifiers(impact))
         ignores=effective_ignores_armour(impact)
-        resistance=enemy.state.current_resilience.toughness if ignores else enemy.state.current_resilience.total
+        resistance=enemy.state.current_resilience.without_armour if ignores else enemy.state.current_resilience.total
         stance=(skill is Skill.MELEE and not defenceless and protection_profile.skill is Skill.DEFENCE
             and enemy.state.injury.conditions.has(Condition.STAGGERED) and not wild
             and not member.injury.conditions.has(Condition.STAGGERED)
@@ -236,15 +241,20 @@ def _distribution_request_value(state,actor,request,skill,target,*,budget):
             for successes,after,chance in pc_fate_branches(state,actor,skill,request,budget))
     use=pc_attack_weapon_use(state,actor,target)
     if use is None:return ()
+    from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+    from towr.domain.pc_mount_models import pc_is_mounted
     prepared=weapon_damage_preparation(use,pc_effective_definition(state,actor).strength,
-        enemy.state.current_resilience)
+        enemy.state.current_resilience,actor_mounted=pc_is_mounted(state,actor),
+        enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
     damage=prepared.damage
     if damage is None:return ()
     impact=DamageImpactSpec(damage,enemy.state.current_resilience,
         prepared.ignores_armour,prepared.modifiers,magical_source=prepared.magical_source)
+    from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+    impact=pc_faith_weapon_impact(state,use,target,impact)
     base=damage.base+sum(m.amount for m in effective_damage_modifiers(impact))
     ignores=effective_ignores_armour(impact)
-    resilience=enemy.state.current_resilience.toughness if ignores else enemy.state.current_resilience.total
+    resilience=enemy.state.current_resilience.without_armour if ignores else enemy.state.current_resilience.total
     distribution=(1.0,) if defenceless else _distribution(protection)
     from towr.domain.pc_generated_talents import has_generated_talent
     from towr.domain.generated_npc_models import TalentId
@@ -334,7 +344,7 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
             if skill is Skill.SHOOTING and pc_actor_npc_snapshot(state,target).state.injury.conditions.has(Condition.PRONE):modifiers.append(DiceModifier('RULE-HEALTH-008:prone-shooting',-1))
             if bonus:modifiers.append(ranged_weapon_reload_profile(RangedWeaponId(weapon.value)).optional_bonus_modifier())
             if skill is Skill.MELEE:
-                if pc_battlefield_allows_outnumbering(view,actor):modifiers.append(DiceModifier('RULE-COMBAT-007:outnumbering',1))
+                if pc_battlefield_allows_outnumbering(view,actor,target_id=target):modifiers.append(DiceModifier('RULE-COMBAT-007:outnumbering',1))
                 from towr.domain.pc_npc_ability_models import pc_npc_allows_enemy_higher_ground
                 if (pc_actor_npc_snapshot(state,target).state.injury.conditions.has(Condition.PRONE)
                         and pc_npc_allows_enemy_higher_ground(pc_actor_npc_snapshot(state,target).definition)):

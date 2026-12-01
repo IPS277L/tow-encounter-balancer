@@ -38,6 +38,20 @@ def hit(spec):
 
 
 class MeteoricArmourTests(unittest.TestCase):
+    def test_magical_armour_ignoring_effect_does_not_enchant_other_mundane_weapon_traits(self):
+        axe=DamageModifier('mundane:axe',1,armour_specific=True)
+        spec=impact(ignores_armour=True,armour_ignoring_magical_source=True,damage_modifiers=(axe,))
+        result=hit(spec)
+        self.assertEqual((result.damage,result.effective_resilience),(6,3))
+        self.assertFalse(spec.magical_source)
+        self.assertTrue(effective_ignores_armour(spec))
+        self.assertEqual(effective_damage_modifiers(spec),())
+        self.assertTrue(armour_ward_cancels_effects(spec))
+        _actual_attack(request(spec),result)
+        for value in (1,None,'true'):
+            with self.subTest(value=value),self.assertRaises(TypeError):replace(spec,armour_ignoring_magical_source=value)
+        with self.assertRaises(ValueError):replace(spec,ignores_armour=False)
+
     def test_mundane_ignore_is_cancelled_without_rewriting_the_weapon_trait(self):
         spec=impact(damage=DamageProfile(5),ignores_armour=True)
         protected=hit(spec)

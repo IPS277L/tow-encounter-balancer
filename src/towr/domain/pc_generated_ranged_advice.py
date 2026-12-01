@@ -181,16 +181,25 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
             from towr.domain.pc_npc_resilience_models import npc_current_resilience
             resilience=npc_current_resilience(state,target_id)
     profile = ranged_weapon_combat_profile(weapon_id)
-    resistance = resilience.toughness if profile.ignores_armour and not resilience.mundane_armour_ward else resilience.total
-    from towr.domain.pc_melee_result_models import pc_selected_npc_attack_profile
-    attack_profile = pc_selected_npc_attack_profile(state,actor_id)
+    from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
+    from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+    from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+    from towr.domain.weapon_effect_preparation import weapon_damage_preparation
+    from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
+    use=npc_attack_weapon_use(state,actor_id,target_id)
+    if use is None:return False
+    prepared=weapon_damage_preparation(use,components.strength,resilience,
+        enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
+    impact=pc_faith_weapon_impact(state,use,target_id,DamageImpactSpec(prepared.damage,resilience,
+        ignores_armour=prepared.ignores_armour,damage_modifiers=prepared.modifiers,
+        magical_source=prepared.magical_source))
+    resistance = resilience.without_armour if effective_ignores_armour(impact) else resilience.total
     protection = ((1.0,) if defender is None else _distribution(defender) if defender_skill is None or not is_pc
         else pc_test_distribution(state,target_id,defender_skill,defender,include_policy=True))
     def utility(request):
-        damage = attack_profile.damage.base + (profile.armoured_target_damage_bonus
-            if resilience.is_armoured and not resilience.mundane_armour_ward else 0)
+        damage = impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact))
         return _impact_value(_distribution(request),protection,damage,
-            resistance,attack_profile.damage.success_multiplier,
+            resistance,impact.damage.success_multiplier,
             conditions.has(Condition.STAGGERED),conditions.has(Condition.DEFENCELESS),
             defender_wins_ties=musician_defends_ties(state,target_id))
     reload = npc_ranged_reload_test(state,actor_id,'tactics:reload')

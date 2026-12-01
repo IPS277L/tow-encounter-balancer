@@ -97,7 +97,7 @@ def pc_test_distribution(state,actor: str,skill: Skill,request: TestRequest,*,in
             or any(item.quality is TestQuality.GLORIOUS for item in request.quality_modifiers)):
         return _distribution(request)
     cost=0 if member.fate.lucky_free_spend_available else 1
-    if not member.fate.can_spend or member.fate.remaining_spends-cost<policy.minimum_remaining_spends:
+    if not member.fate.can_spend or (member.fate.remaining_spends+member.fate.remaining_temporary_spends)-cost<policy.minimum_remaining_spends:
         return _distribution(request)
     parameters=_expected_initial_roll_parameters(request)
     dice,threshold=parameters[5:7]

@@ -7,7 +7,8 @@ the arithmetic projection alone never grants permission to skip a Miscast.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from towr.domain.pc_casting_intent_models import PcCastingIntent
 from typing import TYPE_CHECKING
 
 from towr.domain.action_execution_models import CastingAttemptExecutionRequest, CastingAttemptExecutionResult
@@ -28,11 +29,15 @@ class PcCastingTestProof:
     execution: CastingAttemptExecutionResult
     fate_decline: PcFateDecline | None
     glorious: FateGloriousSpendResult | None
+    intent: PcCastingIntent | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if type(self.request) is not CastingAttemptExecutionRequest or type(self.execution) is not CastingAttemptExecutionResult:
             raise TypeError('Casting Test phase requires its exact original action source and execution')
         replace(self.request); replace(self.execution)
+        if self.intent is not None:
+            if type(self.intent) is not PcCastingIntent:raise TypeError('Casting phase retains its exact pre-Test intent')
+            replace(self.intent)
         if self.execution.countercasting is not None:
             raise ValueError('the initial Casting Test cannot contain future reactions')
         if (self.request.id != self.execution.request_id or self.request.actor_id != self.execution.actor_id
@@ -130,6 +135,8 @@ def validate_casting_window(state):
                 raise ValueError('Casting commit lost or replayed its original Test phase')
             if proof.casting.execution.casting != pending.start.execution.casting:
                 raise ValueError('Casting commit replaced its actual frozen Test')
+            if proof.casting.intent!=pending.start.intent:
+                raise ValueError('Casting commit replaced its pre-Test spell or targets')
             validate_pc_melee_source_types(proof.casting.execution.casting,pending.start.execution.casting)
             expected_counter = pending.reactions[-1].comparison if pending.reactions else None
             if proof.casting.execution.countercasting != expected_counter:
@@ -152,7 +159,11 @@ def complete_pc_casting_test(state, test, decline, glorious):
     request = build_pc_casting_request(state)
     casting = _complete_casting_test(request.casting_request,test)
     execution = _complete_casting_attempt_after_test(request,casting)
-    return PcCastingTestProof(request,execution,decline,glorious)
+    from towr.domain.pc_casting_intent_models import prepare_casting_intent
+    from towr.domain.pc_magic_actor_models import actor_willpower_test
+    intent,_=prepare_casting_intent(state,request.actor_id,request.casting_request.lore_id,
+        actor_willpower_test(state,request.actor_id,request.casting_request.test.id,casting=True))
+    return PcCastingTestProof(request,execution,decline,glorious,intent=intent)
 
 
 def build_pc_casting_commit(state):
@@ -248,18 +259,7 @@ def _countercasting_has_value(state,request):
     return benefit>risk+1e-12
 
 
-def _countercasting_tie(state,caster,reactor):
-    from towr.domain.test_models import TieBreak,OpposedSide
-    from towr.domain.talent_tie_models import compose_talent_tie_break
-    from towr.domain.pc_musician_effect_models import active_music_sources
-    preferences=[]
-    for music in active_music_sources(state):
-        for actor,side in ((caster,OpposedSide.INITIATOR),(reactor,OpposedSide.OPPONENT)):
-            if actor in music.beneficiary_ids:
-                identifier=music.source_request.id
-                preferences.append(TieBreak('RULE-TALENT-002:battlefield-musician:'
-                    +str(len(identifier))+':'+identifier+':'+actor,side))
-    return compose_talent_tie_break(TieBreak('RULE-TEST-006',OpposedSide.INITIATOR),tuple(preferences))
+from towr.domain.pc_opposed_test_models import pc_opposed_tie_break as _countercasting_tie
 
 
 def complete_pc_countercasting(state,test,decline=None,glorious=None):
@@ -320,6 +320,15 @@ def expected_countercasting_miscast(state):
 
 
 def project_pc_casting_window(state, proof):
+    return _project_pc_casting_window(state,proof,lambda **updates:replace(state,**updates))
+
+
+def project_pc_casting_window_updates(state, proof):
+    """Canonical Casting phases for the enclosing Faith/body journal owner."""
+    return _project_pc_casting_window(state,proof,lambda **updates:updates)
+
+
+def _project_pc_casting_window(state, proof, materialize):
     from towr.domain.pc_melee_result_models import _ready,pc_is_casting_action,validate_pc_melee_source_types
     from towr.domain.pc_magic_models import (
         build_pc_casting_request, guarded_casting_test, casting_test_actor_updates,
@@ -340,7 +349,7 @@ def project_pc_casting_window(state, proof):
         from towr.domain.pc_magic_models import PcMagicPending
         preparation=proof.preparation
         actor=preparation.follow_ups[-1].target_id
-        return replace(state,history=(*state.history,proof),
+        return materialize(history=(*state.history,proof),
             magic_pending=PcMagicPending(actor,proof.reaction_id,(),preparation.follow_ups[-1]),
             **actor_magic_update(state,actor,preparation.state))
     if type(proof) is PcCountercastingProof:
@@ -362,11 +371,11 @@ def project_pc_casting_window(state, proof):
                 updates.update(npc_champion_updates(state,proof.actor_id,
                     injury=npc_champion_after_test(state,proof.actor_id,injury)))
         # The two independent banks must merge without replacing other PCs.
-        after=replace(state,history=(*state.history,proof),**updates,
+        caster=state.casting_window.start.actor_id
+        updates.update(actor_magic_update(state,caster,proof.comparison.state,prior_updates=updates))
+        return materialize(history=(*state.history,proof),**updates,
             casting_window=replace(state.casting_window,reactions=(*state.casting_window.reactions,proof)),
             magic_modifiers=consume_magic_modifiers(state.magic_modifiers,proof))
-        caster=state.casting_window.start.actor_id
-        return replace(after,**actor_magic_update(after,caster,proof.comparison.state))
     if type(proof) is PcCastingTestProof:
         _ready(state)
         if not pc_is_casting_action(state):
@@ -387,7 +396,7 @@ def project_pc_casting_window(state, proof):
         raw = proof.execution.casting
         magic = replace(raw.state,miscast_dice=raw.state.miscast_dice+raw.miscast_dice_added)
         updates = casting_test_actor_updates(state,proof.actor_id,magic,fate)
-        return replace(state,history=(*state.history,proof),round_state=proof.execution.state,
+        return materialize(history=(*state.history,proof),round_state=proof.execution.state,
             casting_window=PcCastingWindow(proof),
             magic_modifiers=consume_magic_modifiers(state.magic_modifiers,proof),**updates)
     if type(proof) is not PcCastingCommitProof:
@@ -404,5 +413,5 @@ def project_pc_casting_window(state, proof):
     magic = result.preparation.preparation.state if result.preparation is not None else result.post_test.state
     # No round_state/body/Fate/Test-consumption update: reactions own their
     # real changes, and the action was already executed by the Test phase.
-    return replace(state,history=(*state.history,proof),casting_window=None,
+    return materialize(history=(*state.history,proof),casting_window=None,
         magic_pending=casting_pending(result,state),**actor_magic_update(state,proof.actor_id,magic))

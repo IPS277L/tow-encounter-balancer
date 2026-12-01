@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_npc_champion_models import NpcChampionBody
     from towr.domain.pc_ongoing_spell_models import PcInitialOngoingSpell
+    from towr.domain.faith_prayer_effect_source_models import PaidPrayerEffectSource
 
 
 NPC_SHIELD_DROP_RULE_ID = 'RULE-EQUIPMENT-006:npc-shield-reload-drop'
@@ -155,8 +156,38 @@ def _pickup_weapon_witness(enemy):
     return unit
 
 
+@dataclass(frozen=True,slots=True)
+class NpcShieldPrayerResilienceWitness:
+    """Actual paid/current aura sources at this physical Shield transition."""
+    actor_id:str
+    battle_id:str
+    sources:tuple[PaidPrayerEffectSource,...]
+    battlefield:PcBattlefieldState
+
+    def __post_init__(self):
+        from towr.domain.faith_catalog import PrayerId
+        from towr.domain.faith_ongoing_prayer_models import paid_shield_bonus
+        _identifier(self.actor_id,'Shield aura target')
+        _identifier(self.battle_id,'Shield aura battle')
+        paid_shield_bonus(self.sources,self.actor_id,battle_id=self.battle_id,battlefield=self.battlefield)
+        if not self.sources or any(row.activation.prayer_id is not PrayerId.SHIELD_OF_MYRMIDIA
+                for row in self.sources):
+            raise ValueError('Shield transition retains its actual nonempty Myrmidia aura sources')
+
+    def apply(self,base):
+        from towr.domain.attack_models import ResilienceProfile
+        from towr.domain.faith_ongoing_prayer_models import paid_shield_bonus
+        if type(base) is not ResilienceProfile:
+            raise TypeError('Shield aura composition retains its exact physical Resilience source')
+        replace(base)
+        replace(self)
+        bonus=paid_shield_bonus(self.sources,self.actor_id,battle_id=self.battle_id,battlefield=self.battlefield)
+        return replace(base,bonus=base.bonus+bonus,non_armour_bonus=base.non_armour_bonus+bonus,
+            armoured=base.is_armoured) if bonus else base
+
+
 def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,champion_body=None,
-        ongoing_armour_sources=()):
+        ongoing_armour_sources=(),prayer_resilience=None):
     if type(enemy) is not NpcParticipantSnapshot or type(held) is not bool:
         raise TypeError('NPC Shield equipment projection requires its exact participant and bool')
     replace(enemy)
@@ -180,6 +211,12 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
             or any(type(source) is not PcInitialOngoingSpell for source in ongoing_armour_sources)):
         raise TypeError('NPC Shield spell armour requires its exact full ongoing source tuple')
     actor=enemy.state.actor_id
+    if prayer_resilience is not None:
+        if type(prayer_resilience) is not NpcShieldPrayerResilienceWitness or prayer_resilience.actor_id!=actor:
+            raise TypeError('NPC Shield aura requires this target complete paid/current witness')
+        replace(prayer_resilience)
+        if prayer_resilience.battlefield.spatial.placement_for(actor).side_id!=enemy.state.side.value:
+            raise ValueError('NPC Shield aura cannot change the actual target combat side')
     for source in ongoing_armour_sources:
         replace(source)
         if not any(effect.target_id==actor for effect in source.instance.execution.follow_ups):
@@ -194,6 +231,7 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     before_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
         shield_held=working, mount_source=mount_source)
     before_base=ongoing_armour_resilience_from_sources(before_base,ongoing_armour_sources,worn=worn)
+    if prayer_resilience is not None:before_base=prayer_resilience.apply(before_base)
     before = armour_bane_resilience_from_sources(before_base, armour_bane_sources)
     for application in armour_bane_sources:
         if application.target_id != enemy.state.actor_id:
@@ -203,6 +241,7 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     after_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
         shield_held=held, mount_source=mount_source)
     after_base=ongoing_armour_resilience_from_sources(after_base,ongoing_armour_sources,worn=worn)
+    if prayer_resilience is not None:after_base=prayer_resilience.apply(after_base)
     resilience = armour_bane_resilience_from_sources(after_base, armour_bane_sources)
     inventory = enemy.state.weapon_inventory
     if inventory is None:
@@ -247,6 +286,7 @@ class PcNpcShieldDropProof:
     armour_bane_sources: tuple[ArmourBaneApplication,...] = field(kw_only=True)
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
     ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
+    prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
 
     @property
     def actor_id(self):
@@ -278,18 +318,15 @@ class PcNpcShieldDropProof:
             _held_weapon_witness(self.previous_enemy,self.weapon)
         _same(self.enemy, _with_shield(self.previous_enemy, False,
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
-            ongoing_armour_sources=self.ongoing_armour_sources),
+            ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience),
             'NPC Shield drop changed something besides held Shield and its Resilience source')
 
 
 def _standard_injury(before, result,champion_body=None):
     if type(before) not in (ProfileInjuryState,CharacterInjuryState):
         raise TypeError('NPC Shield Recover requires its exact actual injury')
-    conditions = before.conditions
-    for change in result.resolution.condition_changes:
-        for condition in change.removed_conditions:
-            conditions=conditions.without_condition(condition)
-    injury=replace(before,conditions=conditions)
+    from towr.domain.pc_battlefield_movement_models import battlefield_recovered_injury
+    injury=battlefield_recovered_injury(before,result)
     if champion_body is not None:
         from towr.domain.pc_heavy_wound_models import critical_for_action
         from towr.domain.pc_melee_models import PcWeaponHand
@@ -320,6 +357,7 @@ class PcNpcShieldRecoverProof:
     armour_bane_sources: tuple[ArmourBaneApplication,...] = field(kw_only=True)
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
     ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
+    prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
 
     @property
     def actor_id(self):
@@ -370,7 +408,7 @@ class PcNpcShieldRecoverProof:
         _same(self.enemy, _with_shield(self.previous_enemy, True,
             injury=_standard_injury(self.previous_injury,self.result,self.champion_body),
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
-            ongoing_armour_sources=self.ongoing_armour_sources),
+            ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience),
             'NPC Shield pickup changed unrelated equipment, Resilience or injuries')
 
 
@@ -408,7 +446,7 @@ def _ready_actor(state, kind):
     if turn is None or turn.actor_id not in state.source.npc_activation_order:
         return None
     if len(turn.action_slots) > 1 or (turn.action_slots
-            and (turn.action_slots[0].executed or turn.action_slots[0].declaration.kind is not kind)):
+            and (turn.action_slots[0].closed or turn.action_slots[0].declaration.kind is not kind)):
         return None
     actor = turn.actor_id
     enemy = state.enemy(actor)
@@ -452,7 +490,17 @@ def _resilience_witness(state,actor):
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_sources
     return dict(mount_source=npc_mount_resilience_source(state,actor),
         armour_bane_sources=armour_bane_applications(state,actor),champion_body=_champion_body(state,actor),
-        ongoing_armour_sources=ongoing_armour_sources(state,actor))
+        ongoing_armour_sources=ongoing_armour_sources(state,actor),
+        prayer_resilience=_prayer_resilience_witness(state,actor))
+
+
+def _prayer_resilience_witness(state,actor):
+    from towr.domain.faith_catalog import PrayerId
+    from towr.domain.pc_prayer_effect_models import pc_active_prayer_sources
+    sources=tuple(row for row in pc_active_prayer_sources(state)
+        if row.activation.prayer_id is PrayerId.SHIELD_OF_MYRMIDIA)
+    return (NpcShieldPrayerResilienceWitness(actor,state.source.id,sources,state.battlefield)
+        if sources else None)
 
 
 def _champion_body(state,actor):
@@ -529,8 +577,10 @@ def build_npc_shield_pickup(state):
     effective=effective_medical_injury(state,actor)
     conditions=effective.conditions
     from towr.domain.pc_heavy_wound_models import has_ongoing_condition
+    from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+    ongoing=pc_prayer_ongoing_conditions(state,actor)
     target=lambda condition: (RecoverConditionTarget(actor,conditions,None)
-        if conditions.has(condition) and (type(enemy.state.injury) is not CharacterInjuryState
+        if condition not in ongoing and conditions.has(condition) and (type(enemy.state.injury) is not CharacterInjuryState
             or not has_ongoing_condition(effective,condition)) else None)
     in_zone = (any(not state.participant(pc).injury.dead for pc in state.source.pc_activation_order)
         if state.battlefield is None else any(not state.participant(pc).injury.dead
@@ -637,6 +687,7 @@ def validate_npc_shields(state):
     from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
+    from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
     for index, proof in enumerate(state.history):
         if type(proof) is PcWoundCompletionProof:
             wound_target=proof.completion.source_request.roll.source_request.target_id
@@ -653,7 +704,7 @@ def validate_npc_shields(state):
             _same(loss.previous,bank[actor],'Champion Shield loss detached from its physical prefix')
             bank[actor]=loss.state
         if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
-                PcBoundWeaponPreparationProof):
+                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof):
             replace(proof)
             proof=proof.equipment
         if type(proof) is PcMusicianEquipmentProof and proof.actor_id in bank:
@@ -695,6 +746,17 @@ def validate_npc_shields(state):
         from towr.domain.pc_ongoing_spell_models import ongoing_armour_sources
         _same(proof.ongoing_armour_sources,ongoing_armour_sources(state,actor,history=state.history[:index]),
             'NPC Shield receipt changed its actual preceding ongoing spell armour sources')
+        expected_prayer=None
+        if getattr(state,'faith_actors',()) or proof.prayer_resilience is not None:
+            from towr.domain.pc_faith_models import fold_pc_faith_actors
+            class PrayerPrefix:
+                source=state.source
+                history=state.history[:index]
+                faith_actors=fold_pc_faith_actors(state.source,history)
+                battlefield=state.battlefield if proof.prayer_resilience is None else proof.prayer_resilience.battlefield
+            expected_prayer=_prayer_resilience_witness(PrayerPrefix(),actor)
+        _same(proof.prayer_resilience,expected_prayer,
+            'NPC Shield receipt changed its actual preceding paid Prayer/current observance sources')
         _same(proof.mount_source,mount_sources[actor],
             'NPC Shield receipt changed its actual preceding mount source')
         _same(proof.previous, bank[actor], 'NPC Shield receipt detached from its physical item prefix')

@@ -1,0 +1,1197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:towr:faith-world:common:1",
+  "description": "Current initial GM world sources for Faith; excludes paid actions, Tests and future effect receipts.",
+  "anyOf": [
+    {
+      "type": "null"
+    },
+    {
+      "$ref": "#/$defs/context"
+    }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "context": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "beast_orders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BeastCommandOffer"
+          },
+          "uniqueItems": true
+        },
+        "shelter_offers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NaturalShelterOffer"
+          },
+          "uniqueItems": true
+        },
+        "harvest_offers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HarvestOffer"
+          },
+          "uniqueItems": true
+        },
+        "living_census": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LivingCensus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ships": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShipFacts"
+          },
+          "uniqueItems": true
+        },
+        "ship_sights": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShipSight"
+          },
+          "uniqueItems": true
+        },
+        "social_settings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SocialSetting"
+          },
+          "uniqueItems": true
+        },
+        "gazes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GazeFact"
+          },
+          "uniqueItems": true
+        },
+        "eagle_views": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EagleViewFact"
+          },
+          "uniqueItems": true
+        },
+        "session_start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorldSessionStart"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ranald_games": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RanaldGameFact"
+          },
+          "uniqueItems": true
+        },
+        "rhya_meals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RhyaMealFact"
+          },
+          "uniqueItems": true
+        },
+        "rhya_homes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RhyaWelcomeFact"
+          },
+          "uniqueItems": true
+        },
+        "taal_following": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaalFollowingFact"
+          },
+          "uniqueItems": true
+        },
+        "morr_mortality": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MorrMortalityFact"
+          },
+          "uniqueItems": true
+        },
+        "morr_corpse_ages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MorrCorpseAgeFact"
+          },
+          "uniqueItems": true
+        },
+        "penalties": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorldPenaltyFact"
+          },
+          "uniqueItems": true
+        },
+        "wild_wolves": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WildWolfFact"
+          },
+          "uniqueItems": true
+        },
+        "gambling_opportunities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RanaldGamblingFact"
+          },
+          "uniqueItems": true
+        },
+        "ranald_witnesses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RanaldWitnessFact"
+          },
+          "uniqueItems": true
+        },
+        "verena_speech": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VerenaSpeechFact"
+          },
+          "uniqueItems": true
+        },
+        "verena_references": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VerenaReferenceFact"
+          },
+          "uniqueItems": true
+        },
+        "manann_water": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ManannWaterFacts"
+          },
+          "uniqueItems": true
+        },
+        "fasteners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FaithFastenerState"
+          },
+          "uniqueItems": true
+        },
+        "deceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FaithDeceptionFact"
+          },
+          "uniqueItems": true
+        },
+        "corpses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FaithCorpseFact"
+          },
+          "uniqueItems": true
+        },
+        "justice_judgements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SwordJusticeJudgementFact"
+          },
+          "uniqueItems": true
+        },
+        "vegetation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VegetatedPrayerZone"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_ids"
+      ],
+      "additionalProperties": false
+    },
+    "BeastCommandOffer": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "beast_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "intended_order_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "within_understanding": {
+          "type": "boolean"
+        },
+        "great_danger": {
+          "type": "boolean"
+        },
+        "far_from_hunting_grounds": {
+          "type": "boolean"
+        },
+        "accessible_actor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "beast_id",
+        "intended_order_id",
+        "within_understanding",
+        "great_danger",
+        "far_from_hunting_grounds",
+        "accessible_actor_ids"
+      ],
+      "additionalProperties": false
+    },
+    "NaturalShelterOffer": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "shelter_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "origin_location_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "location_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "chosen_direction_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "cave",
+            "fallen_tree",
+            "other_natural"
+          ]
+        },
+        "walk_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
+        },
+        "fire_material_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "in_wilderness": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "shelter_id",
+        "actor_id",
+        "origin_location_id",
+        "location_id",
+        "chosen_direction_id",
+        "kind",
+        "walk_seconds",
+        "fire_material_ids",
+        "in_wilderness"
+      ],
+      "additionalProperties": false
+    },
+    "HarvestOffer": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "batch_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "touched_soil_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "fed_actor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        },
+        "handful_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "food": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HarvestFood"
+          },
+          "uniqueItems": true,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "batch_id",
+        "actor_id",
+        "touched_soil_id",
+        "fed_actor_ids",
+        "handful_confirmation_id",
+        "food"
+      ],
+      "additionalProperties": false
+    },
+    "HarvestFood": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "fruit",
+            "vegetable",
+            "mushroom"
+          ]
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "quantity"
+      ],
+      "additionalProperties": false
+    },
+    "LivingCensus": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "complete_zone_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "individuals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LivingIndividual"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "complete_zone_ids",
+        "individuals"
+      ],
+      "additionalProperties": false
+    },
+    "LivingIndividual": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "species": {
+          "$ref": "#/$defs/identifier"
+        },
+        "zone_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "location_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "required": [
+        "id",
+        "species",
+        "zone_id",
+        "location_id"
+      ],
+      "additionalProperties": false
+    },
+    "ShipFacts": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "ship_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "location_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "next_voyage_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "purely_wind_driven": {
+          "type": "boolean"
+        },
+        "blessing_access_actor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "ship_id",
+        "location_id",
+        "next_voyage_id",
+        "purely_wind_driven",
+        "blessing_access_actor_ids"
+      ],
+      "additionalProperties": false
+    },
+    "ShipSight": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "observer_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "ship_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "observer_id",
+        "ship_id",
+        "visible"
+      ],
+      "additionalProperties": false
+    },
+    "SocialSetting": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "location_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "appearance_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "id",
+        "location_id",
+        "appearance_id"
+      ],
+      "additionalProperties": false
+    },
+    "GazeFact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "connection_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "observer_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "target_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "held": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "connection_id",
+        "observer_id",
+        "target_id",
+        "held"
+      ],
+      "additionalProperties": false
+    },
+    "EagleViewFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "eagle_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "owner_actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "owner_location_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "eagle_location_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "within_mile_confirmed": {
+          "type": "boolean"
+        },
+        "viewed_object_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "eagle_id",
+        "owner_actor_id",
+        "owner_location_id",
+        "eagle_location_id",
+        "within_mile_confirmed",
+        "viewed_object_ids"
+      ],
+      "additionalProperties": false
+    },
+    "WorldSessionStart": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "session_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "pc_actor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "session_id",
+        "pc_actor_ids"
+      ],
+      "additionalProperties": false
+    },
+    "RanaldGameFact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "session_start_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "session_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "outcome": {
+          "enum": [
+            "won",
+            "lost",
+            "draw"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "session_start_id",
+        "session_id",
+        "actor_id",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "RhyaMealFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "meal_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "modest_or_better": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "meal_id",
+        "modest_or_better"
+      ],
+      "additionalProperties": false
+    },
+    "RhyaWelcomeFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "settlement_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "most_welcoming_home_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "companion_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "settlement_id",
+        "most_welcoming_home_id"
+      ],
+      "additionalProperties": false
+    },
+    "TaalFollowingFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "in_wilderness": {
+          "type": "boolean"
+        },
+        "being_followed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "in_wilderness",
+        "being_followed"
+      ],
+      "additionalProperties": false
+    },
+    "MorrMortalityFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "person_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "currently_speaking_with": {
+          "type": "boolean"
+        },
+        "close_to_death": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "person_id",
+        "currently_speaking_with",
+        "close_to_death"
+      ],
+      "additionalProperties": false
+    },
+    "MorrCorpseAgeFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "corpse": {
+          "$ref": "#/$defs/FaithCorpseFact"
+        },
+        "touching": {
+          "type": "boolean"
+        },
+        "actual_age_seconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "corpse",
+        "touching",
+        "actual_age_seconds"
+      ],
+      "additionalProperties": false
+    },
+    "FaithCorpseFact": {
+      "type": "object",
+      "properties": {
+        "corpse_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "zone_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "death_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "ritual_access_actor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "corpse_id",
+        "zone_id",
+        "gm_confirmation_id",
+        "death_confirmation_id",
+        "ritual_access_actor_ids"
+      ],
+      "additionalProperties": false
+    },
+    "WorldPenaltyFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "source_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "cause": {
+          "enum": [
+            "cold",
+            "unnerved_by_death",
+            "other"
+          ]
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "source_id",
+        "cause"
+      ],
+      "additionalProperties": false
+    },
+    "WildWolfFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "wolf_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actual_wild_wolf": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "wolf_id",
+        "actual_wild_wolf"
+      ],
+      "additionalProperties": false
+    },
+    "RanaldGamblingFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "environment_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "opportunity_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "environment_id",
+        "opportunity_id"
+      ],
+      "additionalProperties": false
+    },
+    "RanaldWitnessFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "incident_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "caught_in_nefarious_activity": {
+          "type": "boolean"
+        },
+        "witness_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "incident_id",
+        "caught_in_nefarious_activity",
+        "witness_ids"
+      ],
+      "additionalProperties": false
+    },
+    "VerenaSpeechFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "utterance_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "contains_direct_falsehood": {
+          "type": "boolean"
+        },
+        "actual_listener_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "utterance_id",
+        "contains_direct_falsehood",
+        "actual_listener_ids"
+      ],
+      "additionalProperties": false
+    },
+    "VerenaReferenceFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "library_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "query_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "reference_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "library_id",
+        "query_id",
+        "reference_id"
+      ],
+      "additionalProperties": false
+    },
+    "ManannWaterFacts": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "context_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "at_sea": {
+          "type": "boolean"
+        },
+        "fallen_into_open_water": {
+          "type": "boolean"
+        },
+        "cast_adrift": {
+          "type": "boolean"
+        },
+        "nearest_rescue_destination_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fishing_without_net_or_rod": {
+          "type": "boolean"
+        },
+        "gear_penalty_source_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "actor_id",
+        "context_id",
+        "at_sea",
+        "fallen_into_open_water",
+        "cast_adrift",
+        "nearest_rescue_destination_id",
+        "fishing_without_net_or_rod"
+      ],
+      "additionalProperties": false
+    },
+    "FaithFastenerState": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "zone_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "knot",
+            "lock",
+            "latch"
+          ]
+        },
+        "secured": {
+          "type": "boolean"
+        },
+        "magical_ward_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "zone_id",
+        "gm_confirmation_id",
+        "kind",
+        "secured"
+      ],
+      "additionalProperties": false
+    },
+    "FaithDeceptionFact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "speech",
+            "writing",
+            "illusion",
+            "miraculous_trick"
+          ]
+        },
+        "deceptive": {
+          "type": "boolean"
+        },
+        "nearby_actor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "kind",
+        "deceptive",
+        "nearby_actor_ids"
+      ],
+      "additionalProperties": false
+    },
+    "SwordJusticeJudgementFact": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "target_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "outcome": {
+          "enum": [
+            "defenceless",
+            "defeated"
+          ]
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "target_id",
+        "outcome"
+      ],
+      "additionalProperties": false
+    },
+    "VegetatedPrayerZone": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "zone_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "vegetation_present": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "zone_id",
+        "vegetation_present"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

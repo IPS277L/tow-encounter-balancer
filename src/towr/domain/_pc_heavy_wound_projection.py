@@ -105,19 +105,24 @@ def _side(request, member, die, actual):
 
 
 def clutch_candidates(member):
-    arms = available_sides(member,(Body.UNUSABLE_ARM,Body.LOST_ARM))
+    from towr.domain.pc_terminal_body_models import terminal_body_allows_actions,terminal_body_hands
+    if not terminal_body_allows_actions(member):return ()
+    arms = tuple(side for side in available_sides(member,(Body.UNUSABLE_ARM,Body.LOST_ARM))
+        if side in terminal_body_hands(member))
     existing = tuple(f.side for f in member.body_facts if f.kind is Body.CLUTCH_STOMACH and f.side in arms)
     return existing[:1] if existing else usable_hands(member)
 
 
 def reconcile_clutch(member):
+    from towr.domain.pc_terminal_body_models import terminal_body_hands
     facts = list(member.body_facts)
     clutches = [fact for fact in facts if fact.kind is Body.CLUTCH_STOMACH]
     blocked = {fact.side for fact in facts if fact.kind in (Body.UNUSABLE_ARM,Body.LOST_ARM)}
+    blocked.update(set(PcWeaponHand)-set(terminal_body_hands(member)))
     for old in clutches:
         if old.side not in blocked:
             continue
-        candidates = tuple(side for side in PcWeaponHand if side not in blocked)
+        candidates = clutch_candidates(member)
         replacement = next((side for side in candidates if side is not member.weapon_hand),
             next(iter(candidates),None))
         facts.remove(old)

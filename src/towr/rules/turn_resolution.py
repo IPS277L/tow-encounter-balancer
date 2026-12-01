@@ -188,7 +188,7 @@ def end_combat_turn(request: CombatTurnEndRequest) -> CombatTurnEndResult:
                 )
             )
         )
-        and not slot.executed
+        and not slot.closed
         for slot in turn.action_slots
     ):
         raise ValueError(

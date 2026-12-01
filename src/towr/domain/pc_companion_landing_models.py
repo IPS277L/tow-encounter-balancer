@@ -52,6 +52,8 @@ def _bound_wound(receipt, producer, body_id):
     from towr.domain.pc_weapon_area_models import PcWeaponHazardProof
     from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind
+    from towr.domain.pc_last_rites_models import PcLastRitesProfileAck,PcLastRitesPrayerEffect,PcLastRitesWoundImpact
+    from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.resolution_models import StaggerImpactResult
     change = None
     if type(receipt) is PcProfileWoundProof:
@@ -109,6 +111,15 @@ def _bound_wound(receipt, producer, body_id):
         policy = TargetInjuryPolicy.BRUTE
         if receipt.decision is not None and result is not None and not result.state.defeated:
             raise ValueError('a surviving Pegasus magic W1 cannot invent a defeat decision')
+    elif type(receipt) is PcLastRitesProfileAck:
+        if (type(producer) is not PcPrayerEffectProof or type(producer.effect) is not PcLastRitesPrayerEffect
+                or type(producer.effect.effect) is not PcLastRitesWoundImpact
+                or receipt.effect_id!=producer.id or receipt.target_id!=body_id):
+            return None
+        impact=producer.effect.effect
+        if type(impact.result) is not ProfileWoundResult or impact.preparation.creature.actor_id!=body_id:return None
+        result=impact.result;previous=impact.preparation.wound.state;policy=impact.preparation.policy
+        change=receipt.change
     else:
         return None
     if result is None:
@@ -141,6 +152,8 @@ def _wound_events(history, body_id):
     from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof, PcCleavingTargetProof
     from towr.domain.pc_weapon_area_models import PcWeaponHazardProof
     from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.pc_last_rites_models import PcLastRitesProfileAck
+    from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     events = []
     for index, receipt in enumerate(history):
         producer_index = None
@@ -164,6 +177,9 @@ def _wound_events(history, body_id):
                 and history[i].request.target_id == receipt.target_id), None)
         elif type(receipt) in (PcWeaponHazardProof, PcMagicEffectProof):
             producer_index = index
+        elif type(receipt) is PcLastRitesProfileAck:
+            producer_index=next((i for i in range(index-1,-1,-1)
+                if type(history[i]) is PcPrayerEffectProof and history[i].id==receipt.effect_id),None)
         if producer_index is not None and _bound_wound(receipt, history[producer_index], body_id) is not None:
             events.append((index, receipt, producer_index, history[producer_index]))
     return tuple(events)
@@ -272,6 +288,15 @@ def expected_companion_landing(state):
         raise TypeError('landing requires its exact actual ordered history')
     completed = set()
     for index, receipt in enumerate(state.history):
+        from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
+        from towr.domain.faith_portal_forced_models import PortalForcedPhase
+        if type(receipt) is PcPortalForcedMovementProof and receipt.phase is PortalForcedPhase.COMPULSORY_LANDING:
+            replace(receipt)
+            if receipt.source is not receipt.request.source or receipt.producer_index!=index:
+                raise ValueError('Portal landing changed its actual paid physical source position')
+            key=receipt.producer.body_id,receipt.producer.wound_receipt_index
+            if key in completed:raise ValueError('one Pegasus Wound cannot require two physical landings')
+            completed.add(key)
         if type(receipt) is PcCompanionLandingProof:
             replace(receipt)
             if (receipt.history_index != index or receipt.wound_receipt != state.history[receipt.wound_receipt_index]
@@ -317,4 +342,7 @@ def project_companion_landing(state, proof):
     replace(proof)
     _same(proof, expected_companion_landing(state),
         'Pegasus landing changed its actual wound, clock, body, geometry or once budget')
+    from towr.domain.pc_portal_prayer_models import pc_portal_touches_route
+    if pc_portal_touches_route(state,proof.actor_id,(proof.battlefield.spatial.placement_for(proof.actor_id).zone_id,)):
+        raise ValueError('mandatory Pegasus landing must resolve its actual Portal route before the physical transition')
     return dict(battlefield=proof.battlefield)

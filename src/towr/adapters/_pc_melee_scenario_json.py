@@ -14,6 +14,7 @@ from towr.domain.condition_models import Condition, ConditionState, EffectClassi
 from towr.domain.fate_models import (
     FateBurnKind, FateBurnRecord, FateRefreshRecord, FateSessionState,
     FateSpendFunding, FateSpendKind, FateSpendRecord,
+    FateTemporaryCredit, FateTemporaryCreditKind,
 )
 from towr.domain.injury_models import ProfileInjuryState
 from towr.domain.potion_models import ConsumableItem, ConsumableKind
@@ -478,6 +479,9 @@ def _parse_participant(data, *, path_prefix, error_type):
     fate_raw["burns"] = tuple(build(f"{path_prefix}/fate/burns/{index}", FateBurnRecord,
         **dict(record, kind=FateBurnKind(record["kind"]))) for index, record in enumerate(fate_raw["burns"]))
     fate_raw["resource_event_ids"] = tuple(fate_raw["resource_event_ids"])
+    fate_raw['temporary_credits'] = tuple(build(f'{path_prefix}/fate/temporary_credits/{index}',
+        FateTemporaryCredit, **dict(record,kind=FateTemporaryCreditKind(record['kind'])))
+        for index,record in enumerate(fate_raw.get('temporary_credits',())))
     fate = build(path_prefix + "/fate", FateSessionState, **fate_raw)
     near_miss = (None if data["near_miss_policy"] is None else
         build(path_prefix + "/near_miss_policy", PcNearMissPolicy, **data["near_miss_policy"]))
@@ -845,6 +849,14 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
     validate_pc_melee_scenario_source(scenario)
     party = _plain([asdict(member) for member in scenario.party])
     for member, source in zip(party, scenario.party, strict=True):
+        if not source.fate.temporary_credits:
+            del member['fate']['temporary_credits']
+        else:
+            member['fate']['temporary_credits'] = [dict(id=credit.id, session_id=credit.session_id,
+                actor_id=credit.actor_id, kind=credit.kind.value) for credit in source.fate.temporary_credits]
+        for record in member['fate']['spends']:
+            if record['temporary_credit_id'] is None:
+                del record['temporary_credit_id']
         if source.pc.tools:
             member['pc']['tools'] = tool_item_sources_document(source.pc.tools)
         else:

@@ -55,9 +55,10 @@ class NpcDefinition:
         if not isinstance(self.injury_policy, TargetInjuryPolicy):
             raise TypeError("NPC injury_policy must be a TargetInjuryPolicy")
         if self.injury_policy not in (
-            TargetInjuryPolicy.MINION, TargetInjuryPolicy.BRUTE, TargetInjuryPolicy.CHAMPION,
+            TargetInjuryPolicy.MINION, TargetInjuryPolicy.BRUTE, TargetInjuryPolicy.MONSTROSITY,
+            TargetInjuryPolicy.CHAMPION,
         ):
-            raise ValueError("NPC roster supports Minion, Brute and Champion only")
+            raise ValueError("NPC roster supports Minion, Brute, Monstrosity and Champion only")
         if self.injury_policy is TargetInjuryPolicy.CHAMPION:
             if self.wound_limit is not None:
                 raise ValueError("Champion has no profile wound limit")

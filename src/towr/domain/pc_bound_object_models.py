@@ -297,11 +297,6 @@ def selected_bound_weapon_instance(state):
     return None
 
 
-@dataclass(frozen=True,slots=True)
-class _BoundEquipmentChoice:
-    kit_id:str
-
-
 def expected_bound_weapon_preparation(state):
     if bound_weapon_preparation(state) is not None:return None
     turn=state.round_state.active_turn
@@ -312,7 +307,7 @@ def expected_bound_weapon_preparation(state):
     hands=_hands_for(state,actor,row.bound_object.hands_required)
     if hands is None:raise ValueError('bound destruction lost its actual required usable hands')
     from towr.domain.pc_musician_equipment_models import _body,_participant,_hands
-    from towr.domain.pc_medical_equipment_models import _proof
+    from towr.domain.pc_medical_equipment_models import build_hand_equipment_proof
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     body=_participant(_body(state,actor));selected=set(hands)
     weapons=replace(body.weapon_inventory,items=tuple(
@@ -327,7 +322,7 @@ def expected_bound_weapon_preparation(state):
     equipment=None
     if weapons!=body.weapon_inventory or tools!=body.tool_inventory:
         unit=row.bound_object.bind(state.source,identifier).object_source.weapon
-        equipment=_proof(state,actor,_BoundEquipmentChoice(unit.id),weapons,tools)
+        equipment=build_hand_equipment_proof(state,actor,unit.id,weapons,tools)
     return PcBoundWeaponPreparationProof(identifier,actor,pc_melee_action_id(state,actor),hands,
         state.round_state,len(state.history),equipment)
 

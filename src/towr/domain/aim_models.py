@@ -160,14 +160,14 @@ class AimActionExecutionResult:
         if source.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state lacks the Aim slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: source.slot_index - 1]
         ):
             raise ValueError("earlier action slots must be executed first")
         previous_slot = previous_turn.action_slots[source.slot_index - 1]
         if previous_slot.declaration.kind is not CombatActionKind.AIM:
             raise ValueError("result requires an Aim slot")
-        if previous_slot.executed or not self.slot.executed:
+        if previous_slot.closed or not self.slot.executed:
             raise ValueError("Aim must execute one unexecuted slot")
         receipt = self.slot.execution
         assert isinstance(receipt, ActionExecutionReceipt)

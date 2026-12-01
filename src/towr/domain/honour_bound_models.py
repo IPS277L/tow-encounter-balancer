@@ -8,7 +8,7 @@ from dataclasses import dataclass, field, replace
 
 from towr.domain.fate_models import (
     FateSessionState, FateSpendKind, FateSpendRecord, FateRefreshRecord, FateBurnRecord,
-    FateUnmitigatedSuccessEffectRequest, _fate_spend_funding, _fate_spend_rule_ids,
+    FateUnmitigatedSuccessEffectRequest, _fate_spend_funding, _fate_spend_rule_ids, _fate_spend_credit_id,
 )
 from towr.domain.fate_unmitigated_success_models import _validate_completed_test
 from towr.domain.lady_blessing_models import LadyOathDecision, OathDecisionKind, _id, _ids
@@ -257,7 +257,8 @@ def _unmitigated_values(request):
     replace(request)
     spend = FateSpendRecord(request.id + ':fate-spend', request.fate_state.session_id,
         request.state.actor_id, FateSpendKind.HONOUR_BOUND_UNMITIGATED_SUCCESS,
-        request.test.id, HONOUR_BOUND_UNMITIGATED_RULE_ID, _fate_spend_funding(request.fate_state))
+        request.test.id, HONOUR_BOUND_UNMITIGATED_RULE_ID, _fate_spend_funding(request.fate_state),
+        _fate_spend_credit_id(request.fate_state))
     return (replace(request.state, activation_id=request.id),
         replace(request.fate_state, spends=(*request.fate_state.spends, spend)), spend, _effect(request))
 

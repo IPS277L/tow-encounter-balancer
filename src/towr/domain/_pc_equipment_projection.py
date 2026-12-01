@@ -100,13 +100,13 @@ def project_pc_equipment_step(state,proof,finish,*,member,swap,wild,stance,appro
         if wild is None:
             raise ValueError('no Wild Attack price is available for this source/turn')
         _same(proof,wild,'Wild Attack changed its actual source actor or action')
+        from towr.domain.pc_generated_talents import WildAttackBodyPrice
         if proof.actor_id in scenario.pc_activation_order:
             old=state.participant(proof.actor_id).injury
-            injury=replace(old,conditions=old.conditions.with_condition(Condition.STAGGERED))
+            injury=WildAttackBodyPrice(proof,old).state
             return finish(party=_party_update(state,proof.actor_id,injury=injury))
         enemy=state.enemy(proof.actor_id)
-        injury=replace(enemy.state.injury,
-            conditions=enemy.state.injury.conditions.with_condition(Condition.STAGGERED))
+        injury=WildAttackBodyPrice(proof,enemy.state.injury).state
         return finish(enemies=_enemy_update(state,proof.actor_id,injury))
     if type(proof) is PcDefensiveStanceProof:
         replace(proof)

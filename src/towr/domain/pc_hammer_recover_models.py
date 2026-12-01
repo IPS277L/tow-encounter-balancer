@@ -51,7 +51,7 @@ def hammer_retrieval_option(state, actor):
     turn = state.round_state.active_turn
     if (turn is None or turn.actor_id != actor or state.pending
             or state.pending_wound is not None or state.magic_pending is not None
-            or turn.action_slots and turn.action_slots[-1].executed):
+            or turn.action_slots and turn.action_slots[-1].closed):
         return None
     injury = actor_injury(state, actor)
     if (getattr(injury, 'dead', False) or getattr(injury, 'defeated', False)
@@ -104,7 +104,7 @@ def _test(state, actor, test_id):
 
 def build_pc_hammer_retrieval(state):
     turn = state.round_state.active_turn
-    if (turn is None or not turn.action_slots or turn.action_slots[-1].executed
+    if (turn is None or not turn.action_slots or turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.RECOVER):
         raise ValueError('Hammer extraction requires its actual reserved unused Recover slot')
     actor = turn.actor_id

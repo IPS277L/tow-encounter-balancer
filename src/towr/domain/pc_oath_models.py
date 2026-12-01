@@ -186,7 +186,7 @@ def lady_prayer_selected(state):
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         return False
     turn = state.round_state.active_turn
-    if turn is None or turn.action_slots and turn.action_slots[-1].executed:
+    if turn is None or turn.action_slots and turn.action_slots[-1].closed:
         return False
     row = actor_oath(state, turn.actor_id)
     if row is None or row.lady is None or row.lady.prayers or row.lady.oath_barred:
@@ -301,7 +301,7 @@ def prepare_pc_honour_test(state, actor, test, *, rule_of_nine=False, area_weapo
         - sum(index*chance for index,chance in enumerate(raw)))/maximum
     fate = state.participant(actor).fate
     cost = 0 if fate.lucky_free_spend_available else 1
-    outcome_gain = raw[0]*(1 - .25*cost/max(1, fate.remaining_spends))
+    outcome_gain = raw[0]*(1 - .25*cost/max(1, fate.remaining_spends+fate.remaining_temporary_spends))
     return ordinary if outcome_gain > glorious_gain+1e-12 else test
 
 
@@ -326,6 +326,9 @@ _EVIDENCE_PATHS = frozenset(('request', 'source_request', 'kernel_request', 'res
 
 def oath_step_evidence(proof):
     """Only actual Test/Wound result paths, never arbitrary source-state graphs."""
+    from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
+    if type(proof) is PcHoarfrostReactionProof:
+        return (proof.request.test,proof.result.willpower.test)
     from towr.domain.pc_bound_object_models import (PcBoundWeaponPreparationProof,
         PcBoundWeaponDestructionProof,PcBoundSpellCompletionProof)
     if type(proof) in (PcBoundWeaponPreparationProof,PcBoundSpellCompletionProof):return ()

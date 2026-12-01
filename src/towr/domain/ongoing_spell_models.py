@@ -359,7 +359,7 @@ def _validate_request(source, *, history=True):
             or declaration.improvise_approach_id != DISPELLER_RULE_ID
             or declaration.improvise_produces_attack):
         raise ValueError('dispelling requires its actual non-attack Ability Improvise action')
-    if slot.executed or any(not earlier.executed for earlier in turn.action_slots[:source.slot_index - 1]):
+    if slot.closed or any(not earlier.closed for earlier in turn.action_slots[:source.slot_index - 1]):
         raise ValueError('dispel action is already executed or skips an earlier reserved action')
     if type(source.previous_attempts) is not tuple:
         raise TypeError('dispel history must remain a canonical tuple')

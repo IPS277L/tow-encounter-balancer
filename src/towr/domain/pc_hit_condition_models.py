@@ -39,7 +39,8 @@ def validate_pc_hit_effects(effects: tuple[ConditionOnHitSpec | ProneBeforeGiveG
                 raise ValueError('pre-Stagger Prone requires its complete Crushing Weight or Noble Steed source')
         elif (type(effect.condition) is not Condition
                 or (effect.condition is not Condition.DRAINED and not (
-                    effect.condition is Condition.ABLAZE and effect.rule_id=='RULE-MAGIC-ITEM-003:dragon-fire-arrow'))
+                    effect.condition is Condition.ABLAZE and effect.rule_id in (
+                        'RULE-MAGIC-ITEM-003:dragon-fire-arrow','RULE-FAITH-003:hammer-of-sigmar-first-hit')))
                 or type(effect.classification) is not EffectClassification
                 or effect.classification is not EffectClassification.UNCLASSIFIED):
             raise ValueError('on-hit effect requires its admitted Drained or Dragon fire source')

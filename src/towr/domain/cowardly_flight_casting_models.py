@@ -160,7 +160,7 @@ class CowardlyFlightCastingRequest:
         if len(turn.action_slots) != 1:
             raise ValueError("Casting boundary requires exactly one reserved action slot")
         slot = turn.action_slots[0]
-        if slot.grant is not ActionSlotGrant.STANDARD or slot.executed:
+        if slot.grant is not ActionSlotGrant.STANDARD or slot.closed:
             raise ValueError("Casting requires an unexecuted standard slot")
         expected_declaration = CombatActionDeclaration(
             CombatActionKind.IMPROVISE, improvise_kind=ImproviseKind.SPELL,

@@ -74,6 +74,15 @@ def expected_companion_wait(state):
 
 
 def project_companion_turn(state, proof):
+    return _project_companion_turn(state,proof,lambda **updates:replace(state,**updates))
+
+
+def project_companion_turn_updates(state,proof):
+    """The same passive policy for a source-bound enclosing native owner."""
+    return _project_companion_turn(state,proof,lambda **updates:updates)
+
+
+def _project_companion_turn(state,proof,materialize):
     """Admit only the agreed passive policy against the complete current clock."""
     from towr.domain.pc_melee_result_models import pc_melee_action_id, validate_pc_melee_source_types
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldRecoverProof, battlefield_recovered_injury
@@ -116,4 +125,4 @@ def project_companion_turn(state, proof):
     if expected is None or type(proof) is not type(expected) or proof != expected:
         raise ValueError('companion turn receipt changed its actual policy, source, benefit or clock')
     validate_pc_melee_source_types(proof, expected)
-    return replace(state, history=(*state.history, proof), round_state=clock, **updates)
+    return materialize(history=(*state.history, proof), round_state=clock, **updates)

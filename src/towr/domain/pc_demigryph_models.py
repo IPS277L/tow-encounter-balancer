@@ -58,7 +58,7 @@ class PcDemigryphIntentProof:
             raise TypeError('Demigryph requires a committed typed Grim leg')
         turn = self.source_round.active_turn
         if (turn is None or turn.actor_id != self.actor_id or not turn.action_slots
-                or turn.action_slots[-1].executed
+                or turn.action_slots[-1].closed
                 or turn.action_slots[-1].declaration.kind is not CombatActionKind.ATTACK):
             raise ValueError('Demigryph intent must precede its actual unused Attack action')
         if (self.source_mount.actor_id != self.actor_id
@@ -204,7 +204,7 @@ def expected_pc_demigryph_intent(state: PcMeleeState) -> PcDemigryphIntentProof 
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         return None
     turn = state.round_state.active_turn
-    if (turn is None or not turn.action_slots or turn.action_slots[-1].executed
+    if (turn is None or not turn.action_slots or turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.ATTACK):
         return None
     actor = turn.actor_id

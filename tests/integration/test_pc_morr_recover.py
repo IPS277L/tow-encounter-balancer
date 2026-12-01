@@ -52,6 +52,36 @@ def next_patient_turn(ended):
 
 
 class PcMorrRecoverTests(TestCase):
+    def test_actual_patient_attack_pays_internal_injury_price_and_retains_contact(self):
+        from towr.domain.faith_morr_body_use_models import MorrBodyUse,MorrBodyUseKind
+        source=description()
+        first=complete_wound(incoming_attack(paid_patient(source),(2,)))
+        second=complete_wound(strike(start_attack(finish_turn(first)),(7,7)))
+        third=complete_wound(strike(start_attack(finish_turn(second)),(1,1,1)))
+        patient=next_patient_turn(finish_turn(third))
+        before=patient.participant('patient')
+        self.assertEqual(tuple(wound.table_total for wound in before.injury.wounds),(2,14,3))
+        self.assertFalse(before.injury.conditions.has(Condition.CRITICALLY_INJURED))
+        declaration=pc_melee_action_declaration(patient)
+        self.assertIs(declaration.kind,CombatActionKind.ATTACK)
+        reserved=commit(patient,reserve_combat_action_slot(CombatActionSlotRequest(
+            pc_melee_action_id(patient,'patient')+':reserve',patient.round_state,'patient',
+            declaration,ActionSlotGrant.STANDARD)))
+        after=strike(reserved)
+        body=after.participant('patient')
+        self.assertTrue(body.injury.conditions.has(Condition.CRITICALLY_INJURED))
+        self.assertEqual(body.injury.wounds,before.injury.wounds)
+        self.assertEqual(body.daily_wounds,before.daily_wounds)
+        ledger=after.morr_protections[0]
+        self.assertEqual(ledger.state,body.injury)
+        self.assertTrue(ledger.current_contact.active)
+        self.assertFalse(ledger.dead)
+        receipt=next(entry for entry in reversed(ledger.entries) if type(entry) is MorrBodyUse)
+        self.assertIs(receipt.kind,MorrBodyUseKind.ATTACK)
+        self.assertEqual(receipt.used_hands,())
+        self.assertEqual(receipt.previous_state,before.injury)
+        self.assertTrue(after.round_state.active_turn.action_slots[-1].executed)
+
     def test_actual_automatic_patient_recover_preserves_morr_contact_and_pays_wound13_price(self):
         first=complete_wound(incoming_attack(paid_patient(description()),(10,)))
         first_body=first.participant('patient')

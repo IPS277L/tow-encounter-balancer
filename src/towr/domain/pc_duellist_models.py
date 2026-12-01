@@ -52,11 +52,11 @@ def duellist_action_index(state, use: WeaponUse | None) -> int | None:
         return None
     if not turn.action_slots:
         return 1
-    if (len(turn.action_slots) == 1 and not turn.action_slots[0].executed
+    if (len(turn.action_slots) == 1 and not turn.action_slots[0].closed
             and turn.action_slots[0].grant is ActionSlotGrant.STANDARD
             and turn.action_slots[0].declaration.kind is CombatActionKind.ATTACK):
         return 1
-    if len(turn.action_slots) != 2 or turn.action_slots[1].executed:
+    if len(turn.action_slots) != 2 or turn.action_slots[1].closed:
         return None
     grant = turn.action_slots[1].duellist_blades
     if grant is None:

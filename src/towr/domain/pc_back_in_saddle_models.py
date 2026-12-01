@@ -38,6 +38,9 @@ def available_remount(state, actor):
         return None
     if battlefield_range(state.battlefield, actor, source.mount_id) is not RangedWeaponRange.CLOSE:
         return None
+    from towr.domain.pc_portal_prayer_models import pc_portal_remount_permitted
+    if not pc_portal_remount_permitted(state,actor,source.mount_id):
+        return None
     if type(rider) is CharacterInjuryState:
         from towr.domain.pc_heavy_wound_models import has_ongoing_condition
         if has_ongoing_condition(rider, Condition.PRONE):
@@ -46,6 +49,9 @@ def available_remount(state, actor):
 
 
 def configure_back_in_saddle_recover(state, actor, action_id, choice):
+    if choice.mount is not None:
+        from towr.domain.pc_portal_prayer_models import validate_pc_portal_remount
+        validate_pc_portal_remount(state, actor, choice.mount.mount_id)
     available = available_remount(state, actor)
     if available is None:
         return choice

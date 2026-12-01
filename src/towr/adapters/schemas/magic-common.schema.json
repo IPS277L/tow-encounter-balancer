@@ -828,8 +828,12 @@
         },
         "talent_facts": {
           "anyOf": [
-            {"type": "null"},
-            {"$ref": "urn:towr:talent:common:1#/$defs/owner_facts"}
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
+            }
           ]
         },
         "id": {
@@ -1345,6 +1349,10 @@
         },
         "mundane_armour_ward": {
           "type": "boolean"
+        },
+        "non_armour_bonus": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [

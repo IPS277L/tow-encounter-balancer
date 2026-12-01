@@ -133,7 +133,7 @@ def _resolve_attack_after_tests(
         raise ValueError("resolved damage must not be negative")
 
     base_resilience = (
-        spec.resilience.toughness
+        spec.resilience.without_armour
         if effective_ignores_armour(spec)
         else spec.resilience.total
     )

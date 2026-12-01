@@ -3,6 +3,7 @@
 A defeated rider is not necessarily dead. Only an actual acknowledged death
 or exit receipt sends away this living animal; its HP and Conditions survive.
 """
+from __future__ import annotations
 from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass, replace
 
@@ -11,10 +12,14 @@ from towr.domain.pc_actor_models import pc_actor_injury
 from towr.domain.pc_battlefield_models import PcBattlefieldState
 from towr.domain.pc_companion_models import PcMountCompanionState
 from towr.domain.pc_companion_policy_models import DismountedMountPolicy
-from towr.domain.pc_mount_retention_models import actor_back_in_saddle_source
+from towr.domain.pc_mount_retention_models import actor_retained_mount_source
 from towr.domain.pc_mount_models import PcMountedState
 from towr.domain.talent_back_in_saddle_models import BackInSaddleSource
 from towr.domain.turn_models import CombatRoundState
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from towr.domain.pc_portal_dismount_models import PortalRetainedBodySource
 
 
 COMPANION_DEPARTURE_RULE_ID = 'RULE-MOUNT-001:gm-companion-departure'
@@ -26,6 +31,7 @@ def _id(value):
 
 
 def _source_types():
+    from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProfileAck
     from towr.domain.pc_melee_result_models import (PcWoundCompletionProof, PcTurnEndProof,
         PcIncapacitatedTurnEndProof, PcProfileWoundProof, PcMinionStaggerDefeatProof)
     from towr.domain.pc_warped_form_models import PcWarpedFormProfileProof
@@ -34,10 +40,16 @@ def _source_types():
     from towr.domain.pc_npc_exit_models import PcNpcExitProof
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_weapon_area_models import PcWeaponHazardProof
+    from towr.domain.pc_last_rites_models import PcLastRitesMinionAck,PcLastRitesProfileAck
+    from towr.domain.pc_bitter_stagger_models import PcBitterProfileAck
+    from towr.domain.pc_hazard_stagger_models import PcHazardProfileAck
+    from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof
+    from towr.domain.pc_magic_models import PcMagicEffectProof
     return (PcWoundCompletionProof, PcTurnEndProof, PcIncapacitatedTurnEndProof,
         PcProfileWoundProof, PcMinionStaggerDefeatProof, PcWarpedFormProfileProof,
         PcBlunderbussProfileProof, PcCleavingProfileProof, PcCleavingMinionDefeatProof,
-        PcNpcExitProof, PcFallingProof, PcWeaponHazardProof)
+        PcNpcExitProof, PcFallingProof, PcWeaponHazardProof,PcLastRitesMinionAck,PcLastRitesProfileAck,
+        PcBitterProfileAck,PcHazardProfileAck,PcDrownedProfileProof,PcMagicEffectProof,PcPortalGiveGroundProfileAck)
 
 
 def _after_departure_battlefield(previous, actor, *, mounted=False):
@@ -76,7 +88,7 @@ def _after_departure_round(previous, actor):
 
 @dataclass(frozen=True, slots=True)
 class PcCompanionDepartureProof:
-    source: BackInSaddleSource
+    source: BackInSaddleSource|PortalRetainedBodySource
     history_index: int
     source_history_index: int
     source_proof: object
@@ -103,8 +115,9 @@ class PcCompanionDepartureProof:
         return (COMPANION_DEPARTURE_RULE_ID,)
 
     def __post_init__(self):
-        if type(self.source) is not BackInSaddleSource:
-            raise TypeError('companion departure requires its actual acquired Back in the Saddle source')
+        from towr.domain.pc_portal_dismount_models import PortalRetainedBodySource
+        if type(self.source) not in (BackInSaddleSource,PortalRetainedBodySource):
+            raise TypeError('companion departure requires its actual acquired or physical retention source')
         replace(self.source)
         _id(self.source_id)
         if (type(self.history_index) is not int or type(self.source_history_index) is not int
@@ -172,11 +185,24 @@ def _confirmation(state,rider):
     from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof,PcCleavingMinionDefeatProof
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types,pc_kernel_resolution
     from towr.domain.minion_defeat_models import NpcDefeatDisposition
+    from towr.domain.pc_last_rites_models import PcLastRitesMinionAck,PcLastRitesProfileAck
+    from towr.domain.pc_bitter_stagger_models import PcBitterProfileAck
+    from towr.domain.pc_hazard_stagger_models import PcHazardProfileAck
+    from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProfileAck
     injury = pc_actor_injury(state,rider)
     pc = rider in state.source.pc_activation_order
     if type(injury.dead if type(injury) is CharacterInjuryState else injury.defeated) is not bool:
         raise TypeError('departure must retain the exact rider death/defeat boolean')
     dead = injury.dead if type(injury) is CharacterInjuryState else injury.defeated
+    rider_defeated = dead
+    protection=next((row for row in getattr(state,'morr_protections',()) if row.target_id==rider),None)
+    if protection is not None:
+        # A retained fatal cause is not yet a confirmed death. On later
+        # contact loss the original actual harm remains the causal receipt.
+        dead=protection.dead
     for index in range(len(state.history)-1,-1,-1):
         proof = state.history[index]
         if type(proof) is PcNpcExitProof and proof.request.actor_id == rider:
@@ -186,7 +212,7 @@ def _confirmation(state,rider):
         if type(proof) is PcMinionStaggerDefeatProof and proof.source.target_id == rider and not pc:
             from towr.domain.injury_models import MinionStaggerDefeatOutcome
             replace(proof.source)
-            if not dead or proof.source.outcome is not MinionStaggerDefeatOutcome.FLED:
+            if not rider_defeated or proof.source.outcome is not MinionStaggerDefeatOutcome.FLED:
                 continue
             attack = next((item for item in reversed(state.history[:index])
                 if type(item) in pc_kernel_attack_types()),None)
@@ -202,7 +228,7 @@ def _confirmation(state,rider):
         if type(proof) is PcCleavingMinionDefeatProof and proof.target_id == rider and not pc:
             from towr.domain.injury_models import MinionStaggerDefeatOutcome
             replace(proof.source)
-            if not dead or proof.source.outcome is not MinionStaggerDefeatOutcome.FLED:
+            if not rider_defeated or proof.source.outcome is not MinionStaggerDefeatOutcome.FLED:
                 continue
             _, target = _cleaving_target(state.history[:index], proof)
             from towr.domain.pc_npc_ability_models import pc_npc_stagger_defeat_spec
@@ -214,14 +240,32 @@ def _confirmation(state,rider):
         if not dead:
             continue
         prefix = state.history[:index+1]
-        if type(proof) is PcWoundCompletionProof and pc:
+        if type(proof) is PcHazardProfileAck:
+            from towr.domain.faith_morr_hazard_models import hazard_profile_outcome_at
+            outcome=hazard_profile_outcome_at(prefix,index,rider)
+            if outcome is not None and outcome[0] is NpcDefeatDisposition.KILLED:
+                return index,proof,outcome[1]
+            continue
+        if type(proof) in (PcLastRitesMinionAck,PcLastRitesProfileAck,PcBitterProfileAck,PcDrownedProfileProof,PcPortalGiveGroundProfileAck):
+            if proof.target_id!=rider:continue
+            actual=_confirmed_death_source(prefix,rider)
+            expected=proof.cause.source_id if type(proof) is PcLastRitesMinionAck else proof.id+':defeat'
+            if actual!=expected:continue
+            source_id=actual
+        elif type(proof) is PcMagicEffectProof:
+            if proof.task.target_id!=rider:continue
+            actual=_confirmed_death_source(prefix,rider)
+            expected=proof.task.id if proof.task.kind is PcMagicTaskKind.DEATH else proof.task.id+':defeat'
+            if actual!=expected:continue
+            source_id=actual
+        elif type(proof) is PcWoundCompletionProof and type(injury) is CharacterInjuryState:
             completion = proof.completion
             replace(completion)
             if (type(completion.state.dead) is not bool
                     or completion.source_request.roll.source_request.target_id != rider or not completion.state.dead):
                 continue
             source_id = completion.request_id
-        elif type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof) and pc:
+        elif type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof) and type(injury) is CharacterInjuryState:
             critical = proof.critical
             if critical is None:
                 continue
@@ -258,8 +302,10 @@ def _confirmation(state,rider):
                 raise ValueError('NPC death cannot invent a PC Fate window')
             if proof.request.target_policy is not state.source.enemy(rider).definition.injury_policy:
                 raise ValueError('NPC Hazard death changed its actual source injury policy')
-            from towr.domain.pc_falling_models import falling_npc_disposition
-            if falling_npc_disposition(state.source,rider) is not NpcDefeatDisposition.KILLED:
+            from towr.domain.pc_falling_models import falling_npc_disposition,falling_profile_disposition
+            disposition=(falling_profile_disposition(state,rider,proof.result,request=proof.request)
+                if type(proof) is PcFallingProof else falling_npc_disposition(state.source,rider))
+            if disposition is not NpcDefeatDisposition.KILLED:
                 raise ValueError('Hazard departure changed the actual agreed NPC disposition')
             from towr.domain.pc_melee_result_models import _test_result
             _test_result(proof.request.avoidance_test,proof.test)
@@ -326,7 +372,7 @@ def expected_companion_departure(state):
         replace(mount)
         if not mount.mounted and row.retained_since_round is None:
             continue
-        source = actor_back_in_saddle_source(state,row.rider_id)
+        source = actor_retained_mount_source(state,row.rider_id)
         if source is None:
             continue
         confirmation = _confirmation(state,row.rider_id)

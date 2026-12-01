@@ -33,12 +33,12 @@ def resolve_pc_round_step(
     scenario=state.source
     turn=state.round_state.active_turn
     if (turn is not None and turn.actor_id in {p.actor_id for p in scenario.npc_warped_form_policies}
-            and turn.action_slots and all(slot.executed for slot in turn.action_slots)):
+            and turn.action_slots and all(slot.closed for slot in turn.action_slots)):
         return resolve_pc_turn_end(state,rng,decisions)
     turn=state.round_state.active_turn
     if (turn is not None and turn.actor_id in scenario.npc_activation_order
             and state.enemy(turn.actor_id).definition.id=='pc-book-npc:great_stag'
-            and turn.action_slots and all(slot.executed for slot in turn.action_slots)):
+            and turn.action_slots and all(slot.closed for slot in turn.action_slots)):
         extra=build_pc_npc_extra_attack_slot(state)
         if extra is not None:
             return reserve_combat_action_slot(extra)
@@ -93,7 +93,7 @@ def resolve_pc_round_step(
         if not combat.active_turn.action_slots:
             return reserve_combat_action_slot(CombatActionSlotRequest(action_id+':reserve',combat,actor,
                 pc_melee_action_declaration(state),ActionSlotGrant.STANDARD))
-        if not combat.active_turn.action_slots[-1].executed:
+        if not combat.active_turn.action_slots[-1].closed:
             request=build_companion_recover(state)
             from towr.domain.pc_ally_recover_models import expected_pc_standard_recover
             result=expected_pc_standard_recover(request)

@@ -254,8 +254,8 @@ def _validate_request(source,*,history=True):
         replace(slot);replace(slot.declaration)
     slot=turn.action_slots[source.slot_index-1]
     declaration=slot.declaration
-    if (slot.grant not in (ActionSlotGrant.STANDARD,ActionSlotGrant.FATE) or slot.executed
-            or any(not earlier.executed for earlier in turn.action_slots[:source.slot_index-1])):
+    if (slot.grant not in (ActionSlotGrant.STANDARD,ActionSlotGrant.FATE) or slot.closed
+            or any(not earlier.closed for earlier in turn.action_slots[:source.slot_index-1])):
         raise ValueError('object destruction must consume one unused ordinary action without skipping another')
     if (declaration.kind is not CombatActionKind.IMPROVISE
             or declaration.improvise_kind is not source.permission.method.improvise_kind

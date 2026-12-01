@@ -1,6 +1,6 @@
-"""Paid ongoing Prayer activation, PG1.4 VII138/140–141/148–149.
+"""Paid Prayer activation, PG1.4 VII138–149.
 
-This owner executes the already reserved action for prepared ongoing Prayers. It
+This owner executes the already reserved action for prepared action Prayers. It
 does not grant slots, infer scene eligibility, spend Fate or open full Faith
 admission. The native scene owner still proves the actual selected target,
 range, current held item and observance prefix.
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from towr.domain.faith_morr_contact_models import MorrContactSnapshot
 
 from towr.domain.condition_models import Condition,ConditionState
-from towr.domain.faith_catalog import PrayerId,prayer_definition
+from towr.domain.faith_catalog import PrayerId,PrayerTiming,prayer_definition
 from towr.domain.faith_observance_models import FaithObservanceLedger
 from towr.domain.faith_prayer_models import PrayerInstance,_instances
 from towr.domain.turn_models import (
@@ -25,8 +25,6 @@ from towr.rules.turn_resolution import start_combat_turn
 
 
 FAITH_PRAYER_ACTION_RULE_ID='RULE-FAITH-003:prayer-action'
-_PRAYERS=frozenset((PrayerId.WINTERS_BITE,PrayerId.SHIELD_OF_MYRMIDIA,
-    PrayerId.STAGS_LEAP,PrayerId.MARTYR,PrayerId.STAY_MORRS_HAND))
 
 
 def _id(value,label):
@@ -37,8 +35,8 @@ def _id(value,label):
 def faith_prayer_declaration(prayer_id:PrayerId)->CombatActionDeclaration:
     if type(prayer_id) is not PrayerId:
         raise TypeError('Prayer declaration requires its exact typed Prayer')
-    if prayer_id not in _PRAYERS:
-        raise ValueError('this paid Prayer owner is not connected to the chosen Prayer')
+    if prayer_definition(prayer_id).timing is not PrayerTiming.ACTION:
+        raise ValueError('a session-start Prayer cannot consume an ordinary action slot')
     return CombatActionDeclaration(CombatActionKind.IMPROVISE,improvise_kind=ImproviseKind.ABILITY,
         improvise_approach_id=prayer_definition(prayer_id).rule_id)
 
@@ -145,7 +143,7 @@ class FaithPrayerActionRequest:
             raise ValueError('Prayer must execute its actual reserved action slot')
         slot=slots[self.slot_index-1]
         if (slot.declaration!=declaration or slot.grant not in (ActionSlotGrant.STANDARD,ActionSlotGrant.FATE)
-                or slot.executed or any(not previous.executed for previous in slots[:self.slot_index-1])):
+                or slot.closed or any(not previous.closed for previous in slots[:self.slot_index-1])):
             raise ValueError('Prayer must execute its declared unused ordinary action in order')
         if self.activation.prayer_id is PrayerId.STAY_MORRS_HAND:
             from towr.domain.faith_morr_contact_models import MorrContactSnapshot

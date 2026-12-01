@@ -66,7 +66,7 @@ def _validate_casting_attempt(request: CastingAttemptExecutionRequest):
     if request.slot_index > len(turn.action_slots):
         raise ValueError("the requested action slot has not been reserved")
     earlier_slots = turn.action_slots[: request.slot_index - 1]
-    if any(not slot.executed for slot in earlier_slots):
+    if any(not slot.closed for slot in earlier_slots):
         raise ValueError("earlier action slots must be executed first")
 
     slot = turn.action_slots[request.slot_index - 1]
@@ -78,7 +78,7 @@ def _validate_casting_attempt(request: CastingAttemptExecutionRequest):
         raise ValueError(
             "only a spell Improvise action slot can use this executor"
         )
-    if slot.executed:
+    if slot.closed:
         raise ValueError("the casting action slot has already been executed")
     if declaration.improvise_approach_id != request.casting_request.lore_id:
         raise ValueError("spell Improvise approach must match the Casting Lore")

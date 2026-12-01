@@ -220,7 +220,7 @@ def npc_needs_aim(state: PcMeleeState, actor: str) -> bool:
 def _awareness_test(state, actor, target, test_id):
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     from towr.domain.pc_npc_ranged_source_models import pc_npc_ranged_profile
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     enemy = state.enemy(actor)
     from towr.domain.pc_medical_models import effective_medical_injury
     injury=effective_medical_injury(state,actor)
@@ -229,7 +229,7 @@ def _awareness_test(state, actor, target, test_id):
     if profile is None:
         raise ValueError('NPC Awareness cannot be inferred from Shooting or another Skill')
     modifiers = pc_npc_distraction_test_modifiers(state, actor, target)
-    magic_dice, magic_qualities = magic_test_modifiers(state, actor, Skill.AWARENESS)
+    magic_dice, magic_qualities = pc_ongoing_test_modifiers(state, actor, Skill.AWARENESS)
     modifiers = (*modifiers, *magic_dice)
     from towr.domain.pc_oath_models import filter_honour_test
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
@@ -257,7 +257,7 @@ def build_npc_aim(state: PcMeleeState) -> AimActionExecutionRequest:
         raise ValueError('no mandatory NPC Aim is selected for the current legal target')
     if not npc_can_aim(state, actor):
         raise ValueError('NPC Aim requires its actual usable ranged implement and Awareness source')
-    if turn.action_slots and (turn.action_slots[-1].executed
+    if turn.action_slots and (turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.AIM):
         raise ValueError('NPC Aim cannot replace an executed or different action slot')
     target = rapid.target_id if rapid is not None else _target(state, actor)
@@ -293,7 +293,7 @@ def project_npc_aim_step(state: PcMeleeState, proof) -> PcMeleeState:
     if proof.request != request or type(proof.result) is not AimActionExecutionResult:
         raise ValueError('NPC Aim changed its actual Awareness, actor, target or source')
     turn = state.round_state.active_turn
-    if turn.action_slots[request.slot_index - 1].executed:
+    if turn.action_slots[request.slot_index - 1].closed:
         raise ValueError('NPC Aim must execute one unused reserved standard Aim slot')
     result = proof.result
     _test_result(request.awareness_test, result.awareness_test_result)

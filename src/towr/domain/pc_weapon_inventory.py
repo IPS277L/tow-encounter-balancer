@@ -194,7 +194,7 @@ def _pc_attack_weapon_use(state,actor,target):
     from towr.domain.pc_heavy_wound_models import injured_hands
     from towr.domain.pc_mount_models import pc_is_mounted
     from towr.domain.pc_potion_models import pc_effective_definition
-    from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers
+    from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
     from towr.domain.pc_medical_models import medical_effective_body
     member=medical_effective_body(state,actor)
     inventory=member.weapon_inventory
@@ -222,13 +222,23 @@ def _pc_attack_weapon_use(state,actor,target):
         dice=weapon_test_modifiers(use,member.injury.conditions,
             target_conditions=target_conditions,target_mounted=pc_is_mounted(state,target),
             talents=state.source.participant(actor).talents).modifiers
-        prepared=weapon_damage_preparation(use,pc.strength,enemy.state.current_resilience)
-        damage=(() if prepared.damage is None else effective_damage_modifiers(DamageImpactSpec(
-            prepared.damage,enemy.state.current_resilience,damage_modifiers=prepared.modifiers,
-            magical_source=prepared.magical_source)))
+        from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+        prepared=weapon_damage_preparation(use,pc.strength,enemy.state.current_resilience,
+            actor_mounted=pc_is_mounted(state,actor),
+            enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
+        damage=()
+        ignored=0
+        if prepared.damage is not None:
+            from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+            impact=pc_faith_weapon_impact(state,use,target,DamageImpactSpec(
+                prepared.damage,enemy.state.current_resilience,ignores_armour=prepared.ignores_armour,
+                damage_modifiers=prepared.modifiers,magical_source=prepared.magical_source))
+            damage=effective_damage_modifiers(impact)
+            ignored=(impact.resilience.total-impact.resilience.without_armour
+                if effective_ignores_armour(impact) else 0)
         bonuses=sum(mod.amount for mod in dice if mod.amount<0 or not member.injury.conditions.has(Condition.DRAINED))
         from towr.domain.pc_magic_weapon_models import magic_contributor_value
-        return (.25*bonuses+sum(mod.amount for mod in damage)-len(injured & set(use.used_hands))
+        return (.25*bonuses+sum(mod.amount for mod in damage)+ignored-len(injured & set(use.used_hands))
             +magic_contributor_value(state,use,target))
     best,best_value=base,value(base)
     for item in inventory.items:
@@ -311,7 +321,7 @@ def pending_pc_weapon_swap(state,actor_id=None):
     if turn is None:
         return None
     actor_id=turn.actor_id if actor_id is None else actor_id
-    if actor_id!=turn.actor_id or any(slot.executed for slot in turn.action_slots):
+    if actor_id!=turn.actor_id or any(slot.closed for slot in turn.action_slots):
         return None
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     action=pc_melee_action_id(state,actor_id)
@@ -564,6 +574,15 @@ def expected_pc_weapon_swap(state):
         swapped.weapon_inventory,intent,round_number=state.round_state.round_number)
 
 
+def pc_weapon_swap_hands(proof):
+    """Actual hands touched even when an equipment change leaves them free."""
+    touched={hand for before,after in zip(proof.previous.items,proof.state.items,strict=True)
+        if (before.location,before.grip)!=(after.location,after.grip)
+        for grip in (before.grip,after.grip) if grip is not None
+        for hand in ((WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,))}
+    return tuple(hand for hand in (WeaponGrip.LEFT,WeaponGrip.RIGHT) if hand in touched)
+
+
 def apply_pc_weapon_swap(state,proof):
     from towr.domain.pc_heavy_wound_models import critical_for_incidental_hand_use,merge_effective_critical_consequences
     from towr.domain.pc_medical_models import medical_effective_body
@@ -581,10 +600,7 @@ def apply_pc_weapon_swap(state,proof):
     member=_swapped_member(state,proof.actor_id,proof.state.active_item_id,forecast=False,for_reload=proof.intent.ranged_reload)
     if not proof.changes_equipment:
         return member
-    touched={hand for before,after in zip(proof.previous.items,proof.state.items,strict=True)
-        if (before.location,before.grip)!=(after.location,after.grip)
-        for grip in (before.grip,after.grip) if grip is not None
-        for hand in ((WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,))}
+    touched=pc_weapon_swap_hands(proof)
     used=pc_hand(WeaponGrip.BOTH if len(touched)==2 else next(iter(touched)))
     effective=medical_effective_body(state,proof.actor_id)
     injury=merge_effective_critical_consequences(member.injury,critical_for_incidental_hand_use(effective,used))

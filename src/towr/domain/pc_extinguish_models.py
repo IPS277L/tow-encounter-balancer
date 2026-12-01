@@ -5,7 +5,7 @@ healing do not accompany it. This owner prepares and authenticates one action;
 the battle dispatcher owns selecting it and the later end-of-turn Hazard.
 """
 from __future__ import annotations
-from towr.domain.injury_models import injury_is_defeated
+from towr.domain.injury_models import CharacterInjuryState,injury_is_defeated
 
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
@@ -16,7 +16,7 @@ from towr.domain.recover_models import (
     RecoverActionExecutionRequest, RecoverActionExecutionResult, RecoverConditionRemovalChoice,
     RecoverConditionTarget, RecoverMode, _expected_recover_execution,
 )
-from towr.domain.test_models import QualityModifier, Skill, TestQuality, TestRequest
+from towr.domain.test_models import Skill, TestRequest
 from towr.domain.turn_models import CombatActionKind
 from towr.rules.recover_resolution import _complete_condition_removal_after_test
 
@@ -66,7 +66,10 @@ def _can_extinguish(state,actor):
     if (not injury.conditions.has(Condition.ABLAZE) or injury.conditions.has(Condition.DEFENCELESS)
             or injury.conditions.has(Condition.BROKEN) and _enemy_in_zone(state,actor)):
         return False
-    if actor in state.source.pc_activation_order:
+    from towr.domain.pc_ailment_prayer_models import pc_ailment_conditions
+    if Condition.ABLAZE in pc_ailment_conditions(state,actor):
+        return False
+    if type(injury) is CharacterInjuryState:
         from towr.domain.pc_heavy_wound_models import has_ongoing_condition
         return not injury.dead and not has_ongoing_condition(injury,Condition.ABLAZE)
     return not injury_is_defeated(injury) and actor not in state.exited_npc_ids
@@ -90,20 +93,21 @@ def _extinguish_test(state,actor,test_id,skill,*,environmental=False):
     if profile is None:
         raise ValueError('NPC extinguishing advice requires its actual Athletics/Endurance profiles')
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
-    from towr.domain.pc_magic_models import magic_test_modifiers
-    magic,quality=magic_test_modifiers(state,actor,skill)
-    modifiers=(*magic,*actor_armour_test_modifiers(state,actor,skill,environmental=environmental))
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
+    from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
+    magic,quality=pc_ongoing_test_modifiers(state,actor,skill)
+    wound,wound_quality=npc_champion_test_modifiers(state,actor,skill)
+    modifiers=(*magic,*wound,*actor_armour_test_modifiers(state,actor,skill,environmental=environmental))
+    quality=(*quality,*wound_quality)
     conditions=enemy.state.injury.conditions
     if conditions.has(Condition.DRAINED):
         modifiers=tuple(modifier for modifier in modifiers if modifier.amount<=0)
-    if skill is Skill.ATHLETICS and conditions.has(Condition.BLINDED):
-        quality=(*quality,QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM))
     return TestRequest(test_id,profile,modifiers,quality)
 
 
 def build_pc_extinguish(state: PcMeleeState) -> RecoverActionExecutionRequest:
     turn=state.round_state.active_turn
-    if (turn is None or not turn.action_slots or turn.action_slots[-1].executed
+    if (turn is None or not turn.action_slots or turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.RECOVER
             or state.pending or state.pending_wound is not None or state.magic_pending is not None):
         raise ValueError('extinguishing requires the actual unused Recover slot after mandatory consequences')
@@ -160,7 +164,15 @@ def project_pc_extinguish(state: PcMeleeState,proof: PcExtinguishProof) -> dict:
             conditions=conditions.with_condition(Condition.CRITICALLY_INJURED)
         updates['party']=_party_update(state,actor,injury=replace(injury,conditions=conditions),fate=fate)
     else:
-        updates['enemies']=_enemy_update(state,actor,replace(_injury(state,actor),conditions=conditions))
+        from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test,npc_champion_updates
+        if is_npc_champion(state,actor):
+            from towr.domain.pc_actor_models import pc_actor_character_body
+            from towr.domain.pc_heavy_wound_models import critical_for_action
+            injury=npc_champion_after_test(state,actor,critical_for_action(pc_actor_character_body(state,actor),CombatActionKind.RECOVER))
+            if injury.conditions.has(Condition.CRITICALLY_INJURED):conditions=conditions.with_condition(Condition.CRITICALLY_INJURED)
+            updates.update(npc_champion_updates(state,actor,injury=replace(injury,conditions=conditions)))
+        else:
+            updates['enemies']=_enemy_update(state,actor,replace(_injury(state,actor),conditions=conditions))
     return updates
 
 

@@ -135,10 +135,10 @@ def musician_leadership_test(state, actor, identifier):
     description, _ = musician_description(state, actor)
     if description is None:
         raise ValueError('music needs the actual generated Leadership profile')
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
-    modifiers, qualities = magic_test_modifiers(state, actor, Skill.LEADERSHIP)
+    modifiers, qualities = pc_ongoing_test_modifiers(state, actor, Skill.LEADERSHIP)
     modifiers = (*modifiers, *pc_npc_distraction_test_modifiers(state, actor, None),
         *actor_armour_test_modifiers(state, actor, Skill.LEADERSHIP))
     conditions = pc_actor_injury(state, actor).conditions

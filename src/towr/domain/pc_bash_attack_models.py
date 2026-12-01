@@ -56,6 +56,8 @@ def expected_bash_decision(state):
 def pending_bash_decision(state):
     from towr.domain.pc_melee_result_models import PcAttackProof,validate_pc_melee_source_types
     consumed={proof.request.grant.id for proof in state.history if type(proof) is PcImmediateStrikeProof}
+    from towr.domain.pc_hoarfrost_wild_models import pc_hoarfrost_abandoned_bash_grants
+    consumed.update(pc_hoarfrost_abandoned_bash_grants(state))
     for index,proof in reversed(tuple(enumerate(state.history))):
         if type(proof) is PcBashDecisionProof and proof.selection is not None and proof.grant.id not in consumed:
             if proof.source_index>=index or type(state.history[proof.source_index]) is not PcAttackProof:

@@ -115,8 +115,10 @@ class PcCombatTalentSourceTests(unittest.TestCase):
         member = scenario().party[0]
         # The common ownership model accepts59 IDs. An unimplemented battle
         # effect must still be rejected by the actor's actual admission.
+        from towr.domain.talent_actor_models import validate_pc_talent_execution
+        described = replace(member, talents=(free_talent(TalentId.FEIGNED_FLIGHT),))
         with self.assertRaises(ValueError):
-            replace(member, talents=(free_talent(TalentId.FEIGNED_FLIGHT),))
+            validate_pc_talent_execution(described)
         for talent in ('wild_attack', 1):
             with self.subTest(talent=talent), self.assertRaises(TypeError):
                 replace(member, talents=(talent,))

@@ -219,7 +219,7 @@ class SkillImproviseActionExecutionResult:
         if source.slot_index > len(previous_turn.action_slots):
             raise ValueError("previous state lacks the Skill Improvise slot")
         if any(
-            not item.executed
+            not item.closed
             for item in previous_turn.action_slots[: source.slot_index - 1]
         ):
             raise ValueError("earlier action slots must be executed first")
@@ -234,7 +234,7 @@ class SkillImproviseActionExecutionResult:
             raise ValueError("Skill Improvise approach does not match its slot")
         if declaration.improvise_produces_attack:
             raise ValueError("attacking Skill Improvise needs an attack executor")
-        if previous_slot.executed or not self.slot.executed:
+        if previous_slot.closed or not self.slot.executed:
             raise ValueError("Skill Improvise must execute one unexecuted slot")
         receipt = self.slot.execution
         assert isinstance(receipt, ActionExecutionReceipt)

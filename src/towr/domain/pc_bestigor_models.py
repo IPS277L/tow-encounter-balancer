@@ -87,13 +87,28 @@ class PcBestigorWaveGloriousSource:
         replace(self.profile_change)
 
 
+@dataclass(frozen=True,slots=True)
+class PcBestigorPortalPriceGloriousSource:
+    actor_id: str
+    price_id: str
+    profile_change: ProfileStateChangeRequest
+
+    def __post_init__(self):
+        if any(type(v) is not str or not v.strip() for v in (self.actor_id,self.price_id)):
+            raise TypeError('Bestigor price Glorious retains its exact actor and actual price ID')
+        from towr.domain.pc_npc_wound_models import _first_wound
+        if not _first_wound(self.profile_change):
+            raise ValueError('Bestigor price Glorious requires its actual living first Brute Wound')
+        replace(self.profile_change)
+
+
 def expected_pc_npc_blood_rage(state):
     """Only a selected actor's reserved, unexecuted Attack may acquire Staggered."""
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     turn = state.round_state.active_turn
     if (turn is None or turn.actor_id not in state.source.npc_blood_rage_actor_ids
             or state.pending or state.pending_wound is not None or not turn.action_slots
-            or turn.action_slots[-1].executed
+            or turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.ATTACK
             or not state.live_party):
         return None
@@ -114,6 +129,7 @@ def pc_bestigor_glorious_source(state, actor_id):
     from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof,pc_kernel_resolution
     from towr.domain.pc_warped_form_models import PcWarpedFormProfileProof
     from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof,cleaving_wave_receipt
+    from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProfileAck,pc_portal_give_ground_profile_receipt
     if actor_id not in state.source.npc_activation_order:
         return None
     enemy = state.enemy(actor_id)
@@ -149,6 +165,12 @@ def pc_bestigor_glorious_source(state, actor_id):
             if proof.decision is not None:
                 raise ValueError('living Bestigor W1 cannot carry a defeat disposition')
             entitlement=PcBestigorWaveGloriousSource(actor_id,wave.wave_id,proof.source)
+        elif (type(proof) is PcPortalGiveGroundProfileAck and proof.target_id==actor_id
+                and proof.change.previous_wounds==0 and proof.change.current_wounds==1):
+            price,wound=pc_portal_give_ground_profile_receipt(state.history[:index],proof)
+            if proof.decision is not None or not wound.wounds_inflicted:
+                raise ValueError('living Bestigor price W1 cannot invent defeat or a negated Wound')
+            entitlement=PcBestigorPortalPriceGloriousSource(actor_id,price.id,proof.change)
     return entitlement
 
 

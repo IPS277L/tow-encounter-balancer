@@ -44,6 +44,26 @@ def accepted_body(state,total=24):
         terminal_body=ledger.terminal_wounds)
 
 
+def accepted_clutch_body(state,total=24):
+    """Actual W18 and terminal Wound cores plus the prior anatomical fact.
+
+    This remains a body/equipment projection fixture, not a late native frame.
+    """
+    from towr.domain.pc_heavy_wound_models import PcBodyFact,PcBodyFactKind
+    member=state.party[0]
+    ledger=protection(member.injury,battle_id=state.source.id,target_id=member.actor_id)
+    previous=None
+    for index,value in enumerate((18,total)):
+        wound=fixed_wound(value,ledger.state,'clutch-body:'+str(index),target_id=member.actor_id,
+            daily_wounds=ledger.daily_wounds,
+            consumed=() if previous is None else previous.consumed_pending_ids)
+        ledger=append_morr_mortality(ledger,MorrFixedCharacterWound(wound))
+        previous=wound
+    return replace(member,injury=ledger.state,daily_wounds=ledger.daily_wounds,
+        terminal_body=ledger.terminal_wounds,
+        body_facts=(PcBodyFact(PcBodyFactKind.CLUTCH_STOMACH,1,H.LEFT),))
+
+
 def spatial(source):
     return replace(source,facts=replace(source.facts,all_opponents_close=False,can_leave_zone=True),
         party=tuple(replace(row,policy=PcMeleePolicy.AUTOMATIC_COMBAT) for row in source.party),
@@ -51,6 +71,90 @@ def spatial(source):
 
 
 class TerminalEquipmentTests(TestCase):
+    def test_terminal_clutch_drops_the_healthy_hand_weapon_with_one_actual_ground_item(self):
+        source=make_pc_melee_scenario(weapon=W.SCARAB_KNIFE)
+        actor=source.party[0]
+        source=replace(source,party=(replace(actor,initial_weapon_hand=H.RIGHT,
+            combat_equipment=(PcWeaponItem('knife',W.SCARAB_KNIFE,L.HELD,H.RIGHT,initial_charges=2),)),))
+        state=initial_pc_melee_state(spatial(source))
+        body=accepted_clutch_body(state)
+        before=body.weapon_inventory.active
+        projected=project_terminal_equipment(state,body)
+        self.assertIsNone(projected.carrying)
+        self.assertIsNotNone(projected.clutch)
+        self.assertEqual(projected.clutch.body,body)
+        after=replace(body,**projected.member_updates)
+        self.assertEqual(after.body_facts[0].side,H.RIGHT)
+        self.assertIs(after.weapon_inventory.active.location,L.DROPPED)
+        self.assertEqual(after.weapon_inventory.active.id,before.id)
+        self.assertEqual(after.weapon_inventory.active.charges,2)
+        self.assertEqual(after.injury.wounds,body.injury.wounds)
+        self.assertEqual(after.daily_wounds,body.daily_wounds)
+        self.assertEqual(len(projected.weapon_drops),1)
+        marker=projected.state_updates['battlefield'].spatial.placement_for(projected.weapon_drops[0].marker_id)
+        self.assertEqual(marker.zone_id,state.battlefield.spatial.placement_for(body.actor_id).zone_id)
+        context=replace(EquipmentContext.from_state(state),**projected.state_updates)
+        again=project_terminal_equipment(context,after)
+        self.assertIsNone(again.clutch)
+        self.assertEqual(again.weapon_drops,())
+        self.assertEqual(again.member_updates,{})
+
+    def test_terminal_clutch_has_real_shield_and_tool_ground_without_extra_health_change(self):
+        from tests.support.pc_shield_scenarios import shield_loadout
+        from towr.domain.test_models import Skill
+        for kind in ('shield','tool'):
+            with self.subTest(kind=kind):
+                source=make_pc_melee_scenario()
+                actor=source.party[0]
+                tools=((ToolItemSource('flute',ToolKind.MUSICIANS_GEAR,1,L.HELD,G.RIGHT,'Flute'),)
+                    if kind=='tool' else ())
+                actor=replace(actor,pc=replace(actor.pc,weapon=W.UNARMED,brawn=4,tools=tools),
+                    initial_weapon_hand=None,combat_equipment=(),
+                    shield=shield_loadout(H.RIGHT) if kind=='shield' else None)
+                enemies=tuple(replace(row,definition=replace(row.definition,protection=tuple(
+                    replace(protection,skill=Skill.ATHLETICS) for protection in row.definition.protection)))
+                    for row in source.enemies)
+                state=initial_pc_melee_state(spatial(replace(source,party=(actor,),enemies=enemies)))
+                body=accepted_clutch_body(state)
+                result=project_terminal_equipment(state,body)
+                self.assertIsNotNone(result.clutch)
+                self.assertIsNone(result.carrying)
+                after=replace(body,**result.member_updates)
+                self.assertEqual(after.injury,result.clutch.state)
+                self.assertEqual(after.body_facts[0].side,H.RIGHT)
+                self.assertEqual(after.daily_wounds,body.daily_wounds)
+                zone=state.battlefield.spatial.placement_for(body.actor_id).zone_id
+                if kind=='shield':
+                    self.assertIs(after.shield.location,PcShieldLocation.DROPPED)
+                    self.assertEqual(after.shield.ground.zone_id,zone)
+                    self.assertIsNone(after.weapon_inventory.shield_hand)
+                    self.assertIsNone(result.clutch.after.shield.ground)
+                else:
+                    self.assertEqual(len(result.tool_drops),1)
+                    self.assertEqual(result.tool_drops[0].before,body.tool_inventory)
+                    self.assertEqual(result.tool_drops[0].after,after.tool_inventory)
+                    self.assertIs(after.tool_inventory.items[0].location,L.DROPPED)
+                    self.assertEqual(after.tool_inventory.items[0].dropped_zone_id,zone)
+                    self.assertEqual(result.clutch.after.tool_inventory,body.tool_inventory)
+
+    def test_c39_carrying_precedes_terminal_clutch_without_healing_or_extra_action(self):
+        source=make_pc_melee_scenario()
+        source=replace(source,party=(replace(source.party[0],initial_weapon_hand=H.RIGHT),))
+        state=initial_pc_melee_state(spatial(source))
+        body=accepted_clutch_body(state,25)
+        result=project_terminal_equipment(state,body)
+        self.assertIsNotNone(result.carrying)
+        self.assertIsNotNone(result.clutch)
+        self.assertEqual(result.carrying.previous_state,body.injury)
+        self.assertEqual(result.clutch.previous_state,result.carrying.state)
+        self.assertEqual(result.clutch.body.weapon_inventory,result.carrying.inventory)
+        after=replace(body,**result.member_updates)
+        self.assertEqual(after.injury,result.clutch.state)
+        self.assertEqual(after.body_facts,())
+        self.assertEqual(after.daily_wounds,body.daily_wounds)
+        self.assertEqual(after.fate,body.fate)
+        self.assertEqual(after.injury.wounds,body.injury.wounds)
+
     def test_native_sync_removes_only_actual_carrying_with_a_retained_mortality_receipt(self):
         from towr.domain.pc_morr_combat_models import sync_morr_native_death
         from towr.domain.condition_models import Condition

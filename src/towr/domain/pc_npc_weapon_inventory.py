@@ -105,11 +105,24 @@ def _npc_attack_weapon_use(state,actor,target):
         mods=weapon_test_modifiers(use,actor_conditions,target_conditions=conditions,
             target_mounted=target is not None and pc_is_mounted(state,target),
             talents=enemy.definition.generated_components.talents).modifiers
+        from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
         prepared=None if resilience is None else weapon_damage_preparation(use,
-            enemy.definition.generated_components.strength,resilience)
+            enemy.definition.generated_components.strength,resilience,
+            actor_mounted=pc_is_mounted(state,actor),
+            enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
+        damage=()
+        ignored=0
+        if prepared is not None and prepared.damage is not None:
+            from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
+            from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+            impact=pc_faith_weapon_impact(state,use,target,DamageImpactSpec(prepared.damage,resilience,
+                ignores_armour=prepared.ignores_armour,damage_modifiers=prepared.modifiers,
+                magical_source=prepared.magical_source))
+            damage=effective_damage_modifiers(impact)
+            ignored=resilience.total-resilience.without_armour if effective_ignores_armour(impact) else 0
         from towr.domain.pc_magic_weapon_models import magic_contributor_value
         return sum(mod.amount for mod in mods if mod.amount<0 or not actor_conditions.has(Condition.DRAINED))*.25+(
-            0 if prepared is None else sum(mod.amount for mod in prepared.modifiers))+(
+            sum(mod.amount for mod in damage)+ignored)+(
                 0 if target is None else magic_contributor_value(state,use,target))
     best,score=base,value(base)
     for item in inventory.items:
@@ -272,14 +285,20 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
     resilience=(pc_shield_resilience(view,target) if target_is_pc else view.enemy(target).state.current_resilience)
     if hammerhand is not None:
         impact=hammerhand_impact(hammerhand,actor,use,enemy.definition.generated_components.strength,resilience)
-        damage_profile=impact.damage
-        base=damage_profile.base
-        resistance=resilience.total
     else:
-        damage=weapon_damage_preparation(use,enemy.definition.generated_components.strength,resilience)
-        damage_profile=damage.damage
-        base=damage_profile.base+sum(mod.amount for mod in damage.modifiers)
-        resistance=resilience.toughness if damage.ignores_armour and not resilience.mundane_armour_ward else resilience.total
+        from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+        from towr.domain.attack_models import DamageImpactSpec
+        damage=weapon_damage_preparation(use,enemy.definition.generated_components.strength,resilience,
+            actor_mounted=pc_is_mounted(view,actor),
+            enchanted_item_ids=pc_prayer_enchanted_item_ids(view,use))
+        impact=DamageImpactSpec(damage.damage,resilience,ignores_armour=damage.ignores_armour,
+            damage_modifiers=damage.modifiers,magical_source=damage.magical_source)
+    from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+    from towr.domain.attack_models import effective_damage_modifiers,effective_ignores_armour
+    impact=pc_faith_weapon_impact(view,use,target,impact)
+    damage_profile=impact.damage
+    base=damage_profile.base+sum(mod.amount for mod in effective_damage_modifiers(impact))
+    resistance=resilience.without_armour if effective_ignores_armour(impact) else resilience.total
     value=_impact_value(_distribution(attacker),opposed,
         base,resistance,
         damage_profile.success_multiplier,member.injury.conditions.has(Condition.STAGGERED),

@@ -15,7 +15,7 @@ from towr.domain.turn_models import CombatActionKind
 def expected_bash_wild_attack(state):
     from towr.domain.pc_bash_attack_models import pending_bash_decision, build_pc_bash_strike
     from towr.domain.pc_generated_talents import (
-        PcWildAttackProof, actor_conditions, actor_has_combat_talent, pending_wild_attack,
+        PcWildAttackProof, actor_conditions, actor_has_combat_talent, pending_wild_attack,pending_wild_glorious,
     )
     turn = state.round_state.active_turn
     if (turn is None or not actor_has_combat_talent(state, turn.actor_id, TalentId.WILD_ATTACK)
@@ -28,7 +28,7 @@ def expected_bash_wild_attack(state):
     actor = decision.grant.actor_id
     conditions = actor_conditions(state, actor)
     if (conditions.has(Condition.STAGGERED) or conditions.has(Condition.DRAINED)
-            or pending_wild_attack(state) is not None):
+            or pending_wild_attack(state) is not None or pending_wild_glorious(state,actor) is not None):
         return None
     ready = build_pc_bash_strike(state)
     if ready is None:
@@ -52,7 +52,7 @@ def expected_bash_wild_attack(state):
         wild = pc_test_distribution(state, actor, Skill.MELEE, wild_test)
         protection = (1.0,) if attack.defender_test is None else _distribution(attack.defender_test)
         damage = impact.damage.base + sum(modifier.amount for modifier in effective_damage_modifiers(impact))
-        resilience = (impact.resilience.toughness if effective_ignores_armour(impact)
+        resilience = (impact.resilience.without_armour if effective_ignores_armour(impact)
             else impact.resilience.total) + sum(modifier.amount for modifier in impact.resilience_modifiers)
         injury = request.kernel_request.target_state
 

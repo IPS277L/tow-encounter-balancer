@@ -64,6 +64,7 @@ from towr.rules.dice import RandomSource
 from towr.rules.injury_resolution import (
     WoundDecisionProvider,
     resolve_profile_wound,
+    profile_wound_request_for_impact,
 )
 from towr.rules.hazard_resolution import resolve_hazard_exposure_application
 from towr.rules.monstrosity_resolution import (
@@ -94,7 +95,8 @@ def resolve_kernel_attack(
     *,
     decisions: ResolutionDecisionProvider | None = None,
 ) -> ResolutionResult:
-    if request.minion_stagger_defeat is not None or request.first_stagger_wound is not None:
+    if (request.minion_stagger_defeat is not None or request.first_stagger_wound is not None
+            or request.living_profile_harm is not None):
         replace(request)
     attack = resolve_attack(request.attack, rng, decisions=decisions)
     return _resolve_kernel_attack_after_test(request, attack, rng, decisions=decisions)
@@ -217,10 +219,66 @@ def _apply_pre_stagger_secondary(
         applied_rule_ids.append(effect.rule_id)
     if not applied_rule_ids:
         return request, ()
+    permission=request.living_profile_harm
+    if permission is not None and state!=request.target_state:
+        from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
+        permission=MorrProfileHarmPermission(permission.ledger,permission.source_id,pre_stagger_source=request)
     return (
-        replace(request, target_state=state),
+        replace(request, target_state=state,living_profile_harm=permission),
         tuple(applied_rule_ids),
     )
+
+
+class _RecordedProfileImpactChoices:
+    """Re-admit stored choices; never make a new tactical decision."""
+    def __init__(self,result):self.result=result
+
+    def choose_profile_wound_negation(self,**_):
+        if self.result.profile_wound is None:raise ValueError('profile impact lost its actual Wound result')
+        return self.result.profile_wound.negated_by_rule_id
+
+    def choose_repeated_stagger(self,**_):
+        if self.result.stagger is None:raise ValueError('profile impact lost its actual Staggered choice')
+        return self.result.stagger.selected_choice
+
+    def choose_monstrosity_impact(self,**_):
+        if self.result.monstrosity_impact is None:raise ValueError('profile impact lost its actual Monstrosity choice')
+        return self.result.monstrosity_impact.selected_choice
+
+
+class _NoProfileImpactDice:
+    def randint(self,*_):raise ValueError('a completed profile impact cannot invent another random roll')
+
+
+def profile_wound_request_for_kernel(request:KernelAttackRequest,result:ResolutionResult)->ProfileWoundRequest:
+    """Recover one actual profile source and validate its completed impact.
+
+    This uses the actual completed Attack/Test witnesses and stored choices;
+    it does not reroll Tests or reselect tactics. The native owner still admits
+    those raw Test traces against its actual combat/action history.
+    """
+    from towr.domain.injury_models import ProfileWoundResult,validate_profile_wound_result_provenance
+    from towr.domain.wound_expiry_models import _exact,_readmit_children
+    from towr.rules.attack_resolution import _resolve_attack_after_tests
+    if (type(request) is not KernelAttackRequest or type(result) is not ResolutionResult
+            or type(result.attack) is not AttackResult
+            or type(request.target_state) is not ProfileInjuryState or type(result.profile_wound) is not ProfileWoundResult):
+        raise TypeError('profile Wound source requires its exact complete Kernel and actual profile result')
+    _readmit_children(request);_readmit_children(result)
+    attack=_resolve_attack_after_tests(request.attack,result.attack.attacker_test,result.attack.defender_test)
+    if attack!=result.attack:raise ValueError('profile Wound changed its actual completed Attack')
+    _exact(result.attack,attack)
+    expected=_resolve_kernel_attack_after_test(request,result.attack,_NoProfileImpactDice(),
+        decisions=_RecordedProfileImpactChoices(result))
+    if expected!=result:raise ValueError('profile Wound changed its actual complete Kernel impact')
+    _exact(result,expected)
+    prepared,_=_apply_pre_stagger_secondary(request)
+    state=prepared.target_state
+    if result.stagger is not None:state=replace(state,conditions=result.stagger.state)
+    elif result.monstrosity_impact is not None:state=result.monstrosity_impact.state
+    wound=profile_wound_request_for_impact(prepared,state)
+    validate_profile_wound_result_provenance(wound,result.profile_wound)
+    return wound
 
 
 def _apply_post_hit_secondary(
@@ -304,6 +362,28 @@ def _apply_post_hit_secondary(
     )
 
 
+def stagger_impact_request_for_kernel(request: KernelAttackRequest,
+        state: CharacterInjuryState | ProfileInjuryState) -> StaggerImpactRequest:
+    """The actual impact source, reusable by a continuation of its chosen price."""
+    return StaggerImpactRequest(
+        id=request.id, target_id=request.target_id, target_policy=request.target_policy,
+        target_state=state, can_target_leave_zone=request.can_target_leave_zone,
+        target_has_given_ground_this_round=request.target_has_given_ground_this_round,
+        wound_dice_modifiers=request.wound_dice_modifiers,
+        wound_negation_options=request.wound_negation_options,
+        additional_profile_wounds=request.additional_profile_wounds,
+        after_give_ground_effects=tuple(effect for effect in request.attack.secondary_effects
+            if isinstance(effect, ConditionAfterGiveGroundSpec)),
+        give_ground_or_wound_effects=tuple(effect for effect in request.attack.secondary_effects
+            if isinstance(effect, ConditionOnGiveGroundOrWoundSpec)),
+        target_effect_immunities=request.target_effect_immunities,
+        minion_stagger_defeat=request.minion_stagger_defeat,
+        first_stagger_wound=request.first_stagger_wound,
+        fixed_character_wound=request.fixed_character_wound,
+        living_profile_harm=request.living_profile_harm,
+    )
+
+
 def _resolve_stagger_impact(
     request: KernelAttackRequest,
     attack: AttackResult,
@@ -314,33 +394,7 @@ def _resolve_stagger_impact(
     replacement_impact: ReplacementImpactResult | None = None,
 ) -> ResolutionResult:
     impact = resolve_stagger_impact(
-        StaggerImpactRequest(
-            id=request.id,
-            target_id=request.target_id,
-            target_policy=request.target_policy,
-            target_state=state,
-            can_target_leave_zone=request.can_target_leave_zone,
-            target_has_given_ground_this_round=(
-                request.target_has_given_ground_this_round
-            ),
-            wound_dice_modifiers=request.wound_dice_modifiers,
-            wound_negation_options=request.wound_negation_options,
-            additional_profile_wounds=request.additional_profile_wounds,
-            after_give_ground_effects=tuple(
-                effect
-                for effect in request.attack.secondary_effects
-                if isinstance(effect, ConditionAfterGiveGroundSpec)
-            ),
-            give_ground_or_wound_effects=tuple(
-                effect
-                for effect in request.attack.secondary_effects
-                if isinstance(effect, ConditionOnGiveGroundOrWoundSpec)
-            ),
-            target_effect_immunities=request.target_effect_immunities,
-            minion_stagger_defeat=request.minion_stagger_defeat,
-            first_stagger_wound=request.first_stagger_wound,
-            fixed_character_wound=request.fixed_character_wound,
-        ),
+        stagger_impact_request_for_kernel(request,state),
         rng,
         decisions=decisions,
     )
@@ -526,22 +580,7 @@ def _resolve_wound(
         )
 
     assert isinstance(state, ProfileInjuryState)
-    npc_type = {
-        TargetInjuryPolicy.MINION: ProfileNpcType.MINION,
-        TargetInjuryPolicy.BRUTE: ProfileNpcType.BRUTE,
-        TargetInjuryPolicy.MONSTROSITY: ProfileNpcType.MONSTROSITY,
-    }[request.target_policy]
-    wound = resolve_profile_wound(
-        ProfileWoundRequest(
-            id=f"{request.id}:wound",
-            npc_type=npc_type,
-            state=state,
-            additional_wounds=request.additional_profile_wounds,
-            negation_options=request.wound_negation_options,
-            decapitation_cause=(ProfileDecapitationCause(f'{request.id}:wound', request.target_id)
-                if request.fixed_character_wound is not None else None),
-        ), decisions=decisions,
-    )
+    wound = resolve_profile_wound(profile_wound_request_for_impact(request,state),decisions=decisions)
     if wound.negated_by_rule_id is not None:
         follow_ups.append(ConsumeWoundNegationRequest(request.id, wound.negated_by_rule_id))
     if wound.wounds_inflicted > 0:

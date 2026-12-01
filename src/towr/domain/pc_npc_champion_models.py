@@ -19,6 +19,7 @@ from towr.domain.tool_inventory_models import ToolInventoryState
 from towr.domain.weapon_inventory_models import WeaponInventoryState,WeaponItemLocation,WeaponGrip
 
 if TYPE_CHECKING:
+    from towr.domain.faith_morr_death_models import MorrTerminalWoundApplication
     from towr.domain.pc_melee_result_models import PcTimedWound
     from towr.domain.pc_npc_shield_models import PcNpcShieldState
     from towr.domain.pc_battlefield_models import PcBattlefieldState
@@ -36,6 +37,7 @@ class NpcChampionMetadata:
     daily_wounds:DailyWoundState
     timed_wounds:tuple[PcTimedWound,...]=()
     body_facts:tuple[PcBodyFact,...]=()
+    terminal_body:tuple[MorrTerminalWoundApplication,...]=()
 
     def __post_init__(self):
         if type(self.actor_id) is not str or not self.actor_id.strip():
@@ -52,6 +54,15 @@ class NpcChampionMetadata:
             replace(value)
         if len(set(self.body_facts))!=len(self.body_facts) or len({t.effect for t in self.timed_wounds})!=len(self.timed_wounds):
             raise ValueError('Champion metadata cannot repeat an anatomical or timed effect')
+        from towr.domain.faith_morr_death_models import MorrTerminalWoundApplication
+        if type(self.terminal_body) is not tuple:
+            raise TypeError('Champion terminal anatomy retains its immutable application tuple')
+        for application in self.terminal_body:
+            if type(application) is not MorrTerminalWoundApplication:
+                raise TypeError('Champion terminal anatomy retains exact actual Wound applications')
+            replace(application)
+            if application.source.target_id!=self.actor_id:
+                raise ValueError('Champion terminal anatomy cannot borrow another actor Wound')
 
 
 @dataclass(frozen=True,slots=True)
@@ -64,17 +75,20 @@ class NpcChampionBody:
     body_facts:tuple[PcBodyFact,...]=()
     shield:PcShieldState|None=None
     tool_inventory:ToolInventoryState=field(default_factory=ToolInventoryState)
+    terminal_body:tuple[MorrTerminalWoundApplication,...]=()
 
     def __post_init__(self):
         if type(self.injury) is not CharacterInjuryState or type(self.weapon_inventory) is not WeaponInventoryState:
             raise TypeError('Champion body view keeps actual character health and physical inventory')
         replace(self.injury); replace(self.weapon_inventory); replace(self.tool_inventory)
-        NpcChampionMetadata(self.actor_id,self.daily_wounds,self.timed_wounds,self.body_facts)
+        NpcChampionMetadata(self.actor_id,self.daily_wounds,self.timed_wounds,self.body_facts,self.terminal_body)
         from towr.domain.pc_heavy_wound_models import validate_body_fact_sources
         validate_body_fact_sources(self.injury,self.body_facts)
         if any(t.effect not in self.injury.active_wound_effects for t in self.timed_wounds):
             raise ValueError('Champion timed sources require an actual active Wound effect')
         if self.shield is not None: replace(self.shield)
+        from towr.domain.pc_terminal_body_models import validate_terminal_body
+        validate_terminal_body(self)
 
     @property
     def weapon_hand(self):
@@ -116,7 +130,7 @@ def npc_champion_body(state,actor):
     if inventory.shield_hand is not None:
         shield=PcShieldState(PcShieldLocation.HELD,PcWeaponHand(inventory.shield_hand.value))
     body=NpcChampionBody(actor,enemy.state.injury,inventory,row.daily_wounds,row.timed_wounds,row.body_facts,
-        shield,enemy.state.tool_inventory)
+        shield,enemy.state.tool_inventory,row.terminal_body)
     if shield is not None and shield.hand not in usable_hands(body):
         body=replace(body,shield=PcShieldState(PcShieldLocation.UNAVAILABLE,shield.hand))
     return body
@@ -148,20 +162,22 @@ class _UpdatedView:
     def __init__(self,before,updates): self._before=before;self._updates=updates
     def __getattr__(self,name): return self._updates[name] if name in self._updates else getattr(self._before,name)
     def enemy(self,actor): return next(e for e in self.enemies if e.state.actor_id==actor)
+    def participant(self,actor): return next(member for member in self.party if member.actor_id==actor)
 
 
 def npc_champion_updates(state,actor,*,body=None,injury=None,daily_wounds=None,timed_wounds=None,body_facts=None,
-        tool_inventory=None,npc_shield_drop=None):
+        tool_inventory=None,terminal_body=None,npc_shield_drop=None):
     before=npc_champion_body(state,actor)
     if body is not None:
         if type(body) is not NpcChampionBody or body.actor_id!=actor:
             raise TypeError('Champion update requires the same exact body view')
-        if any(value is not None for value in (injury,daily_wounds,timed_wounds,body_facts,tool_inventory)):
+        if any(value is not None for value in (injury,daily_wounds,timed_wounds,body_facts,tool_inventory,terminal_body)):
             raise ValueError('Champion update selects either its full body or explicit changed fields')
     else:
         body=replace(before,**{k:v for k,v in dict(injury=injury,daily_wounds=daily_wounds,
-            timed_wounds=timed_wounds,body_facts=body_facts,tool_inventory=tool_inventory).items() if v is not None})
-    row=NpcChampionMetadata(actor,body.daily_wounds,body.timed_wounds,body.body_facts)
+            timed_wounds=timed_wounds,body_facts=body_facts,tool_inventory=tool_inventory,
+            terminal_body=terminal_body).items() if v is not None})
+    row=NpcChampionMetadata(actor,body.daily_wounds,body.timed_wounds,body.body_facts,body.terminal_body)
     enemy=state.enemy(actor)
     inventory=body.weapon_inventory
     from towr.domain.pc_npc_weapon_inventory import npc_inventory_attack_ids
@@ -207,10 +223,10 @@ def npc_champion_test(state,actor,test_id,skill):
         Skill.DEXTERITY:lambda:source.dexterity_profile}
     if skill in profile: selected=profile[skill]()
     else: raise ValueError('this Champion body Test requires Endurance, Recall or Dexterity')
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
     from towr.domain.pc_oath_models import filter_honour_test
-    md,mq=magic_test_modifiers(state,actor,skill)
+    md,mq=pc_ongoing_test_modifiers(state,actor,skill)
     extra,qualities=npc_champion_test_modifiers(state,actor,skill)
     dice=(*md,*actor_armour_test_modifiers(state,actor,skill),*extra)
     if state.enemy(actor).state.injury.conditions.has(Condition.DRAINED): dice=tuple(m for m in dice if m.amount<=0)
@@ -340,9 +356,12 @@ def npc_champion_recover_request(state):
     from towr.domain.pc_actor_models import pc_opponent_ids
     actor=state.round_state.active_turn.actor_id
     body=npc_champion_body(state,actor)
+    from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+    ongoing=pc_prayer_ongoing_conditions(state,actor)
     def target(condition):
         return (RecoverConditionTarget(actor,body.injury.conditions,None)
-            if body.injury.conditions.has(condition) and not has_ongoing_condition(body.injury,condition) else None)
+            if body.injury.conditions.has(condition) and not has_ongoing_condition(body.injury,condition)
+                and condition not in ongoing else None)
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     close=state.source.facts.all_opponents_close if state.battlefield is None else any(
@@ -355,6 +374,22 @@ def npc_champion_recover_request(state):
 
 
 def npc_champion_aftermath(state,after,proof):
+    updates=_npc_champion_aftermath_updates(state,after,proof)
+    return replace(after,**updates) if updates else after
+
+
+def npc_champion_aftermath_updates(state,updates,proof):
+    """Apply the same actual action/Test prices to a canonical proposed frame.
+
+    The ordinary action owner supplies ``updates``. No provisional combat
+    frame is needed before the native mortality owner reconciles its body.
+    """
+    if type(updates) is not dict:
+        raise TypeError('Champion aftermath requires the canonical proposed update dictionary')
+    return {**updates,**_npc_champion_aftermath_updates(state,_UpdatedView(state,updates),proof)}
+
+
+def _npc_champion_aftermath_updates(state,after,proof):
     """Apply anatomical prices of real NPC action/Test receipts, never advice."""
     from towr.domain.pc_melee_result_models import PcAttackProof,PcHelpProof,PcNpcHelpProof
     from towr.domain.pc_npc_aim_models import PcNpcAimProof
@@ -376,7 +411,7 @@ def npc_champion_aftermath(state,after,proof):
         hand=weapon_use_hand(actor_aim_weapon_use(state,actor))
     elif type(proof) is PcNpcRangedReloadProof:
         action=CombatActionKind.IMPROVISE;hand=PcTwoHandedGrip.BOTH
-    if action is None or not is_npc_champion(state,actor): return after
+    if action is None or not is_npc_champion(state,actor): return {}
     from towr.domain.pc_medical_models import medical_effective_body
     from towr.domain.pc_heavy_wound_models import merge_effective_critical_consequences
     body=medical_effective_body(after,actor)
@@ -386,10 +421,24 @@ def npc_champion_aftermath(state,after,proof):
     from towr.domain.test_models import TestResult
     if any(type(value) is TestResult for value in oath_step_evidence(proof)):
         injury=npc_champion_after_test(after,actor,injury)
-    return replace(after,**npc_champion_updates(after,actor,injury=injury))
+    return npc_champion_updates(after,actor,injury=injury)
 
 
 def project_npc_champion_step(state,proof):
+    return _project_npc_champion_step(state,proof,lambda **updates:replace(state,**updates))
+
+
+def project_npc_champion_step_updates(state,proof):
+    """Canonical lifecycle updates before the native mortality owner materializes.
+
+    A protected fatal outcome may be intercepted atomically, without admitting
+    a transient confirmed-dead combat frame. All source/result checks remain
+    shared with the ordinary public projector.
+    """
+    return _project_npc_champion_step(state,proof,lambda **updates:updates)
+
+
+def _project_npc_champion_step(state,proof,materialize):
     """The NPC's real Character lifecycle; all PC-only resource fields are null."""
     from towr.domain.pc_melee_result_models import (PcWoundCompletionProof,PcEnduranceProof,
         PcWoundChoiceProof,PcHandDropProof,PcBodyConsequenceProof,PcTurnEndProof,PcIncapacitatedTurnEndProof,
@@ -414,7 +463,7 @@ def project_npc_champion_step(state,proof):
         updates.update(changes)
         if not updates.get('pending',state.pending) and updates.get('pending_wound',state.pending_wound) is None:
             updates['pending_actor_id']=None
-        return replace(state,history=(*state.history,proof),**updates)
+        return materialize(history=(*state.history,proof),**updates)
     def validate_no_fate():
         if getattr(proof,'fate_decline',None) is not None or getattr(proof,'glorious',None) is not None:
             raise ValueError('NPC Champion cannot spend, decline or burn PC Fate')
@@ -487,6 +536,18 @@ def project_npc_champion_step(state,proof):
     return _project_npc_champion_turn_end(state,proof,body,finish,same)
 
 
+def npc_champion_expiry_independent_conditions(state,actor):
+    """Current external causes retained by the Champion end-phase owner."""
+    if not is_npc_champion(state,actor):
+        raise ValueError('Champion expiry requires its actual admitted actor')
+    from towr.domain.pc_magic_models import external_magic_conditions
+    from towr.domain.pc_inventory_conditions import external_inventory_conditions
+    from towr.domain.pc_briarroot_models import external_briarroot_conditions
+    from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+    return (external_magic_conditions(state,actor)|pc_prayer_ongoing_conditions(state,actor)|external_inventory_conditions(state,actor)
+        |external_briarroot_conditions(state,actor))
+
+
 def _project_npc_champion_turn_end(state,proof,body,finish,same):
     from towr.domain.pc_melee_result_models import PcIncapacitatedTurnEndProof,PcCriticalProof,pc_melee_action_id
     from towr.domain.turn_models import CombatTurnEndResult
@@ -495,6 +556,9 @@ def _project_npc_champion_turn_end(state,proof,body,finish,same):
     from towr.domain.pc_npc_extra_attack_models import build_pc_npc_extra_attack_slot
     from towr.domain.pc_duellist_models import build_pc_duellist_second_action
     from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
+    from towr.domain.pc_weapon_area_models import expected_ablaze_hazard
+    if expected_ablaze_hazard(state) is not None:
+        raise ValueError('Champion end must settle its actual Ablaze end-phase Hazard')
     if any(builder(state) is not None for builder in (build_pc_npc_extra_attack_slot,
             build_pc_duellist_second_action,build_pc_rapid_reload_second_action)):
         raise ValueError('Champion must execute its available second action before TurnEnd')
@@ -504,11 +568,14 @@ def _project_npc_champion_turn_end(state,proof,body,finish,same):
     if incapable:
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         defenceless=body.injury.conditions.has(Condition.DEFENCELESS)
-        if turn.action_slots or not (defenceless or pc_broken_turn_blocked(state)):
+        from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+        justice=actor in pc_justice_defeated_actor_ids(state)
+        if turn.action_slots or not (defenceless or justice or pc_broken_turn_blocked(state)):
             raise ValueError('actionless Champion end requires actual incapacity')
-        rules=('RULE-COMBAT-001:rounds-sides-turns','RULE-HEALTH-008:defenceless-turn' if defenceless else 'RULE-HEALTH-008:broken-blocked-turn')
+        rules=('RULE-COMBAT-001:rounds-sides-turns','RULE-HEALTH-008:defenceless-turn' if defenceless else
+            'RULE-FAITH-003:justice-defeated-turn' if justice else 'RULE-HEALTH-008:broken-blocked-turn')
     else:
-        if not turn.action_slots or any(not s.executed for s in turn.action_slots): raise ValueError('Champion end skipped its actual action')
+        if not turn.action_slots or any(not s.closed for s in turn.action_slots): raise ValueError('Champion end skipped its actual action')
         rules=('RULE-COMBAT-001:rounds-sides-turns',)
     clock=replace(combat,active_turn=None,completed_turn_entity_ids=(*combat.completed_turn_entity_ids,actor))
     action_id=pc_melee_action_id(state,actor)
@@ -532,11 +599,8 @@ def _project_npc_champion_turn_end(state,proof,body,finish,same):
     effects=tuple(e for e in injury.active_wound_effects if e not in expired)
     conditions=injury.conditions
     for effect in expired:
-        from towr.domain.pc_magic_models import external_magic_conditions
-        from towr.domain.pc_inventory_conditions import external_inventory_conditions
-        from towr.domain.pc_briarroot_models import external_briarroot_conditions
         if (not any(type(other) is WoundConditionEffect and other.condition is effect.condition for other in effects)
-                and effect.condition not in external_magic_conditions(state,actor)|external_inventory_conditions(state,actor)|external_briarroot_conditions(state,actor)):
+                and effect.condition not in npc_champion_expiry_independent_conditions(state,actor)):
             conditions=conditions.without_condition(effect.condition)
     return finish(replace(body,injury=replace(injury,conditions=conditions,active_wound_effects=effects),
         timed_wounds=tuple(t for t in body.timed_wounds if t.effect not in expired)),round_state=clock)

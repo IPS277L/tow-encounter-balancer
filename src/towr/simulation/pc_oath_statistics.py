@@ -99,8 +99,9 @@ def validate_oath_counts(counts,scenario,*,trials,started_rounds,actions):
             if row.unmitigated_activations or row.fate_spends or row.fate_session_cost:
                 raise ValueError('NPC Oath observations cannot invent player Fate')
         else:
-            fate = party[row.actor_id].fate
-            free = trials*int(fate.lucky_free_spend_available)
+            from towr.domain.pc_ranald_luck_models import scenario_pc_fate_source
+            fate = scenario_pc_fate_source(scenario,row.actor_id)
+            free = trials*(int(fate.lucky_free_spend_available)+fate.remaining_temporary_spends)
             if (row.fate_session_cost > trials*fate.remaining_spends
                     or row.fate_session_cost < row.fate_spends-free):
                 raise ValueError('Oath Fate observations exceed the actual initial pool and Lucky source')
@@ -116,11 +117,12 @@ def validate_oath_fate_budget(counts,scenario,glorious_counts,aim,*,trials):
     for row in counts or ():
         if not row.fate_spends:
             continue
-        fate=party[row.actor_id].fate
+        from towr.domain.pc_ranald_luck_models import scenario_pc_fate_source
+        fate=scenario_pc_fate_source(scenario,row.actor_id)
         other=ordinary.get(row.actor_id,0)+seconds.get(row.actor_id,0)
-        free=trials*int(fate.lucky_free_spend_available)
+        free=trials*(int(fate.lucky_free_spend_available)+fate.remaining_temporary_spends)
         oath_free=row.fate_spends-row.fate_session_cost
-        # Each actual free first spend belongs to one use, not each Talent.
+        # Lucky and each temporary credit fund one use across all Talents.
         minimum_other_cost=max(0,other-(free-oath_free))
         if row.fate_session_cost+minimum_other_cost>trials*fate.remaining_spends:
             raise ValueError('Oath and other Fate spends exceed the same actual session pool and Lucky source')

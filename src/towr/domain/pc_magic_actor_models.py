@@ -59,12 +59,15 @@ def actor_magic_state(state,actor):
     return magic
 
 
-def actor_magic_update(state,actor,magic):
+def actor_magic_update(state,actor,magic,*,prior_updates=None):
     if type(magic) is not WizardMagicState:raise TypeError('magic update requires its exact actual state')
     replace(magic);actor_magic_state(state,actor)
+    updates={} if prior_updates is None else prior_updates
     if actor in state.source.pc_activation_order:
-        return dict(party=tuple(replace(member,magic=magic) if member.actor_id==actor else member for member in state.party))
-    return dict(npc_magic=tuple(replace(row,magic=magic) if row.actor_id==actor else row for row in state.npc_magic))
+        return dict(party=tuple(replace(member,magic=magic) if member.actor_id==actor else member
+            for member in updates.get('party',state.party)))
+    return dict(npc_magic=tuple(replace(row,magic=magic) if row.actor_id==actor else row
+        for row in updates.get('npc_magic',state.npc_magic)))
 
 
 def actor_magic_hand(state,actor):
@@ -85,13 +88,13 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     source=state.enemy(actor).definition.generated_components
     if source is None or source.reason is None or source.willpower is None:
         raise ValueError('NPC Willpower needs its real common Reason/Willpower')
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     from towr.domain.pc_medical_models import effective_medical_injury
     from towr.domain.pc_oath_models import filter_honour_test
-    dice,qualities=magic_test_modifiers(state,actor,Skill.WILLPOWER)
+    dice,qualities=pc_ongoing_test_modifiers(state,actor,Skill.WILLPOWER)
     body_dice,body_quality=npc_champion_test_modifiers(state,actor,Skill.WILLPOWER)
     dice=(*dice,*body_dice,*actor_armour_test_modifiers(state,actor,Skill.WILLPOWER),
         *pc_npc_distraction_test_modifiers(state,actor,None))
@@ -134,22 +137,13 @@ def npc_magic_tactic(state,actor,*,with_utility=False):
         if not actor_bound_to_chivalric_combat(state,actor):
             from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
             from towr.domain.pc_tactical_models import _distribution
-            from towr.domain.pc_magic_models import spell_choice,casting_lore_choice
+            from towr.domain.pc_magic_models import casting_lore_choice
+            from towr.domain.pc_casting_intent_models import prepare_casting_intent,casting_choice_value
             request=actor_willpower_test(state,actor,'tactics:npc:casting',casting=True)
-            distribution=_distribution(replace(request,reroll_locks=(*request.reroll_locks,rule_of_nine_reroll_lock())))
-            score=0.
-            from towr.domain.pc_magic_source_models import pc_spell_definition
             lore=casting_lore_choice(state,actor)
-            minimum_cv=min(pc_spell_definition(spell).casting_value for spell in wizard.memorised_spells
-                if pc_spell_definition(spell).lore_id==lore)
-            for successes,chance in enumerate(distribution):
-                if magic.casting_successes+successes>=minimum_cv:
-                    score+=chance*spell_choice(state,actor,successes,
-                        lore_id=lore,available_successes=magic.casting_successes+successes)[2]
-                elif state.round_state.round_number<state.source.max_rounds:
-                    score+=chance*.6*sum(probability*spell_choice(state,actor,last,
-                        lore_id=lore,available_successes=magic.casting_successes+successes+last)[2]
-                        for last,probability in enumerate(distribution) if magic.casting_successes+successes+last>=minimum_cv)
+            intent,request=prepare_casting_intent(state,actor,lore,request)
+            distribution=_distribution(replace(request,reroll_locks=(*request.reroll_locks,rule_of_nine_reroll_lock())))
+            score=casting_choice_value(state,actor,distribution,lore,intent=intent)
             score*=1-min(.4,magic.miscast_dice/(wizard.wizard_level+1)*.2)
             if score>value+1e-12:best=CombatActionKind.IMPROVISE;value=score
     if magic.casting_lore_id is None and magic.miscast_dice:

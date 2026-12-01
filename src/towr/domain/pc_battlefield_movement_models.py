@@ -119,9 +119,11 @@ def movement_keeps_briarroot_close(state, actor, after):
 
 def battlefield_path_available(state, actor, path, *, battlefield=None, close_to_ids=()):
     """Actual route/body permission; does not spend movement or fake owner state."""
-    if actor in state.source.pc_activation_order:
+    from towr.domain.pc_npc_champion_models import is_npc_champion
+    if actor in state.source.pc_activation_order or is_npc_champion(state,actor):
         from towr.domain.pc_terminal_body_models import terminal_body_allows_movement
-        if not terminal_body_allows_movement(state.participant(actor)):
+        from towr.domain.pc_actor_models import pc_actor_character_body
+        if not terminal_body_allows_movement(pc_actor_character_body(state,actor)):
             return False
     current = state.battlefield if battlefield is None else battlefield
     if not aerialmovement_permission(state, actor, path, battlefield=current):
@@ -149,15 +151,24 @@ def _ranged_flight_preference(state, actor):
     return pc_selected_npc_attack_profile(state, actor).skill is Skill.SHOOTING
 
 
-def pc_battlefield_allows_outnumbering(state: PcMeleeState, actor: str) -> bool:
+def pc_battlefield_allows_outnumbering(state: PcMeleeState, actor: str, *,target_id:str|None=None) -> bool:
     """Compare able participants in the actor's actual Zone, or the legacy arena."""
-    from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_side, pc_actor_injury, pc_companion
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids, pc_actor_side, pc_actor_injury, pc_companion
     from towr.domain.turn_models import CombatSide
+    if target_id is not None and state.faith_actors:
+        from towr.domain.pc_faith_models import actor_faith
+        from towr.domain.pc_actor_models import pc_actor_inventory
+        from towr.domain.pc_hand_use_models import pc_actor_usable_hands
+        from towr.domain.faith_favour_models import myrmidia_prevents_outnumbering
+        owner=actor_faith(state,target_id)
+        if owner is not None and myrmidia_prevents_outnumbering(owner.observance,target_id,
+                pc_actor_inventory(state,target_id),pc_actor_usable_hands(state,target_id)):
+            return False
     def same_zone(actor_id):
         return (state.battlefield is None or state.battlefield.spatial.placement_for(actor_id).zone_id
             == state.battlefield.spatial.placement_for(actor).zone_id)
     counts = {side: 0 for side in CombatSide}
-    for candidate in pc_active_actor_ids(state):
+    for candidate in pc_combatant_actor_ids(state):
         if (pc_companion(state, candidate) is not None
                 and not state.source.battlefield.dismounted_mounts_are_combatants):
             continue
@@ -382,6 +393,11 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
     turn = state.round_state.active_turn
     if turn is None or turn.action_slots:
         return None
+    from towr.domain.pc_portal_prayer_models import pc_portal_failed_voluntary_intent
+    if pc_portal_failed_voluntary_intent(state,turn.actor_id) is not None:
+        return None
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids
+    if turn.actor_id not in pc_combatant_actor_ids(state):return None
     from towr.domain.pc_battlefield_manoeuvre_models import proposed_pc_battlefield_manoeuvre
     from towr.domain.turn_models import ManoeuvreKind
     proposal=proposed_pc_battlefield_manoeuvre(state)
@@ -483,11 +499,38 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
+    from towr.domain.pc_bitter_stagger_models import PcBitterGiveGroundProof
+    from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+    from towr.domain.faith_prayer_test_models import _same
+    if type(proof) is PcBitterGiveGroundProof:
+        replace(proof)
+        if not _same(proof.source.battlefield,current):
+            raise ValueError('Bitter Give Ground changed its actual frozen spatial prefix')
+        return proof.battlefield
+    if type(proof) is PcBitterHandPreparationProof:
+        replace(proof)
+        if not _same(proof.equipment.previous_battlefield,current):
+            raise ValueError('Bitter hand preparation changed its actual item/Shield ground prefix')
+        return proof.equipment.battlefield
     from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
     if type(proof) is PcFaithFreeMoveResult:
         # Full canonical move/source validation belongs to the Faith owner.
         if proof.request.source.battlefield!=current:
             raise ValueError('Faith free movement changed its actual spatial prefix')
+        return proof.battlefield
+    from towr.domain.pc_portal_prayer_models import PcPortalMovementProof,pc_portal_phase_proof_types
+    if type(proof) in pc_portal_phase_proof_types():
+        if proof.source.battlefield!=current:
+            raise ValueError('Portal phase changed its actual spatial prefix')
+        return proof.battlefield
+    if type(proof) is PcPortalMovementProof:
+        if proof.source.battlefield!=current:
+            raise ValueError('Portal movement changed its actual spatial prefix')
+        return proof.result.battlefield
+    from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+    if type(proof) is PcPortalDismountMovementProof:
+        if proof.source.battlefield!=current:
+            raise ValueError('Portal dismount changed its actual spatial prefix')
         return proof.battlefield
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
     if type(proof) is PcCompanionLandingProof:
@@ -713,10 +756,20 @@ def build_pc_battlefield_npc_recover(state: PcMeleeState) -> RecoverActionExecut
 
 
 def battlefield_recovered_injury(before, result):
+    """Apply this actor's actual benefits and removable Wound sources."""
     conditions = before.conditions
+    removed=set()
     for change in result.resolution.condition_changes:
+        if change.entity_id!=result.source_request.actor_id:continue
         conditions = change.conditions
-    return replace(before, conditions=conditions)
+        removed.update(change.removed_conditions)
+    changes={'conditions':conditions}
+    from towr.domain.injury_models import CharacterInjuryState,WoundConditionEffect,WoundEffectDuration
+    if type(before) is CharacterInjuryState:
+        changes['active_wound_effects']=tuple(effect for effect in before.active_wound_effects
+            if not (type(effect) is WoundConditionEffect and effect.duration is WoundEffectDuration.UNTIL_REMOVED
+                and effect.condition in removed))
+    return replace(before,**changes)
 
 
 @dataclass(frozen=True, slots=True)

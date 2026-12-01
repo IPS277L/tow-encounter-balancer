@@ -128,7 +128,7 @@ class LadyPrayerActionRequest:
         slot = slots[self.slot_index - 1]
         if (slot.declaration != lady_prayer_declaration()
                 or slot.grant not in (ActionSlotGrant.STANDARD, ActionSlotGrant.FATE)
-                or slot.executed or any(not previous.executed for previous in slots[:self.slot_index - 1])):
+                or slot.closed or any(not previous.closed for previous in slots[:self.slot_index - 1])):
             raise ValueError('Lady prayer must execute the declared unused ordinary action in order')
 
 

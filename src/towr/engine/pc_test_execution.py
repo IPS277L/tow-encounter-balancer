@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 from towr.domain.condition_models import StaggerChoice
 from towr.domain.pc_fate_test_models import build_pc_glorious_spend
-from towr.domain.pc_generated_talents import pending_wild_attack
+from towr.domain.pc_generated_talents import pending_wild_glorious
 from towr.domain.pc_melee_result_models import PcFateDecline
 from towr.domain.test_models import Skill
 from towr.rules.fate_resolution import spend_fate_for_glorious
@@ -43,7 +43,7 @@ def resolve_pc_test(
     state: PcMeleeState, actor_id: str, skill: Skill, request: TestRequest,
     rng: RandomSource, decisions: TestDecisionProvider, *, area_attack: bool = False,
 ) -> tuple[TestResult, PcFateDecline | None, FateGloriousSpendResult | None, TestRequest]:
-    wild = pending_wild_attack(state)
+    wild = pending_wild_glorious(state,actor_id)
     if skill is Skill.MELEE and wild is not None and wild.actor_id == actor_id:
         decisions = RerollAllFailures()
     initial = roll_test_initial(request, rng)

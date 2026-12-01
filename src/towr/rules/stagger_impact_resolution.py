@@ -46,6 +46,7 @@ from towr.rules.dice import RandomSource
 from towr.rules.injury_resolution import (
     WoundDecisionProvider,
     resolve_profile_wound,
+    profile_wound_request_for_impact,
 )
 from towr.rules.stagger_resolution import (
     StaggerDecisionProvider,
@@ -215,22 +216,7 @@ def _resolve_stagger_wound(
         )
 
     assert isinstance(state, ProfileInjuryState)
-    npc_type = {
-        TargetInjuryPolicy.MINION: ProfileNpcType.MINION,
-        TargetInjuryPolicy.BRUTE: ProfileNpcType.BRUTE,
-        TargetInjuryPolicy.MONSTROSITY: ProfileNpcType.MONSTROSITY,
-    }[request.target_policy]
-    wound = resolve_profile_wound(
-        ProfileWoundRequest(
-            id=f"{request.id}:wound",
-            npc_type=npc_type,
-            state=state,
-            additional_wounds=request.additional_profile_wounds,
-            negation_options=request.wound_negation_options,
-            decapitation_cause=(ProfileDecapitationCause(f'{request.id}:wound', request.target_id)
-                if request.fixed_character_wound is not None else None),
-        ), decisions=decisions,
-    )
+    wound = resolve_profile_wound(profile_wound_request_for_impact(request,state),decisions=decisions)
     return StaggerImpactResult(
         request_id=request.id,
         state=wound.state,

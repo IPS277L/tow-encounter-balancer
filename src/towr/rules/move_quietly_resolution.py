@@ -42,7 +42,7 @@ def execute_move_quietly_action(
     if request.slot_index > len(turn.action_slots):
         raise ValueError("the requested action slot has not been reserved")
     earlier_slots = turn.action_slots[: request.slot_index - 1]
-    if any(not slot.executed for slot in earlier_slots):
+    if any(not slot.closed for slot in earlier_slots):
         raise ValueError("earlier action slots must be executed first")
     slot = turn.action_slots[request.slot_index - 1]
     if (
@@ -50,7 +50,7 @@ def execute_move_quietly_action(
         or slot.declaration.manoeuvre is not ManoeuvreKind.MOVE_QUIETLY
     ):
         raise ValueError("only Move Quietly can use this executor")
-    if slot.executed:
+    if slot.closed:
         raise ValueError("the Move Quietly slot has already been executed")
 
     if request.speed is MovementSpeed.SLOW:

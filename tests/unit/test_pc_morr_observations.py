@@ -55,7 +55,10 @@ class PcMorrObservationTests(TestCase):
         self.assertEqual(after.faith_actors,actors)
         self.assertEqual(after.history,(paid,asleep))
         self.assertEqual(after.round_state,before.round_state)
-        self.assertEqual(after.party,before.party)
+        from towr.domain.condition_models import Condition
+        self.assertTrue(after.participant('pc').injury.conditions.has(Condition.DEFENCELESS))
+        self.assertEqual(replace(after.participant('pc'),injury=before.participant('pc').injury),
+            before.participant('pc'))
         self.assertEqual(after.enemies,before.enemies)
         self.assertFalse(after.morr_protections[0].current_contact.active)
         # A completed frame cannot be passed off as the preceding frame.
@@ -89,7 +92,7 @@ class PcMorrObservationTests(TestCase):
         snapshot=observed.current_contact.latest
         self.assertFalse(observed.current_contact.active)
         self.assertFalse(snapshot.touching_confirmed)
-        self.assertEqual(snapshot.observation_id,proof.id+':contact:'+paid.protection.contact.activation.instance_id)
+        self.assertEqual(snapshot.observation_id,proof.id+':contact:'+paid.protection.contact.activation.instance_id+':1')
         self.assertEqual(snapshot.contact_source_id,proof.id)
         self.assertEqual(snapshot.battlefield,physical.battlefield)
         self.assertEqual(snapshot.inventory,physical.participant('pc').weapon_inventory)
@@ -139,11 +142,11 @@ class PcMorrObservationTests(TestCase):
         wrong=replace(other,id='wrong:caster',actor_id='minion1',instance_id=paid.protection.contact.activation.instance_id)
         with self.assertRaises(ValueError):refresh(physical,history,wrong,(paid.protection,))
 
-    def test_multiple_protections_and_untyped_physical_evidence_stay_closed(self):
+    def test_duplicate_body_ledgers_and_untyped_physical_evidence_stay_closed(self):
         physical,paid,history=paid_context()
         proof=consciousness(physical,history,True,'gm:still-awake')
         actors=fold_pc_faith_actors(physical.source,(*history,proof))
-        with self.assertRaisesRegex(ValueError,'multiple Morr'):
+        with self.assertRaisesRegex(ValueError,'one actual body ledger'):
             _observe_morr_contacts(physical,proof,actors,(paid.protection,paid.protection))
         with self.assertRaises(TypeError):_observe_morr_contacts(object(),proof,actors,(paid.protection,))
         with self.assertRaises(TypeError):_observe_morr_contacts(physical,'movement',actors,(paid.protection,))

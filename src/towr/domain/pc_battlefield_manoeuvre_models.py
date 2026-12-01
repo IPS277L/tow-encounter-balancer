@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from collections import deque
 from typing import TYPE_CHECKING
 
-from towr.domain.charge_models import ChargeMovementRequest, ChargeMovementResult
+from towr.domain.charge_models import ChargeMovementRequest, ChargeMovementResult,charge_movement_clock_matches
 from towr.domain.condition_models import Condition
 from towr.domain.fate_models import FateGloriousSpendResult
 from towr.domain.injury_models import WoundRestriction
@@ -60,7 +60,15 @@ def pc_battlefield_actor_speed(state: PcMeleeState, actor: str) -> MovementSpeed
         from towr.domain.pc_companion_effect_models import companion_profile
         return companion_profile(state,actor).speed
     from towr.domain.pc_mount_models import pc_mount_speed
-    return pc_mount_speed(state,actor,MovementSpeed.NORMAL)
+    speed=pc_mount_speed(state,actor,MovementSpeed.NORMAL)
+    from towr.domain.pc_prayer_effect_models import pc_active_prayer_sources
+    sources=pc_active_prayer_sources(state)
+    if sources:
+        from towr.domain.faith_ongoing_prayer_models import paid_stags_leap_speed
+        from towr.domain.pc_actor_models import pc_actor_injury
+        speed=paid_stags_leap_speed(sources,actor,speed,pc_actor_injury(state,actor),
+            battle_id=state.source.id,battlefield=state.battlefield)
+    return speed
 
 
 def _speed(state,actor,speed):
@@ -71,11 +79,25 @@ def _speed(state,actor,speed):
 
 
 def _began_close(state,actor):
-    # An incidental move cannot erase the beginning-of-turn prohibition. The
-    # native policy has one turn per actor/round; no other actor moves mid-turn.
-    previous = next((proof.previous for proof in state.history
-        if type(proof) is PcBattlefieldMoveProof and proof.actor_id == actor
-        and proof.source_round.round_number == state.round_state.round_number),state.battlefield)
+    # Incidental movement cannot erase the beginning-of-turn prohibition.
+    # Match the actor's own turn, not a reaction during another actor's turn.
+    from towr.domain.pc_portal_prayer_models import PcPortalMovementProof
+    from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+    from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
+    previous=state.battlefield
+    for proof in state.history:
+        if type(proof) is PcBattlefieldMoveProof:
+            mover,clock,field=proof.actor_id,proof.source_round,proof.previous
+        elif type(proof) in (PcPortalMovementProof,PcPortalDismountMovementProof):
+            mover,clock,field=proof.request.plan.actor_id,proof.source.round_state,proof.source.battlefield
+        elif type(proof) is PcFaithFreeMoveResult:
+            source=proof.request.source
+            mover,clock,field=proof.request.actor_id,source.round_state,source.battlefield
+        else:continue
+        if (mover==actor and clock.round_number==state.round_state.round_number
+                and clock.active_turn is not None and clock.active_turn.actor_id==actor):
+            previous=field
+            break
     return any(battlefield_range(previous,actor,target) is RangedWeaponRange.CLOSE
         for target in _enemies(state,actor))
 
@@ -94,6 +116,16 @@ def _attack_skill(state,actor):
 def _has_athletics_source(state,actor):
     return actor in state.source.pc_activation_order or any(
         profile.skill is Skill.ATHLETICS for profile in state.enemy(actor).definition.protection)
+
+
+def _portal_route_preference(state,actor,path):
+    """Only a known legal alternative displaces the original attempt."""
+    from towr.domain.pc_portal_prayer_models import pc_portal_known_route_blocked
+    try:return int(pc_portal_known_route_blocked(state,actor,path))
+    except ValueError:
+        # Missing GM geometry is not proof of a clear route. The selected
+        # phase still performs its complete pre-RNG source validation.
+        return 1
 
 
 def _careful_route(state,actor,target,speed):
@@ -119,7 +151,8 @@ def _careful_route(state,actor,target,speed):
             queue.append((zone,route))
             if deviation(zone)<deviation(origin) and terrain_test_required_for_route(state,actor,route):
                 options.append(route)
-    return min(options,key=lambda path:(deviation(path[-1]),len(path))) if options else None
+    return min(options,key=lambda path:(_portal_route_preference(state,actor,path),
+        deviation(path[-1]),len(path))) if options else None
 
 
 def _careful_is_useful(state,actor):
@@ -146,9 +179,12 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
             or not state.live_party or not state.live_enemies):
         return None
     turn = state.round_state.active_turn
-    if turn is None or len(turn.action_slots) > 1 or any(slot.executed for slot in turn.action_slots):
+    if turn is None or len(turn.action_slots) > 1 or any(slot.closed for slot in turn.action_slots):
         return None
     actor = turn.actor_id
+    from towr.domain.pc_portal_prayer_models import pc_portal_failed_voluntary_intent
+    if pc_portal_failed_voluntary_intent(state,actor) is not None:
+        return None
     from towr.domain.pc_mount_attack_models import pc_mount_primary_needed
     mount_attack = pc_mount_primary_needed(state, actor)
     conditions = _conditions(state,actor)
@@ -206,7 +242,7 @@ def _ready(state,target,kind,speed):
     if state.source.battlefield is None or state.battlefield is None:
         raise ValueError('Manoeuvre requires the complete actual battlefield')
     turn = state.round_state.active_turn
-    if (turn is None or not turn.action_slots or turn.action_slots[-1].executed
+    if (turn is None or not turn.action_slots or turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.MANOEUVRE
             or turn.action_slots[-1].declaration.manoeuvre is not kind
             or target not in _enemies(state,turn.actor_id)):
@@ -225,7 +261,7 @@ def _athletics(state,actor,test_id):
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
         return _pc_test(state,actor,test_id,Skill.ATHLETICS,control_mount=mounted)
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     enemy = state.enemy(actor)
     option = next((profile for profile in enemy.definition.protection if profile.skill is Skill.ATHLETICS),None)
@@ -234,7 +270,7 @@ def _athletics(state,actor,test_id):
     modifiers = pc_npc_distraction_test_modifiers(state,actor,None)
     if _conditions(state,actor).has(Condition.DRAINED):
         modifiers = tuple(item for item in modifiers if item.amount <= 0)
-    magic_dice,qualities = magic_test_modifiers(state,actor,Skill.ATHLETICS)
+    magic_dice,qualities = pc_ongoing_test_modifiers(state,actor,Skill.ATHLETICS)
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
     return TestRequest(test_id,option.test_profile,(*modifiers,*magic_dice,
         *actor_armour_test_modifiers(state,actor,Skill.ATHLETICS,control_mount=mounted)),qualities)
@@ -256,6 +292,7 @@ def _charge_route(state, actor, target):
         return None
     from towr.domain.pc_terrain_models import terrain_test_required_for_route
     terrain_used=actor in battlefield.spatial.difficult_terrain_tested_entity_ids
+    options=tuple(sorted(options,key=lambda path:_portal_route_preference(state,actor,path)))
     return next((path for path in options if battlefield_path_available(state, actor, path,
         close_to_ids=(target,)) and (distance is not RangedWeaponRange.LONG or not terrain_used
             and not terrain_test_required_for_route(state,actor,path))), None)
@@ -298,14 +335,17 @@ def build_pc_battlefield_charge(state: PcMeleeState,target_id: str, *, speed=Non
 def current_pc_charge(state: PcMeleeState,actor: str) -> ChargeMovementResult | None:
     turn = state.round_state.active_turn
     if (turn is None or turn.actor_id != actor or not turn.action_slots
-            or turn.action_slots[-1].executed
+            or turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.MANOEUVRE
             or turn.action_slots[-1].declaration.manoeuvre is not ManoeuvreKind.CHARGE):
         return None
+    from towr.domain.pc_portal_manoeuvre_models import pc_portal_current_charge
+    portal=pc_portal_current_charge(state,actor)
+    if portal is not None:return portal
     for proof in reversed(state.history):
         if type(proof) is PcBattlefieldChargeProof and proof.actor_id == actor:
             result = proof.result
-            return result if result.attack_allowed and result.round_state == state.round_state else None
+            return result if result.attack_allowed and charge_movement_clock_matches(result,state.round_state) else None
     return None
 
 
@@ -326,9 +366,15 @@ def _run_destination(state,actor,target,spatial):
     current = replace(with_actor_placement(state.battlefield, actor, origin), spatial=spatial)
     options = tuple(zone for zone in spatial.graph.adjacent_zone_ids(origin)
         if battlefield_path_available(state, actor, (zone,), battlefield=current,
-            close_to_ids=(target,) if zone == target_zone and high is RangedWeaponRange.CLOSE else ()))
+            close_to_ids=(target,) if zone == target_zone and high is RangedWeaponRange.CLOSE else ())
+            and deviation(zone)<deviation(origin))
     flight = _ranged_flight_preference(state, actor)
-    destination = min(options, key=lambda zone: (deviation(zone), 0 if flight
+    from towr.domain.pc_portal_prayer_models import PortalPhysicalView
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    query=MorrPhysicalView(state,{'battlefield':current})
+    if type(state) is PortalPhysicalView:
+        query=PortalPhysicalView(query,state.histories,state.sides)
+    destination = min(options, key=lambda zone: (_portal_route_preference(query,actor,(zone,)),deviation(zone), 0 if flight
         and battlefield_is_midair(current, zone, zone=True) else 1)) if options else None
     return destination if destination is not None and deviation(destination) < deviation(origin) else None
 
@@ -363,13 +409,16 @@ def _run_athletics(state, base_run, destination, target_id):
 
 
 def build_pc_battlefield_run_extension(state: PcMeleeState,base_run: RunActionExecutionResult,
-        target_id: str) -> RunAthleticsExtensionRequest | None:
+        target_id: str,*,base_battlefield=None) -> RunAthleticsExtensionRequest | None:
     if not _has_athletics_source(state,base_run.actor_id):
         return None  # The extra Test is optional; do not manufacture a Skill.
     from towr.domain.pc_terrain_models import terrain_test_required_for_route
     actor=base_run.actor_id
+    origin=state.battlefield if base_battlefield is None else base_battlefield
+    if type(origin) is not PcBattlefieldState or origin.spatial!=base_run.previous_spatial_state:
+        raise ValueError('Run extension terrain preparation retains its real before-base battlefield')
     if actor in state.battlefield.spatial.difficult_terrain_tested_entity_ids or terrain_test_required_for_route(
-            state,actor,(base_run.destination_zone_id,)):
+            state,actor,(base_run.destination_zone_id,),battlefield=origin):
         return None  # PG115: a terrain crossing excludes optional extra-Zone Athletics.
     destination = _run_destination(state,base_run.actor_id,target_id,base_run.spatial_state)
     if destination is None:

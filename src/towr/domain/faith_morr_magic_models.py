@@ -1,0 +1,148 @@
+"""Literal existing Stagger/Condition sources in a protected magical body.
+
+The native Casting journal binds the task to the actual spell/Miscast bank.
+This receipt replays its existing physical owner; it grants no Casting action,
+new damage, arbitrary body delta, healing or target-selection permission.
+"""
+from __future__ import annotations
+from dataclasses import dataclass,field,replace
+from enum import Enum
+from typing import TYPE_CHECKING
+
+from towr.domain.condition_models import ConditionApplicationRequest,ConditionApplicationResult,Condition
+from towr.domain.injury_models import CharacterInjuryState,ProfileInjuryState
+from towr.domain.pc_magic_miscast_plan import PcMagicTask,PcMagicTaskKind
+from towr.domain.resolution_models import StaggerImpactRequest,StaggerImpactResult
+from towr.domain.faith_prayer_test_models import _same
+from towr.domain.faith_stagger_impact_models import canonical_faith_stagger_impact
+from towr.rules.condition_effect_resolution import resolve_condition_application
+
+if TYPE_CHECKING:
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.injury_models import ProfileWoundRequest,ProfileWoundResult
+
+
+@dataclass(frozen=True,slots=True)
+class MorrMagicProfileWound:
+    """An actual magical Profile Wound; environmental GM facts add no attacker."""
+    battle_id:str
+    proof:PcMagicEffectProof
+    request:ProfileWoundRequest
+    result:ProfileWoundResult
+
+    def __post_init__(self):
+        from towr.domain.pc_magic_models import PcMagicEffectProof
+        from towr.domain.injury_models import ProfileWoundRequest,ProfileWoundResult,validate_profile_wound_result_provenance
+        from towr.domain.minion_defeat_models import NpcDefeatDisposition,MinionDefeatDecision
+        if type(self.battle_id) is not str or not self.battle_id.strip():raise TypeError('magical Wound retains its actual battle')
+        if type(self.proof) is not PcMagicEffectProof or type(self.request) is not ProfileWoundRequest or type(self.result) is not ProfileWoundResult:
+            raise TypeError('magical Profile Wound retains its actual complete typed physical source')
+        from towr.domain.wound_expiry_models import _readmit_children
+        _readmit_children(self.request);_readmit_children(self.result)
+        replace(self.proof);replace(self.request);replace(self.result)
+        actual=self.proof.result
+        if type(actual) is StaggerImpactResult:
+            if self.proof.task.kind not in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.STAGGER):
+                raise ValueError('magical Stagger Wound requires its actual damage/Stagger task')
+            actual=actual.profile_wound
+        elif self.proof.task.kind not in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.RANDOM_WOUND,PcMagicTaskKind.FIXED_EARS):
+            raise ValueError('magical Profile Wound requires its actual direct health task')
+        if (self.request.id!=self.proof.task.id+':wound' or not _same(actual,self.result)):
+            raise ValueError('magical Profile Wound changed its actual effect/task')
+        validate_profile_wound_result_provenance(self.request,self.result)
+        disposition=self.proof.gm_disposition
+        decision=self.proof.decision
+        if self.result.state.defeated and self.result.wounds_inflicted:
+            if type(disposition) is not NpcDefeatDisposition:
+                raise ValueError('magical Profile defeat requires the actual explicit GM disposition')
+            if decision is not None and (type(decision) is not MinionDefeatDecision
+                    or decision.target_id!=self.target_id or decision.gm_approved is not True
+                    or decision.disposition is not disposition):
+                raise ValueError('magical Wound cannot rewrite its actual causer-approved GM disposition')
+        elif decision is not None or disposition is not None:
+            raise ValueError('a negated/undefeated magical Wound cannot invent a death decision')
+
+    @property
+    def target_id(self):return self.proof.task.target_id
+    @property
+    def previous_state(self):
+        permission=self.request.living_profile_harm
+        return permission.ledger.state if permission is not None else self.request.state
+    @property
+    def state(self):return self.result.state
+    @property
+    def cause_key(self):return ('profile',self.request.id)
+    @property
+    def source_id(self):return self.request.id
+    @property
+    def fatal(self):
+        from towr.domain.minion_defeat_models import NpcDefeatDisposition
+        return self.result.wounds_inflicted>0 and self.proof.gm_disposition is NpcDefeatDisposition.KILLED
+
+
+class MorrMagicConditionPhase(str,Enum):
+    BEFORE_WOUND='before_wound'
+    WITHOUT_WOUND='without_wound'
+
+
+@dataclass(frozen=True,slots=True)
+class MorrMagicConditions:
+    battle_id:str
+    task:PcMagicTask
+    previous_state:CharacterInjuryState|ProfileInjuryState
+    request:StaggerImpactRequest|ConditionApplicationRequest
+    result:StaggerImpactResult|ConditionApplicationResult
+    phase:MorrMagicConditionPhase
+    state:CharacterInjuryState|ProfileInjuryState=field(init=False)
+
+    def __post_init__(self):
+        from towr.domain.faith_morr_death_models import _injury
+        if type(self.battle_id) is not str or not self.battle_id.strip():
+            raise TypeError('magical Conditions retain their actual battle')
+        if type(self.task) is not PcMagicTask or not _same(self.task,replace(self.task)):
+            raise TypeError('magical Conditions retain their actual committed task')
+        _injury(self.previous_state)
+        from towr.domain.wound_expiry_models import _readmit_children
+        _readmit_children(self.request);_readmit_children(self.result)
+        if type(self.phase) is not MorrMagicConditionPhase:
+            raise TypeError('magical Conditions retain their actual ordered physical phase')
+        if type(self.request) is StaggerImpactRequest:
+            if (type(self.result) is not StaggerImpactResult or self.request.id!=self.task.id
+                    or self.task.kind not in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.STAGGER)
+                    or self.request.target_id!=self.task.target_id
+                    or not _same(self.request.target_state,self.previous_state)):
+                raise ValueError('magical Staggered changed its actual task/target/body')
+            canonical_faith_stagger_impact(self.request,self.result)
+            result=self.result
+            if self.phase is MorrMagicConditionPhase.BEFORE_WOUND:
+                if result.pending_character_wound is not None:
+                    after=result.pending_character_wound.source_request.wound.state
+                elif result.profile_wound is not None:
+                    from towr.rules.stagger_impact_resolution import profile_wound_request_for_impact
+                    after=profile_wound_request_for_impact(self.request,
+                        replace(self.previous_state,conditions=result.stagger.state)).state
+                else:raise ValueError('magical pre-Wound Conditions require their real health source')
+            else:
+                if (result.character_wound is not None or result.profile_wound is not None
+                        or result.minion_stagger_defeat is not None):
+                    raise ValueError('magical condition-only receipt cannot consume health or defeat')
+                after=result.state
+        elif type(self.request) is ConditionApplicationRequest:
+            if (type(self.result) is not ConditionApplicationResult
+                    or self.phase is not MorrMagicConditionPhase.WITHOUT_WOUND
+                    or self.task.kind not in (PcMagicTaskKind.PRONE,PcMagicTaskKind.BLINDED)
+                    or self.request.id!=self.task.id
+                    or self.request.condition is not (Condition.PRONE if self.task.kind is PcMagicTaskKind.PRONE else Condition.BLINDED)
+                    or not _same(self.request.state,self.previous_state.conditions)
+                    or not _same(resolve_condition_application(self.request),self.result)):
+                raise ValueError('magical Conditions changed their actual literal application')
+            after=replace(self.previous_state,conditions=self.result.state)
+        else:raise TypeError('magical Conditions require an existing typed physical owner')
+        if not _same(replace(after,conditions=self.previous_state.conditions),self.previous_state):
+            raise ValueError('magical Condition receipt cannot alter health, death or anatomy')
+        object.__setattr__(self,'state',after)
+
+    @property
+    def target_id(self):return self.task.target_id
+    @property
+    def source_id(self):return self.task.id+':morr-conditions:'+self.phase.value

@@ -110,7 +110,7 @@ class PcMountedAttackIntent:
             raise ValueError('mounted Attack intent changed its actual rider, mount or natural Ability')
         if turn.action_slots:
             slot = turn.action_slots[-1]
-            if slot.executed or not (slot.declaration.kind is CombatActionKind.ATTACK
+            if slot.closed or not (slot.declaration.kind is CombatActionKind.ATTACK
                     or slot.declaration.kind is CombatActionKind.MANOEUVRE
                     and slot.declaration.manoeuvre is ManoeuvreKind.CHARGE):
                 raise ValueError('mounted primary Attack requires its own unused Attack or actual Charge slot')
@@ -162,7 +162,7 @@ def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=
     actual=companion_test_request(state,body.snapshot.state.actor_id,identifier,Skill.MELEE,attack=True)
     target_injury=pc_actor_injury(state,target)
     modifiers = [*actual.dice_modifiers,*(pc_charge_attack_modifiers(state,actor,target) if is_charge else ())]
-    if state.source.facts.outnumbering_bonus_approved and pc_battlefield_allows_outnumbering(state, actor):
+    if state.source.facts.outnumbering_bonus_approved and pc_battlefield_allows_outnumbering(state, actor,target_id=target):
         modifiers.append(DiceModifier('RULE-COMBAT-007:outnumbering', 1))
     if target_injury.conditions.has(Condition.PRONE) and (target in state.source.pc_activation_order
             or pc_npc_allows_enemy_higher_ground(pc_actor_npc_snapshot(state,target).definition)):
@@ -352,7 +352,7 @@ def pc_npc_mount_primary_selected(state, actor):
     from towr.domain.pc_npc_ability_models import pc_npc_attack_modifiers
     from towr.domain.pc_generated_equipment import generated_attack_modifiers, generated_damage_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
-    from towr.domain.pc_magic_models import magic_test_modifiers
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.attack_models import effective_damage_modifiers, effective_ignores_armour
     kernel, _ = prepare_pc_mounted_attack(state, actor, target, 'tactics:mount-compare:'+actor)
     from towr.domain.pc_actor_models import pc_actor_injury
@@ -362,18 +362,18 @@ def pc_npc_mount_primary_selected(state, actor):
     modifiers = (*pc_npc_attack_modifiers(enemy.definition, enemy.state.injury.conditions,
         target_conditions=target_injury.conditions, attacker_wounds=injury_wound_count(enemy.state.injury)),
         *generated_attack_modifiers(enemy.definition, enemy.state.injury.conditions, target_injury.conditions,weapon_use=npc_use),
-        *pc_npc_distraction_test_modifiers(state, actor, target), *magic_test_modifiers(state, actor, profile.skill)[0])
+        *pc_npc_distraction_test_modifiers(state, actor, target), *pc_ongoing_test_modifiers(state, actor, profile.skill)[0])
     if enemy.state.injury.conditions.has(Condition.DRAINED):
         modifiers = tuple(item for item in modifiers if item.amount <= 0)
     prepared = TestRequest('tactics:rider:'+actor, profile.test_profile, modifiers,
-        magic_test_modifiers(state, actor, profile.skill)[1])
+        pc_ongoing_test_modifiers(state, actor, profile.skill)[1])
     impact = DamageImpactSpec(profile.damage, kernel.attack.impact_spec.resilience,
         ignores_armour=profile.ignores_armour,
         damage_modifiers=generated_damage_modifiers(enemy.definition, kernel.attack.impact_spec.resilience,weapon_use=npc_use))
     rider_value = _impact_value(_distribution(prepared), (1.0,) if target_injury.conditions.has(Condition.DEFENCELESS)
         else _distribution(kernel.attack.defender_test),
         profile.damage.base + sum(item.amount for item in effective_damage_modifiers(impact)),
-        impact.resilience.toughness if effective_ignores_armour(impact) else impact.resilience.total,
+        impact.resilience.without_armour if effective_ignores_armour(impact) else impact.resilience.total,
         profile.damage.success_multiplier, target_injury.conditions.has(Condition.STAGGERED),
         target_injury.conditions.has(Condition.DEFENCELESS),
         defender_wins_ties=musician_defends_ties(state,target))

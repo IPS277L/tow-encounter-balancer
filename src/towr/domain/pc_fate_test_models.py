@@ -28,7 +28,7 @@ def build_pc_glorious_spend(state, actor_id, skill, initial):
     cost = 0 if member.fate.lucky_free_spend_available else 1
     if (skill not in strategy.skills or successes > strategy.maximum_initial_successes
             or not member.fate.can_spend
-            or member.fate.remaining_spends-cost < strategy.minimum_remaining_spends
+            or (member.fate.remaining_spends+member.fate.remaining_temporary_spends)-cost < strategy.minimum_remaining_spends
             or glorious or not useful):
         return None
     base_id = initial.request.id + ':glorious-spend'

@@ -92,17 +92,19 @@ def companion_test_request(state, actor: str, test_id: str, skill: Skill,*,
     # exemptions do not turn into an exemption for the animal's own Athletics.
     equipment = ((DiceModifier(BARDING_AGILITY_RULE_ID, -1),)
         if profile.barding and skill in (Skill.ATHLETICS, Skill.STEALTH) else ())
-    from towr.domain.pc_magic_models import PcMagicModifier, magic_test_modifiers
+    from towr.domain.pc_magic_models import PcMagicModifier
+    from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     if type(state.magic_modifiers) is not tuple or any(type(row) is not PcMagicModifier
             for row in state.magic_modifiers):
         raise TypeError('companion Tests require the exact actual magic modifier bank')
     for modifier in state.magic_modifiers:
         replace(modifier)
-    dice, qualities = magic_test_modifiers(state, actor, skill)
+    dice, qualities = pc_ongoing_test_modifiers(state, actor, skill)
     modifiers = (*equipment, *dice)
     injury = pc_actor_injury(state, actor)
     if injury.conditions.has(Condition.DRAINED):
         modifiers = tuple(modifier for modifier in modifiers if modifier.amount <= 0)
+        qualities = tuple(modifier for modifier in qualities if modifier.quality is not TestQuality.GLORIOUS)
     from towr.domain.exceptional_hearing_models import exceptional_hearing_ignores_blinded
     talents=pc_actor_npc_snapshot(state,actor).definition.talents
     if (injury.conditions.has(Condition.BLINDED) and skill not in (Skill.ENDURANCE, Skill.WILLPOWER)

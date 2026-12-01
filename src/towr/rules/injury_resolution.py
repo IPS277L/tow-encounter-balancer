@@ -185,6 +185,23 @@ def resolve_profile_wound(request: ProfileWoundRequest, *,
     return _expected_profile_wound_result(request, selected)
 
 
+def profile_wound_request_for_impact(source, state=None) -> ProfileWoundRequest:
+    """Prepare the same exact profile Wound for Kernel and Stagger impacts."""
+    from towr.domain.resolution_models import KernelAttackRequest,StaggerImpactRequest,TargetInjuryPolicy
+    from towr.domain.injury_models import ProfileNpcType,ProfileDecapitationCause
+    if type(source) not in (KernelAttackRequest,StaggerImpactRequest):
+        raise TypeError('profile Wound preparation requires its complete actual impact source')
+    policy={TargetInjuryPolicy.MINION:ProfileNpcType.MINION,TargetInjuryPolicy.BRUTE:ProfileNpcType.BRUTE,
+        TargetInjuryPolicy.MONSTROSITY:ProfileNpcType.MONSTROSITY}.get(source.target_policy)
+    if policy is None:raise ValueError('profile Wound preparation cannot borrow a Character injury policy')
+    state=source.target_state if state is None else state
+    return ProfileWoundRequest(source.id+':wound',policy,state,source.additional_profile_wounds,
+        negation_options=source.wound_negation_options,
+        decapitation_cause=(ProfileDecapitationCause(source.id+':wound',source.target_id)
+            if source.fixed_character_wound is not None else None),
+        target_id=source.target_id,living_profile_harm=source.living_profile_harm)
+
+
 def _choose_negation(
     request: CharacterWoundRequest,
     table_roll: WoundTableRoll | FixedWoundTableSelection,

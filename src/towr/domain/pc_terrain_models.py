@@ -22,6 +22,7 @@ from towr.domain.weapon_inventory_models import WeaponGrip,WeaponItemLocation
 from towr.domain.weapon_use_models import WeaponUse,build_weapon_use
 
 if TYPE_CHECKING:
+    from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
     from towr.domain.pc_melee_result_models import PcFateDecline
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
     from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldChargeProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof
@@ -29,10 +30,31 @@ if TYPE_CHECKING:
     from towr.domain.pc_briarroot_weapon_models import PcBriarrootWeaponApproachProof
     from towr.domain.pc_weighted_net_models import PcNetApproachProof
     from towr.domain.pc_broken_battlefield_models import PcBrokenMoveProof,PcBrokenRunProof
+    from towr.domain.pc_portal_prayer_models import PcPortalMovementProof
+    from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+    from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
 
 
 
 def _movement_parts(proof):
+    from towr.domain.pc_portal_prayer_models import pc_portal_movement_proof_types,pc_portal_phase_proof_types
+    from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+    if type(proof) is PcPortalManoeuvreProof:
+        replace(proof)
+        return (proof.actor_id,proof.updates.get('round_state',proof.source.round_state),
+            proof.source.battlefield,proof.battlefield,proof.traversed_zone_ids)
+    if type(proof) in pc_portal_phase_proof_types():return None
+    if type(proof) in pc_portal_movement_proof_types():
+        replace(proof)
+        from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+        before=proof.request.plan.previous
+        after=proof.battlefield if type(proof) is PcPortalDismountMovementProof else proof.result.battlefield
+        return (proof.request.plan.actor_id,proof.request.plan.source_round,before,after,proof.result.completed_zone_ids)
+    from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
+    if type(proof) is PcFaithFreeMoveResult:
+        replace(proof)
+        return (proof.request.actor_id,proof.request.source.round_state,
+            proof.request.source.battlefield,proof.battlefield,proof.request.traversed_zone_ids)
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
     from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldChargeProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof
     from towr.domain.pc_shield_models import PcShieldApproachProof
@@ -73,7 +95,7 @@ class PcTerrainTraversalRequest:
     id: str
     actor_id: str
     movement_index: int
-    movement: PcBattlefieldMoveProof | PcBattlefieldChargeProof | PcBattlefieldRunProof | PcBattlefieldCarefulProof | PcShieldApproachProof | PcBriarrootWeaponApproachProof | PcNetApproachProof | PcBrokenMoveProof | PcBrokenRunProof
+    movement: PcBattlefieldMoveProof | PcBattlefieldChargeProof | PcBattlefieldRunProof | PcBattlefieldCarefulProof | PcShieldApproachProof | PcBriarrootWeaponApproachProof | PcNetApproachProof | PcBrokenMoveProof | PcBrokenRunProof | PcFaithFreeMoveResult | PcPortalMovementProof | PcPortalDismountMovementProof | PcPortalManoeuvreProof
     previous: PcBattlefieldState
     crossed_zone_ids: tuple[str,...]
     staff_use: WeaponUse | None
@@ -189,11 +211,20 @@ def expected_pc_terrain_traversal(state):
         moved=(before.spatial.placement_for(actor)!=after.spatial.placement_for(actor)
             or tuple(pair for pair in before.close_pairs if actor in pair)!=tuple(
                 pair for pair in after.close_pairs if actor in pair))
+        from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
+        from towr.domain.pc_portal_prayer_models import PcPortalMovementProof
+        if type(move) is PcPortalDismountMovementProof:moved=True
+        elif type(move) is PcPortalMovementProof:
+            moved=moved or move.result.sides!=move.result.request.view.sides
+        from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+        if type(move) is PcPortalManoeuvreProof:
+            moved=moved or any(segment.sides!=segment.request.view.sides for segment in move.segments)
         flying=any(battlefield_is_midair(before,zone,zone=True) for zone in (
             before.spatial.placement_for(actor).zone_id,*path))
         from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldCarefulProof
         crossed=difficult_terrain_crossed(state,actor,before,path,moved=moved,flying=flying,
-            move_carefully=type(move) is PcBattlefieldCarefulProof)
+            move_carefully=type(move) is PcBattlefieldCarefulProof
+                or type(move) is PcPortalManoeuvreProof and move.terrain_is_careful)
         if not crossed:return None
         if after!=state.battlefield or clock!=state.round_state:
             raise ValueError('terrain must resolve immediately after its actual movement prefix')
@@ -254,4 +285,6 @@ def project_pc_terrain(state,proof):
         from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_update
         injury=pc_actor_injury(state,actor)
         updates.update(pc_actor_npc_update(state,actor,injury=replace(injury,conditions=canonical.conditions)))
+    from towr.domain.pc_portal_manoeuvre_models import finish_pc_portal_charge_terrain
+    finish_pc_portal_charge_terrain(state,proof,updates)
     return updates
