@@ -14,7 +14,8 @@ def pc_faith_weapon_damage(state,use,target_id):
     if (source.active and source.access.deity is DeityId.MORR
             and use.kind is not WeaponKind.UNARMED):
         context=None if state.source.battlefield is None else state.source.battlefield.faith_context
-        status=None if context is None else context.undead_status(target_id)
+        from towr.domain.pc_summon_registry_models import pc_creature_undead_status
+        status=pc_creature_undead_status(state,target_id)
         from towr.domain.pc_undead_minion_models import pc_undead_minion_source
         canonical=pc_undead_minion_source(state,target_id)
         if canonical is not None:

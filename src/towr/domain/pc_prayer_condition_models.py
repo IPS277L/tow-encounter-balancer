@@ -89,20 +89,17 @@ def pc_prayer_clock_boundaries(before,proof):
         return (owner(battle,request,result),)
     if type(proof) is CombatRoundAdvanceResult:
         return (PrayerRoundAdvanceEvidence(battle,CombatRoundAdvanceRequest(proof.request_id,clock,proof.state.participants),proof),)
-    from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
-    from towr.domain.pc_morr_prayer_models import PcMorrPrayerResult
-    from towr.domain.pc_initial_morr_prayer_models import PcInitialMorrPrayerResult
-    if type(proof) in (PcPrayerEffectProof,PcMorrPrayerResult,PcInitialMorrPrayerResult):
-        action=proof.action if type(proof) is PcPrayerEffectProof else proof
-        start=action.turn_start
-        if start is not None:
-            return (PrayerTurnStartEvidence(battle,CombatTurnStartRequest(start.request_id,clock,start.turn.actor_id),start),)
+    from towr.domain.pc_turn_start_models import pc_turn_start_evidence
+    start=pc_turn_start_evidence(proof)
+    if start is not None:
+        return (PrayerTurnStartEvidence(battle,CombatTurnStartRequest(start.request_id,clock,start.turn.actor_id),start),)
     return ()
 
 
 def pc_prayer_clock_events(state):
     """Actual queue boundaries with their original native history positions."""
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+    from towr.domain.pc_miracle_models import PcMiracleProof
     from towr.domain.pc_faith_combat_models import faith_combat_proof_types
     bindings={record.after_step_count:record for record in state.faith_combat_steps}
     for index,proof in enumerate(state.history):
@@ -113,6 +110,8 @@ def pc_prayer_clock_events(state):
             preceding=record.source
         elif type(proof) is PcPrayerEffectProof:
             preceding=proof.action.source_request.source
+        elif type(proof) is PcMiracleProof:
+            preceding=proof.source
         else:
             preceding=getattr(getattr(proof,'source_request',None),'source',None)
         yield index,() if preceding is None else pc_prayer_clock_boundaries(preceding,proof)

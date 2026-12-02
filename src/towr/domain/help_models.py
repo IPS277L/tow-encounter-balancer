@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from towr.domain.npc_roster_models import NpcParticipantSnapshot
 
 from towr.domain.condition_models import Condition, ConditionState
 from towr.domain.test_models import DiceModifier, RollTrace, Skill, TestRequest, TestResult
@@ -78,6 +81,7 @@ class HelpActionExecutionRequest:
     beneficiary_skill: Skill
     different_skill_approved_by_gm: bool = False
     rule_id: str = HELP_ACTION_RULE_ID
+    beneficiary_snapshot: NpcParticipantSnapshot|None=field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Help request id")
@@ -112,7 +116,20 @@ class HelpActionExecutionRequest:
         if self.actor_id == self.beneficiary_id:
             raise ValueError("Help requires another character")
         actor = self.round_state.participant_for(self.actor_id)
-        beneficiary = self.round_state.participant_for(self.beneficiary_id)
+        present=any(row.entity_id==self.beneficiary_id for row in self.round_state.participants)
+        if self.beneficiary_snapshot is not None:
+            from towr.domain.npc_roster_models import NpcParticipantSnapshot
+            from towr.domain.wound_expiry_models import _readmit_children
+            if type(self.beneficiary_snapshot) is not NpcParticipantSnapshot:
+                raise TypeError('physical Help beneficiary requires its exact actual NPC snapshot')
+            _readmit_children(self.beneficiary_snapshot)
+            if self.beneficiary_snapshot.state.actor_id!=self.beneficiary_id:
+                raise ValueError('physical Help cannot borrow another beneficiary body')
+            if present and self.round_state.participant_for(self.beneficiary_id).side is not self.beneficiary_snapshot.state.side:
+                raise ValueError('physical Help beneficiary changed its actual clock side')
+        if not present and self.beneficiary_snapshot is None:
+            raise ValueError('Help outside the current turn queue requires the actual physical beneficiary source')
+        beneficiary=(self.round_state.participant_for(self.beneficiary_id) if present else self.beneficiary_snapshot.state)
         if actor.side is not beneficiary.side:
             raise ValueError("Help beneficiary must be an ally")
 

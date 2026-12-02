@@ -49,7 +49,7 @@ def _project_cleaving_step(state,proof,materialize):
         request=next_cleaving_target(state)
         if request is None: raise ValueError('Cleaving cannot skip mandatory work or invent another target')
         same(proof.request,request)
-        result=canonical_warped_form_impact(request,proof.result)
+        result=canonical_warped_form_impact(request,proof.result,state=state)
         same(proof.result,result)
         actor=request.target_id
         updates=dict(pending=result.follow_ups,pending_wound=result.pending_character_wound,
@@ -92,11 +92,13 @@ def _project_cleaving_step(state,proof,materialize):
         for apply in (official_profile_wound_state,elf_merchant_profile_wound_state,
                 pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state):
             injury=apply(enemy.definition,injury,proof.source)
+        from towr.domain.pc_npc_wound_models import pc_creature_stagger_wound_state
+        injury=pc_creature_stagger_wound_state(state,actor,injury,target.request,target.result)
         from towr.domain.pc_npc_distraction_models import cleaving_distraction_from_profile_wound,ordered_npc_distractions
         from towr.domain.condition_models import Condition
-        cause=cleaving_distraction_from_profile_wound(state.source,wave,proof)
+        cause=cleaving_distraction_from_profile_wound(state.source,wave,proof,state=state)
         if cause is not None:
             injury=replace(injury,conditions=injury.conditions.with_condition(Condition.DISTRACTED))
-            updates['npc_distractions']=ordered_npc_distractions(state.source,(*state.npc_distractions,cause))
+            updates['npc_distractions']=ordered_npc_distractions(state.source,(*state.npc_distractions,cause),state=state)
         updates.update(pc_actor_npc_update(state,actor,injury=injury))
     return finish(**updates)

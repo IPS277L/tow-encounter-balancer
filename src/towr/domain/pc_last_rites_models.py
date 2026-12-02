@@ -97,7 +97,8 @@ def _paid_view(before,action):
 
 def _undead_fact(before,target):
     context=_context(before)
-    status=context.undead_status(target)
+    from towr.domain.pc_summon_registry_models import pc_creature_undead_status
+    status=pc_creature_undead_status(before,target)
     if status is False:raise ValueError('Last Rites cannot relabel a confirmed non-undead creature')
     if status is True:
         portal=context.portal_scene

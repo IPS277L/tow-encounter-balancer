@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_npc_champion_models import NpcChampionBody
     from towr.domain.pc_ongoing_spell_models import PcInitialOngoingSpell
     from towr.domain.faith_prayer_effect_source_models import PaidPrayerEffectSource
+    from towr.domain.faith_creature_source_models import FullCreatureSource
 
 
 NPC_SHIELD_DROP_RULE_ID = 'RULE-EQUIPMENT-006:npc-shield-reload-drop'
@@ -115,11 +116,12 @@ def _shield_transition(previous, current, *, picked_up):
         raise ValueError('NPC Shield transition repeats or reverses the required physical change')
 
 
-def _free_shield_hand(enemy,champion_body=None):
-    return _free_shield_grip(enemy.state.weapon_inventory,enemy.state.tool_inventory,champion_body)
+def _free_shield_hand(enemy,champion_body=None,*,creature_source=None):
+    return _free_shield_grip(enemy.state.weapon_inventory,enemy.state.tool_inventory,champion_body,
+        creature_source=creature_source)
 
 
-def _free_shield_grip(inventory,tools,champion_body=None):
+def _free_shield_grip(inventory,tools,champion_body=None,*,creature_source=None):
     if inventory is None:
         return None
     occupied = {hand for item in inventory.items if item.location is WeaponItemLocation.HELD
@@ -127,6 +129,12 @@ def _free_shield_grip(inventory,tools,champion_body=None):
             if item.grip is WeaponGrip.BOTH else (item.grip,))}
     occupied.update(tools.occupied_hands)
     available=(WeaponGrip.RIGHT,WeaponGrip.LEFT)
+    if creature_source is not None:
+        from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
+        if type(creature_source) is not FullCreatureSource:
+            raise TypeError('Shield hand capability requires its exact full creature source')
+        validate_creature_source(creature_source)
+        available=tuple(hand for hand in available if hand in creature_source.usable_hands)
     if champion_body is not None:
         from towr.domain.pc_heavy_wound_models import usable_hands,injured_hands
         usable=usable_hands(champion_body);injured=injured_hands(champion_body)
@@ -187,7 +195,7 @@ class NpcShieldPrayerResilienceWitness:
 
 
 def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,champion_body=None,
-        ongoing_armour_sources=(),prayer_resilience=None):
+        ongoing_armour_sources=(),prayer_resilience=None,creature_source=None):
     if type(enemy) is not NpcParticipantSnapshot or type(held) is not bool:
         raise TypeError('NPC Shield equipment projection requires its exact participant and bool')
     replace(enemy)
@@ -222,14 +230,22 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
         if not any(effect.target_id==actor for effect in source.instance.execution.follow_ups):
             raise ValueError('NPC Shield spell armour retained another actor ongoing effect')
     components=enemy.definition.generated_components
+    if creature_source is not None:
+        from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
+        if type(creature_source) is not FullCreatureSource:
+            raise TypeError('NPC Shield full creature witness needs its exact complete source')
+        validate_creature_source(creature_source)
+        _same(creature_source.definition,enemy.definition,'NPC Shield full body changed its actual definition')
+        components=creature_source
     if ongoing_armour_sources and components is None:
         raise ValueError('NPC Shield spell armour requires its actual physical wearing source')
     from towr.domain.armour_models import armour_is_worn
     worn=components is not None and armour_is_worn(components.armour)
-    working=enemy.state.holds_shield and (champion_body is None or
+    working=enemy.state.holds_shield and (creature_source is None or
+        enemy.state.weapon_inventory.shield_hand in creature_source.usable_hands) and (champion_body is None or
         enemy.state.weapon_inventory.shield_hand.value in {side.value for side in usable_hands(champion_body)})
     before_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
-        shield_held=working, mount_source=mount_source)
+        shield_held=working, mount_source=mount_source,creature_source=creature_source)
     before_base=ongoing_armour_resilience_from_sources(before_base,ongoing_armour_sources,worn=worn)
     if prayer_resilience is not None:before_base=prayer_resilience.apply(before_base)
     before = armour_bane_resilience_from_sources(before_base, armour_bane_sources)
@@ -239,7 +255,7 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     _same(enemy.state.current_resilience,before,
         'NPC Shield source differs from its actual equipment, mount and Armour Bane provenance')
     after_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
-        shield_held=held, mount_source=mount_source)
+        shield_held=held, mount_source=mount_source,creature_source=creature_source)
     after_base=ongoing_armour_resilience_from_sources(after_base,ongoing_armour_sources,worn=worn)
     if prayer_resilience is not None:after_base=prayer_resilience.apply(after_base)
     resilience = armour_bane_resilience_from_sources(after_base, armour_bane_sources)
@@ -250,7 +266,7 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
         raise ValueError('NPC held Shield differs from its actual occupied inventory hand')
     shield_hand = None
     if held:
-        shield_hand = _free_shield_hand(enemy,champion_body)
+        shield_hand = _free_shield_hand(enemy,champion_body,creature_source=creature_source)
         if shield_hand is None:
             raise ValueError('NPC Shield pickup requires an actual free hand')
     return replace(enemy, state=replace(enemy.state, holds_shield=held,
@@ -287,6 +303,7 @@ class PcNpcShieldDropProof:
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
     ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
+    creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
 
     @property
     def actor_id(self):
@@ -318,11 +335,12 @@ class PcNpcShieldDropProof:
             _held_weapon_witness(self.previous_enemy,self.weapon)
         _same(self.enemy, _with_shield(self.previous_enemy, False,
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
-            ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience),
+            ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience,
+            creature_source=self.creature_source),
             'NPC Shield drop changed something besides held Shield and its Resilience source')
 
 
-def _standard_injury(before, result,champion_body=None):
+def _standard_injury(before, result,champion_body=None,*,creature_source=None):
     if type(before) not in (ProfileInjuryState,CharacterInjuryState):
         raise TypeError('NPC Shield Recover requires its exact actual injury')
     from towr.domain.pc_battlefield_movement_models import battlefield_recovered_injury
@@ -330,7 +348,7 @@ def _standard_injury(before, result,champion_body=None):
     if champion_body is not None:
         from towr.domain.pc_heavy_wound_models import critical_for_action
         from towr.domain.pc_melee_models import PcWeaponHand
-        hand=_free_shield_hand_from_body(champion_body)
+        hand=_free_shield_hand_from_body(champion_body,creature_source=creature_source)
         priced=critical_for_action(champion_body,CombatActionKind.RECOVER,
             removes_prone=before.conditions.has(Condition.PRONE) and not injury.conditions.has(Condition.PRONE),
             used_hand=None if hand is None else PcWeaponHand(hand.value))
@@ -340,8 +358,8 @@ def _standard_injury(before, result,champion_body=None):
     return injury
 
 
-def _free_shield_hand_from_body(body):
-    return _free_shield_grip(body.weapon_inventory,body.tool_inventory,body)
+def _free_shield_hand_from_body(body,*,creature_source=None):
+    return _free_shield_grip(body.weapon_inventory,body.tool_inventory,body,creature_source=creature_source)
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,6 +376,7 @@ class PcNpcShieldRecoverProof:
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
     ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
+    creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
 
     @property
     def actor_id(self):
@@ -406,35 +425,67 @@ class PcNpcShieldRecoverProof:
         _same(self.result, expected_pc_standard_recover(self.request),
             'NPC Shield pickup changed its actual paid standard Recover receipt')
         _same(self.enemy, _with_shield(self.previous_enemy, True,
-            injury=_standard_injury(self.previous_injury,self.result,self.champion_body),
+            injury=_standard_injury(self.previous_injury,self.result,self.champion_body,creature_source=self.creature_source),
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
-            ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience),
+            ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience,
+            creature_source=self.creature_source),
             'NPC Shield pickup changed unrelated equipment, Resilience or injuries')
 
 
+def initial_npc_shield_for_source(snapshot, *, creature_source=None):
+    """One actual source-owned item; an opaque book Shield gains no new owner."""
+    from towr.domain.generated_npc_models import GeneratedNpc,validate_generated_definition,generated_initial_weapon_inventory
+    from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
+    from towr.domain.wound_expiry_models import _readmit_children
+    if type(snapshot) is not NpcParticipantSnapshot:
+        raise TypeError('NPC Shield initialization requires its exact descriptive snapshot')
+    _readmit_children(snapshot)
+    components=snapshot.definition.generated_components
+    if creature_source is not None:
+        validate_creature_source(creature_source)
+        if type(creature_source) is GeneratedNpc:
+            _same(creature_source,components,'NPC Shield changed its actual generated source')
+        elif type(creature_source) is FullCreatureSource:
+            _same(creature_source.definition,snapshot.definition,'NPC Shield changed its complete creature definition')
+        components=creature_source
+    if components is None or components.armour.shield is None:return None
+    actor=snapshot.state.actor_id
+    if type(components) is GeneratedNpc:
+        validate_generated_definition(snapshot.definition)
+        inventory=generated_initial_weapon_inventory(components,actor)
+    else:
+        inventory=components.initial_snapshot(actor,snapshot.state.side).state.weapon_inventory
+    if snapshot.state.holds_shield is not True:
+        raise ValueError('fresh Shield source must actually hold its physical item')
+    if inventory is None or inventory.shield_hand is None:
+        raise ValueError('fresh Shield source requires its actual free inventory hand')
+    if snapshot.state.weapon_inventory is not None:
+        _same(snapshot.state.weapon_inventory,inventory,'fresh NPC Shield changed its initial physical hand or items')
+    return PcNpcShieldState(actor,actor+':shield',components.armour.shield,NpcShieldLocation.HELD)
+
+
 def initial_npc_shields(source):
-    from towr.domain.generated_npc_models import validate_generated_definition
-    result = []
-    for enemy in source.npc_sources:
-        components = enemy.definition.generated_components
-        if components is None or components.armour.shield is None:
-            continue
-        validate_generated_definition(enemy.definition)
-        actor = enemy.state.actor_id
-        if enemy.state.holds_shield is not True:
-            raise ValueError('fresh generated Shield source must actually hold its item')
-        from towr.domain.generated_npc_models import generated_initial_weapon_inventory
-        inventory = generated_initial_weapon_inventory(components,actor)
-        if inventory.shield_hand is None:
-            raise ValueError('fresh Shield source requires its actual free inventory hand')
-        if enemy.state.weapon_inventory is not None:
-            _same(enemy.state.weapon_inventory,inventory,'fresh NPC Shield changed its initial physical hand or items')
-        result.append(PcNpcShieldState(actor, actor+':shield', components.armour.shield, NpcShieldLocation.HELD))
-    return tuple(result)
+    return tuple(row for enemy in source.npc_sources
+        if (row:=initial_npc_shield_for_source(enemy)) is not None)
+
+
+def _full_creature_source(state,actor):
+    from towr.domain.pc_npc_source_registry import pc_npc_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
+    original=pc_npc_source(state,actor)
+    for row in getattr(state,'reinforcements',()):
+        if row.source.actor_id!=actor:continue
+        source=row.source.npc
+        if type(source) is FullCreatureSource:
+            validate_creature_source(source)
+            _same(source.definition,original.definition,'NPC physical source changed its actual arrival definition')
+            return source
+    return None
 
 
 def npc_shield_item(state, actor):
-    if actor not in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor not in pc_npc_actor_ids(state):
         return None
     return next((item for item in state.npc_shields if item.actor_id == actor), None)
 
@@ -443,7 +494,8 @@ def _ready_actor(state, kind):
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         return None
     turn = state.round_state.active_turn
-    if turn is None or turn.actor_id not in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if turn is None or turn.actor_id not in pc_npc_actor_ids(state):
         return None
     if len(turn.action_slots) > 1 or (turn.action_slots
             and (turn.action_slots[0].closed or turn.action_slots[0].declaration.kind is not kind)):
@@ -463,8 +515,10 @@ def _ready_actor(state, kind):
 
 
 def _actors(state):
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    departed={row.source.actor_id for row in getattr(state,'reinforcements',()) if row.departed}
     return (*state.source.pc_activation_order,
-        *(actor for actor in state.source.npc_activation_order if actor not in state.exited_npc_ids))
+        *(actor for actor in pc_npc_actor_ids(state) if actor not in (*state.exited_npc_ids,*departed)))
 
 
 def _drop_position(state, actor):
@@ -491,7 +545,7 @@ def _resilience_witness(state,actor):
     return dict(mount_source=npc_mount_resilience_source(state,actor),
         armour_bane_sources=armour_bane_applications(state,actor),champion_body=_champion_body(state,actor),
         ongoing_armour_sources=ongoing_armour_sources(state,actor),
-        prayer_resilience=_prayer_resilience_witness(state,actor))
+        prayer_resilience=_prayer_resilience_witness(state,actor),creature_source=_full_creature_source(state,actor))
 
 
 def _prayer_resilience_witness(state,actor):
@@ -566,7 +620,7 @@ def build_npc_shield_pickup(state):
         return None
     enemy = state.enemy(actor)
     weapon = _pickup_weapon_witness(enemy)
-    if weapon is None or _free_shield_hand(enemy,_champion_body(state,actor)) is None:
+    if weapon is None or _free_shield_hand(enemy,_champion_body(state,actor),creature_source=_full_creature_source(state,actor)) is None:
         return None
     item = npc_shield_item(state, actor)
     if enemy.state.holds_shield:
@@ -600,7 +654,7 @@ def complete_npc_shield_pickup(state, request, result):
     item = npc_shield_item(state, request.actor_id)
     enemy = state.enemy(request.actor_id)
     witness = _resilience_witness(state,request.actor_id)
-    injury = _standard_injury(enemy.state.injury,result,witness['champion_body'])
+    injury = _standard_injury(enemy.state.injury,result,witness['champion_body'],creature_source=witness['creature_source'])
     return PcNpcShieldRecoverProof(request, result, item,
         replace(item, location=NpcShieldLocation.HELD, ground=None),
         _pickup_weapon_witness(enemy), enemy, _with_shield(enemy, True, injury=injury,**witness),**witness)
@@ -640,8 +694,8 @@ def npc_shield_drop_updates(state, proof):
         raise TypeError('NPC Shield drop requires its exact proof')
     replace(proof)
     _same(proof, expected_npc_shield_drop(state), 'NPC Shield drop differs from this current weapon or Reload window')
-    return dict(npc_shields=_bank_update(state, proof.state),
-        enemies=tuple(proof.enemy if enemy.state.actor_id == proof.actor_id else enemy for enemy in state.enemies),
+    from towr.domain.pc_actor_models import pc_actor_npc_update
+    return dict(**pc_actor_npc_update(state,proof.actor_id,snapshot=proof.enemy),npc_shields=_bank_update(state, proof.state),
         battlefield=_add_marker(state.battlefield, proof.state))
 
 
@@ -651,8 +705,8 @@ def npc_shield_pickup_updates(state, proof):
     replace(proof)
     expected = complete_npc_shield_pickup(state, proof.request, proof.result)
     _same(proof, expected, 'NPC Shield pickup differs from this actual paid action/item')
-    return dict(npc_shields=_bank_update(state, proof.state), round_state=proof.result.round_state,
-        enemies=tuple(proof.enemy if enemy.state.actor_id == proof.actor_id else enemy for enemy in state.enemies),
+    from towr.domain.pc_actor_models import pc_actor_npc_update
+    return dict(**pc_actor_npc_update(state,proof.actor_id,snapshot=proof.enemy),npc_shields=_bank_update(state, proof.state), round_state=proof.result.round_state,
         battlefield=_remove_marker(state.battlefield, proof.previous))
 
 
@@ -662,12 +716,22 @@ def validate_npc_shields(state):
     The action owner additionally checks each proof against its complete actual
     prefix. This bank check catches erased/reordered receipts and fake mirrors.
     """
-    initial = initial_npc_shields(state.source)
+    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+    descriptions=pc_npc_source_snapshots(state)
+    by_actor={row.state.actor_id:row for row in descriptions}
+    initial=tuple(item for snapshot in descriptions
+        if (item:=initial_npc_shield_for_source(snapshot,
+            creature_source=_full_creature_source(state,snapshot.state.actor_id))) is not None)
     if type(state.npc_shields) is not tuple or len(state.npc_shields) != len(initial):
         raise TypeError('NPC Shield bank must retain its exact source-ordered tuple')
-    bank = {item.actor_id: item for item in initial}
+    original_ids=set(state.source.npc_activation_order)
+    bank = {item.actor_id: item for item in initial if item.actor_id in original_ids}
+    arrived=tuple(row for row in getattr(state,'reinforcements',())
+        if any(item.actor_id==row.source.actor_id for item in initial))
+    initial_by_actor={item.actor_id:item for item in initial}
     units = {(enemy.state.actor_id,item.id):item
-        for enemy in initial_pc_npc_weapon_inventories(state.source)
+        for enemy in (*initial_pc_npc_weapon_inventories(state.source),
+            *(row.source.initial_snapshot for row in getattr(state,'reinforcements',())))
         if enemy.state.weapon_inventory is not None for item in enemy.state.weapon_inventory.items}
     weapons = {key:npc_ranged_weapon_from_unit(item) for key,item in units.items()}
     from towr.domain.pc_melee_result_models import PcAttackProof,PcHandDropProof,PcBodyConsequenceProof,PcWoundCompletionProof
@@ -678,7 +742,7 @@ def validate_npc_shields(state):
     mount_sources={enemy.state.actor_id:(None if enemy.definition.generated_components is None
         or enemy.definition.generated_components.mount is None else PcMountedState(
             enemy.state.actor_id,enemy.definition.generated_components.mount,True))
-        for enemy in state.source.npc_sources}
+        for enemy in descriptions}
     ledgers={}
     preceding_attacks=set()
     wound_target=None
@@ -688,7 +752,24 @@ def validate_npc_shields(state):
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+    from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
+    terminal=native_terminal_equipment_changes(state)
     for index, proof in enumerate(state.history):
+        for row in arrived:
+            birth=row.source.proof
+            if birth is not proof and birth!=proof:continue
+            _same(birth,proof,'NPC Shield arrival changed its actual paid birth proof')
+            actor=row.source.actor_id
+            if actor in bank:raise ValueError('NPC Shield arrival cannot repeat its actual physical item')
+            bank[actor]=initial_by_actor[actor]
+        for actor,equipment in terminal.get(index,()):
+            if actor not in bank:continue
+            states=equipment.state_updates.get('npc_shields')
+            if states is not None:
+                dropped=next(row for row in states if row.actor_id==actor)
+                if dropped!=bank[actor]:
+                    _shield_transition(bank[actor],dropped,picked_up=False)
+                    bank[actor]=dropped
         if type(proof) is PcWoundCompletionProof:
             wound_target=proof.completion.source_request.roll.source_request.target_id
         if type(proof) in (PcHandDropProof,PcBodyConsequenceProof) and proof.npc_shield_drop is not None:
@@ -699,7 +780,7 @@ def validate_npc_shields(state):
             actor=loss.actor_id
             from towr.domain.resolution_models import TargetInjuryPolicy
             if (actor not in bank or actor!=wound_target or loss.source!=proof.source
-                    or state.source.enemy(actor).definition.injury_policy is not TargetInjuryPolicy.CHAMPION):
+                    or by_actor[actor].definition.injury_policy is not TargetInjuryPolicy.CHAMPION):
                 raise ValueError('Champion Shield loss changed its actual Wound patient or consequence')
             _same(loss.previous,bank[actor],'Champion Shield loss detached from its physical prefix')
             bank[actor]=loss.state
@@ -716,7 +797,7 @@ def validate_npc_shields(state):
                 if proof.history_index!=index:
                     raise ValueError('music Shield release changed its actual journal position')
                 _shield_transition(proof.previous_npc_shield,proof.npc_shield,picked_up=False)
-                _same(proof.previous.definition,state.source.enemy(actor).definition,
+                _same(proof.previous.definition,by_actor[actor].definition,
                     'music Shield release replaced its actual NPC definition')
                 bank[actor]=proof.npc_shield
         if type(proof) in (PcAttackProof,PcImmediateStrikeProof):
@@ -738,6 +819,8 @@ def validate_npc_shields(state):
         actor = proof.actor_id
         if actor not in bank:
             raise ValueError('NPC Shield receipt invented a source-less item')
+        _same(proof.creature_source,_full_creature_source(state,actor),
+            'NPC Shield receipt changed its complete physical creature source')
         if actor not in ledgers:
             ledgers[actor]=armour_bane_applications(state,actor)
         _same(proof.armour_bane_sources,tuple(application for application in ledgers[actor]
@@ -774,12 +857,14 @@ def validate_npc_shields(state):
         else:
             _same(proof.weapon, weapons.get((actor,proof.weapon.weapon_instance_id)),
                 'NPC Shield receipt detached from the actual reload prefix')
-        _same(proof.previous_enemy.definition, state.source.enemy(actor).definition,
+        _same(proof.previous_enemy.definition, by_actor[actor].definition,
             'NPC Shield receipt replaced its source definition')
         if type(proof) is PcNpcShieldDropProof and (proof.history_index != index
                 or proof.source_id != _drop_id(state.source, actor, index)):
             raise ValueError('NPC Shield drop changed its source history position')
         bank[actor] = proof.state
+    if set(bank)!=set(initial_by_actor):
+        raise ValueError('NPC Shield source bank lost its actual paid arrival event')
     expected = tuple(bank[item.actor_id] for item in initial)
     _same(state.npc_shields, expected, 'NPC Shield bank differs from its actual physical receipts')
     for item in state.npc_shields:

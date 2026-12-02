@@ -18,6 +18,7 @@ from towr.domain.talent_models import has_talent
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_models import PcMeleeScenario
+    from towr.domain.pc_miracle_models import PcMiracleConsciousnessSource
 
 
 def _actor_id(actor):
@@ -30,9 +31,10 @@ class PcFaithActor:
     actor_id:str
     observance:FaithObservanceLedger
     initial_consciousness:FaithConsciousnessFact|None
-    consciousness_observations:tuple[PcFaithGmConsciousnessProof,...]=field(default=(),kw_only=True)
+    consciousness_observations:tuple[PcFaithGmConsciousnessProof|PcMiracleConsciousnessSource,...]=field(default=(),kw_only=True)
 
     def __post_init__(self):
+        from towr.domain.pc_miracle_models import PcMiracleConsciousnessSource
         _actor_id(self.actor_id)
         if type(self.observance) is not FaithObservanceLedger or replace(self.observance)!=self.observance:
             raise TypeError('native Faith retains its complete exact current observance source')
@@ -50,7 +52,7 @@ class PcFaithActor:
         seen.update(getattr(event,'event_id',getattr(event,'use_id',None)) for event in self.observance.entries)
         previous=-1
         for observation in self.consciousness_observations:
-            if type(observation) is not PcFaithGmConsciousnessProof or replace(observation)!=observation:
+            if type(observation) not in (PcFaithGmConsciousnessProof,PcMiracleConsciousnessSource) or replace(observation)!=observation:
                 raise TypeError('native consciousness retains exact canonical GM proofs')
             if observation.fact.actor_id!=self.actor_id:
                 raise ValueError('native consciousness observation belongs to another actor')
@@ -74,6 +76,27 @@ def _has_source_faith(source):
             for row in source.npc_sources))
 
 
+def initial_npc_faith_for_source(snapshot,battle_id,*,consciousness=None)->PcFaithActor|None:
+    """Prepare one complete actual NPC acquisition, without assigning PC resources."""
+    from towr.domain.pc_actor_models import _readmit_actor_snapshot
+    _readmit_actor_snapshot(snapshot)
+    _actor_id(battle_id)
+    actor=snapshot.state.actor_id
+    if consciousness is not None:
+        if type(consciousness) is not FaithConsciousnessFact or replace(consciousness)!=consciousness:
+            raise TypeError('NPC Faith consciousness requires its exact explicit GM fact')
+        if consciousness.actor_id!=actor:
+            raise ValueError('NPC Faith consciousness belongs to another actual actor')
+    definition=snapshot.definition
+    if not has_talent(definition.talents,TalentId.FAITH):return None
+    description=definition.generated_components
+    if description is None:
+        raise ValueError('native NPC Faith requires its complete generated acquisition source')
+    favour=FaithFavourSource(actor,battle_id,description.talents,generated_talent_owner_facts(description),
+        description.faith,caster_capable=description.wizard is not None)
+    return PcFaithActor(actor,FaithObservanceLedger(favour),consciousness)
+
+
 def initial_pc_faith(source:PcMeleeScenario)->tuple[PcFaithActor,...]:
     from towr.domain.pc_melee_models import PcMeleeScenario,validate_pc_melee_scenario_source
     if type(source) is not PcMeleeScenario:
@@ -84,33 +107,30 @@ def initial_pc_faith(source:PcMeleeScenario)->tuple[PcFaithActor,...]:
     if context is not None:context.validate_actors((*source.pc_activation_order,*source.npc_activation_order))
     rows=[]
     for actor in (*source.pc_activation_order,*source.npc_activation_order):
+        conscious=(None if context is None else
+            next((fact for fact in context.consciousness if fact.actor_id==actor),None))
         if actor in source.pc_activation_order:
             description=source.participant(actor)
             if not has_talent(description.talents,TalentId.FAITH):continue
             talents=description.talents
             facts=pc_talent_owner_facts(description)
         else:
-            definition=source.enemy(actor).definition
-            if not has_talent(definition.talents,TalentId.FAITH):continue
-            description=definition.generated_components
-            if description is None:
-                raise ValueError('native NPC Faith requires its complete generated acquisition source')
-            talents=description.talents
-            facts=generated_talent_owner_facts(description)
+            row=initial_npc_faith_for_source(source.enemy(actor),source.id,consciousness=conscious)
+            if row is not None:rows.append(row)
+            continue
         favour=FaithFavourSource(actor,source.id,talents,facts,description.faith,
             caster_capable=description.wizard is not None)
-        conscious=(None if context is None else
-            next((fact for fact in context.consciousness if fact.actor_id==actor),None))
         rows.append(PcFaithActor(actor,FaithObservanceLedger(favour),conscious))
     return tuple(rows)
 
 
 def fold_pc_faith_actors(source:PcMeleeScenario,history)->tuple[PcFaithActor,...]:
+    from towr.domain.pc_miracle_models import PcMiracleProof,PcMiracleConsciousnessSource
     if type(history) is not tuple:
         raise TypeError('native Faith fold requires its actual immutable history tuple')
     rows=initial_pc_faith(source)
     observations=tuple((index,proof) for index,proof in enumerate(history)
-        if type(proof) in (PcFaithGmJudgementProof,PcFaithGmConsciousnessProof))
+        if type(proof) in (PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMiracleProof))
     if not observations:return rows
     context=None if source.battlefield is None else source.battlefield.faith_context
     if context is None:
@@ -120,6 +140,28 @@ def fold_pc_faith_actors(source:PcMeleeScenario,history)->tuple[PcFaithActor,...
     for index,proof in observations:
         if replace(proof)!=proof:
             raise ValueError('native Faith observation differs from its complete canonical source')
+        if type(proof) is PcMiracleProof:
+            from towr.domain.faith_prayer_test_models import _same
+            if not _same(proof.source.history,history[:index]) or proof.source.source!=source:
+                raise ValueError('Miracle expenditure lost its complete actual battle and history prefix')
+            old=next((row for row in rows if row.actor_id==proof.actor_id),None)
+            if old is None:raise ValueError('Miracle cannot create a Faith owner')
+            current=replace(old,observance=replace(old.observance,entries=(*old.observance.entries,proof.payment)))
+            rows=tuple(current if row.actor_id==current.actor_id else row for row in rows)
+            from towr.domain.pc_reinforcement_arrival_models import reinforcement_consciousness
+            for arrival in proof.reinforcements:
+                row=initial_npc_faith_for_source(arrival.initial_snapshot,source.id,
+                    consciousness=reinforcement_consciousness(arrival))
+                if row is not None:
+                    if any(old.actor_id==row.actor_id for old in rows):
+                        raise ValueError('Miracle arrival cannot duplicate an existing actual Faith owner')
+                    rows=(*rows,row)
+            for recovery in (*proof.recoveries,*proof.returns):
+                if recovery.spec.body_function is None:continue
+                witness=PcMiracleConsciousnessSource(proof,recovery.spec.target_id)
+                rows=tuple(replace(row,consciousness_observations=(*row.consciousness_observations,witness))
+                    if row.actor_id==witness.target_id else row for row in rows)
+            continue
         if proof.after_step_count!=index:
             raise ValueError('native Faith observation lost its exact actual history prefix')
         judgement=type(proof) is PcFaithGmJudgementProof
@@ -144,11 +186,13 @@ def fold_pc_faith_actors(source:PcMeleeScenario,history)->tuple[PcFaithActor,...
 
 
 def validate_native_faith(state)->None:
+    from towr.domain.pc_miracle_models import PcMiracleProof
     rows=state.faith_actors
     if type(rows) is not tuple:
         raise TypeError('native Faith bank retains an exact immutable tuple')
     if (not rows and not _has_source_faith(state.source)
-            and not any(type(proof) in (PcFaithGmJudgementProof,PcFaithGmConsciousnessProof) for proof in state.history)):
+            and not any(type(proof) in (PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMiracleProof)
+                for proof in state.history)):
         return
     for row in rows:
         if type(row) is not PcFaithActor or replace(row)!=row:
@@ -160,5 +204,15 @@ def validate_native_faith(state)->None:
 
 def actor_faith(state,actor)->PcFaithActor|None:
     _actor_id(actor)
-    validate_native_faith(state)
+    # Query-only reuse follows the same scope as physical actor admission.
+    # Source/history/bank identities are retained; cold validation above stays
+    # unconditional, and a new operation must audit the complete bank again.
+    from towr.domain.pc_actor_models import _actor_query_admissions
+    admissions=_actor_query_admissions.get()
+    source,history,rows=state.source,state.history,state.faith_actors
+    key=('faith-bank',id(source),id(history),id(rows))
+    known=None if admissions is None else admissions.get(key)
+    if known is None or known[0] is not source or known[1] is not history or known[2] is not rows:
+        validate_native_faith(state)
+        if admissions is not None:admissions[key]=(source,history,rows)
     return next((row for row in state.faith_actors if row.actor_id==actor),None)

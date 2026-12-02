@@ -87,7 +87,8 @@ def expected_bash_pc_shield_release(state):
 
 def expected_bash_npc_shield_drop(state):
     decision=pending_bash_decision(state)
-    if decision is None or decision.grant.actor_id not in state.source.npc_activation_order:return None
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if decision is None or decision.grant.actor_id not in pc_npc_actor_ids(state):return None
     actor=decision.grant.actor_id
     enemy=state.enemy(actor)
     if not decision.selection.release_shield or not enemy.state.holds_shield:return None
@@ -121,7 +122,8 @@ def expected_bash_pc_swap(state):
 
 def expected_bash_npc_equip(state):
     decision=pending_bash_decision(state)
-    if decision is None or decision.grant.actor_id not in state.source.npc_activation_order:return None
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if decision is None or decision.grant.actor_id not in pc_npc_actor_ids(state):return None
     transition=decision.selection.equip
     if transition is None or state.enemy(decision.grant.actor_id).state.weapon_inventory!=transition.before:return None
     from towr.domain.pc_npc_weapon_inventory import PcNpcWeaponEquipProof

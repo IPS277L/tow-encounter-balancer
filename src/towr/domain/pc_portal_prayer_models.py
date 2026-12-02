@@ -309,14 +309,14 @@ def pc_portal_physical_subjects(state,actor):
     """The spatial entity first, then its actual attached animal body (C47)."""
     from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_companion_models import mount_companion_actor_id
-    from towr.domain.pc_mount_companion_owner import initial_pc_companions
+    from towr.domain.pc_mount_companion_owner import initial_pc_actor_companions
     from towr.domain.pc_companion_effect_models import companion_profile
     from towr.domain.faith_undead_prayer_models import PortalAttachedBodySource
     mounted=next((row for row in state.mounts if row.actor_id==actor and row.mounted),None)
     if mounted is None:return ((actor,None),)
     body_id=mount_companion_actor_id(actor)
     current=pc_companion(state,body_id)
-    original=next((row for row in initial_pc_companions(state.source) if row.rider_id==actor),None)
+    original=next((row for row in initial_pc_actor_companions(state) if row.rider_id==actor),None)
     if current is None or original is None:raise ValueError('mounted Portal movement lost its actual original animal body')
     attached=PortalAttachedBodySource(actor,mounted,original,current,companion_profile(state,body_id),source=state)
     if body_id in tuple(row.entity_id for row in state.battlefield.spatial.placements):
@@ -332,7 +332,16 @@ def _portal_creature(state,actor,attached,*,effective):
         return None  # Accepted C49: inert remains are not an active undead creature.
     scene=_scene(state);context=state.source.battlefield.faith_context
     creature=next((fact for fact in scene.undead_minds if fact.actor_id==actor),None)
-    status=context.undead_status(actor)
+    from towr.domain.pc_reinforcement_models import pc_reinforcement
+    arrival=pc_reinforcement(state,actor)
+    if arrival is not None and arrival.source.arrival.spec.undead_mind is not None:
+        from towr.domain.faith_undead_prayer_models import FaithUndeadCreatureFact
+        actual=FaithUndeadCreatureFact(context.gm_confirmation_id,actor,arrival.source.arrival.spec.undead_mind)
+        if creature is not None and creature!=actual:
+            raise ValueError('Portal cannot replace the actual paid arrival creature mind')
+        creature=actual
+    from towr.domain.pc_summon_registry_models import pc_creature_undead_status
+    status=pc_creature_undead_status(state,actor)
     profile=None if attached is None else attached.profile
     if profile is None:
         from towr.domain.pc_actor_models import pc_companion
@@ -404,9 +413,26 @@ def pc_portal_histories(state):
 
 def pc_portal_sides(state):
     if type(state) is PortalPhysicalView:return state.sides
+    context=state.source.battlefield.faith_context
+    if context.portal_scene is None:
+        if pc_portal_histories(state):
+            raise ValueError('actual Portal histories require their physical scene')
+        return ()
     scene=_scene(state)
     result={(row.boundary_id,row.actor_id):row for row in scene.initial_sides}
     for row in state.history:
+        from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+        from towr.domain.pc_summon_models import PcSummonPrayerEffect,pc_summon_arrival_sides
+        from towr.domain.pc_miracle_models import PcMiracleProof
+        if type(row) is PcPrayerEffectProof and type(row.effect) is PcSummonPrayerEffect:
+            for fact in pc_summon_arrival_sides(state.source.battlefield.faith_context,
+                    tuple(result.values()),row.effect.creature):
+                result[fact.boundary_id,fact.actor_id]=fact
+        elif type(row) is PcMiracleProof:
+            from towr.domain.pc_reinforcement_arrival_models import reinforcement_arrival_sides
+            for arrival in row.reinforcements:
+                for fact in reinforcement_arrival_sides(context,arrival):
+                    result[fact.boundary_id,fact.actor_id]=fact
         if type(row) in pc_portal_movement_proof_types():
             _,sides=pc_portal_proof_banks(row)
             result={(fact.boundary_id,fact.actor_id):fact for fact in sides}
@@ -554,7 +580,16 @@ class PortalRouteSegmentResult:
 
 def _segment_paths(request):
     """Select an explicit consistent physical path; absence never means clear."""
-    scene=_scene(request.view);plan=request.plan;actor=plan.actor_id
+    plan=request.plan;actor=plan.actor_id
+    context=request.view.source.battlefield.faith_context
+    if context.portal_scene is None:
+        if (request.view.histories or request.view.sides or plan.local_boundary_id is not None
+                or plan.physical_path_ids):
+            raise ValueError('a physical Portal route requires its actual GM scene')
+        boundaries=()
+    else:
+        scene=_scene(request.view)
+        boundaries=scene.boundaries
     sides={(row.boundary_id,row.actor_id):row.side for row in request.view.sides}
     subjects=tuple(identifier for identifier,_ in pc_portal_physical_subjects(request.view,actor))
     origin=plan.previous.spatial.placement_for(actor).zone_id
@@ -564,10 +599,10 @@ def _segment_paths(request):
     selected=[]
     for edge_index,(first,last) in enumerate(edges):
         selected_path=None if not plan.physical_path_ids else plan.physical_path_ids[edge_index]
-        relevant=tuple(offer for offer in scene.boundaries if first in offer.shape.zone_ids or last in offer.shape.zone_ids)
+        relevant=tuple(offer for offer in boundaries if first in offer.shape.zone_ids or last in offer.shape.zone_ids)
         if not relevant:
             if selected_path is not None:
-                declared=tuple(route for offer in scene.boundaries for route in offer.routes
+                declared=tuple(route for offer in boundaries for route in offer.routes
                     if route.id==selected_path and (route.origin_zone_id,route.destination_zone_id)==(first,last))
                 if not declared or any(route.relation is not PortalRouteRelation.CLEAR for route in declared):
                     raise ValueError('selected unobstructed physical path lacks its actual clear route source')

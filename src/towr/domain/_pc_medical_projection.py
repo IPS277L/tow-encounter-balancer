@@ -56,7 +56,14 @@ class _MedicalView:
     def __init__(self,state,updates): self.base=state;self.updates=updates
     def __getattr__(self,name): return self.updates.get(name,getattr(self.base,name))
     def participant(self,actor): return next(row for row in self.party if row.actor_id==actor)
-    def enemy(self,actor): return next(row for row in self.enemies if row.state.actor_id==actor)
+    def enemy(self,actor):
+        original=next((row for row in self.enemies if row.state.actor_id==actor),None)
+        if original is not None:return original
+        from towr.domain.pc_reinforcement_models import pc_reinforcement
+        arrival=pc_reinforcement(self,actor)
+        if arrival is not None:return arrival.snapshot
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        return pc_actor_npc_snapshot(self,actor)
 
 
 def _apply_suppression(state,proof,updates):

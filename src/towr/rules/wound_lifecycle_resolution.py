@@ -31,6 +31,7 @@ from towr.domain.wound_lifecycle_models import (
     _ordered_rule_ids,
     _state_after_near_miss,
 )
+from towr.domain.wound_interception_models import DeferredCharacterWound
 from towr.rules.dice import RandomSource
 from towr.rules.fate_near_miss_resolution import apply_fate_near_miss
 from towr.rules.fate_resolution import burn_fate
@@ -49,10 +50,17 @@ def roll_character_wound_lifecycle(
     rng: RandomSource,
     *,
     decisions: WoundDecisionProvider | None = None,
-) -> CharacterWoundLifecycleRollResult:
-    """Roll a character Wound and stop before effects or daily tracking."""
+) -> CharacterWoundLifecycleRollResult | DeferredCharacterWound:
+    """Defer an actual future table roll, or roll before effects/tracking."""
     if request.rule_id != CHARACTER_WOUND_LIFECYCLE_RULE_ID:
         raise ValueError("Wound lifecycle roll uses an unknown rule")
+    defer = getattr(decisions, "defer_character_wound", None)
+    if request.wound.fixed_entry is None and defer is not None:
+        deferred = defer(request=request)
+        if type(deferred) is not bool:
+            raise TypeError("defer_character_wound must return an exact bool")
+        if deferred:
+            return DeferredCharacterWound(source_request=request)
     wound_result = resolve_character_wound(
         request.wound,
         rng,

@@ -26,7 +26,13 @@ def hazard_stagger_origin(state, identifier):
     if original is None or original.result is None:
         raise ValueError('Hazard Stagger price lost its actual source Hazard')
     result = original.result
-    if result.pending_character_wound is not None:
+    if result.deferred_character_wound is not None:
+        from towr.domain.pc_martyr_hazard_models import pc_martyr_hazard_return
+        returned = pc_martyr_hazard_return(state, original)
+        if returned is None:
+            raise ValueError('Hazard Stagger price must wait for actual Martyr recipient and return')
+        result = returned.hazard_completion
+    elif result.pending_character_wound is not None:
         ack = next((p for p in state.history if type(p) is PcFallingAcknowledgementProof
             and p.source_id == identifier), None)
         if ack is None:
@@ -45,6 +51,10 @@ def pending_pc_hazard_stagger(state):
     for row in state.history:
         if type(row) is not PcFallingProof or row.result is None or row.request.id in used:
             continue
+        if row.result.deferred_character_wound is not None:
+            from towr.domain.pc_martyr_hazard_models import pc_martyr_hazard_return
+            if pc_martyr_hazard_return(state, row) is None:
+                continue
         # A provisional Character Wound is not a completed physical source.
         from towr.domain.pc_falling_models import PcFallingAcknowledgementProof
         if row.result.pending_character_wound is not None and not any(
@@ -87,6 +97,8 @@ class PcHazardStaggerProof:
                 self.request, pc_hazard_stagger_request(self.source)):
             raise ValueError('Hazard Stagger changed its actual pending source, completed body or price')
         canonical_faith_stagger_impact(self.request, self.result)
+        from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
+        validate_pc_martyr_hazard_interception(self.source, self.result)
         if self.result.profile_wound is not None:
             from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_companion
             from towr.domain.pc_faith_casting_models import validate_faith_magic_profile_aftermath
@@ -138,7 +150,8 @@ def resolve_pc_hazard_stagger(state,rng,decisions):
     from towr.domain.pc_oath_models import LadyWoundDecisions
     from towr.domain.pc_give_ground_models import automatic_pc_stagger_reaction
     from towr.domain.condition_models import StaggerChoice
-    base=LadyWoundDecisions(decisions)
+    from towr.domain.pc_martyr_models import pc_martyr_decisions
+    base=pc_martyr_decisions(state,LadyWoundDecisions(decisions))
     class ActualPriceDecisions:
         def __getattr__(self,name):return getattr(base,name)
         def choose_repeated_stagger(self,*,request,allowed_choices):

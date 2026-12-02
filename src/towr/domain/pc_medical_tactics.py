@@ -97,7 +97,8 @@ def medical_actions(state,actor):
         pickup=kit is not None
     if not usable or kit is None and facts.makeshift_modifier is None:return ()
     has_talent=actor_has_talent(state,actor,TalentId.COMBAT_SURGEON)
-    targets=(*state.source.pc_activation_order,*state.source.npc_activation_order,
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    targets=(*state.source.pc_activation_order,*pc_npc_actor_ids(state),
         *(row.snapshot.state.actor_id for row in state.companions))
     choices=[]
     for target in targets:
@@ -145,7 +146,9 @@ def current_medical_choice(state):
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_models import PcMeleePolicy
         if state.source.participant(actor).policy is not PcMeleePolicy.AUTOMATIC_COMBAT:return None
-    elif actor not in state.source.npc_activation_order:return None
+    else:
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+        if actor not in pc_npc_actor_ids(state):return None
     return choose_medical_action(state,actor)
 
 

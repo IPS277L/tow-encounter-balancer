@@ -99,6 +99,9 @@ def aerialmovement_permission(state, actor: str, path: tuple[str, ...], *, battl
         battlefield_is_midair(current, zone, zone=True) for zone in path)
     if not needs_flight:
         return True
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state, actor) is not None:
+        return False
     from towr.domain.pc_mount_models import actor_can_fly
     if not actor_can_fly(state, actor):
         return False
@@ -125,6 +128,11 @@ def battlefield_path_available(state, actor, path, *, battlefield=None, close_to
         from towr.domain.pc_actor_models import pc_actor_character_body
         if not terminal_body_allows_movement(pc_actor_character_body(state,actor)):
             return False
+    else:
+        from towr.domain.pc_miracle_life_models import returned_profile_function
+        function=returned_profile_function(state,actor)
+        if function is not None and (not function.conscious or not function.voluntary_movement_allowed):
+            return False
     current = state.battlefield if battlefield is None else battlefield
     if not aerialmovement_permission(state, actor, path, battlefield=current):
         return False
@@ -136,6 +144,9 @@ def battlefield_path_available(state, actor, path, *, battlefield=None, close_to
 
 
 def _ranged_flight_preference(state, actor):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state, actor) is not None:
+        return False
     if not state.battlefield.air_to_ground:
         return False
     from towr.domain.pc_mount_models import mounted_can_fly
@@ -181,6 +192,11 @@ def pc_battlefield_allows_outnumbering(state: PcMeleeState, actor: str, *,target
 
 def _ranges(state, actor, weapon=None):
     """Return preferred min/max, legal max and whether Close shooting is allowed."""
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state, actor) is not None:
+        if weapon is not None:
+            raise ValueError('a summoned creature cannot substitute an equipped weapon')
+        return (RangedWeaponRange.CLOSE,)*3 + (True,)
     from towr.domain.pc_mount_attack_models import pc_mount_primary_needed
     if weapon is None and pc_mount_primary_needed(state, actor):
         return (RangedWeaponRange.CLOSE,)*3 + (True,)
@@ -361,6 +377,10 @@ class PcBattlefieldMoveProof:
 
 
 def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProof | None:
+    from towr.domain.pc_summon_registry_models import pc_summon
+    turn = state.round_state.active_turn
+    if turn is not None and pc_summon(state, turn.actor_id) is not None:
+        return expected_pc_battlefield_move(state)
     from towr.domain.pc_oath_models import lady_prayer_selected
     if lady_prayer_selected(state):
         return None
@@ -404,14 +424,18 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
     if proposal is not None and proposal.kind in (ManoeuvreKind.CHARGE,ManoeuvreKind.MOVE_CAREFULLY):
         return None
     actor = turn.actor_id
+    from towr.domain.pc_summoned_attack_models import pc_wolf_current_body,pc_wolf_turn_eligible
+    summoned = pc_wolf_current_body(state, actor)
+    if summoned is not None and not pc_wolf_turn_eligible(state, actor):
+        raise ValueError('a summoned creature cannot move during an unadmitted early turn')
     from towr.domain.pc_mount_attack_models import pc_mount_primary_needed
-    mount_attack = pc_mount_primary_needed(state, actor)
+    mount_attack = False if summoned is not None else pc_mount_primary_needed(state, actor)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_weapon_inventory import pc_attack_weapon_use
         if not mount_attack and pc_attack_weapon_use(state,actor) is None:
             return None  # A missing/unusable held weapon cannot supply a ranged shot.
     from towr.domain.pc_weighted_net_models import weighted_net_has_usable_attack
-    if not mount_attack and not weighted_net_has_usable_attack(state,actor):
+    if summoned is None and not mount_attack and not weighted_net_has_usable_attack(state,actor):
         return None
     conditions = _conditions(state, actor)
     if any(conditions.has(condition) for condition in (Condition.DEFENCELESS, Condition.PRONE, Condition.BROKEN)):
@@ -499,6 +523,26 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
+    from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+    from towr.domain.pc_miracle_models import PcMiracleProof
+    if type(proof) is PcMiracleProof and proof.reinforcements:
+        for arrival in proof.reinforcements:
+            if arrival.battlefield!=current:
+                raise ValueError('Miracle reinforcement changed its actual spatial arrival prefix')
+            current=arrival.battlefield_after
+        return current
+    from towr.domain.pc_summon_models import PcSummonPrayerEffect,PcSummonBattleEndProof,summon_battlefield,summon_expired_battlefield
+    from towr.domain.pc_reinforcement_end_models import PcReinforcementBattleEndProof
+    if type(proof) is PcReinforcementBattleEndProof:
+        if proof.source.battlefield!=current:
+            raise ValueError('reinforcement ending changed its actual spatial prefix')
+        return summon_expired_battlefield(current,proof.departed_actor_ids)
+    if type(proof) is PcPrayerEffectProof and type(proof.effect) is PcSummonPrayerEffect:
+        return summon_battlefield(current,proof.effect.creature)
+    if type(proof) is PcSummonBattleEndProof:
+        if proof.source.battlefield!=current:
+            raise ValueError('summon expiry changed its actual spatial prefix')
+        return summon_expired_battlefield(current,tuple(row.source.actor_id for row in proof.source.summons))
     from towr.domain.pc_bitter_stagger_models import PcBitterGiveGroundProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
     from towr.domain.faith_prayer_test_models import _same
@@ -679,10 +723,15 @@ def validate_pc_battlefield_history(state: PcMeleeState) -> None:
     for index,proof in enumerate(state.history):
         expected=pc_battlefield_after_proof(expected,proof)
         if index in terminal:
-            record=next(row for row in state.faith_combat_steps if row.after_step_count==index)
-            if expected!=record.source.battlefield:
+            from towr.domain.pc_miracle_models import PcMiracleProof
+            before=(proof.source if type(proof) is PcMiracleProof else
+                next(row.source for row in state.faith_combat_steps if row.after_step_count==index))
+            prior=(proof.reinforcements[-1].battlefield_after
+                if type(proof) is PcMiracleProof and proof.reinforcements else before.battlefield)
+            if expected!=prior:
                 raise ValueError('terminal item loss changed its actual spatial prefix')
-            expected=terminal[index][1].state_updates.get('battlefield',expected)
+            for _,equipment in terminal[index]:
+                expected=equipment.state_updates.get('battlefield',expected)
     if expected.air_to_ground != initial.air_to_ground or expected.spatial.graph != initial.spatial.graph:
         raise ValueError('battlefield transition lost or replaced the source airspace geometry')
     if (type(state.battlefield) is not PcBattlefieldState or state.battlefield != expected
@@ -694,7 +743,12 @@ def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:
     if state.round_state.active_turn is None:
         return False
     actor = state.round_state.active_turn.actor_id
-    if actor not in state.source.npc_activation_order:
+    from towr.domain.pc_summoned_attack_models import pc_wolf_current_body
+    if pc_wolf_current_body(state, actor) is not None:
+        from towr.domain.pc_summon_tactics_models import pc_summon_selected_action
+        return pc_summon_selected_action(state) is CombatActionKind.RECOVER
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+    if actor not in pc_npc_actor_ids(state):
         return False
     from towr.domain.pc_back_in_saddle_models import available_remount
     if available_remount(state, actor) is not None:
@@ -716,7 +770,9 @@ def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:
     from towr.domain.pc_briarroot_weapon_models import briarroot_weapon_on_ground
     if not state.enemy(actor).state.wields_weapon and briarroot_weapon_on_ground(state,actor) is not None:
         return True  # A real approach/pickup precedes this standard waiting action.
-    if state.enemy(actor).definition.generated_components is not None:
+    enemy=state.enemy(actor)
+    natural=any(profile.hands is None and profile.id in enemy.state.available_attack_ids for profile in enemy.definition.attacks)
+    if pc_npc_creature_source(state,actor) is not None and not natural:
         from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
         if npc_attack_weapon_use(state,actor) is None:
             return True  # No held unit/Brawn: spend a genuine action, never refill stock.
@@ -739,6 +795,11 @@ def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:
 
 
 def build_pc_battlefield_npc_recover(state: PcMeleeState) -> RecoverActionExecutionRequest:
+    turn = state.round_state.active_turn
+    from towr.domain.pc_summoned_attack_models import pc_wolf_current_body
+    if turn is not None and pc_wolf_current_body(state, turn.actor_id) is not None:
+        from towr.domain.pc_summon_tactics_models import build_pc_summon_recover
+        return build_pc_summon_recover(state)
     if not pc_battlefield_npc_recover_selected(state):
         raise ValueError('no actual battlefield NPC Recover is selected')
     from towr.domain.pc_melee_result_models import pc_melee_action_id

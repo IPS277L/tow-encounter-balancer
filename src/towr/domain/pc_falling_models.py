@@ -431,13 +431,21 @@ def _canonical_hazard(request,test,result):
         expected=HazardResolutionResult(request.id,injury,True,test.effective_successes,rating,0,
             None,None,None,(),(),(rule,))
     elif request.exposure.inflicts_wound and request.target_policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION):
-        pending=result.pending_character_wound
-        if pending is None:raise ValueError('failed falling Hazard lost its real Character Wound lifecycle')
-        replace(pending)
         source=CharacterWoundLifecycleRollRequest(request.id+':wound-lifecycle',request.actor_id,
             CharacterWoundRequest(request.id+':wound',injury,base_dice=shortfall,
                 subject_type=CharacterWoundType.PLAYER if request.target_policy is TargetInjuryPolicy.PLAYER else CharacterWoundType.CHAMPION,
                 dice_modifiers=request.wound_dice_modifiers,negation_options=request.wound_negation_options))
+        if result.deferred_character_wound is not None:
+            from towr.domain.wound_interception_models import DeferredCharacterWound
+            marker=DeferredCharacterWound(source)
+            expected=HazardResolutionResult(request.id,injury,False,test.effective_successes,
+                rating,shortfall,None,None,None,(),(marker,),(rule,),
+                deferred_character_wound=marker,deferred_failure_exposure=request.exposure)
+            _same(result,expected,'falling Martyr changed its actual unrolled Hazard source')
+            return
+        pending=result.pending_character_wound
+        if pending is None:raise ValueError('failed falling Hazard lost its real Character Wound lifecycle')
+        replace(pending)
         _same(pending.source_request,source,'falling Wound changed its actual shortfall/body/type source')
         if pending.wound_result.negated_by_rule_id!=selected:raise ValueError('falling Wound changed automatic negation')
         expected=HazardResolutionResult(request.id,pending.wound_result.state,False,test.effective_successes,
@@ -464,6 +472,12 @@ def falling_acknowledgement_source(state):
     from towr.domain.pc_melee_result_models import PcWoundCompletionProof
     acknowledged={proof.source_id for proof in state.history if type(proof) is PcFallingAcknowledgementProof}
     for proof in state.history:
+        if type(proof) is PcFallingProof and proof.result is not None and proof.result.deferred_character_wound is not None:
+            # The actual Martyr Return settles this tail; it is not an
+            # original-target Character Wound completion requiring an ACK.
+            from towr.domain.pc_martyr_hazard_models import pc_martyr_hazard_return
+            pc_martyr_hazard_return(state,proof)
+            continue
         if (type(proof) is not PcFallingProof or proof.result is None
                 or proof.result.pending_character_wound is None or proof.request.id in acknowledged):
             continue
@@ -540,6 +554,8 @@ def project_pc_falling_step(state,proof):
             raise ValueError('NPC falling cannot invent PC Fate')
         _test_result(request.avoidance_test,proof.test)
     _canonical_hazard(request,proof.test,proof.result)
+    from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
+    validate_pc_martyr_hazard_interception(state,proof.result)
     phase_injury=falling_condition_state(state,actor,proof.result)
     if is_pc:
         updates['party']=tuple(replace(member,injury=phase_injury,
@@ -565,6 +581,9 @@ def project_pc_falling_step(state,proof):
     if type(request.target_injury) is CharacterInjuryState:
         updates['pending_wound']=proof.result.pending_character_wound
         if proof.result.pending_character_wound is not None:updates['pending_actor_id']=actor
+    if proof.result.deferred_character_wound is not None:
+        updates['pending']=proof.result.follow_ups
+        updates['pending_actor_id']=actor
     from towr.domain.pc_magic_models import consume_magic_modifiers
     updates['magic_modifiers']=consume_magic_modifiers(state.magic_modifiers,proof)
     return updates

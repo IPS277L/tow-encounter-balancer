@@ -18,9 +18,12 @@ def validate_morr_help_preparation(state,actor,skill):
     """The same actor/body scope is checked before the real Help RNG."""
     if not state.faith_actors:return
     from towr.domain.test_models import Skill
-    if skill is not Skill.MELEE:
-        raise ValueError('native Faith Help currently requires its connected committed Melee Test')
     faith=next((row for row in state.faith_actors if row.actor_id==actor),None)
+    connected=(Skill.MELEE,) if faith is not None else (
+        Skill.MELEE,Skill.DEFENCE,Skill.ATHLETICS,Skill.ENDURANCE,Skill.BRAWN,Skill.SHOOTING,Skill.THROWING)
+    if skill not in connected:
+        raise ValueError('native Faith Help currently requires its connected committed Melee Test'
+            if faith is not None else 'ordinary Help requires its connected committed Skill source')
     if faith is not None and (faith.current_consciousness is None or not faith.current_consciousness.conscious):
         raise ValueError('a Faith helper requires actual current consciousness')
     from towr.domain.pc_terminal_body_models import terminal_body_allows_actions
@@ -33,6 +36,12 @@ def validate_morr_help_preparation(state,actor,skill):
 
 
 def validate_morr_combat_scope(state,proof):
+    from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
+    if type(proof) in BATTLEFIELD_MANOEUVRE_PROOFS:
+        from towr.domain.pc_summon_registry_models import pc_summon
+        from towr.domain.pc_reinforcement_models import pc_reinforcement
+        if pc_summon(state,proof.actor_id) is None and pc_reinforcement(state,proof.actor_id) is None:
+            raise ValueError('ordinary Faith Manoeuvres require their connected Portal owner or actual summoned body')
     from towr.domain.pc_melee_result_models import PcAttackProof,PcRecoverProof,PcHelpProof
     from towr.domain.pc_extinguish_models import PcExtinguishProof
     from towr.domain.turn_models import CombatActionSlotResult
@@ -45,15 +54,20 @@ def validate_morr_combat_scope(state,proof):
     )
     magic_proof=type(proof) in faith_casting_proof_types()
     actual_magic_health=faith_magic_pending_actor(state) is not None
+    from towr.domain.pc_martyr_models import pc_martyr_pending_actor
+    actual_martyr_health=pc_martyr_pending_actor(state) is not None
     if (state.oaths or state.source.ongoing_spells
             or (state.magic_pending is not None or state.casting_window is not None)
-                and not magic_proof and not actual_magic_health):
+                and not magic_proof and not actual_magic_health and not actual_martyr_health):
         raise ValueError('native Morr combat needs its unconnected independent aftermath first')
     if magic_proof:validate_faith_casting_scope(state,proof)
     from towr.domain.pc_terminal_body_models import terminal_body_allows_actions
     from towr.domain.injury_models import CharacterInjuryState
     from towr.domain.pc_morr_body_models import morr_character_body
     actor=None if state.round_state.active_turn is None else state.round_state.active_turn.actor_id
+    from towr.domain.pc_miracle_life_models import returned_body_allows_actions
+    if type(proof) is CombatActionSlotResult and actor is not None and not returned_body_allows_actions(state,actor):
+        raise ValueError('terminal GM body does not allow this voluntary action')
     from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
     if type(proof) is CombatActionSlotResult and actor in pc_justice_defeated_actor_ids(state):
         raise ValueError('Sword of Justice battle defeat prohibits a voluntary combat action')
@@ -64,7 +78,8 @@ def validate_morr_combat_scope(state,proof):
     for protection in state.morr_protections:
         if type(protection.state) is not CharacterInjuryState:continue
         patient=morr_character_body(state,protection.target_id)
-        if patient.terminal_body!=protection.terminal_wounds:
+        from towr.domain.pc_terminal_body_models import mortal_wound_applications
+        if mortal_wound_applications(patient)!=protection.terminal_wounds:
             raise ValueError('terminal body must retain its actual accepted mortality applications')
         if (actor==patient.actor_id and type(proof) in (CombatActionSlotResult,*pc_kernel_attack_types(),PcRecoverProof,PcHelpProof,PcExtinguishProof,
                 PcCastingTestProof,PcCastingProof,PcNpcMagicRecoverProof,PcNpcShieldRecoverProof,PcNpcRangedReloadProof)
@@ -82,7 +97,7 @@ def validate_morr_combat_scope(state,proof):
             raise ValueError('active Prayer attack effects require their connected actual Attack consumers')
         faith=next((row for row in state.faith_actors if row.actor_id==proof.request.actor_id),None)
         if faith is not None:
-            if faith.observance.miracles.access.deity not in (DeityId.MORR,DeityId.ULRIC,DeityId.SIGMAR,DeityId.VERENA):
+            if faith.observance.miracles.access.deity not in (DeityId.MORR,DeityId.ULRIC,DeityId.SIGMAR,DeityId.VERENA,DeityId.TAAL):
                 raise ValueError('this Faith Favour needs its own actual Attack continuation')
             from towr.domain.weapon_use_models import WeaponUse
             intent=proof.weapon_intent
@@ -368,7 +383,7 @@ def _project_character_mortality(state,proof,updates,before):
                 from towr.domain.pc_npc_champion_models import npc_champion_expiry_independent_conditions
                 independent=npc_champion_expiry_independent_conditions(state,target)
             if type(proof) is PcIncapacitatedTurnEndProof:
-                expiry=MorrActionlessWoundExpiry(target,protection.state,protection.terminal_wounds,
+                expiry=MorrActionlessWoundExpiry(target,protection.state,member.terminal_body,
                     member.timed_wounds,closing,proof.result,independent,
                     critical_result=None if proof.critical is None else proof.critical.result)
             else:
@@ -485,17 +500,24 @@ def sync_morr_native_death(before,updates):
     clock=updates.get('round_state',before.round_state)
     pending=updates.get('pending_wound',before.pending_wound)
     pending_actor=updates.get('pending_actor_id',before.pending_actor_id)
+    from towr.domain.pc_morr_observation_models import _departed_morr_archive,_archived_departed_morr_ledger
+    departed_ids,archived=_departed_morr_archive(MorrPhysicalView(before,updates))
     synced=[]
     for protection in protections:
         target=protection.target_id
+        if _archived_departed_morr_ledger(protection,departed_ids,archived):
+            synced.append(protection)
+            continue
         if pending is not None and pending_actor==target:
             synced.append(protection)
             continue
         if type(protection.state) is CharacterInjuryState:
             from towr.domain.pc_terminal_equipment_models import project_terminal_equipment
             view=MorrPhysicalView(before,updates)
-            body=replace(morr_character_body(view,target),injury=protection.state,
-                terminal_body=protection.terminal_wounds)
+            from towr.domain.pc_terminal_body_models import retain_returned_body
+            previous_body=morr_character_body(view,target)
+            body=replace(previous_body,injury=protection.state,
+                terminal_body=retain_returned_body(previous_body,protection.terminal_wounds))
             equipment=project_terminal_equipment(view,body)
             body=replace(body,**equipment.member_updates)
             for receipt in (equipment.carrying,equipment.clutch):
@@ -512,7 +534,8 @@ def sync_morr_native_death(before,updates):
         synced.append(protection)
         active=clock.active_turn is not None and clock.active_turn.actor_id==target
         excluded=clock.excluded_turn_entity_ids
-        if protection.dead and not active and target not in (*clock.completed_turn_entity_ids,*excluded):
+        present=target in tuple(row.entity_id for row in clock.participants)
+        if protection.dead and present and not active and target not in (*clock.completed_turn_entity_ids,*excluded):
             clock=replace(clock,excluded_turn_entity_ids=(*excluded,target))
         elif (type(protection.state) is CharacterInjuryState and not protection.dead
                 and target in excluded and target not in before.round_state.excluded_turn_entity_ids):
@@ -542,6 +565,8 @@ def settle_morr_contacts(before,proof,updates,*,_portal_phase_id=None):
             battlefield=updates.get('battlefield',before.battlefield),
             physical_party=updates.get('party',before.party),physical_enemies=updates.get('enemies',before.enemies),
             physical_champions=updates.get('npc_champions',before.npc_champions),physical_history=history,
+            physical_summons=updates.get('summons',before.summons),
+            physical_reinforcements=updates.get('reinforcements',before.reinforcements),
             physical_pending_wound=updates.get('pending_wound',before.pending_wound),
             physical_pending_actor=updates.get('pending_actor_id',before.pending_actor_id),
             _portal_phase_id=_portal_phase_id)

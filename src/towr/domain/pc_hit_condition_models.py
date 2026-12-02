@@ -49,6 +49,7 @@ def validate_pc_hit_effects(effects: tuple[ConditionOnHitSpec | ProneBeforeGiveG
 def _primary_hit_effects(effects):
     # Nearby has a separate ordered target owner; it never modifies primary again.
     from towr.domain.ranged_weapon_attack_preparation_models import BLUNDERBUSS_NEARBY_STAGGER_RULE_ID
+    from towr.domain.faith_summon_models import WHITE_WOLF_SOURCE
     if type(effects) is not tuple or len(set(effects))!=len(effects):
         raise ValueError('primary hit effects require unique complete typed sources')
     primary=[]
@@ -60,11 +61,11 @@ def _primary_hit_effects(effects):
         elif type(effect) is ConditionAfterGiveGroundSpec:
             replace(effect)
             if (effect.condition is not Condition.BROKEN or effect.rule_id not in
-                    (DEMIGRYPH_FEARSOME_RULE_ID,SKELETAL_STEED_FRIGHTENING_RULE_ID)):
-                raise ValueError('after-Give-Ground Condition lost its actual mounted ability')
-            # The current controller chooses Wound instead of Give Ground.
-            # Its exact Stagger receipt is validated by the shared projection;
-            # this effect therefore has no on-hit Condition application.
+                    (DEMIGRYPH_FEARSOME_RULE_ID,SKELETAL_STEED_FRIGHTENING_RULE_ID,
+                        WHITE_WOLF_SOURCE+':fearsome')):
+                raise ValueError('after-Give-Ground Condition lost its actual creature ability')
+            # This conditional reaction is validated against the actual
+            # Stagger receipt; it is not an unconditional on-hit effect.
         else:
             primary.append(effect)
     result=tuple(primary)

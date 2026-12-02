@@ -207,9 +207,20 @@ class WarpedFormDecisions:
         return selected
 
 
-def canonical_warped_form_impact(request, recorded):
-    """Re-execute the rule using only the actual recorded Wounds Table dice."""
+def canonical_warped_form_impact(request, recorded, *, state=None):
+    """Retain the wave tactic, recorded dice and source-bound Martyr obligation.
+
+    Native projections supply their actual before frame. Component replay
+    authenticates the recorded obligation without claiming native admission.
+    """
     from towr.rules.stagger_impact_resolution import resolve_stagger_impact
+    from towr.domain.faith_prayer_test_models import _same
+    from towr.domain.wound_expiry_models import _readmit_children
+    if type(request) is not StaggerImpactRequest or type(recorded) is not StaggerImpactResult:
+        raise TypeError('wave retains its actual typed Stagger impact and result')
+    _readmit_children(request);_readmit_children(recorded)
+    if not _same(request,replace(request)):
+        raise ValueError('wave changed its actual Stagger impact preparation')
     values = tuple(recorded.character_wound.table_roll.values) if recorded.character_wound is not None else ()
     class Dice:
         index = 0
@@ -222,8 +233,20 @@ def canonical_warped_form_impact(request, recorded):
                 raise ValueError('wave Wound dice require exact in-range integers')
             return value
     dice = Dice()
+    class RecordedDecisions(WarpedFormDecisions):
+        def defer_character_wound(self,*,request):
+            marker=recorded.deferred_character_wound
+            if marker is None:return False
+            if not _same(request,marker.source_request):
+                raise ValueError('wave changed its actual unrolled Wound source')
+            return True
     from towr.domain.pc_oath_models import LadyWoundDecisions
-    result = resolve_stagger_impact(request, dice, decisions=LadyWoundDecisions(WarpedFormDecisions()))
+    result = resolve_stagger_impact(request, dice, decisions=LadyWoundDecisions(RecordedDecisions()))
     if dice.index != len(values):
         raise ValueError('wave receipt invented unused Wound dice')
+    if not _same(recorded,result):
+        raise ValueError('wave changed its actual recorded impact or mandatory suffer-Wound tactic')
+    if state is not None:
+        from towr.domain.pc_martyr_models import validate_pc_martyr_interception
+        validate_pc_martyr_interception(state,result)
     return result

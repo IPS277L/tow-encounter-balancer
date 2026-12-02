@@ -141,7 +141,7 @@ MORR_WOUND_FOLLOW_UPS=(MorrWoundEndurance,MorrWoundChoice,MorrBodyConsequence)
 
 @dataclass(frozen=True,slots=True)
 class MorrTerminalClutch:
-    """Reconcile the existing W18 source when a real C38 body loses its hand.
+    """Reconcile W18 when an accepted terminal or returned body loses a hand.
 
     This is the injury's automatic continuation, without a second Wound,
     invented pending request or another action. Physical markers belong to
@@ -157,7 +157,7 @@ class MorrTerminalClutch:
         from towr.domain.pc_npc_champion_models import NpcChampionBody
         from towr.domain._pc_heavy_wound_projection import reconcile_clutch
         if type(self.body) not in (PcMeleeParticipantState,NpcChampionBody) or not self.body.terminal_body:
-            raise TypeError('terminal clutch requires its actual complete body and accepted C38 bank')
+            raise TypeError('terminal clutch requires its actual complete body and accepted physical application bank')
         _readmit_children(self.body)
         canonical=reconcile_clutch(self.body)
         if canonical==self.body:
@@ -165,7 +165,9 @@ class MorrTerminalClutch:
         object.__setattr__(self,'after',_body_after_carrying(self.body,canonical,self.strength,self.independent_conditions))
 
     @property
-    def source_id(self):return self.body.terminal_body[-1].source.source_id+':terminal-clutch'
+    def source_id(self):
+        from towr.domain.faith_morr_inventory_models import _terminal_source_id
+        return _terminal_source_id(self.body.terminal_body[-1])+':terminal-clutch'
     @property
     def target_id(self):return self.body.actor_id
     @property

@@ -48,9 +48,15 @@ def bash_follow_up_value(state,actor,target,attack,protection,*,parent_damage=No
         profile,strength=pc.melee_profile,pc.strength
     else:
         from towr.domain.generated_npc_models import generated_npc_combat_ratings
-        components=state.enemy(actor).definition.generated_components
-        ws,melee,_=generated_npc_combat_ratings(components)
-        profile,strength=TestProfile(ws,melee),components.strength
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        source=pc_npc_creature_source(state,actor)
+        if type(source) is FullCreatureSource:
+            profile=TestProfile(source.characteristics.weapon_skill,source.skills.melee)
+            strength=source.characteristics.strength
+        else:
+            ws,melee,_=generated_npc_combat_ratings(source)
+            profile,strength=TestProfile(ws,melee),source.strength
     if target in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import pc_protection_skill,_pc_test
         resilience=pc_shield_resilience(state,target)

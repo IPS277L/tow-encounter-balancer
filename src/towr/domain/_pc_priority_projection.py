@@ -223,11 +223,11 @@ def _project_bound_equipment(state,proof,materialize,delegate):
     if npc_shield_drop is not None or type(proof) is PcNpcShieldDropProof:
         _same(proof,npc_shield_drop,'NPC Shield drop must precede its actual needed Reload')
         return materialize(history=(*state.history,proof),**npc_shield_drop_updates(state,proof))
-    from towr.domain.pc_npc_weapon_inventory import PcNpcWeaponEquipProof,expected_npc_weapon_equip,apply_npc_weapon_equip
+    from towr.domain.pc_npc_weapon_inventory import PcNpcWeaponEquipProof,expected_npc_weapon_equip,npc_weapon_equip_updates
     npc_equip=expected_npc_weapon_equip(state)
     if npc_equip is not None or type(proof) is PcNpcWeaponEquipProof:
         _same(proof,npc_equip,'NPC equipment must retain the selected physical source and own turn')
-        updates=weighted_nets_after_equipment(state,proof,dict(enemies=apply_npc_weapon_equip(state,proof)))
+        updates=weighted_nets_after_equipment(state,proof,npc_weapon_equip_updates(state,proof))
         return materialize(history=(*state.history,proof),**updates)
     from towr.domain.pc_melee_result_models import (pc_melee_briarroot_weapon_drop,
         pc_melee_briarroot_weapon_recovery)

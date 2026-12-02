@@ -57,12 +57,12 @@ def _historical_prayer(proof):
 
 
 def _actual_turn_start(source,actor):
+    from towr.domain.pc_turn_start_models import pc_turn_start_evidence
     turn=source.round_state.active_turn
     if turn is None or turn.actor_id!=actor:
         raise ValueError('Morr Prayer must retain its actual active owner turn')
     for proof in reversed(source.history):
-        prayer=_historical_prayer(proof)
-        original=proof if type(proof) is CombatTurnStartResult else None if prayer is None else prayer.source_request.turn_start
+        original=pc_turn_start_evidence(proof)
         if (original is not None and original.turn.actor_id==actor
                 and original.state.round_number==source.round_state.round_number):
             return original
@@ -106,8 +106,8 @@ class PcMorrPrayerRequest:
             if (ledger is not None and ledger.dead or ledger is None
                     and _confirmed_death_source(self.source.history,self.actor_id) is not None):
                 raise ValueError('a confirmed dead priest cannot pay a new Prayer')
-        if type(injury) is CharacterInjuryState and not terminal_body_allows_actions(
-                pc_actor_character_body(self.source,self.actor_id)):
+        from towr.domain.pc_miracle_life_models import returned_body_allows_actions
+        if not returned_body_allows_actions(self.source,self.actor_id):
             raise ValueError('the current terminal body prohibits a voluntary Prayer')
         pc_actor_injury(self.source,self.target_id)
         if self.second_action is not None:

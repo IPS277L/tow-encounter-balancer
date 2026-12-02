@@ -9,7 +9,7 @@ from towr.domain.action_execution_models import AttackActionExecutionRequest, At
 from towr.domain.attack_models import DamageImpactSpec
 from towr.domain.condition_models import Condition
 from towr.domain.pc_npc_ranged_source_models import (
-    PC_NPC_RANGED_DEFINITION_IDS, pc_npc_ranged_profile,
+    PC_NPC_RANGED_DEFINITION_IDS, pc_npc_ranged_profile,pc_npc_ranged_policy,
 )
 from towr.domain.npc_roster_models import NpcParticipantSnapshot
 from towr.domain.ranged_weapon_attack_models import (
@@ -98,6 +98,14 @@ def initial_pc_npc_weapon_inventories(source) -> tuple[NpcParticipantSnapshot, .
     return tuple(result)
 
 
+def initial_pc_npc_inventory_sources(state) -> tuple[NpcParticipantSnapshot,...]:
+    """Original source initialization and already initialized actual arrivals."""
+    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+    original=initial_pc_npc_weapon_inventories(state.source)
+    original_ids={row.state.actor_id for row in original}
+    return (*original,*(row for row in pc_npc_source_snapshots(state) if row.state.actor_id not in original_ids))
+
+
 def npc_ranged_weapon_from_unit(item: WeaponUnitState) -> RangedWeaponReloadState | None:
     """A K1 view of one item; free weapons have no duplicate persistent state."""
     if type(item) is not WeaponUnitState:
@@ -128,7 +136,11 @@ def pc_active_npc_ranged_profile(state,actor):
     enemy=state.enemy(actor)
     inventory=enemy.state.weapon_inventory
     item=None if inventory is None else inventory.active
-    return pc_npc_ranged_profile(enemy.definition,None if item is None else item.kind)
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    source=pc_npc_creature_source(state,actor)
+    return pc_npc_ranged_profile(enemy.definition,None if item is None else item.kind,
+        creature_source=source if type(source) is FullCreatureSource else None)
 
 
 def npc_ranged_is_loaded(weapon: RangedWeaponReloadState) -> bool:
@@ -138,7 +150,16 @@ def npc_ranged_is_loaded(weapon: RangedWeaponReloadState) -> bool:
 
 def npc_ranged_inventory_update(state: PcMeleeState, actor: str,
         weapon: RangedWeaponReloadState) -> tuple[NpcParticipantSnapshot, ...]:
+    if actor not in state.source.npc_activation_order:
+        raise ValueError('arrived NPC resource updates require their actual owner-bank update dictionary')
     return npc_ranged_inventory_update_enemies(state.enemies,actor,weapon)
+
+
+def npc_ranged_inventory_updates(state,actor,weapon)->dict:
+    """Update the real body bank without changing the descriptive roster."""
+    from towr.domain.pc_actor_models import pc_actor_npc_update
+    updated=npc_ranged_inventory_update_enemies((state.enemy(actor),),actor,weapon)[0]
+    return pc_actor_npc_update(state,actor,snapshot=updated)
 
 
 def npc_ranged_inventory_update_enemies(enemies: tuple[NpcParticipantSnapshot, ...], actor: str,
@@ -168,11 +189,12 @@ def npc_ranged_inventory_update_enemies(enemies: tuple[NpcParticipantSnapshot, .
 
 
 def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
-    initial = initial_pc_npc_weapon_inventories(state.source)
-    if tuple(enemy.state.actor_id for enemy in state.enemies) != tuple(enemy.state.actor_id for enemy in initial):
+    initial = initial_pc_npc_inventory_sources(state)
+    if tuple(enemy.state.actor_id for enemy in state.enemies) != tuple(enemy.state.actor_id for enemy in state.source.npc_sources):
         raise ValueError('NPC physical inventories changed source actor membership')
     from towr.domain.pc_melee_result_models import PcAttackProof, validate_pc_melee_source_types
-    for enemy, original in zip(state.enemies,initial,strict=True):
+    for original in initial:
+        enemy=state.enemy(original.state.actor_id)
         actual, expected = enemy.state.weapon_inventory, original.state.weapon_inventory
         if expected is None:
             if actual is not None:
@@ -242,8 +264,11 @@ def npc_can_release_shield_for_reload(state,actor):
 
 
 def _held_npc_ranged(state: PcMeleeState, actor: str, *, loaded: bool) -> RangedWeaponReloadState:
-    if actor not in state.source.npc_activation_order:
-        raise ValueError('NPC ranged weapon requires an opposition actor')
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor not in pc_npc_actor_ids(state):
+        raise ValueError('NPC ranged weapon requires an actual original or arrived NPC')
+    if any(row.source.actor_id==actor and row.departed for row in getattr(state,'reinforcements',())):
+        raise ValueError('a departed reinforcement cannot use its former battlefield inventory')
     enemy = state.enemy(actor)
     from towr.domain.pc_medical_models import effective_medical_injury
     injury=effective_medical_injury(state,actor)
@@ -301,11 +326,13 @@ def prepare_pc_npc_ranged_shot(state: PcMeleeState, request: AttackActionExecuti
     actor = request.actor_id
     weapon = _held_npc_ranged(state,actor,loaded=True)
     profile = pc_active_npc_ranged_profile(state,actor)
-    policy = next(policy for policy in state.source.npc_ranged_policies if policy.actor_id == actor)
+    policy = pc_npc_ranged_policy(state,actor)
+    if policy is None:raise ValueError('NPC Shooting requires its actual source-bound ammunition and trait permissions')
     reload_profile=ranged_weapon_reload_profile(weapon.weapon_id)
     test=request.kernel_request.attack.attacker_test
     selected=any(m.rule_id==REPEATER_SHOOTING_BONUS_RULE_ID for m in test.dice_modifiers)
-    if state.enemy(actor).definition.generated_components is not None:
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    if pc_npc_creature_source(state,actor) is not None:
         from towr.domain.pc_generated_ranged_advice import npc_repeater_bonus,pc_shooting_protection
         from towr.domain.pc_melee_models import PcMeleePolicy
         from towr.domain.pc_melee_result_models import pc_protection_skill

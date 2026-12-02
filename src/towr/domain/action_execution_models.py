@@ -93,6 +93,12 @@ class AttackActionExecutionRequest:
                     or self.mount_attacker is None and self.kernel_request.attack.attacker_is_staggered
                         is not phase.conditions.has(Condition.STAGGERED)):
                 raise ValueError('Charge attack is detached from its actual movement, actor, target or slot')
+        turn = self.state.active_turn
+        if turn is not None and self.slot_index <= len(turn.action_slots):
+            grant = turn.action_slots[self.slot_index - 1].pin_and_tear
+            if grant is not None:
+                from towr.domain.pc_summoned_attack_models import validate_summoned_pin_and_tear_attack
+                validate_summoned_pin_and_tear_attack(grant, self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +135,16 @@ class AttackActionExecutionResult:
         if (self.slot.enduring_strength is not None
                 and self.target_id != self.slot.enduring_strength.target_id):
             raise ValueError("Enduring Strength result requires its granted target")
+        if self.slot.pin_and_tear is not None:
+            replace(self.slot)
+            replace(self.previous_state)
+            replace(self.state)
+            if (self.actor_id != self.slot.pin_and_tear.actor_id
+                    or self.target_id != self.slot.pin_and_tear.target_id):
+                raise ValueError('Pin and Tear result requires its actual same-target attack')
+            from towr.rules.charge_action_execution import CHARGE_MELEE_BONUS_RULE_ID
+            if CHARGE_MELEE_BONUS_RULE_ID in self.resolution.attack.attacker_test.trace.applied_rule_ids:
+                raise ValueError('Pin and Tear second Attack cannot inherit the Charge bonus')
         if self.slot.duellist_blades is not None:
             replace(self.slot)
             replace(self.previous_state)

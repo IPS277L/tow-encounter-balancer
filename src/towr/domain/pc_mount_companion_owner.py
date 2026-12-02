@@ -11,6 +11,19 @@ from towr.domain.pc_mount_models import initial_pc_mounts
 from towr.domain.turn_models import CombatSide
 
 
+def initial_npc_mount_companion_for_source(snapshot,mount):
+    """One actual described rider's own inactive body, without an extra turn."""
+    from towr.domain.npc_roster_models import NpcParticipantSnapshot
+    from towr.domain.pc_mount_models import initial_npc_mount_for_source
+    if type(snapshot) is not NpcParticipantSnapshot or initial_npc_mount_for_source(snapshot)!=mount:
+        raise ValueError('NPC mount companion requires its exact actual rider and mount source')
+    rider=snapshot.state.actor_id
+    actor=mount_companion_actor_id(rider)
+    component=snapshot.definition.generated_components
+    body=initial_mount_companion_snapshot(actor,snapshot.state.side,mount.mount,barding=component.armour.barding)
+    return PcMountCompanionState(rider,body)
+
+
 def initial_pc_companions(source):
     mounts=initial_pc_mounts(source)
     if not mounts:return ()
@@ -26,9 +39,8 @@ def initial_pc_companions(source):
             barding=member.armour is not None and member.armour.barding
             side=CombatSide.PLAYERS_AND_ALLIES
         else:
-            member=source.enemy(rider).definition.generated_components
-            barding=member.armour.barding
-            side=source.enemy(rider).state.side
+            rows.append(initial_npc_mount_companion_for_source(source.enemy(rider),mount))
+            continue
         snapshot=initial_mount_companion_snapshot(actor,side,mount.mount,barding=barding)
         rows.append(PcMountCompanionState(rider,snapshot))
     if len({row.snapshot.state.actor_id for row in rows})!=len(rows):
@@ -36,11 +48,22 @@ def initial_pc_companions(source):
     return tuple(rows)
 
 
+def initial_pc_actor_companions(state):
+    """Initial own bodies for original and actually arrived mounted sources."""
+    initial=initial_pc_companions(state.source)
+    from towr.domain.pc_mount_models import initial_npc_mount_for_source
+    from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
+    initial=(*initial,*(initial_npc_mount_companion_for_source(row.source.initial_snapshot,mount)
+        for row in pc_reinforcement_bank(state)
+        if (mount:=initial_npc_mount_for_source(row.source.initial_snapshot)) is not None))
+    return initial
+
+
 def validate_pc_companions(state):
     rows=state.companions
     if type(rows) is not tuple or any(type(row) is not PcMountCompanionState for row in rows):
         raise TypeError('mount companion bank requires its exact source-ordered tuple')
-    initial=initial_pc_companions(state.source)
+    initial=initial_pc_actor_companions(state)
     if tuple(row.rider_id for row in rows)!=tuple(row.rider_id for row in initial):
         raise ValueError('mount companion bank changed its complete initial source order')
     from towr.domain.pc_mount_retention_models import PcMountRetentionProof

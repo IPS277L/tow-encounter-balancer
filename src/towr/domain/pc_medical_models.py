@@ -122,7 +122,11 @@ MEDICAL_PROOFS=(PcMedicalTreatmentProof,PcMedicalTreatmentApplicationProof,PcMed
 
 def medical_description(state,actor):
     if actor in state.source.pc_activation_order: return state.source.participant(actor).pc
-    if actor in state.source.npc_activation_order: return state.enemy(actor).definition.generated_components
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+    from towr.domain.generated_npc_models import GeneratedNpc
+    if actor in pc_npc_actor_ids(state):
+        source=pc_npc_creature_source(state,actor)
+        return source if type(source) is GeneratedNpc else None
     return None
 
 

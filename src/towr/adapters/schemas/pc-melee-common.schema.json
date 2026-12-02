@@ -9433,9 +9433,415 @@
       ],
       "additionalProperties": false
     },
+    "faith_miracle_body_function": {
+      "type": "object",
+      "properties": {
+        "conscious": {
+          "type": "boolean"
+        },
+        "usable_hands": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "left",
+              "right"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "voluntary_actions_allowed": {
+          "type": "boolean"
+        },
+        "voluntary_movement_allowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "conscious",
+        "usable_hands",
+        "voluntary_actions_allowed",
+        "voluntary_movement_allowed"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "conscious": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "voluntary_actions_allowed": {
+                "const": false
+              },
+              "voluntary_movement_allowed": {
+                "const": false
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "shallya_miracle_recovery": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "wound_sequences": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "profile_wounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "regrown_limbs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "left_arm",
+              "right_arm",
+              "left_leg",
+              "right_leg"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "still_breathing_confirmed": {
+          "type": "boolean",
+          "const": true
+        },
+        "body_recoverable_confirmed": {
+          "type": "boolean",
+          "const": true
+        },
+        "body_function": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/faith_miracle_body_function"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "target_id",
+        "wound_sequences",
+        "profile_wounds",
+        "regrown_limbs",
+        "still_breathing_confirmed",
+        "body_recoverable_confirmed"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "wound_sequences": {
+              "minItems": 1
+            },
+            "profile_wounds": {
+              "const": 0
+            }
+          }
+        },
+        {
+          "properties": {
+            "wound_sequences": {
+              "maxItems": 0
+            },
+            "profile_wounds": {
+              "minimum": 1
+            }
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "regrown_limbs": {
+                "minItems": 1
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "body_function"
+            ],
+            "properties": {
+              "body_function": {
+                "$ref": "#/$defs/faith_miracle_body_function"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "morr_miracle_return": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "wound_sequences": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "profile_wounds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "regrown_limbs": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "left_arm",
+              "right_arm",
+              "left_leg",
+              "right_leg"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "body_function": {
+          "$ref": "#/$defs/faith_miracle_body_function"
+        },
+        "body_restoration_confirmed": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "id",
+        "target_id",
+        "wound_sequences",
+        "profile_wounds",
+        "regrown_limbs",
+        "body_function",
+        "body_restoration_confirmed"
+      ],
+      "anyOf": [
+        {
+          "properties": {
+            "wound_sequences": {
+              "maxItems": 0
+            }
+          }
+        },
+        {
+          "properties": {
+            "profile_wounds": {
+              "const": 0
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "faith_miracle_offer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "deity": {
+          "enum": [
+            "ulric",
+            "taal",
+            "rhya",
+            "sigmar",
+            "manann",
+            "morr",
+            "ranald",
+            "verena",
+            "myrmidia",
+            "shallya"
+          ]
+        },
+        "timing": {
+          "const": "own_turn"
+        },
+        "cost": {
+          "enum": [
+            "action",
+            "free"
+          ]
+        },
+        "recoveries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/shallya_miracle_recovery"
+          },
+          "uniqueItems": true
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/morr_miracle_return"
+          },
+          "uniqueItems": true
+        },
+        "actor_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "uniqueItems": true
+        },
+        "reinforcements": {
+          "$ref": "urn:towr:faith-reinforcement:1#/$defs/reinforcements"
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "deity",
+        "timing",
+        "cost",
+        "recoveries"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "recoveries": {
+                  "minItems": 1
+                }
+              }
+            },
+            {
+              "required": [
+                "returns"
+              ],
+              "properties": {
+                "returns": {
+                  "minItems": 1
+                }
+              }
+            },
+            {
+              "required": [
+                "reinforcements"
+              ],
+              "properties": {
+                "reinforcements": {
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "if": {
+            "properties": {
+              "recoveries": {
+                "minItems": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "deity": {
+                "const": "shallya"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "returns"
+            ],
+            "properties": {
+              "returns": {
+                "minItems": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "deity": {
+                "const": "morr"
+              }
+            }
+          }
+        }
+      ]
+    },
     "faith_scene_context": {
       "type": "object",
       "properties": {
+        "miracle_offers": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/faith_miracle_offer"
+              },
+              "uniqueItems": true
+            }
+          ]
+        },
+        "summon_arrival_same_portal_side_confirmed": {
+          "type": "boolean"
+        },
+        "martyr_defeat_disposition": {
+          "enum": [
+            null,
+            "killed",
+            "knocked_out"
+          ]
+        },
+        "summon_defeat_disposition": {
+          "enum": [
+            null,
+            "killed",
+            "knocked_out"
+          ]
+        },
         "gm_confirmation_id": {
           "type": "string",
           "minLength": 1

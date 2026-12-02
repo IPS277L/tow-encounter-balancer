@@ -175,8 +175,11 @@ class PcBriarrootReleaseProof:
 
 
 def _actors(state):
-    return (*state.source.pc_activation_order,*state.source.npc_activation_order,
-        *(row.snapshot.state.actor_id for row in state.companions if row.retained_since_round is not None))
+    from towr.domain.pc_summon_registry_models import pc_summon_bank
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    return (*state.source.pc_activation_order,*pc_npc_actor_ids(state),
+        *(row.snapshot.state.actor_id for row in state.companions if row.retained_since_round is not None),
+        *(row.source.actor_id for row in pc_summon_bank(state)))
 
 
 def _known(state,actor):
@@ -189,6 +192,9 @@ def _known(state,actor):
 
 def _alive(state,actor):
     from towr.domain.injury_models import injury_is_defeated
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned=pc_summon(state,actor)
+    if summoned is not None and summoned.vanished:return False
     injury = _injury(state, actor)
     return not injury_is_defeated(injury) and actor not in state.exited_npc_ids
 
@@ -296,6 +302,11 @@ def _attack_weapon(state,proof):
         from towr.domain.pc_mount_attack_models import PcMountedAttackMode
         if proof.mount_attack.mode is PcMountedAttackMode.MOUNT:
             return proof.mount_attack.weapon_instance_id,BriarrootWeaponKind.MOUNT_NATURAL
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned=pc_summon(state,actor)
+    if summoned is not None:
+        profile=_summoned_attack_profile(summoned,proof)
+        return actor+':natural:'+profile.id,BriarrootWeaponKind.NATURAL
     if actor in state.source.npc_activation_order:
         from towr.domain.pc_melee_result_models import pc_selected_npc_attack_profile
         profile=pc_selected_npc_attack_profile(state,actor)
@@ -315,6 +326,12 @@ def _binding_has_source(state,binding,proof):
             return (binding.kind is BriarrootWeaponKind.MOUNT_NATURAL
                 and binding.weapon_id==proof.mount_attack.weapon_instance_id)
     actor=binding.attacker_id
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned=pc_summon(state,actor)
+    if summoned is not None:
+        profile=_summoned_attack_profile(summoned,proof)
+        return (binding.kind is BriarrootWeaponKind.NATURAL
+            and binding.weapon_id==actor+':natural:'+profile.id)
     if actor in state.source.pc_activation_order:
         source=state.source.participant(actor)
         from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
@@ -330,6 +347,23 @@ def _binding_has_source(state,binding,proof):
         return binding.weapon_id in tuple(actor+':natural:'+profile.id for profile in source.definition.attacks
             if profile.hands is None and profile.skill is Skill.MELEE)
     return False
+
+
+def _summoned_attack_profile(summoned,proof):
+    """Match the actual executed natural strike, including its printed Damage."""
+    from towr.domain.attack_models import DamageImpactSpec
+    from towr.domain.faith_prayer_test_models import _same
+    attack=proof.request.kernel_request.attack
+    impact=attack.impact_spec
+    if (proof.request.actor_id!=summoned.source.actor_id or proof.weapon_intent.attack_use is not None
+            or proof.weapon_intent.attack_skill is not Skill.MELEE or type(impact) is not DamageImpactSpec):
+        raise ValueError('summoned Briarroot binding requires this actual natural Melee strike')
+    profiles=tuple(profile for profile in summoned.source.definition.attacks
+        if profile.hands is None and profile.skill is Skill.MELEE
+        and _same(attack.attacker_test.profile,profile.test_profile) and _same(impact.damage,profile.damage))
+    if len(profiles)!=1:
+        raise ValueError('summoned Briarroot binding lost its one actual printed natural attack')
+    return profiles[0]
 
 
 def _current_attack(state):
@@ -428,6 +462,15 @@ def _independent_burden(state,actor):
     from towr.domain.pc_inventory_conditions import external_inventory_conditions
     from towr.domain.pc_magic_models import external_magic_conditions
     from towr.domain.pc_weighted_net_models import weighted_net_condition_sources
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned=pc_summon(state,actor)
+    if summoned is not None:
+        from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+        from towr.domain.pc_ailment_prayer_models import pc_ailment_conditions
+        return (summoned.source.initial_snapshot.state.injury.conditions.has(Condition.BURDENED)
+            or Condition.BURDENED in (external_magic_conditions(state,actor)
+                | pc_prayer_ongoing_conditions(state,actor) | pc_ailment_conditions(state,actor))
+            or bool(weighted_net_condition_sources(state,actor)))
     if (Condition.BURDENED in (external_armour_conditions(state,actor) | external_inventory_conditions(state,actor))
             or Condition.BURDENED in external_magic_conditions(state,actor)
             or weighted_net_condition_sources(state,actor)):
@@ -449,11 +492,16 @@ def _burden_injury(state,actor,bank,injury=None):
 
 def _bank_updates(state,bank,actors):
     injuries={actor:_burden_injury(state,actor,bank) for actor in actors}
-    return dict(briarroot_bindings=bank,
+    updates=dict(briarroot_bindings=bank,
         party=tuple(replace(member,injury=injuries[member.actor_id]) if member.actor_id in injuries
             else member for member in state.party),
         enemies=tuple(replace(enemy,state=replace(enemy.state,injury=injuries[enemy.state.actor_id]))
             if enemy.state.actor_id in injuries else enemy for enemy in state.enemies))
+    if any(row.source.actor_id in injuries for row in state.summons):
+        updates['summons']=tuple(replace(row,snapshot=replace(row.snapshot,
+            state=replace(row.snapshot.state,injury=injuries[row.source.actor_id])))
+            if row.source.actor_id in injuries else row for row in state.summons)
+    return updates
 
 
 def apply_briarroot_update(state,proof):
@@ -475,7 +523,8 @@ def build_briarroot_release(state,binding_id):
     if binding is None:
         raise ValueError('Briarroot release requires one actual binding')
     target=binding.attacker_id
-    allied=(actor in state.source.pc_activation_order)==(target in state.source.pc_activation_order)
+    from towr.domain.pc_actor_models import pc_actor_side
+    allied=pc_actor_side(state,actor) is pc_actor_side(state,target)
     if not allied or actor!=target and not _close(state,actor,target):
         raise ValueError('Briarroot Recover must free self or an actual Close ally')
     action=pc_melee_action_id(state,actor)+':briarroot:release:'+binding_id
@@ -490,14 +539,19 @@ def briarroot_recovery_options(state,actor):
     _known(state,actor)
     if (not _alive(state,actor) or _injury(state,actor).conditions.has(Condition.DEFENCELESS)):
         return ()
-    if actor in state.source.pc_activation_order:
+    from towr.domain.pc_summon_registry_models import pc_summon,pc_summon_turn_eligible
+    summoned=pc_summon(state,actor)
+    if summoned is not None:
+        if not pc_summon_turn_eligible(state,actor):return ()
+    elif actor in state.source.pc_activation_order:
         if state.source.participant(actor).pc.brawn is None:
             return ()
     else:
         components=state.enemy(actor).definition.generated_components
         if components is None or components.brawn is None:
             return ()
-    allied=lambda target:(actor in state.source.pc_activation_order)==(target in state.source.pc_activation_order)
+    from towr.domain.pc_actor_models import pc_actor_side
+    allied=lambda target:pc_actor_side(state,actor) is pc_actor_side(state,target)
     return tuple(binding.id for binding in state.briarroot_bindings
         if allied(binding.attacker_id) and (actor==binding.attacker_id or _close(state,actor,binding.attacker_id)))
 

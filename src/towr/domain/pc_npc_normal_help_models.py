@@ -1,4 +1,4 @@
-"""Ordinary, rolled Help for generated NPCs; no named free-Help substitution."""
+"""Ordinary rolled Help for actual component NPCs; named policies stay separate."""
 from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass,replace
 from towr.domain.pc_actor_models import _actor_query_operation, _actor_query_tactics
@@ -34,34 +34,43 @@ def npc_help_weapon_use(state,actor,skill):
 
 
 def npc_help_test(state,actor,test_id,skill):
+    if type(skill) is not Skill:raise TypeError('ordinary NPC Help requires its exact requested Skill')
     from towr.domain.generated_npc_models import generated_npc_combat_ratings
     from towr.domain.pc_armour_models import actor_armour_test_modifiers,actor_armour_quality_modifiers
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.weapon_effect_preparation import weapon_test_modifiers
-    source=state.enemy(actor).definition.generated_components
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    source=pc_npc_creature_source(state,actor)
     if source is None:
-        raise ValueError('ordinary NPC Help requires its complete generated Skill source')
-    ws,melee,defence=generated_npc_combat_ratings(source)
-    profiles={Skill.MELEE:(ws,melee),Skill.DEFENCE:(ws,defence),
-        Skill.ATHLETICS:(source.agility,source.athletics),Skill.ENDURANCE:(source.toughness,source.endurance),
-        Skill.BRAWN:(source.strength,source.brawn),
-        Skill.THROWING:(source.ballistic_skill if source.ranged is None else source.ranged.ballistic_skill,source.throwing),
-        Skill.SHOOTING:(None,None) if source.ranged is None else (source.ranged.ballistic_skill,source.ranged.shooting)}
-    values=profiles.get(skill)
+        raise ValueError('ordinary NPC Help requires its complete actual Skill source')
+    if type(source) is FullCreatureSource:
+        values=(source.characteristic_for_skill(skill),source.skill_rating(skill))
+    else:
+        ws,melee,defence=generated_npc_combat_ratings(source)
+        profiles={Skill.MELEE:(ws,melee),Skill.DEFENCE:(ws,defence),
+            Skill.ATHLETICS:(source.agility,source.athletics),Skill.ENDURANCE:(source.toughness,source.endurance),
+            Skill.BRAWN:(source.strength,source.brawn),
+            Skill.THROWING:(source.ballistic_skill if source.ranged is None else source.ranged.ballistic_skill,source.throwing),
+            Skill.SHOOTING:(None,None) if source.ranged is None else (source.ranged.ballistic_skill,source.ranged.shooting)}
+        values=profiles.get(skill)
     if values is None or any(value is None for value in values):
         raise ValueError('ordinary NPC Help lacks the actual requested Skill')
     conditions=_conditions(state,actor)
     use=npc_help_weapon_use(state,actor,skill)
     modifiers=(() if use is None else weapon_test_modifiers(use,conditions,
-        talents=source.talents).modifiers)
+        talents=state.enemy(actor).definition.talents).modifiers)
     dice,qualities=pc_ongoing_test_modifiers(state,actor,skill)
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
     body_dice,body_qualities=npc_champion_test_modifiers(state,actor,skill)
     modifiers=(*modifiers,*actor_armour_test_modifiers(state,actor,skill),*dice,*body_dice)
     if conditions.has(Condition.DRAINED):
         modifiers=tuple(mod for mod in modifiers if mod.amount<=0)
+        qualities=tuple(mod for mod in qualities if mod.quality is not TestQuality.GLORIOUS)
+    from towr.domain.exceptional_hearing_models import exceptional_hearing_ignores_blinded
     sight=((QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM),)
-        if skill is not Skill.ENDURANCE and conditions.has(Condition.BLINDED) else ())
+        if skill not in (Skill.ENDURANCE,Skill.WILLPOWER) and conditions.has(Condition.BLINDED)
+        and not exceptional_hearing_ignores_blinded(state.enemy(actor).definition.talents,conditions,skill=skill) else ())
     armour_qualities=(actor_armour_quality_modifiers(state,actor)
         if skill in (Skill.MELEE,Skill.SHOOTING,Skill.THROWING,Skill.BRAWN) else ())
     return TestRequest(test_id,InlineProfile(*values),modifiers,
@@ -89,7 +98,14 @@ def _can_help_skill(state,actor,skill):
                     for other in pc_opponent_ids(state,actor))):
             return False
     if skill in (Skill.MELEE,Skill.DEFENCE) and npc_help_weapon_use(state,actor,skill) is None:
-        return False
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        source=pc_npc_creature_source(state,actor)
+        if type(source) is not FullCreatureSource:return False
+        if skill is Skill.MELEE:
+            if not any(profile.skill is skill and profile.hands is None
+                    and profile.id in state.enemy(actor).state.available_attack_ids for profile in source.definition.attacks):return False
+        else:return False
     try:npc_help_test(state,actor,'tactics:npc-help',skill)
     except ValueError:return False
     return True
@@ -97,9 +113,10 @@ def _can_help_skill(state,actor,skill):
 
 def _available(state,actor):
     from towr.domain.pc_actor_models import pc_actor_injury,pc_combatant_actor_ids
-    if actor not in (*state.source.pc_activation_order,*state.source.npc_activation_order):return False
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+    if actor not in (*state.source.pc_activation_order,*pc_npc_actor_ids(state)):return False
     if actor not in pc_combatant_actor_ids(state):return False
-    if actor not in state.source.pc_activation_order and state.enemy(actor).definition.generated_components is None:return False
+    if actor not in state.source.pc_activation_order and pc_npc_creature_source(state,actor) is None:return False
     injury=pc_actor_injury(state,actor)
     return (not injury_is_defeated(injury) and actor not in state.exited_npc_ids
         and not any(_conditions(state,actor).has(c) for c in (Condition.BROKEN,Condition.DEFENCELESS)))
@@ -136,15 +153,18 @@ def _calculate_npc_normal_help_choice(state,actor=None):
     from towr.domain.pc_npc_weapon_inventory import _utility
     from towr.domain.pc_allies_in_arms_models import allies_in_arms_choice
     from towr.domain.pc_tactical_models import _distribution
-    from towr.domain.pc_help_models import help_side_order,help_recipient_attack,help_recipient_protection
-    from towr.domain.pc_actor_models import pc_actor_side,pc_opponent_ids
+    from towr.domain.pc_help_models import (
+        help_side_order,help_recipient_attack,help_recipient_protection,_help_turn_eligible,_help_opponent_order,
+    )
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    from towr.domain.pc_summoned_attack_models import pc_wolf_combat_source
+    from towr.domain.pc_actor_models import pc_opponent_ids
     from towr.domain.pc_battlefield_movement_models import _enemies,pc_battlefield_attack_available
     from towr.domain.pc_ranged_advice import pc_attack_value
     from towr.domain.pc_mount_attack_models import pc_uses_mount_attack
-    from towr.domain.turn_models import CombatSide
     turn=state.round_state.active_turn
     if actor is None:actor=None if turn is None else turn.actor_id
-    if actor not in state.source.npc_activation_order:return None
+    if actor not in pc_npc_actor_ids(state) or pc_wolf_combat_source(state,actor) is not None:return None
     order=help_side_order(state,actor)
     if sum(_available(state,ally) for ally in order)<2:return None
     unavailable=(*state.round_state.completed_turn_entity_ids,*state.round_state.excluded_turn_entity_ids)
@@ -169,7 +189,9 @@ def _calculate_npc_normal_help_choice(state,actor=None):
     def plan(helper):
         if helper in plans:return plans[helper]
         plans[helper]=None
-        if not _available(state,helper) or helper in unavailable or _conditions(state,helper).has(Condition.DEAFENED):return None
+        if (not _available(state,helper) or not _help_turn_eligible(state,helper) or helper in unavailable
+                or helper not in state.source.pc_activation_order and pc_wolf_combat_source(state,helper) is not None
+                or _conditions(state,helper).has(Condition.DEAFENED)):return None
         best=None;own=max(0.,attack_value(helper));helper_index=order.index(helper)
         for beneficiary in order:
             if beneficiary==helper or not _available(state,beneficiary):continue
@@ -177,7 +199,7 @@ def _calculate_npc_normal_help_choice(state,actor=None):
             for kind in (PcHelpTarget.ATTACK,PcHelpTarget.FIRST_INCOMING_PROTECTION):
                 if kind is PcHelpTarget.ATTACK:
                     if (beneficiary in unavailable or order.index(beneficiary)<=helper_index
-                            or beneficiary in state.source.npc_activation_order and plan(beneficiary) is not None
+                            or beneficiary in pc_npc_actor_ids(state) and plan(beneficiary) is not None
                             or pc_uses_mount_attack(state,beneficiary)):continue
                     selected=help_recipient_attack(state,beneficiary)
                     if selected is None:continue
@@ -187,11 +209,12 @@ def _calculate_npc_normal_help_choice(state,actor=None):
                     benefit=lambda successes,beneficiary=beneficiary,before=before,view=view:max(0.,attack_value(beneficiary,successes,view)-before)
                 else:
                     opponents=pc_opponent_ids(state,beneficiary)
-                    opposing_order=(state.source.enemy_activation_order if pc_actor_side(state,beneficiary)
-                        is CombatSide.PLAYERS_AND_ALLIES else state.source.player_activation_order)
+                    opposing_order=_help_opponent_order(state,beneficiary)
                     incoming=next((other for other in opposing_order if other in opponents and other not in unavailable),None)
                     next_round=incoming is None
-                    if incoming is None:incoming=next((other for other in opposing_order if other in opponents),None)
+                    if incoming is None:
+                        incoming=next(iter(_help_opponent_order(state,beneficiary,
+                            round_number=state.round_state.round_number+1)),None)
                     if incoming is None or next_round and state.round_state.round_number>=state.source.max_rounds:continue
                     before,predicted=incoming_prediction(incoming)
                     if predicted!=beneficiary:continue
@@ -226,11 +249,13 @@ def build_npc_normal_help_action(state):
     actor=state.round_state.active_turn.actor_id
     action_id=pc_melee_action_id(state,actor)
     from towr.domain.pc_morr_combat_models import validate_morr_help_preparation
+    from towr.domain.pc_help_models import _help_beneficiary_snapshot
     validate_morr_help_preparation(state,actor,choice.policy.skill)
     return HelpActionExecutionRequest(action_id+':help:execute',state.round_state,actor,
         _conditions(state,actor),choice.policy.beneficiary_id,choice.beneficiary_test_id,1,
         npc_help_test(state,actor,action_id+':help:test',choice.policy.skill),
-        choice.policy.skill,choice.policy.skill)
+        choice.policy.skill,choice.policy.skill,
+        beneficiary_snapshot=_help_beneficiary_snapshot(state,choice.policy.beneficiary_id))
 
 
 def complete_npc_ranged_help(state,request,execution):

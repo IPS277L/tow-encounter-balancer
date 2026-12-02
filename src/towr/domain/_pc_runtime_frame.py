@@ -58,8 +58,10 @@ class _PcRuntimeOwner:
         from towr.domain import pc_melee_result_models as frame_models
         from towr.domain.pc_faith_models import PcFaithActor
         from towr.domain.faith_morr_death_models import MorrMortalityLedger
+        from towr.domain.pc_reinforcement_models import PcReinforcementState
         hints = get_type_hints(_PcMeleeFrame,globalns={**vars(frame_models),
-            'PcFaithActor':PcFaithActor,'MorrMortalityLedger':MorrMortalityLedger})
+            'PcFaithActor':PcFaithActor,'MorrMortalityLedger':MorrMortalityLedger,
+            'PcReinforcementState':PcReinforcementState})
         self._types = {name: _exact_types(hints[name]) for name in _FRAME_FIELDS}
         self._elements = {name: _exact_types(get_args(hints[name])[0])
             for name in _FRAME_FIELDS if get_origin(hints[name]) is tuple}

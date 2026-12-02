@@ -78,7 +78,8 @@ def _validate_native_prayer_source(identifier,state,actor,second_action,*,morr=F
         if knockout is not None and (not owner.consciousness_observations
                 or owner.consciousness_observations[-1].after_step_count<=knockout[0]):
             raise ValueError('an actual knocked-out priest cannot perform a voluntary Prayer')
-    if type(injury) is CharacterInjuryState and not terminal_body_allows_actions(pc_actor_character_body(state,actor)):
+    from towr.domain.pc_miracle_life_models import returned_body_allows_actions
+    if not returned_body_allows_actions(state,actor):
         raise ValueError('the current terminal body prohibits a voluntary Prayer')
     if second_action is not None:
         if type(second_action) is not FateSecondActionSpendResult:

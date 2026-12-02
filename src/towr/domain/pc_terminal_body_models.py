@@ -27,6 +27,19 @@ def validate_terminal_body(body)->None:
     sequences=set();causes=set();sources=set()
     mutable_flags={'treated','effect_resolved','healed'}
     for application in bank:
+        from towr.domain.pc_miracle_life_models import MorrReturnedBodyApplication
+        if type(application) is MorrReturnedBodyApplication:
+            if replace(application)!=application or application.target_id!=body.actor_id:
+                raise ValueError('returned body changed its actual paid life or actor')
+            previous=application.transition.after.wounds
+            if len(body.injury.wounds)<len(previous):
+                raise ValueError('returned body cannot erase its earlier injury history')
+            for old,current in zip(previous,body.injury.wounds):
+                if any(type(getattr(old,item.name)) is not type(getattr(current,item.name))
+                        or getattr(old,item.name)!=getattr(current,item.name)
+                        for item in fields(WoundRecord) if item.name not in mutable_flags):
+                    raise ValueError('returned body replaced an intrinsic earlier injury source')
+            continue
         if type(application) is not MorrTerminalWoundApplication or replace(application)!=application:
             raise TypeError('terminal body retains complete canonical terminal Wound applications')
         receipt=application.source
@@ -96,3 +109,15 @@ def terminal_body_allows_movement(body)->bool:
 
 def terminal_body_conscious(body)->bool:
     return all(application.current_facts.conscious for application in _bank(body))
+
+
+def retain_returned_body(body,terminal):
+    """A new ward's Wound bank cannot erase the independent restored life."""
+    from towr.domain.pc_miracle_life_models import MorrReturnedBodyApplication
+    if any(type(row) is MorrReturnedBodyApplication for row in terminal):return terminal
+    return (*tuple(row for row in _bank(body) if type(row) is MorrReturnedBodyApplication),*terminal)
+
+
+def mortal_wound_applications(body):
+    from towr.domain.faith_morr_death_models import MorrTerminalWoundApplication
+    return tuple(row for row in _bank(body) if type(row) is MorrTerminalWoundApplication)

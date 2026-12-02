@@ -17,7 +17,7 @@ from towr.domain.lady_blessing_models import (
     record_lady_oath_decision, record_lady_wound_negation,
 )
 from towr.domain.test_models import TestRequest, TestResult
-from towr.domain.turn_models import CombatTurnStartResult
+from towr.domain.pc_turn_start_models import pc_turn_start_evidence
 
 
 def _broken_gains(proof):
@@ -54,18 +54,19 @@ def _broken_gains(proof):
 
 def fold_native_oaths(source, history):
     from towr.domain.pc_oath_models import (
-        PcLadyPrayerProof, initial_pc_oaths, lady_wound_rule, oath_step_evidence, oath_test_request,
+        PcLadyPrayerProof, initial_pc_oaths, initial_npc_oath_for_source,
+        lady_wound_rule, oath_step_evidence, oath_test_request,
     )
     from towr.domain.talent_lady_prayer_models import execute_lady_prayer
     from towr.domain.pc_broken_battlefield_models import PcBrokenMoveProof, PcBrokenRunProof
     from towr.domain.pc_npc_exit_models import PcNpcExitProof
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
+    from towr.domain.pc_miracle_models import PcMiracleProof
 
     rows = initial_pc_oaths(source)
-    if not rows:
-        return rows
     if type(history) is not tuple:
         raise TypeError('Oath history must retain its exact immutable native prefix')
+    if not rows and not any(type(proof) is PcMiracleProof for proof in history):return rows
     witnessed, wound_receipts = {}, {}
     starts = []
 
@@ -75,8 +76,20 @@ def fold_native_oaths(source, history):
         validate_pc_melee_source_types(actual, expected)
 
     for index, proof in enumerate(history):
-        if type(proof) is CombatTurnStartResult:
-            starts.append(proof)
+        if type(proof) is PcMiracleProof:
+            from towr.domain.faith_prayer_test_models import _same
+            if (not _same(proof,replace(proof)) or proof.source.source!=source
+                    or not _same(proof.source.history,history[:index])):
+                raise ValueError('Oath arrival lost its complete canonical Miracle and actual history prefix')
+            for arrival in proof.reinforcements:
+                row=initial_npc_oath_for_source(arrival.initial_snapshot,source.id,source.party[0].fate.session_id)
+                if row is not None:
+                    if any(old.actor_id==row.actor_id for old in rows):
+                        raise ValueError('Miracle arrival cannot duplicate an existing actual Oath owner')
+                    rows=(*rows,row)
+        start=pc_turn_start_evidence(proof)
+        if start is not None:
+            starts.append(start)
         evidence = oath_step_evidence(proof)
         tests = {value.trace.request_id:value for value in evidence if type(value) is TestResult}
         requests = {value.id:oath_test_request(proof,value)

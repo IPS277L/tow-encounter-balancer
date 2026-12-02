@@ -4,11 +4,13 @@ Actor membership belongs to the scene owner. Terminal anatomy is a declared
 GM outcome for a possible actual Wound, never an injury already inflicted.
 """
 from __future__ import annotations
-from dataclasses import dataclass,replace
+from dataclasses import dataclass,field,replace
 from typing import TYPE_CHECKING
 
 from towr.domain.faith_terminal_wound_models import MorrTerminalWoundFacts,FaithTerminalRestorationOutcome
+from towr.domain.minion_defeat_models import NpcDefeatDisposition
 if TYPE_CHECKING:
+    from towr.domain.faith_miracle_models import FaithMiracleOffer
     from towr.domain.faith_world_context_models import FaithWorldContext
     from towr.domain.faith_portal_scene_models import FaithPortalScene
     from towr.domain.faith_ailment_prayer_models import FaithAilmentState,FaithBitterTreatmentFacts
@@ -54,9 +56,38 @@ class FaithSceneContext:
     ailments:tuple[FaithAilmentState,...]=()
     ailment_treatments:tuple[FaithBitterTreatmentFacts,...]=()
     portal_scene:FaithPortalScene|None=None
+    summon_defeat_disposition:NpcDefeatDisposition|None=field(default=None,kw_only=True)
+    martyr_defeat_disposition:NpcDefeatDisposition|None=field(default=None,kw_only=True)
+    summon_arrival_same_portal_side_confirmed:bool=field(default=False,kw_only=True)
+    miracle_offers:tuple[FaithMiracleOffer,...]=field(default=(),kw_only=True)
 
     def __post_init__(self):
+        from towr.domain.faith_miracle_models import FaithMiracleOffer
         _id(self.gm_confirmation_id,'Faith scene GM confirmation')
+        if type(self.miracle_offers) is not tuple:
+            raise TypeError('Miracle offers retain an immutable tuple of actual GM permissions')
+        offers=set()
+        for offer in self.miracle_offers:
+            if type(offer) is not FaithMiracleOffer or replace(offer)!=offer:
+                raise TypeError('Miracle offers retain their exact canonical typed source')
+            if offer.gm_confirmation_id!=self.gm_confirmation_id or offer.id in offers:
+                raise ValueError('Miracle offers cannot borrow another GM scene or alias an identity')
+            identities=(offer.id,*(row.id for row in (*offer.recoveries,*offer.returns,*offer.reinforcements)))
+            if offers.intersection(identities):
+                raise ValueError('Miracle permissions and outcomes cannot alias another scene source')
+            offers.update(identities)
+        if type(self.summon_arrival_same_portal_side_confirmed) is not bool:
+            raise TypeError('summon arrival Portal side confirmation requires an exact explicit boolean')
+        if self.summon_defeat_disposition is not None:
+            if type(self.summon_defeat_disposition) is not NpcDefeatDisposition:
+                raise TypeError('summoned profile defeat requires its exact typed GM disposition')
+            if self.summon_defeat_disposition not in (NpcDefeatDisposition.KILLED,NpcDefeatDisposition.KNOCKED_OUT):
+                raise ValueError('summoned profile defeat allows only killed or knocked out')
+        if self.martyr_defeat_disposition is not None:
+            if type(self.martyr_defeat_disposition) is not NpcDefeatDisposition:
+                raise TypeError('Martyr profile defeat requires its exact typed GM disposition')
+            if self.martyr_defeat_disposition not in (NpcDefeatDisposition.KILLED,NpcDefeatDisposition.KNOCKED_OUT):
+                raise ValueError('Martyr profile defeat allows only killed or knocked out')
         if self.portal_scene is not None:
             from towr.domain.faith_portal_scene_models import FaithPortalScene
             if (type(self.portal_scene) is not FaithPortalScene
@@ -74,7 +105,7 @@ class FaithSceneContext:
                 or type(self.creatures) is not tuple or type(self.terminal_restorations) is not tuple
                 or type(self.ailments) is not tuple or type(self.ailment_treatments) is not tuple):
             raise TypeError('Faith scene facts require exact immutable tuples')
-        ids=set();actors=set();outcomes=set()
+        ids=set(offers);actors=set();outcomes=set()
         for fact in self.consciousness:
             if type(fact) is not FaithConsciousnessFact or replace(fact)!=fact:
                 raise TypeError('Faith consciousness retains its exact canonical typed fact')
@@ -151,6 +182,7 @@ class FaithSceneContext:
         if len(set(actor_ids))!=len(actor_ids):
             raise ValueError('actual participant identifiers cannot repeat')
         actual=set(actor_ids)
+        for offer in self.miracle_offers:offer.validate_actors(actor_ids)
         if (any(fact.actor_id not in actual for fact in self.consciousness)
                 or any(fact.target_id not in actual for fact in self.terminal_wounds)
                 or any(fact.target_id not in actual for fact in self.terminal_restorations)

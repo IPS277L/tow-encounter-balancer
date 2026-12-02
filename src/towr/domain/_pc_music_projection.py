@@ -48,5 +48,10 @@ def project_pc_music_step(state,proof,finish):
             for hand in request.source.tool_use.used_hands:
                 injury=critical_for_incidental_hand_use(replace(member,injury=injury),pc_hand(hand))
             return finish(party=_party_update(state,actor,injury=injury))
+        from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_updates
+        if is_npc_champion(state,actor):
+            from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+            injury=pc_injury_after_hand_use(state,actor,None,request.source.tool_use.used_hands)
+            return finish(**npc_champion_updates(state,actor,injury=injury))
         return finish()
     return None

@@ -52,7 +52,10 @@ def allies_in_arms_updates(state,application,updates):
             conditions=member.injury.conditions.without_condition(Condition.STAGGERED)))
             if member.actor_id==actor else member for member in updates.get('party',state.party))
     else:
-        updates['enemies']=tuple(replace(enemy,state=replace(enemy.state,injury=replace(enemy.state.injury,
-            conditions=enemy.state.injury.conditions.without_condition(Condition.STAGGERED))))
-            if enemy.state.actor_id==actor else enemy for enemy in updates.get('enemies',state.enemies))
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_update
+        view=MorrPhysicalView(state,updates)
+        injury=pc_actor_injury(view,actor)
+        updates.update(pc_actor_npc_update(view,actor,injury=replace(injury,
+            conditions=injury.conditions.without_condition(Condition.STAGGERED))))
     return updates

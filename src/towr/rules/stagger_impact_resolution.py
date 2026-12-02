@@ -39,6 +39,7 @@ from towr.domain.wound_lifecycle_models import (
     CharacterWoundLifecycleOutcome,
     CharacterWoundLifecycleRollRequest,
 )
+from towr.domain.wound_interception_models import DeferredCharacterWound
 from towr.rules.condition_effect_resolution import (
     resolve_condition_application,
 )
@@ -185,6 +186,20 @@ def _resolve_stagger_wound(
             rng,
             decisions=decisions,
         )
+        if isinstance(pending, DeferredCharacterWound):
+            return StaggerImpactResult(
+                request_id=request.id,
+                state=state,
+                stagger=stagger,
+                character_wound=None,
+                wound_effect=None,
+                profile_wound=None,
+                follow_ups=(pending,),
+                applied_rule_ids=(),
+                deferred_character_wound=pending,
+                deferred_wound_conditions=request.give_ground_or_wound_effects,
+                deferred_wound_condition_immunities=request.target_effect_immunities,
+            )
         wound = pending.wound_result
         if wound.negated_by_rule_id is not None:
             follow_ups.append(

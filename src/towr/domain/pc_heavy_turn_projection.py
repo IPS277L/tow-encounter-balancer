@@ -40,10 +40,12 @@ def project_heavy_turn_end(state,proof,finish):
     incapable = isinstance(proof,PcIncapacitatedTurnEndProof)
     if incapable:
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
-        defenceless=is_pc and state.participant(turn.actor_id).injury.conditions.has(Condition.DEFENCELESS)
+        from towr.domain.pc_actor_models import pc_actor_injury
+        defenceless=pc_actor_injury(state,turn.actor_id).conditions.has(Condition.DEFENCELESS)
         blocked=pc_broken_turn_blocked(state)
         from towr.domain.pc_terminal_body_models import terminal_body_allows_actions
-        terminal=is_pc and not terminal_body_allows_actions(state.participant(turn.actor_id))
+        from towr.domain.pc_miracle_life_models import returned_body_allows_actions
+        terminal=not returned_body_allows_actions(state,turn.actor_id)
         from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
         justice=turn.actor_id in pc_justice_defeated_actor_ids(state)
         if turn.action_slots or not (defenceless or blocked or terminal or justice):

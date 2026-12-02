@@ -59,6 +59,7 @@ from towr.domain.magic_models import (
 from towr.domain.npc_effect_models import DropHeldHandItemRequest
 from towr.domain.spatial_models import SpatialBattleState, SpatialEntityPlacement
 from towr.domain.test_models import Skill, TestQuality, TestRequest, TestResult
+from towr.domain.wound_interception_models import DeferredCharacterWound
 
 if TYPE_CHECKING:
     from towr.domain.faith_ranald_fall_models import RanaldFallReduction
@@ -1164,6 +1165,7 @@ FollowUpRequest = (
     | BrawnDisplacementRequest
     | ConditionAfterGiveGroundRequest
     | ConsumeWoundNegationRequest
+    | DeferredCharacterWound
     | GiveGroundRequest
     | CowardlyFlightWillpowerRequest
     | DropHeldHandItemRequest
@@ -1332,6 +1334,7 @@ class StaggerImpactResult:
         CharacterWoundLifecycleCompletionResult | None
     ) = None
     minion_stagger_defeat: MinionStaggerDefeatResult | None = None
+    deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1657,6 +1660,7 @@ class HazardResolutionResult:
     character_wound_completion: (
         CharacterWoundLifecycleCompletionResult | None
     ) = None
+    deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1842,6 +1846,7 @@ class ResolutionResult:
         CharacterWoundLifecycleCompletionResult | None
     ) = None
     minion_stagger_defeat: MinionStaggerDefeatResult | None = None
+    deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
 
 
 def _validate_fixed_character_wound(spec, policy, state) -> None:

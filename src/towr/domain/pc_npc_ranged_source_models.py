@@ -85,10 +85,26 @@ class PcNpcRangedProfile:
             raise ValueError('NPC ranged weapon Strength must be positive')
 
 
-def pc_npc_ranged_profile(definition: NpcDefinition,weapon_kind: WeaponKind | None = None) -> PcNpcRangedProfile:
+def pc_npc_ranged_profile(definition: NpcDefinition,weapon_kind: WeaponKind | None = None,*,creature_source=None) -> PcNpcRangedProfile:
     """Derive Reload only from full generated facts or the complete printed loadout."""
     if type(definition) is not NpcDefinition:
         raise TypeError('NPC ranged weapon requires an exact NpcDefinition')
+    if creature_source is not None:
+        from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
+        from towr.domain.faith_prayer_test_models import _same
+        if type(creature_source) is not FullCreatureSource:
+            raise TypeError('full ranged profile requires its actual complete creature source')
+        validate_creature_source(creature_source)
+        if not _same(definition,creature_source.definition):
+            raise ValueError('full ranged profile changed its actual definition')
+        if creature_source.ranged is None:raise ValueError('full ranged capability requires actual ammunition/trait facts')
+        shooting=tuple(item.kind for item in creature_source.weapons if weapon_profile(item.kind).group is WeaponGroup.SHOOTING)
+        kind=shooting[0] if weapon_kind is None and shooting else weapon_kind
+        if type(kind) is not WeaponKind or kind not in shooting:
+            raise ValueError('full ranged profile requires its real source-owned Shooting item')
+        stats=creature_source.characteristics;skills=creature_source.skills
+        return PcNpcRangedProfile(RangedWeaponId(kind.value),InlineProfile(stats.initiative,skills.dexterity),stats.strength,
+            awareness_profile=InlineProfile(stats.initiative,skills.awareness,pool_cap=2*stats.initiative))
     if definition.generated_components is not None:
         from towr.domain.generated_npc_models import validate_generated_definition
         validate_generated_definition(definition)
@@ -130,6 +146,37 @@ def pc_npc_ranged_policy_for_generated(npc,actor_id: str) -> PcNpcRangedPolicy:
     return PcNpcRangedPolicy(actor_id,facts.has_blackpowder_lore,
         facts.has_blackpowder_kit,facts.ammunition_supply_confirmed,
         PcNpcRangedReloadHandPolicy.TWO_AVAILABLE_HANDS if requirements.exacting else None)
+
+
+def pc_npc_ranged_policy_for_creature(npc,actor_id: str) -> PcNpcRangedPolicy:
+    from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
+    from towr.domain.weapon_capability_models import weapon_ranged_requirements
+    if type(npc) is not FullCreatureSource:
+        raise TypeError('full ranged policy requires its exact complete creature source')
+    validate_creature_source(npc)
+    requirements=weapon_ranged_requirements(tuple(item.kind for item in npc.weapons))
+    if requirements is None or npc.ranged is None:
+        raise ValueError('full ranged policy requires actual Shooting capability and ammunition facts')
+    facts=npc.ranged
+    return PcNpcRangedPolicy(actor_id,facts.has_blackpowder_lore,facts.has_blackpowder_kit,
+        facts.ammunition_supply_confirmed,
+        PcNpcRangedReloadHandPolicy.TWO_AVAILABLE_HANDS if requirements.exacting else None)
+
+
+def pc_npc_ranged_policy(state,actor_id: str) -> PcNpcRangedPolicy|None:
+    """An original policy or one derived from an actual paid arrival source."""
+    from towr.domain.pc_npc_source_registry import pc_npc_source,pc_npc_creature_source
+    from towr.domain.generated_npc_models import GeneratedNpc
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    pc_npc_source(state,actor_id)
+    if actor_id in state.source.npc_activation_order:
+        return next((row for row in state.source.npc_ranged_policies if row.actor_id==actor_id),None)
+    source=pc_npc_creature_source(state,actor_id)
+    if type(source) is GeneratedNpc:
+        return None if source.ranged is None else pc_npc_ranged_policy_for_generated(source,actor_id)
+    if type(source) is FullCreatureSource:
+        return None if source.ranged is None else pc_npc_ranged_policy_for_creature(source,actor_id)
+    return None
 
 
 def validate_pc_npc_ranged_policies(source) -> None:

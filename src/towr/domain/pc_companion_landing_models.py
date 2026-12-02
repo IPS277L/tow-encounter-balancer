@@ -186,6 +186,7 @@ def _wound_events(history, body_id):
 
 
 def _first_body_turn(history, wound_index, rider_id, body_id):
+    from towr.domain.pc_turn_start_models import pc_turn_start_evidence
     from towr.domain.pc_mount_models import PcDismountProof
     from towr.domain.pc_mount_retention_models import PcMountRetentionProof
     from towr.domain.pc_back_in_saddle_models import BACK_IN_SADDLE_REMOUNT_PROOFS
@@ -197,11 +198,12 @@ def _first_body_turn(history, wound_index, rider_id, body_id):
             retained = True
         elif type(receipt) in BACK_IN_SADDLE_REMOUNT_PROOFS and receipt.actor_id == rider_id:
             mounted, retained = True, False
-        if index > wound_index and type(receipt) is CombatTurnStartResult:
+        start=pc_turn_start_evidence(receipt) if index>wound_index else None
+        if start is not None:
             owner = rider_id if mounted else body_id if retained else None
-            if receipt.turn.actor_id == owner:
-                _turn_start(receipt)
-                return index, receipt
+            if start.turn.actor_id == owner:
+                _turn_start(start)
+                return index, start
     return None
 
 
@@ -214,6 +216,22 @@ def _landing_battlefield(before, actor):
     after = with_actor_placement(before, actor, battlefield_ground_below(before, origin))
     return replace(after, spatial=replace(after.spatial,
         free_move_used_entity_ids=(*before.spatial.free_move_used_entity_ids, actor)))
+
+
+def companion_landing_after_turn_start(state,start):
+    """Inspect compulsory movement before accepting a compound intervention.
+
+    The start is genuine K1 evidence against the actual preceding clock. The
+    read-only view grants no turn/movement and admits no native after-frame.
+    """
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    from towr.domain.turn_models import CombatTurnStartRequest
+    from towr.rules.turn_resolution import start_combat_turn
+    _turn_start(start)
+    expected=start_combat_turn(CombatTurnStartRequest(start.request_id,state.round_state,start.turn.actor_id))
+    _same(start,expected,'prospective landing lost its actual preceding Turn Start clock')
+    return expected_companion_landing(MorrPhysicalView(state,{
+        'round_state':start.state,'history':(*state.history,start)}))
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,6 +298,7 @@ class PcCompanionLandingProof:
 
 
 def expected_companion_landing(state):
+    from towr.domain.pc_turn_start_models import pc_turn_start_evidence
     if (state.battlefield is None or state.source.battlefield is None or state.source.battlefield.airspace is None
             or state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.round_state.active_turn is None):
@@ -301,7 +320,7 @@ def expected_companion_landing(state):
             replace(receipt)
             if (receipt.history_index != index or receipt.wound_receipt != state.history[receipt.wound_receipt_index]
                     or receipt.wound_producer != state.history[receipt.wound_producer_index]
-                    or receipt.turn_start != state.history[receipt.turn_start_index]):
+                    or receipt.turn_start != pc_turn_start_evidence(state.history[receipt.turn_start_index])):
                 raise ValueError('landing history changed its original body W1 or actual turn start')
             key = receipt.body_id, receipt.wound_receipt_index
             if key in completed:

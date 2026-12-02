@@ -257,11 +257,11 @@ class PortalAttachedBodySource:
         if injury.defeated or any(injury.conditions.has(value) for value in (Condition.PRONE,Condition.DEFENCELESS)):
             raise ValueError('an incapacitated mount needs its real dismount before voluntary Portal movement')
         from towr.domain.pc_actor_models import pc_companion
-        from towr.domain.pc_mount_companion_owner import initial_pc_companions
+        from towr.domain.pc_mount_companion_owner import initial_pc_actor_companions
         from towr.domain.pc_companion_effect_models import companion_profile
         actual_mount=next((row for row in self.source.mounts if row.actor_id==self.rider_entity_id),None)
         actual_body=pc_companion(self.source,self.actor_id)
-        actual_original=next((row for row in initial_pc_companions(self.source.source)
+        actual_original=next((row for row in initial_pc_actor_companions(self.source)
             if row.rider_id==self.rider_entity_id),None)
         if (not _same(mount,actual_mount) or not _same(current,actual_body) or not _same(original,actual_original)
                 or not _same(self.profile,companion_profile(self.source,self.actor_id))):

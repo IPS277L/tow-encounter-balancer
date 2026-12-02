@@ -45,11 +45,13 @@ def faith_magic_wound_source(state,roll):
     from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleRollResult
     from towr.domain.resolution_models import StaggerImpactResult
+    from towr.domain.wound_interception_models import DeferredCharacterWound
     for proof in reversed(state.history):
         if type(proof) is not PcMagicEffectProof:continue
         result=proof.result
-        actual=(result if type(result) is CharacterWoundLifecycleRollResult else
-            result.pending_character_wound if type(result) is StaggerImpactResult else None)
+        actual=(result if type(result) in (CharacterWoundLifecycleRollResult,DeferredCharacterWound) else
+            (result.pending_character_wound or result.deferred_character_wound)
+                if type(result) is StaggerImpactResult else None)
         if actual is not None and _same(actual,roll):return proof
     return None
 
@@ -63,6 +65,7 @@ def faith_magic_pending_actor(state):
     from towr.domain.pc_melee_result_models import PcWoundCompletionProof
     from towr.domain.wound_lifecycle_models import FixedCharacterWoundLifecycleCompletionResult
     from towr.domain.resolution_models import StaggerImpactResult
+    from towr.domain.wound_interception_models import DeferredCharacterWound
     for proof in reversed(state.history):
         if type(proof) is PcWoundCompletionProof:
             completion=proof.completion
@@ -72,7 +75,8 @@ def faith_magic_pending_actor(state):
             else:continue
         elif type(proof) is PcMagicEffectProof and proof.task.target_id==state.pending_actor_id:
             result=proof.result
-            followups=(result.follow_ups if type(result) is StaggerImpactResult else
+            followups=((result,) if type(result) is DeferredCharacterWound else
+                result.follow_ups if type(result) is StaggerImpactResult else
                 result.wound_effect.follow_ups if type(result) is FixedCharacterWoundLifecycleCompletionResult else ())
         else:continue
         if any(_same(state.pending,followups[index:]) for index in range(len(followups))):return state.pending_actor_id
@@ -167,10 +171,17 @@ def project_faith_casting_mortality(state,proof,updates,protection):
     from towr.domain.pc_magic_models import magic_effect_stagger_request,magic_effect_profile_wound_request
     from towr.domain.faith_morr_magic_models import MorrMagicConditions,MorrMagicConditionPhase,MorrMagicProfileWound
     from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.wound_interception_models import DeferredCharacterWound
     result=proof.result
-    if type(result) is StaggerImpactResult:
+    if type(result) is DeferredCharacterWound:
+        # The original target has no Wound yet. Its independently consumed
+        # Tests/body prices remain; the actual recipient owns all Wound harm.
+        return protection
+    elif type(result) is StaggerImpactResult:
         request=magic_effect_stagger_request(state,proof.task)
-        if result.pending_character_wound is not None:
+        if result.deferred_character_wound is not None:
+            candidate=result.deferred_character_wound.source_request.wound.state
+        elif result.pending_character_wound is not None:
             candidate=result.pending_character_wound.source_request.wound.state
         elif result.profile_wound is not None:
             from towr.rules.stagger_impact_resolution import profile_wound_request_for_impact

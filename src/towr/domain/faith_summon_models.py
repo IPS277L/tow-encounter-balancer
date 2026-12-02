@@ -4,7 +4,10 @@ The native insertion owner must add the creature to actor queries and its real
 queue position after the summoner from the following round (accepted C33).
 Creation grants no turn, action or Fate and does not pretend this is a mount.
 """
+from __future__ import annotations
+
 from dataclasses import dataclass,field,replace
+from typing import TYPE_CHECKING
 
 from towr.domain.attack_models import ResilienceProfile
 from towr.domain.condition_models import Condition,ConditionApplicationRequest,ConditionApplicationResult
@@ -20,6 +23,9 @@ from towr.domain.test_models import Skill
 from towr.domain.turn_models import CombatRoundState
 from towr.domain.wound_expiry_models import _readmit_children
 from towr.rules.condition_effect_resolution import resolve_condition_application
+
+if TYPE_CHECKING:
+    from towr.domain.pc_reinforcement_models import PcReinforcementSource
 
 
 WHITE_WOLF_SOURCE='BOOK-GM-GUIDE:1.1:p136:white_wolf'
@@ -56,7 +62,7 @@ class WhiteWolfProfile:
         if type(skill) is not Skill:raise TypeError('White Wolf Characteristic requires its actual typed Skill')
         return {Skill.MELEE:self.weapon_skill,Skill.DEFENCE:self.weapon_skill,
             Skill.SHOOTING:self.ballistic_skill,Skill.THROWING:self.ballistic_skill,
-            Skill.BRAWN:self.strength,Skill.TOIL:self.strength,Skill.ENDURANCE:self.toughness,
+            Skill.BRAWN:self.strength,Skill.TOIL:self.strength,Skill.SURVIVAL:self.toughness,Skill.ENDURANCE:self.toughness,
             Skill.AWARENESS:self.initiative,Skill.DEXTERITY:self.initiative,
             Skill.ATHLETICS:self.agility,Skill.STEALTH:self.agility,
             Skill.WILLPOWER:self.reason,Skill.RECALL:self.reason,
@@ -125,6 +131,40 @@ class SummonedNpcSource:
         return replace(field,spatial=replace(field.spatial,placements=(*field.spatial.placements,self.initial_placement)),
             close_pairs=(*field.close_pairs,(self.summoner_id,self.actor_id)))
 
+    @property
+    def battle_id(self):return self.prayer.activation.battle_id
+
+
+def validate_white_wolf_combat_source(source:SummonedNpcSource|PcReinforcementSource)->None:
+    """The same GM136 component, with its actual Prayer or Miracle owner."""
+    if type(source) is SummonedNpcSource:
+        if not _same(source,replace(source)):
+            raise ValueError('White Wolf combat changed its complete actual Prayer source')
+        return
+    from towr.domain.pc_reinforcement_models import PcReinforcementSource
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    if type(source) is not PcReinforcementSource:
+        raise TypeError('White Wolf combat requires its exact actual Prayer or Miracle source')
+    if (not _same(source,replace(source)) or not _same(source.proof,replace(source.proof))
+            or type(source.npc) is not FullCreatureSource or type(source.abilities) is not WhiteWolfAbilities
+            or not _same(source.npc,replace(source.npc))):
+        raise ValueError('White Wolf combat needs its complete canonical arrived GM136 creature source')
+
+
+def white_wolf_wound_application(source:SummonedNpcSource|PcReinforcementSource,
+        request:ProfileWoundRequest,result:ProfileWoundResult)->ConditionApplicationResult|None:
+    """A real own W0→W1 applies Drained, without a new Wound or body source."""
+    validate_white_wolf_combat_source(source)
+    if (type(request) is not ProfileWoundRequest or request.npc_type is not ProfileNpcType.BRUTE
+            or request.target_id!=source.actor_id or request.state.wound_limit!=2):
+        raise ValueError('White Wolf Wound requires its actual own Brute source')
+    _readmit_children(request)
+    validate_profile_wound_result_provenance(request,result)
+    if request.state.wounds==0 and result.state.wounds==1 and not result.state.defeated:
+        return resolve_condition_application(ConditionApplicationRequest(request.id+':white-wolf-w1-drained',
+            result.state.conditions,Condition.DRAINED,WHITE_WOLF_SOURCE+':wound1-drained'))
+    return None
+
 
 @dataclass(frozen=True,slots=True)
 class SummonedNpcBattleEnd:
@@ -154,7 +194,8 @@ class SummonedNpcState:
         _readmit_children(self.snapshot)
         original=self.source.initial_snapshot
         if (self.snapshot.definition!=original.definition or self.snapshot.state.actor_id!=self.source.actor_id
-                or self.snapshot.state.side is not original.state.side or self.snapshot.state.current_resilience!=original.state.current_resilience
+                or self.snapshot.state.side is not original.state.side
+                or self.snapshot.state.current_resilience.toughness!=original.state.current_resilience.toughness
                 or self.snapshot.state.wields_weapon or self.snapshot.state.holds_shield
                 or self.snapshot.state.available_attack_ids!=original.state.available_attack_ids
                 or self.snapshot.state.weapon_inventory is not None
@@ -194,12 +235,9 @@ class SummonedNpcWound:
         if (type(self.request) is not ProfileWoundRequest or self.request.npc_type is not ProfileNpcType.BRUTE
                 or self.request.target_id!=self.before.source.actor_id or self.request.state!=self.before.snapshot.state.injury):
             raise ValueError('a summoned White Wolf Wound requires its actual own Brute body')
-        validate_profile_wound_result_provenance(self.request,self.result)
         injury=self.result.state
-        application=None
-        if self.request.state.wounds==0 and injury.wounds==1 and not injury.defeated:
-            application=resolve_condition_application(ConditionApplicationRequest(self.request.id+':white-wolf-w1-drained',
-                injury.conditions,Condition.DRAINED,WHITE_WOLF_SOURCE+':wound1-drained'))
+        application=white_wolf_wound_application(self.before.source,self.request,self.result)
+        if application is not None:
             injury=replace(injury,conditions=application.state)
         snapshot=replace(self.before.snapshot,state=replace(self.before.snapshot.state,injury=injury))
         object.__setattr__(self,'drained_application',application)

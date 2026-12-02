@@ -494,7 +494,7 @@ def project_pc_battlefield_nearby(state,proof):
         if request is None:
             raise ValueError('nearby target cannot skip pending consequences or invent a target')
         same(proof.request,request)
-        canonical=canonical_warped_form_impact(request,proof.result)
+        canonical=canonical_warped_form_impact(request,proof.result,state=state)
         same(proof.result,canonical)
         target=request.target_id
         changes=dict(pending=canonical.follow_ups,pending_wound=canonical.pending_character_wound,

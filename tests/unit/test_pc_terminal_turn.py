@@ -32,6 +32,7 @@ class EndInput:
     source:EndSource=EndSource()
     pending:tuple=()
     pending_wound:object=None
+    pending_actor_id:str|None=None
     history:tuple=()
     morr_protections:tuple=()
     oaths:tuple=()
@@ -51,7 +52,11 @@ def end_component(total=25):
     body=PcMeleeParticipantState('hero',accepted.state,WeaponInventoryState(),
         FateSessionState('session','hero',0,0),accepted.daily_wounds,
         terminal_body=accepted.terminal_wounds)
-    context=EndInput(clock,(body,),morr_protections=(accepted,))
+    from towr.domain.pc_faith_models import PcFaithActor
+    from towr.domain.faith_scene_models import FaithConsciousnessFact
+    owner=PcFaithActor('priest',before.prayer.observance,
+        FaithConsciousnessFact('gm:awake','priest',True))
+    context=EndInput(clock,(body,),morr_protections=(accepted,),faith_actors=(owner,))
     after=replace(clock,active_turn=None,completed_turn_entity_ids=(*clock.completed_turn_entity_ids,'hero'))
     result=CombatTurnEndResult(pc_melee_action_id(context,'hero')+':end',after,
         clock.active_turn,after.next_side,after.round_complete,

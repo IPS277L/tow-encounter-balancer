@@ -131,20 +131,29 @@ class PcMusicianEquipmentProof:
 def _body(state, actor):
     if actor in state.source.pc_activation_order:
         value = state.participant(actor)
-    elif actor in state.source.npc_activation_order:
-        value = state.enemy(actor)
-        if value.definition.generated_components is None:
-            return None
     else:
-        raise ValueError('only an original PC or generated NPC owns musician equipment')
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+        if actor not in pc_npc_actor_ids(state):
+            raise ValueError('musician equipment requires an actual PC or source-bound NPC')
+        value = state.enemy(actor)
+        if pc_npc_creature_source(state,actor) is None:
+            return None
+        if value.state.weapon_inventory is None and not value.state.tool_inventory.items:
+            return None
     _participant(value)
     return value
 
 
-def _usable(value):
+def _usable(state,value):
     from towr.domain.pc_melee_result_models import PcMeleeParticipantState
     if type(value) is not PcMeleeParticipantState:
-        return (WeaponGrip.LEFT, WeaponGrip.RIGHT), set()
+        from towr.domain.pc_hand_use_models import pc_actor_usable_hands
+        from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_body
+        from towr.domain.pc_heavy_wound_models import injured_hands
+        actor=value.state.actor_id
+        injured=({WeaponGrip(side.value) for side in injured_hands(npc_champion_body(state,actor))}
+            if is_npc_champion(state,actor) else set())
+        return pc_actor_usable_hands(state,actor),injured
     from towr.domain.pc_heavy_wound_models import usable_hands, injured_hands
     return (tuple(WeaponGrip(side.value) for side in usable_hands(value)),
         {WeaponGrip(side.value) for side in injured_hands(value)})
@@ -152,8 +161,12 @@ def _usable(value):
 
 def _tool_sources(state, actor, value):
     from towr.domain.pc_melee_result_models import PcMeleeParticipantState
-    sources = (state.source.participant(actor).pc.tools if type(value) is PcMeleeParticipantState
-        else value.definition.generated_components.tools)
+    if type(value) is PcMeleeParticipantState:sources=state.source.participant(actor).pc.tools
+    else:
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        source=pc_npc_creature_source(state,actor)
+        if source is None:raise ValueError('NPC tool origins require their actual complete source')
+        sources=source.tools
     from towr.domain.pc_tool_models import _tool_origins
     _tool_origins(_participant(value).tool_inventory, initial_tool_inventory(actor, sources))
 
@@ -190,7 +203,7 @@ def plan_musician_equipment(state, actor_id: str, item_id: str | None, *, pickup
         return None
     _tool_sources(state, actor_id, value)
     before_tools, before_weapons = body.tool_inventory, body.weapon_inventory
-    usable, injured = _usable(value)
+    usable, injured = _usable(state,value)
     if not usable:
         return None
     tools, weapons = before_tools, before_weapons
@@ -277,7 +290,12 @@ def plan_musician_equipment(state, actor_id: str, item_id: str | None, *, pickup
             battlefield = _add_marker(battlefield, npc_shield)
             updated = _with_shield(value, False, **_resilience_witness(state, actor_id))
         from towr.domain.pc_npc_weapon_inventory import npc_inventory_attack_ids
+        from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+        from towr.domain.turn_models import CombatActionKind
+        injury=pc_injury_after_hand_use(state,actor_id,CombatActionKind.RECOVER if pickup else None,
+            tuple(hand for hand in (WeaponGrip.LEFT,WeaponGrip.RIGHT) if hand in touched))
         updated = replace(updated, state=replace(updated.state, tool_inventory=tools, weapon_inventory=weapons,
+            injury=injury,
             wields_weapon=any(item.location is WeaponItemLocation.HELD for item in weapons.items),
             available_attack_ids=npc_inventory_attack_ids(updated.definition, weapons)))
     return PcMusicianEquipmentProof(actor_id, pc_melee_action_id(state, actor_id), state.round_state,
@@ -298,6 +316,7 @@ def project_musician_equipment(state, proof: PcMusicianEquipmentProof,
     if type(proof.state) is PcMeleeParticipantState:
         return dict(party=tuple(proof.state if member.actor_id == proof.actor_id else member for member in state.party),
             battlefield=proof.battlefield)
-    return dict(enemies=tuple(proof.state if enemy.state.actor_id == proof.actor_id else enemy for enemy in state.enemies),
-        battlefield=proof.battlefield, npc_shields=tuple(proof.npc_shield
-            if item.actor_id == proof.actor_id else item for item in state.npc_shields))
+    from towr.domain.pc_actor_models import pc_actor_npc_update
+    return dict(**pc_actor_npc_update(state,proof.actor_id,snapshot=proof.state),
+        battlefield=proof.battlefield,npc_shields=tuple(proof.npc_shield
+            if item.actor_id==proof.actor_id else item for item in state.npc_shields))

@@ -218,6 +218,9 @@ class PcInventoryConditionTests(unittest.TestCase):
         components=GeneratedNpc(3,1,3,3,4,4,initial_generated_weapons(GeneratedWeapon.STAFF),
             ArmourLoadout((BodyArmour.ITHILMAR,),BodyArmour.ITHILMAR),defence=4)
         npc=components.participant('minion1')
+        # This is a new descriptive preparation, with matching immutable
+        # Strength/source facts rather than a different NPC in an old roster.
+        base=replace(base,source=replace(base.source,enemies=(npc,)))
         absent=replace(base,enemies=(npc,))
         self.assertFalse(external_inventory_conditions(absent,'minion1'))
         inventory=initial_weapon_inventory('minion1',(

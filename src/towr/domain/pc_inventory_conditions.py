@@ -15,7 +15,8 @@ from towr.domain.weapon_inventory_models import WeaponInventoryState,carrying_bu
 def _actor(state,actor):
     if type(actor) is not str or not actor.strip():
         raise TypeError('inventory Conditions require an actual actor identifier')
-    if actor not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor not in (*state.source.pc_activation_order,*pc_npc_actor_ids(state)):
         raise ValueError('inventory Conditions require an actual encounter actor')
 
 
@@ -29,10 +30,12 @@ def external_inventory_conditions(state,actor) -> frozenset[Condition]:
     else:
         npc=state.enemy(actor)
         inventory=npc.state.weapon_inventory
-        components=npc.definition.generated_components
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        components=pc_npc_creature_source(state,actor)
         if inventory is None or components is None:
             return frozenset()
-        strength=components.strength
+        strength=components.characteristics.strength if type(components) is FullCreatureSource else components.strength
     if type(inventory) is not WeaponInventoryState:
         raise TypeError('carrying requires the actual common inventory')
     return (frozenset((Condition.BURDENED,))
@@ -111,20 +114,23 @@ def pc_inventory_independent_burden(state,member):
 
 def reconcile_npc_inventory_burden(state,enemy,*,weighted_nets=None):
     """Reconcile only Carrying after a real NPC throw/drop/pickup transition."""
-    source=enemy.definition.generated_components
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    source=pc_npc_creature_source(state,enemy.state.actor_id)
     if source is None or enemy.state.weapon_inventory is None:return enemy
+    strength=source.characteristics.strength if type(source) is FullCreatureSource else source.strength
     before=state.enemy(enemy.state.actor_id).state.weapon_inventory
     after=enemy.state.weapon_inventory
     conditions=enemy.state.injury.conditions
-    if carrying_burden_rule_ids(after,source.strength):
+    if carrying_burden_rule_ids(after,strength):
         conditions=conditions.with_condition(Condition.BURDENED)
-    elif before is not None and carrying_burden_rule_ids(before,source.strength):
+    elif before is not None and carrying_burden_rule_ids(before,strength):
         from towr.domain.armour_models import armour_burden_sources
         from towr.domain.pc_magic_models import external_magic_conditions
         from towr.domain.pc_briarroot_models import external_briarroot_conditions
         from towr.domain.pc_weighted_net_models import PcNetLocation
         bank=state.weighted_nets if weighted_nets is None else weighted_nets
-        independent=(armour_burden_sources(source.armour,source.strength)
+        independent=(armour_burden_sources(source.armour,strength)
             or any(item.location is PcNetLocation.BOUND and item.bound_target_id==enemy.state.actor_id for item in bank)
             or Condition.BURDENED in (external_magic_conditions(state,enemy.state.actor_id)
                 | external_briarroot_conditions(state,enemy.state.actor_id)))

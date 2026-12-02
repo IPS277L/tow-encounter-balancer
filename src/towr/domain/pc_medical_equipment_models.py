@@ -155,7 +155,8 @@ def _equipment_updates(state,equipment):
     if actor in state.source.pc_activation_order:
         return dict(party=tuple(equipment.state if member.actor_id==actor else member for member in state.party),
             battlefield=equipment.battlefield)
-    return dict(enemies=tuple(equipment.state if enemy.state.actor_id==actor else enemy for enemy in state.enemies),
+    from towr.domain.pc_actor_models import pc_actor_npc_update
+    return dict(**pc_actor_npc_update(state,actor,snapshot=equipment.state),
         battlefield=equipment.battlefield,npc_shields=tuple(equipment.npc_shield if row.actor_id==actor else row
             for row in state.npc_shields))
 
@@ -242,6 +243,8 @@ def project_medical_tool_recover(state,proof):
         updates['party']=tuple(member if row.actor_id==actor else row for row in state.party)
     else:
         enemy=replace(equipment.state,state=replace(equipment.state.state,injury=injury))
-        updates['enemies']=tuple(enemy if row.state.actor_id==actor else row for row in state.enemies)
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        updates.update(pc_actor_npc_update(MorrPhysicalView(state,updates),actor,snapshot=enemy))
     updates['round_state']=proof.result.round_state
     return updates

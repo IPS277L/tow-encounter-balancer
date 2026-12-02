@@ -116,7 +116,7 @@ class PcMountTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             component(mount='horse')
         source = scene()
-        raw = SimpleNamespace(party=source.party, enemies=source.enemies, battlefield=None)
+        raw = SimpleNamespace(party=source.party, npc_sources=source.npc_sources, battlefield=None)
         with self.assertRaises(ValueError):
             initial_pc_mounts(raw)
 
@@ -172,8 +172,13 @@ class PcMountTests(unittest.TestCase):
                 self.assertFalse(effects[0].affects_monstrosities)
                 self.assertEqual(pc_mounted_attack_effects(state, actor, target, is_charge=False), ())
         self.assertEqual(pc_mounted_attack_effects(state, 'pc2', 'minion1', is_charge=True), ())
-        definition = SimpleNamespace(injury_policy=TargetInjuryPolicy.MONSTROSITY)
-        state.enemy = lambda actor: SimpleNamespace(definition=definition)
+        original=state.source.enemies[0]
+        definition=replace(original.definition,id='authored:monstrosity',source_rule_id='authored:monstrosity',
+            injury_policy=TargetInjuryPolicy.MONSTROSITY,generated_components=None,
+            attacks=original.definition.attacks[:1],protection=original.definition.protection[-1:])
+        monster=replace(original,definition=definition,state=replace(original.state,definition_id=definition.id,
+            available_attack_ids=(definition.attacks[0].id,)))
+        state=snapshot(replace(state.source,enemies=(monster,)))
         self.assertEqual(pc_mounted_attack_effects(state, 'pc1', 'minion1', is_charge=True), ())
         with self.assertRaises(TypeError):
             pc_mounted_attack_effects(state, 'pc1', 'minion1', is_charge=1)

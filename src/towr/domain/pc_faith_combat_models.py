@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldChargeProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof
     from towr.domain.pc_magic_weapon_models import PcScarabChargeProof
     from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
     from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
@@ -23,6 +24,8 @@ if TYPE_CHECKING:
     from towr.domain.turn_models import CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult
     from towr.domain.pc_weapon_inventory import PcWeaponSwapProof
     from towr.domain.pc_briarroot_weapon_models import PcBriarrootWeaponDropProof
+    from towr.domain.pc_weighted_net_models import PcNetReleaseProof
+    from towr.domain.pc_briarroot_models import PcBriarrootProof,PcBriarrootReleaseProof
     from towr.domain.pc_npc_champion_models import PcNpcChampionRecoverProof
     from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof
     from towr.domain.pc_extinguish_models import PcExtinguishProof
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
 
 
 def faith_combat_proof_types():
+    from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
     from towr.domain.pc_magic_weapon_models import PcScarabChargeProof
     from towr.domain.pc_falling_models import PcFallingProof,PcFallingAcknowledgementProof
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
@@ -64,10 +68,13 @@ def faith_combat_proof_types():
     )
     from towr.domain.pc_weapon_inventory import PcWeaponSwapProof
     from towr.domain.pc_briarroot_weapon_models import PcBriarrootWeaponDropProof
+    from towr.domain.pc_weighted_net_models import PcNetReleaseProof
+    from towr.domain.pc_briarroot_models import PcBriarrootProof,PcBriarrootReleaseProof
     from towr.domain.turn_models import CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult
-    return (PcFallingProof,PcFallingAcknowledgementProof,PcCompanionLandingProof,PcCompanionWaitProof,PcCompanionDepartureProof,PcBattlefieldMoveProof,PcBattlefieldRecoverProof,*PC_BROKEN_BATTLEFIELD_PROOFS,PcTerrainTraversalProof,CombatTurnStartResult,CombatActionSlotResult,PcAttackProof,PcHelpProof,PcAttackerStaggerProof,
+    return (*BATTLEFIELD_MANOEUVRE_PROOFS,PcFallingProof,PcFallingAcknowledgementProof,PcCompanionLandingProof,PcCompanionWaitProof,PcCompanionDepartureProof,PcBattlefieldMoveProof,PcBattlefieldRecoverProof,*PC_BROKEN_BATTLEFIELD_PROOFS,PcTerrainTraversalProof,CombatTurnStartResult,CombatActionSlotResult,PcAttackProof,PcHelpProof,PcAttackerStaggerProof,
         PcScarabChargeProof,PcWoundCompletionProof,PcRecoverProof,PcTurnEndProof,CombatRoundAdvanceResult,
         PcIncapacitatedTurnEndProof,PcProfileWoundProof,PcHandDropProof,PcWeaponSwapProof,PcBriarrootWeaponDropProof,
+        PcNetReleaseProof,PcBriarrootProof,PcBriarrootReleaseProof,
         PcEnduranceProof,PcWoundChoiceProof,PcBodyConsequenceProof,PcNpcChampionRecoverProof,
         PcWeaponHazardProof,PcWeaponHazardCompletionProof,PcExtinguishProof,PcNpcShieldDropProof,PcNpcShieldRecoverProof,PcNpcRangedReloadProof,PcDismountProof,PcMountRetentionProof,PcWildAttackProof,PcBashDecisionProof,PcImmediateStrikeProof,*faith_casting_proof_types(),*CLEAVING_PROOFS)
 
@@ -75,7 +82,7 @@ def faith_combat_proof_types():
 @dataclass(frozen=True,slots=True)
 class PcFaithCombatProof:
     source:PcMeleeState
-    proof:PcScarabChargeProof|PcBattlefieldMoveProof|PcBattlefieldRecoverProof|PcBrokenMoveProof|PcBrokenRunProof|PcBrokenBlockedProof|PcTerrainTraversalProof|CombatTurnStartResult|CombatActionSlotResult|CombatRoundAdvanceResult|PcAttackProof|PcHelpProof|PcAttackerStaggerProof|PcWoundCompletionProof|PcRecoverProof|PcTurnEndProof|PcIncapacitatedTurnEndProof|PcProfileWoundProof|PcHandDropProof|PcWeaponSwapProof|PcBriarrootWeaponDropProof|PcEnduranceProof|PcWoundChoiceProof|PcBodyConsequenceProof|PcNpcChampionRecoverProof|PcWeaponHazardProof|PcWeaponHazardCompletionProof|PcExtinguishProof|PcNpcShieldDropProof|PcNpcShieldRecoverProof|PcNpcRangedReloadProof|PcDismountProof|PcMountRetentionProof|PcCastingTestProof|PcCastingCommitProof|PcCountercastingProof|PcCountercastingMiscastProof|PcCastingProof|PcMagicInterruptionProof|PcMiscastRollProof|PcMagicEffectProof|PcMagicCleanupProof|PcNpcMagicRecoverProof|PcCleavingStartProof|PcCleavingTargetProof|PcCleavingProfileProof|PcCleavingMinionDefeatProof|PcCleavingEndProof|PcWildAttackProof|PcBashDecisionProof|PcImmediateStrikeProof|PcCompanionWaitProof|PcCompanionDepartureProof
+    proof:PcBattlefieldChargeProof|PcBattlefieldRunProof|PcBattlefieldCarefulProof|PcScarabChargeProof|PcBattlefieldMoveProof|PcBattlefieldRecoverProof|PcBrokenMoveProof|PcBrokenRunProof|PcBrokenBlockedProof|PcTerrainTraversalProof|CombatTurnStartResult|CombatActionSlotResult|CombatRoundAdvanceResult|PcAttackProof|PcHelpProof|PcAttackerStaggerProof|PcWoundCompletionProof|PcRecoverProof|PcTurnEndProof|PcIncapacitatedTurnEndProof|PcProfileWoundProof|PcHandDropProof|PcWeaponSwapProof|PcBriarrootWeaponDropProof|PcNetReleaseProof|PcBriarrootProof|PcBriarrootReleaseProof|PcEnduranceProof|PcWoundChoiceProof|PcBodyConsequenceProof|PcNpcChampionRecoverProof|PcWeaponHazardProof|PcWeaponHazardCompletionProof|PcExtinguishProof|PcNpcShieldDropProof|PcNpcShieldRecoverProof|PcNpcRangedReloadProof|PcDismountProof|PcMountRetentionProof|PcCastingTestProof|PcCastingCommitProof|PcCountercastingProof|PcCountercastingMiscastProof|PcCastingProof|PcMagicInterruptionProof|PcMiscastRollProof|PcMagicEffectProof|PcMagicCleanupProof|PcNpcMagicRecoverProof|PcCleavingStartProof|PcCleavingTargetProof|PcCleavingProfileProof|PcCleavingMinionDefeatProof|PcCleavingEndProof|PcWildAttackProof|PcBashDecisionProof|PcImmediateStrikeProof|PcCompanionWaitProof|PcCompanionDepartureProof
 
     def __post_init__(self):
         from towr.domain.pc_melee_result_models import PcMeleeState
@@ -89,6 +96,12 @@ class PcFaithCombatProof:
 
 
 def faith_combat_proof_id(proof,source=None):
+    from towr.domain.pc_weighted_net_models import PcNetReleaseProof
+    from towr.domain.pc_briarroot_models import PcBriarrootProof,PcBriarrootReleaseProof
+    if type(proof) is PcBriarrootProof:return proof.id
+    if type(proof) in (PcNetReleaseProof,PcBriarrootReleaseProof):return proof.request.id
+    from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
+    if type(proof) in BATTLEFIELD_MANOEUVRE_PROOFS:return proof.request.id
     from towr.domain.pc_magic_weapon_models import PcScarabChargeProof
     if type(proof) is PcScarabChargeProof:return proof.action_id+':scarab-charge'
     from towr.domain.pc_falling_models import PcFallingProof,PcFallingAcknowledgementProof

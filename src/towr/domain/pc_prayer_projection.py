@@ -56,6 +56,9 @@ def apply_pc_prayer_effect(before,proof,updates):
     from towr.domain.pc_portal_prayer_models import PcPortalPrayerEffect,apply_pc_portal_effect
     if type(proof.effect) is PcPortalPrayerEffect:
         apply_pc_portal_effect(before,proof,updates)
+    from towr.domain.pc_summon_models import PcSummonPrayerEffect,apply_pc_summon
+    if type(proof.effect) is PcSummonPrayerEffect:
+        apply_pc_summon(before,proof,updates)
     from towr.domain.pc_prayer_test_fate_models import apply_pc_prayer_test_fates
     apply_pc_prayer_test_fates(before,proof,updates)
     from towr.domain.pc_magic_models import consume_magic_modifiers
@@ -92,6 +95,8 @@ def put_pc_prayer_healed_body(before,updates,target,injury,terminal):
     from towr.domain.pc_heavy_wound_models import PcBodyFactKind
     view=MorrPhysicalView(before,updates)
     body=pc_actor_character_body(view,target)
+    from towr.domain.pc_terminal_body_models import retain_returned_body
+    terminal=retain_returned_body(body,terminal)
     healed_sequences={row.sequence for row in injury.wounds if row.healed}
     facts=tuple(row for row in body.body_facts if row.wound_sequence not in healed_sequences
         or row.kind in (PcBodyFactKind.LOST_ARM,PcBodyFactKind.LOST_LEG))

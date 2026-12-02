@@ -23,7 +23,7 @@ from towr.domain.pc_heavy_wound_models import critical_for_incidental_hand_use
 from towr.domain.pc_melee_result_models import (
     PcAttackerStaggerProof, PcBackupWeaponDrawProof, PcBodyConsequenceProof, PcEnduranceProof,
     PcHandDropProof, PcHandSwapProof, PcMinionStaggerDefeatProof, PcProfileWoundProof, PcTimedWound,
-    PcWoundChoiceProof, PcWoundCompletionProof, _decline, _enemy_update, _party_update, _pc_test,
+    PcWoundChoiceProof, PcWoundCompletionProof, _decline, _party_update, _pc_test,
     _ready, build_pc_wound_completion, pc_after_test,
 )
 from towr.domain.pc_npc_distraction_models import (
@@ -31,7 +31,7 @@ from towr.domain.pc_npc_distraction_models import (
 )
 from towr.domain.pc_npc_wound_models import (
     elf_merchant_profile_wound_state, official_profile_wound_state,
-    pc_npc_drained_profile_wound_state, pc_npc_prone_profile_wound_state,
+    pc_npc_drained_profile_wound_state, pc_npc_prone_profile_wound_state,pc_creature_profile_wound_state,
 )
 from towr.domain.test_models import Skill
 from towr.domain.wound_lifecycle_models import (
@@ -235,7 +235,8 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
             (actor,state.pending[0],state.enemy(actor).state.injury),'miss Feel No Pain changed its actual actor/source')
         _same(proof.wound,expected_flagellant_miss_wound(request),
             'miss Feel No Pain detached from its complete profile Wound/ACK')
-        return finish(enemies=_enemy_update(state,actor,proof.wound.state),pending=state.pending[1:])
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        return finish(**pc_actor_npc_update(state,actor,injury=proof.wound.state),pending=state.pending[1:])
     if isinstance(proof,PcAttackerStaggerProof):
         if build_pc_flagellant_miss_wound(state) is not None:
             raise ValueError('selected Feel No Pain must replace this miss Staggered')
@@ -288,6 +289,40 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
             raise ValueError('profile Wound acknowledgement requires its actual NPC Attack')
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_actor_npc_update, pc_companion
         companion = pc_companion(state,target)
+        from towr.domain.pc_summon_registry_models import pc_summon
+        summon=pc_summon(state,target)
+        from towr.domain.pc_reinforcement_models import pc_reinforcement
+        arrival=pc_reinforcement(state,target)
+        if summon is not None or arrival is not None:
+            creature=summon if summon is not None else arrival
+            from towr.domain.pc_magic_weapon_models import pc_profile_wound_decision
+            _same(proof.decision,pc_profile_wound_decision(state,attack) if proof.source.defeated else None,
+                'creature defeat must retain its actual GM outcome')
+            from towr.rules.kernel import profile_wound_request_for_kernel
+            resolution=pc_kernel_resolution(attack)
+            wound=profile_wound_request_for_kernel(attack.request.kernel_request,resolution)
+            injury=pc_creature_profile_wound_state(creature.source,
+                creature.snapshot.state.injury,wound,profile_wound)
+            distractions=state.npc_distractions
+            if not proof.source.defeated and arrival is not None:
+                # Only canonical definitions can supply these existing bands;
+                # an authored numeric profile receives no inferred ability.
+                if arrival.source.abilities is None:
+                    for apply in (official_profile_wound_state,elf_merchant_profile_wound_state,
+                            pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state):
+                        injury=apply(arrival.snapshot.definition,injury,proof.source)
+                from towr.domain.pc_npc_source_registry import pc_npc_source
+                cause=distraction_from_profile_wound(scenario,attack,proof.source,
+                    target_source=pc_npc_source(state,target),state=state)
+                if cause is not None:
+                    injury=replace(injury,conditions=injury.conditions.with_condition(Condition.DISTRACTED))
+                    distractions=ordered_npc_distractions(scenario,(*distractions,cause),state=state)
+            updated=combat
+            if (proof.source.defeated and target in tuple(row.entity_id for row in combat.participants)
+                    and target not in (*combat.completed_turn_entity_ids,*combat.excluded_turn_entity_ids)):
+                updated=replace(combat,excluded_turn_entity_ids=(*combat.excluded_turn_entity_ids,target))
+            return finish(round_state=updated,pending=state.pending[1:],npc_distractions=distractions,
+                **pc_actor_npc_update(state,target,injury=injury))
         if companion is not None:
             from towr.domain.pc_magic_weapon_models import pc_profile_wound_decision
             _same(proof.decision,pc_profile_wound_decision(state,attack) if proof.source.defeated else None,
@@ -308,12 +343,14 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
             injury = elf_merchant_profile_wound_state(enemy.definition,injury,proof.source)
             injury = pc_npc_drained_profile_wound_state(enemy.definition,injury,proof.source)
             injury = pc_npc_prone_profile_wound_state(enemy.definition,injury,proof.source)
-            cause=distraction_from_profile_wound(scenario,attack,proof.source)
+            from towr.domain.pc_npc_source_registry import pc_npc_source
+            cause=distraction_from_profile_wound(scenario,attack,proof.source,
+                target_source=pc_npc_source(state,target),state=state)
             distractions=state.npc_distractions
             if cause is not None:
                 injury=replace(injury,conditions=injury.conditions.with_condition(Condition.DISTRACTED))
-                distractions=ordered_npc_distractions(scenario,(*distractions,cause))
-            return finish(enemies=_enemy_update(state,target,injury),pending=state.pending[1:],
+                distractions=ordered_npc_distractions(scenario,(*distractions,cause),state=state)
+            return finish(**pc_actor_npc_update(state,target,injury=injury),pending=state.pending[1:],
                 npc_distractions=distractions)
         if not isinstance(proof.decision,MinionDefeatDecision):
             raise TypeError('defeated NPC requires the typed caller/GM decision')

@@ -19,6 +19,7 @@ from towr.domain.injury_models import ProfileInjuryState, ProfileWoundResult
 from towr.domain.condition_models import ConditionApplicationResult
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
 from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleRollResult,FixedCharacterWoundLifecycleCompletionResult
+from towr.domain.wound_interception_models import DeferredCharacterWound
 from towr.domain.pc_magic_source_models import (PcSpellId, pc_spell_definition, pc_spell_damage,
     ELEMENTALISM_LORE_ID)
 from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind, pc_miscast_tasks
@@ -120,7 +121,8 @@ class PcMiscastRollProof:
 class PcMagicEffectProof:
     task: PcMagicTask
     result: (StaggerImpactResult | ProfileWoundResult | ConditionApplicationResult
-        | CharacterWoundLifecycleRollResult | FixedCharacterWoundLifecycleCompletionResult | None) = None
+        | CharacterWoundLifecycleRollResult | DeferredCharacterWound
+        | FixedCharacterWoundLifecycleCompletionResult | None) = None
     decision: MinionDefeatDecision | None = None
     previous_injury: ProfileInjuryState | CharacterInjuryState | None = field(default=None, kw_only=True)
     gm_disposition: NpcDefeatDisposition | None = field(default=None, kw_only=True)
@@ -745,7 +747,8 @@ def build_magic_effect(state, rng):
     from towr.domain.talent_injury_models import prepare_hardy_wound,hardy_wound_dice_modifiers
     task = state.magic_pending.tasks[0]
     options = pc_oath_wound_options(state,task.target_id)
-    decisions = LadyWoundDecisions(WarpedFormDecisions())
+    from towr.domain.pc_martyr_models import pc_martyr_decisions
+    decisions = pc_martyr_decisions(state,LadyWoundDecisions(WarpedFormDecisions()))
     is_pc = task.target_id in state.source.pc_activation_order
     injury = pc_actor_injury(state, task.target_id)
     character=type(injury) is CharacterInjuryState
@@ -814,6 +817,8 @@ def build_magic_effect(state, rng):
 def effect_replay_dice(proof):
     from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleRollResult
     from towr.domain.resolution_models import StaggerImpactResult
+    if type(proof.result) is DeferredCharacterWound:
+        return _ReplayD10(())
     if isinstance(proof.result, CharacterWoundLifecycleRollResult):
         return _ReplayD10(proof.result.wound_result.table_roll.values)
     if isinstance(proof.result, StaggerImpactResult) and proof.result.character_wound is not None:
@@ -970,7 +975,9 @@ def _project_pc_magic_step(state, proof, materialize):
                         else combat.active_turn,
                     excluded_turn_entity_ids=(*combat.excluded_turn_entity_ids,task.target_id))
 
-        if active and type(result) is CharacterWoundLifecycleRollResult:
+        if active and type(result) is DeferredCharacterWound:
+            updates.update(pending=(result,),pending_wound=None,pending_actor_id=task.target_id)
+        elif active and type(result) is CharacterWoundLifecycleRollResult:
             updates.update(changed_health(result.wound_result.state),pending_wound=result,pending_actor_id=task.target_id)
         elif active and type(result) is FixedCharacterWoundLifecycleCompletionResult:
             updates.update(changed_health(result.state,daily_wounds=result.daily_wounds),

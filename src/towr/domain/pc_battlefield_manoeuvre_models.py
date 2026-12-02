@@ -52,11 +52,16 @@ class PcBattlefieldManoeuvreProposal:
 
 
 def pc_battlefield_actor_speed(state: PcMeleeState, actor: str) -> MovementSpeed:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned = pc_summon(state, actor)
+    if summoned is not None:
+        return summoned.source.profile.speed
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_heavy_wound_models import restriction_sources
         if restriction_sources(state.participant(actor).injury,WoundRestriction.SPEED_IS_SLOW):
             return MovementSpeed.SLOW
-    elif actor not in state.source.npc_activation_order:
+    elif actor not in pc_npc_actor_ids(state):
         from towr.domain.pc_companion_effect_models import companion_profile
         return companion_profile(state,actor).speed
     from towr.domain.pc_mount_models import pc_mount_speed
@@ -103,6 +108,9 @@ def _began_close(state,actor):
 
 
 def _attack_skill(state,actor):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state, actor) is not None:
+        return Skill.MELEE
     from towr.domain.pc_mount_attack_models import pc_mount_primary_needed
     if pc_mount_primary_needed(state, actor):
         return Skill.MELEE
@@ -114,6 +122,9 @@ def _attack_skill(state,actor):
 
 
 def _has_athletics_source(state,actor):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state, actor) is not None:
+        return True
     return actor in state.source.pc_activation_order or any(
         profile.skill is Skill.ATHLETICS for profile in state.enemy(actor).definition.protection)
 
@@ -182,11 +193,13 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
     if turn is None or len(turn.action_slots) > 1 or any(slot.closed for slot in turn.action_slots):
         return None
     actor = turn.actor_id
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned = pc_summon(state, actor)
     from towr.domain.pc_portal_prayer_models import pc_portal_failed_voluntary_intent
     if pc_portal_failed_voluntary_intent(state,actor) is not None:
         return None
     from towr.domain.pc_mount_attack_models import pc_mount_primary_needed
-    mount_attack = pc_mount_primary_needed(state, actor)
+    mount_attack = False if summoned is not None else pc_mount_primary_needed(state, actor)
     conditions = _conditions(state,actor)
     actual_speed = _speed(state,actor,speed)
     if actual_speed is MovementSpeed.SLOW or any(conditions.has(condition) for condition in (
@@ -208,7 +221,7 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
         if (not mount_attack and pc_active_weapon(state,actor) in PC_RANGED_WEAPONS
                 and member.ranged is not None and not ranged_weapon_is_loaded(member.ranged)):
             return None
-    else:
+    elif summoned is None:
         from towr.domain.pc_npc_ranged_models import pc_npc_ranged_weapon
         weapon = pc_npc_ranged_weapon(state,actor)
         if not mount_attack and weapon is not None and not ranged_weapon_is_loaded(weapon):
@@ -249,10 +262,17 @@ def _ready(state,target,kind,speed):
         raise ValueError('Manoeuvre requires its actual unused reserved action and living target')
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         raise ValueError('mandatory consequences must finish before a Manoeuvre')
+    from towr.domain.pc_summon_registry_models import pc_summon, pc_summon_turn_eligible
+    if pc_summon(state, turn.actor_id) is not None and not pc_summon_turn_eligible(state, turn.actor_id):
+        raise ValueError('a summoned creature cannot Manoeuvre before its actual first own round')
     return turn.actor_id,_speed(state,turn.actor_id,speed)
 
 
 def _athletics(state,actor,test_id):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state, actor) is not None:
+        from towr.domain.pc_summon_tactics_models import summon_test_request
+        return summon_test_request(state, actor, test_id, Skill.ATHLETICS)
     if actor not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
         from towr.domain.pc_companion_effect_models import companion_test_request
         return companion_test_request(state,actor,test_id,Skill.ATHLETICS)
@@ -403,7 +423,9 @@ def _run_athletics(state, base_run, destination, target_id):
         raise ValueError('Run Athletics context requires its actual enemy and adjacent destination')
     pursuing = _zone_distance(spatial.graph,destination,target) < _zone_distance(spatial.graph,origin,target)
     from towr.domain.pc_armour_models import actor_armour_quality_modifiers
-    qualities = actor_armour_quality_modifiers(state,base_run.actor_id,tracking_or_pursuit=pursuing)
+    from towr.domain.pc_summon_registry_models import pc_summon
+    qualities = (() if pc_summon(state,base_run.actor_id) is not None else
+        actor_armour_quality_modifiers(state,base_run.actor_id,tracking_or_pursuit=pursuing))
     test = replace(test,quality_modifiers=(*test.quality_modifiers,*qualities))
     return test
 
@@ -513,7 +535,7 @@ BATTLEFIELD_MANOEUVRE_PROOFS = (PcBattlefieldChargeProof,PcBattlefieldRunProof,P
 def project_pc_battlefield_manoeuvre(state: PcMeleeState,proof) -> dict:
     """Return canonical owner updates; the common projection appends history."""
     from towr.domain.pc_melee_result_models import (
-        _party_update,_enemy_update,_test_result,pc_after_test,validate_pc_melee_source_types,
+        _party_update,_test_result,pc_after_test,validate_pc_melee_source_types,
     )
     from towr.domain.pc_fate_test_models import validate_pc_test_fate
     from towr.domain.pc_heavy_wound_models import critical_for_action
@@ -537,7 +559,8 @@ def project_pc_battlefield_manoeuvre(state: PcMeleeState,proof) -> dict:
             injury=critical_for_action(state.participant(actor),CombatActionKind.MANOEUVRE)
             updates['party']=_party_update(state,actor,injury=injury)
         else:
-            updates['enemies']=_enemy_update(state,actor,state.enemy(actor).state.injury)
+            from towr.domain.pc_actor_models import pc_actor_npc_update, pc_actor_injury
+            updates.update(pc_actor_npc_update(state,actor,injury=pc_actor_injury(state,actor)))
         return updates
     actor = proof.actor_id
     target = proof.request.target_id if type(proof) is PcBattlefieldChargeProof else proof.target_id
@@ -608,6 +631,7 @@ def project_pc_battlefield_manoeuvre(state: PcMeleeState,proof) -> dict:
             changes['fate'] = fate
         updates['party'] = _party_update(state,actor,**changes)
     else:
-        injury = replace(state.enemy(actor).state.injury,conditions=conditions)
-        updates['enemies'] = _enemy_update(state,actor,injury)
+        from towr.domain.pc_actor_models import pc_actor_npc_update, pc_actor_injury
+        injury = replace(pc_actor_injury(state,actor),conditions=conditions)
+        updates.update(pc_actor_npc_update(state,actor,injury=injury))
     return updates

@@ -189,7 +189,7 @@ def _request_values(state):
     ground = _ground_request(state, pending)
     from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
     if (not pc_portal_touches_route(state, pending.actor_id, (ground.destination_zone_id,))
-            and type(pending.producer) is not PcHazardStaggerProof):
+            and not _physical_retreat_owner(state,pending)):
         raise ValueError('ordinary retreat needs no Portal phase')
     identifier = state.source.id + ':portal-give-ground:' + str(len(state.history)) + ':' + pending.impact.id
     plan = PortalMovementPlan(pending.actor_id, state.round_state, state.battlefield,
@@ -205,9 +205,18 @@ def build_pc_portal_give_ground(state):
     ground = _ground_request(state, pending)
     from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
     if (not pc_portal_touches_route(state, pending.actor_id, (ground.destination_zone_id,))
-            and type(pending.producer) is not PcHazardStaggerProof):
+            and not _physical_retreat_owner(state,pending)):
         return None
     return PcPortalGiveGroundRequest(state, *_request_values(state))
+
+
+def _physical_retreat_owner(state,pending):
+    """Reuse the complete physical/condition phase for actual added bodies."""
+    from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
+    if type(pending.producer) is PcHazardStaggerProof:return True
+    from towr.domain.pc_summon_defeat_models import summon_attack_pair
+    return pending.inflictor_id is not None and summon_attack_pair(
+        state,pending.inflictor_id,pending.actor_id)
 
 
 def _remaining_queue(source, resolution_id):
@@ -384,6 +393,8 @@ def _outcome(request, segment, fallback):
         raise TypeError('a refused retreat must retain the actual original impact price')
     from towr.domain.faith_stagger_impact_models import canonical_faith_stagger_impact
     RefusedGiveGroundPrice(request.pending.impact, request.pending.selected_stagger, actual, fallback)
+    from towr.domain.pc_martyr_models import validate_pc_martyr_interception
+    validate_pc_martyr_interception(request.source,fallback)
     if (fallback.stagger is None or fallback.stagger.selected_choice is StaggerChoice.GIVE_GROUND
             or fallback.minion_stagger_defeat is not None):
         raise ValueError('replacement price cannot be another retreat or a new Minion application')
@@ -416,6 +427,8 @@ def execute_pc_portal_give_ground(request, rng, decisions=None):
         from towr.domain.pc_oath_models import LadyWoundDecisions
         from towr.domain.pc_warped_form_models import WarpedFormDecisions
         base = LadyWoundDecisions(decisions if decisions is not None else WarpedFormDecisions())
+        from towr.domain.pc_martyr_models import pc_martyr_decisions
+        base = pc_martyr_decisions(request.source,base)
         from towr.domain.pc_give_ground_models import automatic_pc_stagger_reaction
         fallback = resolve_stagger_impact(_fallback_request(request, segment), rng,
             decisions=_FallbackDecisions(base, automatic_pc_stagger_reaction(request.source, request.actor_id)))
@@ -501,6 +514,10 @@ def pc_portal_give_ground_profile_decision(proof):
         return None
     result = proof.fallback_result.profile_wound
     if result is None or not result.wounds_inflicted or not result.state.defeated: return None
+    from towr.domain.pc_summon_defeat_models import summon_attack_pair,_outcome
+    if actor is not None and summon_attack_pair(proof.source,actor,target):
+        from towr.domain.minion_defeat_models import MinionDefeatDecision
+        return MinionDefeatDecision(actor,target,_outcome(proof.source),True)
     if actor in proof.source.source.pc_activation_order:
         return proof.source.source.participant(actor).defeat_decision(target)
     decision = next((d for d in proof.source.source.npc_defeat_decisions
@@ -586,8 +603,11 @@ def pc_portal_give_ground_profile_aftermath(before, proof):
         for owner in (official_profile_wound_state, elf_merchant_profile_wound_state,
                 pc_npc_drained_profile_wound_state, pc_npc_prone_profile_wound_state):
             injury = owner(definition, injury, proof.change)
+        from towr.domain.pc_npc_wound_models import pc_creature_stagger_wound_state
+        price=_pending_price(before,proof.price_id)
+        injury=pc_creature_stagger_wound_state(before,target,injury,price.fallback_request,price.fallback_result)
         from towr.domain.pc_npc_distraction_models import portal_price_distraction_from_ack
-        cause = portal_price_distraction_from_ack(before.source, _pending_price(before, proof.price_id), proof)
+        cause = portal_price_distraction_from_ack(before.source, _pending_price(before, proof.price_id), proof,state=before)
         if cause is not None:
             injury = replace(injury, conditions=injury.conditions.with_condition(Condition.DISTRACTED))
     return injury, cause
@@ -601,7 +621,7 @@ def apply_pc_portal_give_ground_profile_ack(before, proof, updates):
     target = proof.target_id
     injury, cause = pc_portal_give_ground_profile_aftermath(before, proof)
     if cause is not None:
-        updates['npc_distractions'] = ordered_npc_distractions(before.source, (*before.npc_distractions, cause))
+        updates['npc_distractions'] = ordered_npc_distractions(before.source, (*before.npc_distractions, cause),state=before)
     from towr.domain.faith_morr_portal_give_ground_models import MorrPortalGiveGroundProfileAftermath
     from towr.domain.faith_morr_death_models import append_morr_mortality
     bank = list(updates.get('morr_protections', before.morr_protections))

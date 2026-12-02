@@ -22,6 +22,11 @@ def canonical_faith_stagger_impact(request,recorded):
             if type(value) is not int or not lower<=value<=upper:raise ValueError('recorded Stagger impact changed its actual Wound dice')
             return value
     class Decisions:
+        def defer_character_wound(self,*,request):
+            marker=recorded.deferred_character_wound
+            if marker is None:return False
+            if not _same(request,marker.source_request):raise ValueError('Stagger changed its actual unrolled Wound source')
+            return True
         def choose_repeated_stagger(self,*,request,allowed_choices):
             return None if recorded.stagger is None else recorded.stagger.selected_choice
         def choose_wound_negation(self,*,request,table_roll,options):

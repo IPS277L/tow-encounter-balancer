@@ -51,6 +51,13 @@ def validate_native_tools(state):
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index,proof in enumerate(state.history):
+        from towr.domain.pc_miracle_models import PcMiracleProof
+        if type(proof) is PcMiracleProof:
+            for arrival in proof.reinforcements:
+                actor=arrival.actor_id
+                if actor in bank:raise ValueError('tool arrival cannot replace another actual inventory owner')
+                initial[actor]=arrival.initial_snapshot.state.tool_inventory
+                bank[actor]=initial[actor]
         equipment=(proof.equipment if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
                 PcBoundWeaponPreparationProof,PcBitterHandPreparationProof) else
             proof if type(proof) is PcMusicianEquipmentProof else None)
@@ -71,13 +78,14 @@ def validate_native_tools(state):
                 _tool_origins(drop.after,initial[actor])
                 bank[actor]=drop.after
         if index in terminal:
-            for drop in _readmit_tool_drops(terminal[index][1].tool_drops):
+            for drop in _readmit_tool_drops(tuple(drop for _,equipment in terminal[index] for drop in equipment.tool_drops)):
                 actor=drop.actor_id
                 if actor not in bank or drop.before!=bank[actor]:
                     raise ValueError('terminal tool loss changed its actual physical prefix')
                 _tool_origins(drop.after,initial[actor])
                 bank[actor]=drop.after
-    for body in (*state.party,*(enemy.state for enemy in state.enemies)):
+    for body in (*state.party,*(enemy.state for enemy in state.enemies),
+            *(row.snapshot.state for row in state.reinforcements)):
         _tool_origins(body.tool_inventory,initial[body.actor_id])
         if body.tool_inventory!=bank[body.actor_id]:
             raise ValueError('tool positions differ from the actual source and physical receipt history')

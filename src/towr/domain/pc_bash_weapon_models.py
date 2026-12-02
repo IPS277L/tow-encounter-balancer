@@ -97,11 +97,12 @@ def select_bash_weapon(state, actor_id: str, target_id: str) -> BashWeaponSelect
     for actor in (actor_id, target_id):
         if type(actor) is not str or not actor.strip():
             raise TypeError('Bash selection requires exact nonempty actor identifiers')
-    pcs, npcs = state.source.pc_activation_order, state.source.npc_activation_order
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+    pcs, npcs = state.source.pc_activation_order, pc_npc_actor_ids(state)
     # Retained creatures are real opposing targets, not new Bash attackers.
     # Their passive policy cannot acquire a weapon, Talent or immediate grant.
     if actor_id not in (*pcs, *npcs):
-        raise ValueError('Bash attacker must be an actual original combat actor')
+        raise ValueError('Bash attacker must be an actual source-bound combat actor')
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_actor_side
     if pc_actor_side(state, actor_id) is pc_actor_side(state, target_id):
         raise ValueError('Bash strike requires an opposing target')
@@ -124,15 +125,25 @@ def select_bash_weapon(state, actor_id: str, target_id: str) -> BashWeaponSelect
     else:
         from towr.domain.generated_npc_models import generated_npc_combat_ratings
         enemy = state.enemy(actor_id)
-        source = enemy.definition.generated_components
+        source = pc_npc_creature_source(state,actor_id)
         if source is None or injury_is_defeated(enemy.state.injury) or actor_id in state.exited_npc_ids:
             return None
         if enemy.state.injury.conditions.has(Condition.DEFENCELESS):
             return None
-        inventory, conditions, talents = enemy.state.weapon_inventory, enemy.state.injury.conditions, source.talents
-        usable, injured = (WeaponGrip.LEFT, WeaponGrip.RIGHT), set()
-        ws, melee, _ = generated_npc_combat_ratings(source)
-        strength, profile = source.strength, TestProfile(ws, melee)
+        inventory, conditions, talents = enemy.state.weapon_inventory, enemy.state.injury.conditions, enemy.definition.talents
+        from towr.domain.pc_npc_weapon_inventory import _usable_npc_grips
+        from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_body
+        from towr.domain.pc_heavy_wound_models import injured_hands
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        usable=_usable_npc_grips(state,enemy)
+        injured=({WeaponGrip(hand.value) for hand in injured_hands(npc_champion_body(state,actor_id))}
+            if is_npc_champion(state,actor_id) else set())
+        if type(source) is FullCreatureSource:
+            strength=source.characteristics.strength
+            profile=TestProfile(source.characteristics.weapon_skill,source.skills.melee)
+        else:
+            ws, melee, _ = generated_npc_combat_ratings(source)
+            strength, profile = source.strength, TestProfile(ws, melee)
         spent = _npc_equip_used(state, actor_id)
     if target_id in pcs:
         victim = state.participant(target_id)
@@ -182,6 +193,10 @@ def select_bash_weapon(state, actor_id: str, target_id: str) -> BashWeaponSelect
     def consider(actual, primary, equip=None, release=False):
         nonlocal best
         for use in _candidate_uses(actor_id, actual, primary, usable):
+            if actor_id not in pcs:
+                from towr.domain.pc_npc_weapon_inventory import npc_equipped_attack_profile
+                try:npc_equipped_attack_profile(source,use.primary.source_item_id,use.primary.grip)
+                except ValueError:continue
             candidate = BashWeaponSelection(use, equip, release, score(use, equip, release))
             # Source and hand order break exact ties, with held arrangements
             # considered before any real equipment change.

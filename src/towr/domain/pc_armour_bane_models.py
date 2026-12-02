@@ -47,6 +47,19 @@ def armour_bane_attack_updates(state,application,updates):
     from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     actor=application.target_id
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summon=pc_summon(state,actor)
+    from towr.domain.pc_reinforcement_models import pc_reinforcement
+    if summon is not None or pc_reinforcement(state,actor) is not None:
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        view=MorrPhysicalView(state,updates)
+        current=pc_actor_npc_snapshot(view,actor)
+        base=pc_prayer_resilience(view,actor,
+            ongoing_armour_resilience(view,actor,npc_base_equipment_resilience(view,actor)))
+        resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
+        snapshot=replace(current,state=replace(current.state,current_resilience=resilience))
+        return dict(updates,**pc_actor_npc_update(view,actor,snapshot=snapshot))
     companion=None if actor in state.source.npc_activation_order else pc_companion(state,actor)
     if companion is not None:
         rows=updates.get('companions',state.companions)

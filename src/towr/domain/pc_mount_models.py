@@ -149,11 +149,8 @@ def initial_pc_mounts(source: PcMeleeScenario) -> tuple[PcMountedState, ...]:
         if mount is not None:
             mounted.append(PcMountedState(member.actor_id, mount, True))
     for enemy in source.npc_sources:
-        components = enemy.definition.generated_components
-        mount = getattr(components, 'mount', None) if components is not None else None
-        validate_mount_rider(mount, getattr(components, 'rider_kind', None))
-        if mount is not None:
-            mounted.append(PcMountedState(enemy.state.actor_id, mount, True))
+        mount=initial_npc_mount_for_source(enemy)
+        if mount is not None:mounted.append(mount)
     if len({member.actor_id for member in mounted}) != len(mounted):
         raise ValueError('mounted source actor IDs must be unique')
     if mounted and source.battlefield is None:
@@ -161,30 +158,36 @@ def initial_pc_mounts(source: PcMeleeScenario) -> tuple[PcMountedState, ...]:
     return tuple(mounted)
 
 
-def _known_actor(source, actor):
-    _identifier(actor, 'mount query actor')
-    if actor in (*source.pc_activation_order, *source.npc_activation_order):
-        return
-    from towr.domain.pc_companion_models import mount_companion_actor_id
-    companions = tuple(mount_companion_actor_id(row.actor_id) for row in initial_pc_mounts(source))
-    if actor not in (*source.pc_activation_order, *source.npc_activation_order, *companions):
-        raise ValueError('mount query actor must belong to the encounter source')
+def initial_npc_mount_for_source(snapshot)->PcMountedState|None:
+    """One actual generated mount; natural full creatures are not riders."""
+    from towr.domain.pc_actor_models import _readmit_actor_snapshot
+    from towr.domain.npc_roster_models import NpcParticipantSnapshot
+    if type(snapshot) is not NpcParticipantSnapshot:
+        raise TypeError('NPC mount initialization requires its exact actual source snapshot')
+    _readmit_actor_snapshot(snapshot)
+    components=snapshot.definition.generated_components
+    mount=getattr(components,'mount',None)
+    validate_mount_rider(mount,getattr(components,'rider_kind',None))
+    return None if mount is None else PcMountedState(snapshot.state.actor_id,mount,True)
 
 
 def _mounted_entry(state, actor):
-    _known_actor(state.source, actor)
+    from towr.domain.pc_actor_models import pc_actor_side
+    pc_actor_side(state,actor)
     return next((member for member in state.mounts if member.actor_id == actor), None)
 
 
 def _rider_source(state, actor):
-    _known_actor(state.source, actor)
-    if actor not in (*state.source.pc_activation_order, *state.source.npc_activation_order):
-        return None
-    return (state.source.participant(actor) if actor in state.source.pc_activation_order
-        else state.enemy(actor).definition.generated_components)
+    from towr.domain.pc_actor_models import pc_actor_side
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+    pc_actor_side(state,actor)
+    if actor in state.source.pc_activation_order:return state.source.participant(actor)
+    return pc_npc_creature_source(state,actor) if actor in pc_npc_actor_ids(state) else None
 
 
 def _active_mount(state, actor):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state,actor) is not None:return None
     member = _mounted_entry(state, actor)
     source = _rider_source(state, actor)
     mount = getattr(source, 'mount', None)
@@ -267,6 +270,12 @@ def actor_can_fly(state, actor):
     from towr.domain.pc_actor_models import pc_companion
     row = pc_companion(state, actor)
     if row is None:
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        if actor in pc_npc_actor_ids(state):
+            source=pc_npc_creature_source(state,actor)
+            if type(source) is FullCreatureSource:
+                return source.can_fly and not injury_is_defeated(state.enemy(actor).state.injury)
         return mounted_can_fly(state, actor)
     mount = next(mount for mount in state.mounts if mount.actor_id == row.rider_id)
     return (mount.mount is CombatMount.PEGASUS and not injury_is_defeated(row.snapshot.state.injury)
@@ -285,6 +294,11 @@ def mounted_give_ground_broken(state: PcMeleeState, actor: str, attack_skill: Sk
 def pc_mount_speed(state: PcMeleeState, actor: str, base_speed: MovementSpeed) -> MovementSpeed:
     if type(base_speed) is not MovementSpeed:
         raise TypeError('mount speed needs the exact current base speed')
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    if base_speed is MovementSpeed.NORMAL and actor in pc_npc_actor_ids(state):
+        source=pc_npc_creature_source(state,actor)
+        if type(source) is FullCreatureSource:base_speed=source.speed
     mounted = pc_is_mounted(state, actor)
     # A current Slow restriction (for example an actual Wound) still applies.
     return MovementSpeed.FAST if mounted and base_speed is not MovementSpeed.SLOW else base_speed
@@ -293,7 +307,8 @@ def pc_mount_speed(state: PcMeleeState, actor: str, base_speed: MovementSpeed) -
 def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
         *, is_charge: bool, attack_skill: Skill = Skill.MELEE) -> tuple[SecondaryEffectSpec, ...]:
     """The action owner supplies actual Charge, never a voluntary modifier flag."""
-    _known_actor(state.source, target)
+    from towr.domain.pc_actor_models import pc_actor_side
+    pc_actor_side(state,target)
     if actor == target:
         raise ValueError('mounted attack target must differ from its actor')
     if type(is_charge) is not bool:
@@ -314,9 +329,10 @@ def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
     if mount is CombatMount.DEMIGRYPH or not is_charge:
         return after_ground
     pegasus = mount is CombatMount.PEGASUS
-    if (not pegasus and target in state.source.npc_activation_order
-            and state.enemy(target).definition.injury_policy is TargetInjuryPolicy.MONSTROSITY):
-        return after_ground
+    if not pegasus and target not in state.source.pc_activation_order:
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        if pc_actor_npc_snapshot(state,target).definition.injury_policy is TargetInjuryPolicy.MONSTROSITY:
+            return after_ground
     return (ProneBeforeGiveGroundSpec(
         PEGASUS_KNIGHTS_RULE_ID if pegasus else HORSE_NOBLE_STEED_RULE_ID,
         affects_monstrosities=pegasus), *after_ground)
@@ -384,6 +400,17 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
         replace(member)
     bank = initial_pc_mounts(state.source)
     for index, proof in enumerate(state.history):
+        from towr.domain.pc_miracle_models import PcMiracleProof
+        if type(proof) is PcMiracleProof:
+            from towr.domain.faith_prayer_test_models import _same
+            if not _same(proof.source.history,state.history[:index]) or not _same(proof,replace(proof)):
+                raise ValueError('arriving mount lost its actual paid source prefix')
+            arrivals=tuple(mount for arrival in proof.reinforcements
+                if (mount:=initial_npc_mount_for_source(arrival.initial_snapshot)) is not None)
+            if {row.actor_id for row in bank}&{row.actor_id for row in arrivals}:
+                raise ValueError('arriving mount cannot duplicate an actual existing rider')
+            bank=(*bank,*arrivals)
+            continue
         from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
         if type(proof) is PcPortalDismountMovementProof:
             from towr.domain.faith_prayer_test_models import _same
@@ -420,7 +447,7 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
             raise ValueError('dismount proof changes an unavailable or already-departed mount')
         expected_injury_type = (CharacterInjuryState
             if proof.actor_id in state.source.pc_activation_order
-                or state.source.enemy(proof.actor_id).definition.injury_policy is TargetInjuryPolicy.CHAMPION
+                or _npc_source_policy(state,proof.actor_id) is TargetInjuryPolicy.CHAMPION
             else ProfileInjuryState)
         if type(proof.source_injury) is not expected_injury_type:
             raise TypeError('dismount injury witness differs from the actual rider kind')
@@ -439,3 +466,8 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
         bank = tuple(proof.state if member.actor_id == proof.actor_id else member for member in bank)
     if state.mounts != bank:
         raise ValueError('mount bank differs from the initial source and actual dismount history')
+
+
+def _npc_source_policy(state,actor):
+    from towr.domain.pc_npc_source_registry import pc_npc_source
+    return pc_npc_source(state,actor).definition.injury_policy

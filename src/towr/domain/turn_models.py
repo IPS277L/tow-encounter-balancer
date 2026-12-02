@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from towr.domain.weapon_use_models import WeaponUse
     from towr.domain.talent_action_grant_models import RapidReloadGrant
+    from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
 
 
 ACTION_BUDGET_RULE_ID = "RULE-COMBAT-002:action-budget"
 ENDURING_STRENGTH_RULE_ID = "RULE-PROFILE-CREATURE-010:enduring-strength"
 CROWN_OF_ANTLERS_RULE_ID = "RULE-PROFILE-MONSTER-002:crown-of-antlers"
 DUELLIST_BLADES_RULE_ID = "RULE-MAGIC-ITEM-003:duellist-second-attack"
+PIN_AND_TEAR_RULE_ID = 'BOOK-GM-GUIDE:1.1:p136:white_wolf:pin-and-tear'
 
 
 class CombatSide(str, Enum):
@@ -322,6 +324,7 @@ class CombatActionSlot:
     crown_of_antlers: CrownOfAntlersGrant | None = field(default=None, kw_only=True)
     duellist_blades: DuellistBladesGrant | None = field(default=None, kw_only=True)
     rapid_reload: RapidReloadGrant | None = field(default=None, kw_only=True)
+    pin_and_tear: SummonedPinAndTearGrant | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.index, int) or isinstance(self.index, bool):
@@ -345,6 +348,20 @@ class CombatActionSlot:
             _validate_non_empty_string(self.grant_rule_id, "grant_rule_id")
         elif self.grant_rule_id is not None:
             raise ValueError("only an Ability action grant may name a Rule ID")
+        if self.pin_and_tear is not None:
+            from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
+            if type(self.pin_and_tear) is not SummonedPinAndTearGrant:
+                raise TypeError('Pin and Tear requires its exact source-bound grant')
+            grant = replace(self.pin_and_tear)
+            if any(value is not None for value in (
+                    self.enduring_strength, self.crown_of_antlers, self.duellist_blades, self.rapid_reload)):
+                raise ValueError('Pin and Tear cannot combine with another action grant')
+            if (self.index != 2 or self.grant is not ActionSlotGrant.ABILITY
+                    or self.grant_rule_id != grant.rule_id
+                    or self.declaration != CombatActionDeclaration(CombatActionKind.ATTACK)):
+                raise ValueError('Pin and Tear grants exactly one Ability Attack action2')
+        elif self.grant_rule_id == PIN_AND_TEAR_RULE_ID:
+            raise ValueError('Pin and Tear Rule ID alone cannot authorize an action')
         from towr.domain.talent_action_grant_models import RAPID_RELOAD_RULE_ID, RapidReloadGrant
         if self.rapid_reload is not None:
             if type(self.rapid_reload) is not RapidReloadGrant:
@@ -452,6 +469,12 @@ class CombatTurnState:
         repeated_attack = False
         for slot in slots:
             replace(slot)
+            if slot.pin_and_tear is not None:
+                grant = slot.pin_and_tear
+                if (slot.index != 2 or grant.actor_id != self.actor_id
+                        or slots[0].execution != grant.first_execution):
+                    raise ValueError('Pin and Tear belongs to another actual first Charge')
+                repeated_attack = True
             if slot.rapid_reload is not None:
                 grant = slot.rapid_reload
                 if (slot.index != 2 or grant.actor_id != self.actor_id
@@ -564,7 +587,7 @@ class CombatRoundState:
             if any(slot.abandonment is not None and slot.abandonment.round_number!=self.round_number
                     for slot in self.active_turn.action_slots):
                 raise ValueError('abandoned slot belongs to another actual combat round')
-            if any(slot.crown_of_antlers is not None or slot.duellist_blades is not None
+            if any(slot.crown_of_antlers is not None or slot.duellist_blades is not None or slot.pin_and_tear is not None
                     for slot in self.active_turn.action_slots):
                 replace(self.active_turn)
             participant = _participant_for(
@@ -602,6 +625,10 @@ class CombatRoundState:
                         or slot.duellist_blades.round_number != self.round_number)
                     for slot in self.active_turn.action_slots):
                 raise ValueError('Duellist grant belongs to another round')
+            if any(slot.pin_and_tear is not None
+                    and slot.pin_and_tear.round_number != self.round_number
+                    for slot in self.active_turn.action_slots):
+                raise ValueError('Pin and Tear grant belongs to another round')
             for slot in self.active_turn.action_slots:
                 if slot.duellist_blades is not None:
                     target = _participant_for(participants, slot.duellist_blades.target_id)
@@ -663,6 +690,7 @@ class CombatActionSlotRequest:
     crown_of_antlers: CrownOfAntlersGrant | None = field(default=None, kw_only=True)
     duellist_blades: DuellistBladesGrant | None = field(default=None, kw_only=True)
     rapid_reload: RapidReloadGrant | None = field(default=None, kw_only=True)
+    pin_and_tear: SummonedPinAndTearGrant | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "action slot request id")
@@ -681,6 +709,21 @@ class CombatActionSlotRequest:
             raise ValueError("only an Ability action grant may name a Rule ID")
         if not isinstance(self.allows_second_improvise, bool):
             raise TypeError("allows_second_improvise must be a boolean")
+        if self.pin_and_tear is not None:
+            from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
+            if type(self.pin_and_tear) is not SummonedPinAndTearGrant:
+                raise TypeError('Pin and Tear reservation requires its exact typed grant')
+            grant = replace(self.pin_and_tear)
+            turn = self.state.active_turn
+            if (grant.actor_id != self.actor_id or grant.round_number != self.state.round_number
+                    or grant.slot_request_id != self.id or turn is None or turn.actor_id != self.actor_id
+                    or len(turn.action_slots) != 1 or turn.action_slots[0].execution != grant.first_execution):
+                raise ValueError('Pin and Tear reservation changed its actual first Charge source')
+            CombatActionSlot(2, self.declaration, self.grant, self.grant_rule_id,
+                enduring_strength=self.enduring_strength, crown_of_antlers=self.crown_of_antlers,
+                duellist_blades=self.duellist_blades, rapid_reload=self.rapid_reload, pin_and_tear=grant)
+        elif self.grant_rule_id == PIN_AND_TEAR_RULE_ID:
+            raise ValueError('Pin and Tear Rule ID alone cannot reserve an action')
         from towr.domain.talent_action_grant_models import RAPID_RELOAD_RULE_ID, RapidReloadGrant
         if self.rapid_reload is not None:
             if type(self.rapid_reload) is not RapidReloadGrant:

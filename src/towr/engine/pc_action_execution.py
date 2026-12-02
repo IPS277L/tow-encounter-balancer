@@ -123,6 +123,8 @@ from towr.rules.test_resolution import RerollAllFailures, resolve_test
 
 def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: TestDecisionProvider) -> PcMeleeProof:
     """Resolve one step of the reserved action; never mutate state or journal."""
+    from towr.domain.pc_martyr_models import pc_martyr_decisions
+    decisions=pc_martyr_decisions(state,decisions)
     turn = state.round_state.active_turn
     if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
         raise ValueError('action execution requires an unexecuted reserved slot')
@@ -339,8 +341,10 @@ def _resolve_recover_step(state, rng, decisions):
     """Route existing Recover variants unchanged; do not apply the proof."""
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_summoned_attack_models import pc_wolf_current_body
+    natural_wolf=pc_wolf_current_body(state,actor)
     from towr.domain.pc_magic_weapon_models import pc_hammer_retrieval_selected
-    if pc_hammer_retrieval_selected(state):
+    if natural_wolf is None and pc_hammer_retrieval_selected(state):
         from towr.domain.pc_hammer_recover_models import build_pc_hammer_retrieval, complete_pc_hammer_retrieval
         from towr.rules.recover_resolution import _complete_hammer_retrieval_after_test
         request = build_pc_hammer_retrieval(state)
@@ -411,6 +415,12 @@ def _resolve_recover_step(state, rng, decisions):
             return PcNetPickupProof(request, result, item.item_id, item, after, state.battlefield, battlefield)
     if selected_pc_potion(state) is not None:
         return build_pc_potion_recover(state)
+    if natural_wolf is not None:
+        from towr.domain.pc_summon_tactics_models import build_pc_summon_recover
+        request = build_pc_summon_recover(state)
+        before = state.enemy(actor).state.injury
+        actual = execute_recover_action(request, rng)
+        return PcBattlefieldRecoverProof(request, actual, before, battlefield_recovered_injury(before, actual))
     if actor in scenario.npc_activation_order:
         from towr.domain.pc_npc_champion_models import is_npc_champion, npc_champion_recover_request, npc_champion_body, PcNpcChampionRecoverProof
         if is_npc_champion(state, actor):
@@ -451,7 +461,8 @@ def _resolve_help_step(state, rng, decisions):
         request = build_pc_npc_help_action(state)
         return PcNpcHelpProof(request, execute_automatic_help_action(request))
     else:
-        if actor in scenario.npc_activation_order:
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+        if actor in pc_npc_actor_ids(state):
             from towr.domain.pc_npc_normal_help_models import build_npc_normal_help_action, npc_normal_help_choice, npc_help_weapon_use, complete_npc_ranged_help
             request = build_npc_normal_help_action(state)
             test = resolve_test(request.help_test, rng)

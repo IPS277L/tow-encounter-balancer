@@ -48,7 +48,7 @@ def project_warped_form_step(state, proof):
         if expected is None:
             raise ValueError('wave cannot skip pending work or invent another target')
         same(proof.request, expected)
-        canonical = canonical_warped_form_impact(expected, proof.result)
+        canonical = canonical_warped_form_impact(expected, proof.result,state=state)
         same(proof.result, canonical)
         target = expected.target_id
         changes = dict(pending=canonical.follow_ups, pending_wound=canonical.pending_character_wound,
@@ -104,12 +104,14 @@ def project_warped_form_step(state, proof):
     for apply in (official_profile_wound_state, elf_merchant_profile_wound_state,
             pc_npc_drained_profile_wound_state, pc_npc_prone_profile_wound_state):
         injury = apply(enemy.definition, injury, proof.source)
-    cause = wave_distraction_from_profile_wound(state.source, activation, proof)
+    from towr.domain.pc_npc_wound_models import pc_creature_stagger_wound_state
+    injury=pc_creature_stagger_wound_state(state,target,injury,target_proof.request,target_proof.result)
+    cause = wave_distraction_from_profile_wound(state.source, activation, proof,state=state)
     distractions = state.npc_distractions
     if cause is not None:
         injury = replace(injury, conditions=injury.conditions.with_condition(Condition.DISTRACTED))
-        distractions = ordered_npc_distractions(state.source, (*distractions, cause))
-    return finish(pending=(), enemies=_enemy_update(state, target, injury), npc_distractions=distractions)
+        distractions = ordered_npc_distractions(state.source, (*distractions, cause),state=state)
+    return finish(pending=(), **pc_actor_npc_update(state,target,injury=injury), npc_distractions=distractions)
 
 
 def _exclude(combat, actor):

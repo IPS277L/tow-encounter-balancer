@@ -31,6 +31,17 @@ def resolve_pc_round_step(
 )->PcMeleeProof|PcEncounterStop|None:
     """Return one lifecycle proof/stop, or None for ordinary action processing."""
     scenario=state.source
+    from towr.domain.pc_miracle_end_models import expected_pc_miracle_battle_end,pc_miracle_battle_outcome
+    from towr.domain.pc_reinforcement_end_models import expected_pc_reinforcement_battle_end,pc_reinforcement_battle_outcome
+    from towr.domain.pc_summon_models import expected_pc_summon_battle_end
+    def finish_battle(outcome):
+        for expected in (expected_pc_miracle_battle_end,expected_pc_reinforcement_battle_end,expected_pc_summon_battle_end):
+            expiry=expected(state)
+            if expiry is not None:return expiry
+        return PcEncounterStop(outcome)
+    ended=pc_miracle_battle_outcome(state) or pc_reinforcement_battle_outcome(state)
+    if ended is not None:
+        return finish_battle(ended)
     turn=state.round_state.active_turn
     if (turn is not None and turn.actor_id in {p.actor_id for p in scenario.npc_warped_form_policies}
             and turn.action_slots and all(slot.closed for slot in turn.action_slots)):
@@ -48,13 +59,13 @@ def resolve_pc_round_step(
             and state.participant(turn.actor_id).injury.dead):
         return resolve_pc_turn_end(state,rng,decisions)
     if not state.live_party:
-        return PcEncounterStop(PcMeleeOutcome.PARTY_DEFEATED)
+        return finish_battle(PcMeleeOutcome.PARTY_DEFEATED)
     if not state.live_enemies:
         turn=state.round_state.active_turn
         if (turn is not None and turn.actor_id in scenario.pc_activation_order
                 and state.participant(turn.actor_id).injury.conditions.has(Condition.CRITICALLY_INJURED)):
             return resolve_pc_turn_end(state,rng,decisions)
-        return PcEncounterStop(PcMeleeOutcome.OBJECTIVE_ACHIEVED)
+        return finish_battle(PcMeleeOutcome.OBJECTIVE_ACHIEVED)
     if pc_broken_turn_blocked(state):
         return resolve_pc_turn_end(state,rng,decisions)
     if pc_broken_run_selected(state) and not state.round_state.active_turn.action_slots:
@@ -82,6 +93,9 @@ def resolve_pc_round_step(
         return start_combat_turn(CombatTurnStartRequest(pc_melee_action_id(state,actor)+':start',combat,actor))
     actor=combat.active_turn.actor_id
     action_id=pc_melee_action_id(state,actor)
+    from towr.domain.pc_miracle_life_models import returned_body_allows_actions
+    if not combat.active_turn.action_slots and not returned_body_allows_actions(state,actor):
+        return resolve_pc_turn_end(state,rng,decisions)
     if (is_npc_champion(state,actor) and not combat.active_turn.action_slots
             and state.enemy(actor).state.injury.conditions.has(Condition.DEFENCELESS)):
         return resolve_pc_turn_end(state,rng,decisions)

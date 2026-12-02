@@ -24,28 +24,33 @@ _SELECT_USE = object()
 
 def generated_attack_modifiers(definition: NpcDefinition, conditions: ConditionState,
         target_conditions: ConditionState, *, target_mounted: bool = False,weapon_use=None,
-        actor_mounted: bool = False,charging: bool = False) -> tuple[DiceModifier,...]:
+        actor_mounted: bool = False,charging: bool = False,creature_source=None) -> tuple[DiceModifier,...]:
     components = definition.generated_components
-    if components is None:
-        return ()
     if weapon_use is not None:
         from towr.domain.weapon_effect_preparation import weapon_test_modifiers
         return weapon_test_modifiers(weapon_use,conditions,target_conditions=target_conditions,
             target_mounted=target_mounted,actor_mounted=actor_mounted,charging=charging,
-            talents=components.talents).modifiers
+            talents=definition.talents).modifiers
+    if components is None:return ()
     weapon = PcMeleeWeapon(components.weapon.value)
     return (pc_weapon_test_modifiers(weapon,Skill.MELEE,conditions)
         + pc_weapon_attack_modifiers(weapon,target_conditions,target_mounted=target_mounted))
 
 
 def generated_damage_modifiers(definition: NpcDefinition,
-        target_resilience: ResilienceProfile,*,weapon_use=None,enchanted_item_ids=()) -> tuple[DamageModifier,...]:
+        target_resilience: ResilienceProfile,*,weapon_use=None,enchanted_item_ids=(),creature_source=None) -> tuple[DamageModifier,...]:
     components = definition.generated_components
-    if enchanted_item_ids and (components is None or weapon_use is None):
+    source=components if creature_source is None else creature_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    if source is not None and (source.definition!=definition if type(source) is FullCreatureSource else source!=components):
+        raise ValueError('weapon Damage requires its actual complete creature source')
+    if enchanted_item_ids and (source is None or weapon_use is None):
         raise ValueError('enchanted Damage requires its actual generated actor and physical WeaponUse')
-    if components is not None and weapon_use is not None:
+    if source is not None and weapon_use is not None:
         from towr.domain.weapon_effect_preparation import weapon_damage_preparation
-        return weapon_damage_preparation(weapon_use,components.strength,target_resilience,
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        strength=source.characteristics.strength if type(source) is FullCreatureSource else source.strength
+        return weapon_damage_preparation(weapon_use,strength,target_resilience,
             enchanted_item_ids=enchanted_item_ids).modifiers
     return (() if components is None else
         pc_weapon_damage_modifiers(PcMeleeWeapon(components.weapon.value),target_resilience))
@@ -64,18 +69,27 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
     from towr.domain.pc_npc_grudge_models import pc_npc_grudge_melee_modifiers
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
 
-    if defender_id not in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+    if defender_id not in pc_npc_actor_ids(state):
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
         from towr.domain.pc_companion_effect_models import companion_test_request
         snapshot = pc_actor_npc_snapshot(state, defender_id)
+        from towr.domain.pc_summon_registry_models import pc_summon
+        summoned = pc_summon(state, defender_id)
         options = ((Skill.ENDURANCE, Skill.ATHLETICS) if attack_skill is Skill.BRAWN else (Skill.ATHLETICS,))
         candidates = []
         for candidate in options:
-            test = companion_test_request(state, defender_id, test_id, candidate,oppose_attack=True)
+            if summoned is not None:
+                from towr.domain.pc_summon_tactics_models import summon_test_request
+                test = summon_test_request(state, defender_id, test_id, candidate, oppose_attack=True,
+                    attacker_id=attacker_id, incoming_attack_skill=attack_skill)
+            else:
+                test = companion_test_request(state, defender_id, test_id, candidate,oppose_attack=True)
             from dataclasses import replace
             from towr.domain.pc_deep_formation_models import deep_formation_modifiers
             from towr.domain.pc_actor_models import pc_actor_injury
-            support=deep_formation_modifiers(state,defender_id,attacker_id,attack_skill)
+            support=(() if summoned is not None else
+                deep_formation_modifiers(state,defender_id,attacker_id,attack_skill))
             if not pc_actor_injury(state,defender_id).conditions.has(Condition.DRAINED):
                 test=replace(test,dice_modifiers=(*test.dice_modifiers,*support))
             prepared = NpcProtectionProfile(snapshot.definition.source_rule_id, candidate, test.profile)
@@ -84,17 +98,18 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
             parameters = _expected_initial_roll_parameters(test)
             candidates.append((parameters[5]*parameters[6], prepared, test))
         if not candidates:
-            raise ValueError('companion Protection changed its actual natural Skill source')
+            raise ValueError('creature Protection changed its actual natural Skill source')
         _, selected, test = max(candidates, key=lambda row: row[0])
         return selected, test
     enemy = state.enemy(defender_id)
     from towr.domain.pc_medical_models import effective_medical_injury
     injury=effective_medical_injury(state,defender_id)
     components = enemy.definition.generated_components
+    creature=pc_npc_creature_source(state,defender_id)
     from towr.domain.pc_npc_weapon_inventory import npc_has_working_shield
     working_shield=npc_has_working_shield(state,defender_id)
     profiles = ((profile,) if profile is not None else enemy.definition.protection
-        if components is not None else enemy.definition.protection[:1])
+        if creature is not None else enemy.definition.protection[:1])
     if attack_skill is Skill.BRAWN:
         profiles=tuple(option for option in (enemy.definition.protection if profile is None else (profile,))
             if option.skill in (Skill.ATHLETICS,Skill.ENDURANCE))
@@ -111,6 +126,14 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         profiles=((*((enemy.definition.protection[0],) if working_shield else ()),
             *((melee,) if pc_enemy_range(state,attacker_id,defender_id) is RangedWeaponRange.CLOSE else ()),
             enemy.definition.protection[1]))
+    elif profile is None and creature is not None and attack_skill in (Skill.SHOOTING,Skill.THROWING):
+        from towr.domain.pc_short_opening_models import pc_enemy_range
+        from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+        from towr.domain.test_models import InlineProfile
+        profiles=tuple(option for option in profiles if option.skill is not Skill.DEFENCE or working_shield)
+        if pc_enemy_range(state,attacker_id,defender_id) is RangedWeaponRange.CLOSE:
+            profiles=(*profiles,NpcProtectionProfile('RULE-EQUIPMENT-004:creature-close-melee',Skill.MELEE,
+                InlineProfile(creature.characteristics.weapon_skill,creature.skills.melee)))
     profiles=tuple(option for option in profiles if option.skill is not Skill.DEFENCE
         or working_shield or attack_skill not in (Skill.SHOOTING,Skill.THROWING) and enemy.state.wields_weapon)
     tests = []
@@ -120,9 +143,9 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
     for option in profiles:
         from towr.domain.pc_npc_weapon_inventory import npc_protection_weapon_use
         actual_use=((npc_protection_weapon_use(state,defender_id,option.skill,attack_skill)
-            if components is not None and option.skill in (Skill.DEFENCE,Skill.MELEE) else None)
+            if creature is not None and option.skill in (Skill.DEFENCE,Skill.MELEE) else None)
             if weapon_use is _SELECT_USE else weapon_use)
-        if (components is not None and option.skill is Skill.DEFENCE and actual_use is None
+        if (creature is not None and option.skill is Skill.DEFENCE and actual_use is None
                 and not injury.conditions.has(Condition.DEFENCELESS)):
             continue
         modifiers = list(pc_npc_distraction_test_modifiers(state,defender_id,attacker_id))
@@ -131,7 +154,7 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         if actual_use is not None:
             from towr.domain.weapon_effect_preparation import weapon_test_modifiers
             modifiers.extend(weapon_test_modifiers(actual_use,injury.conditions,
-                against_charge=against_charge,talents=components.talents).modifiers)
+                against_charge=against_charge,talents=enemy.definition.talents).modifiers)
         modifiers.extend(pc_ongoing_test_modifiers(state,defender_id,option.skill)[0])
         from towr.domain.pc_armour_models import actor_armour_test_modifiers
         modifiers.extend(actor_armour_test_modifiers(state,defender_id,option.skill,oppose_attack=True))

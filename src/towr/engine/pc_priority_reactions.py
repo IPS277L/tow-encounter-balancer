@@ -49,6 +49,23 @@ from towr.domain.pc_runtime_features import PcMechanism, pc_mechanism_active
 
 def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: TestDecisionProvider) -> PcMeleeProof | PcEncounterStop | None:
     """Return the first actual reaction, stop selection, or None; preserve priority."""
+    if state.summons and all(row.vanished for row in state.summons):
+        # This source-bound event already admitted the true terminal outcome
+        # after mandatory work. Its final physical snapshot is immutable.
+        return PcEncounterStop(PcMeleeOutcome.PARTY_DEFEATED if not state.live_party
+            else PcMeleeOutcome.OBJECTIVE_ACHIEVED)
+    from towr.domain.pc_martyr_models import expected_pc_martyr_step,pc_martyr_decisions
+    decisions=pc_martyr_decisions(state,decisions)
+    martyr=expected_pc_martyr_step(state,rng,decisions)
+    if martyr is not None:return martyr
+    from towr.domain.pc_bitter_stagger_models import (
+        expected_pc_bitter_profile_ack,expected_pc_bitter_give_ground,resolve_pc_bitter_stagger,
+    )
+    for query in (expected_pc_bitter_profile_ack,expected_pc_bitter_give_ground):
+        bitter=query(state)
+        if bitter is not None:return bitter
+    bitter=resolve_pc_bitter_stagger(state,rng,decisions)
+    if bitter is not None:return bitter
     for resolver in (_settle_previous_effect, _resolve_physical_reaction, _resolve_area_reaction, _resolve_magic_reaction):
         result = resolver(state, rng, decisions)
         if result is not None:

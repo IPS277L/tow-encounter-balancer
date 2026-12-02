@@ -31,6 +31,7 @@ def _id(value):
 
 
 def _source_types():
+    from towr.domain.pc_miracle_end_models import PcMiracleBattleEndProof
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProfileAck
     from towr.domain.pc_melee_result_models import (PcWoundCompletionProof, PcTurnEndProof,
         PcIncapacitatedTurnEndProof, PcProfileWoundProof, PcMinionStaggerDefeatProof)
@@ -45,7 +46,7 @@ def _source_types():
     from towr.domain.pc_hazard_stagger_models import PcHazardProfileAck
     from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof
     from towr.domain.pc_magic_models import PcMagicEffectProof
-    return (PcWoundCompletionProof, PcTurnEndProof, PcIncapacitatedTurnEndProof,
+    return (PcMiracleBattleEndProof,PcWoundCompletionProof, PcTurnEndProof, PcIncapacitatedTurnEndProof,
         PcProfileWoundProof, PcMinionStaggerDefeatProof, PcWarpedFormProfileProof,
         PcBlunderbussProfileProof, PcCleavingProfileProof, PcCleavingMinionDefeatProof,
         PcNpcExitProof, PcFallingProof, PcWeaponHazardProof,PcLastRitesMinionAck,PcLastRitesProfileAck,
@@ -177,6 +178,8 @@ def _confirmation(state,rider):
     from towr.domain.pc_melee_result_models import (PcWoundCompletionProof,PcTurnEndProof,
         PcIncapacitatedTurnEndProof,PcProfileWoundProof,PcMinionStaggerDefeatProof)
     from towr.domain.pc_npc_distraction_models import _confirmed_death_source
+    from towr.domain.pc_miracle_life_models import current_life_start
+    from towr.domain.pc_miracle_end_models import PcMiracleBattleEndProof
     from towr.domain.pc_npc_exit_models import PcNpcExitProof
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_weapon_area_models import PcWeaponHazardProof
@@ -203,7 +206,8 @@ def _confirmation(state,rider):
         # A retained fatal cause is not yet a confirmed death. On later
         # contact loss the original actual harm remains the causal receipt.
         dead=protection.dead
-    for index in range(len(state.history)-1,-1,-1):
+    first=current_life_start(state.history,rider)
+    for index in range(len(state.history)-1,first-1,-1):
         proof = state.history[index]
         if type(proof) is PcNpcExitProof and proof.request.actor_id == rider:
             replace(proof)
@@ -240,7 +244,13 @@ def _confirmation(state,rider):
         if not dead:
             continue
         prefix = state.history[:index+1]
-        if type(proof) is PcHazardProfileAck:
+        if type(proof) is PcMiracleBattleEndProof:
+            if rider not in proof.targets:continue
+            source_id=_confirmed_death_source(prefix,rider)
+            if source_id is None:
+                raise ValueError('returned-life departure lacks its actual final mortal cause')
+            return index,proof,source_id
+        elif type(proof) is PcHazardProfileAck:
             from towr.domain.faith_morr_hazard_models import hazard_profile_outcome_at
             outcome=hazard_profile_outcome_at(prefix,index,rider)
             if outcome is not None and outcome[0] is NpcDefeatDisposition.KILLED:

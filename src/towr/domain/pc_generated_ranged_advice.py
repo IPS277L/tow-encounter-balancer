@@ -156,9 +156,17 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
         return rapid.ranged_bonus
 
     enemy = state.enemy(actor_id)
-    components = enemy.definition.generated_components
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    components = pc_npc_creature_source(state,actor_id)
     if components is None or components.ranged is None:
         return False
+    if type(components) is FullCreatureSource:
+        strength=components.characteristics.strength
+        can_aim=components.characteristic_for_skill(Skill.AWARENESS)>0
+    else:
+        strength=components.strength
+        can_aim=components.awareness is not None
     from towr.domain.pc_npc_ranged_models import pc_npc_ranged_weapon
     actual=pc_npc_ranged_weapon(state,actor_id)
     if actual is None:return False
@@ -188,7 +196,7 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
     from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
     use=npc_attack_weapon_use(state,actor_id,target_id)
     if use is None:return False
-    prepared=weapon_damage_preparation(use,components.strength,resilience,
+    prepared=weapon_damage_preparation(use,strength,resilience,
         enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
     impact=pc_faith_weapon_impact(state,use,target_id,DamageImpactSpec(prepared.damage,resilience,
         ignores_armour=prepared.ignores_armour,damage_modifiers=prepared.modifiers,
@@ -221,4 +229,4 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
         if modifier.rule_id!=AIM_FOLLOW_UP_RULE_ID))
     return _repeater_choice(utility(attacker),utility(boosted),_distribution(reload),horizon,
         reload_profile.required_successes,rapid,utility(future_attacker),utility(future_boosted),
-        aim_required,components.awareness is not None)
+        aim_required,can_aim)

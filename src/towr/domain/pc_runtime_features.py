@@ -45,6 +45,12 @@ class PcRuntimeFeatures:
                 or template.round_state.completed_turn_entity_ids or template.round_state.excluded_turn_entity_ids):
             raise ValueError('runtime features belong to a fresh initial encounter')
         source = template.source
+        context=None if source.battlefield is None else source.battlefield.faith_context
+        if context is not None and any(offer.reinforcements for offer in context.miracle_offers):
+            # A later paid arrival can bring its own independent mechanisms.
+            # Retain conservative checks; this does not add future actors or
+            # admit their sources, prices, abilities or actions in advance.
+            return cls(frozenset(PcMechanism))
         enabled = set()
         bodies = (*template.party, *(row.state for row in template.enemies),
             *(row.snapshot.state for row in template.companions))

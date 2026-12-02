@@ -10,6 +10,11 @@ from towr.domain.turn_models import (
 def build_pc_npc_extra_attack_slot(state) -> CombatActionSlotRequest | None:
     """The PC owner replays the full history before accepting this projection."""
     from towr.domain.pc_melee_result_models import PcAttackProof, pc_melee_action_id
+    from towr.domain.pc_summoned_attack_models import pc_wolf_combat_source
+    active=state.round_state.active_turn
+    if active is not None and pc_wolf_combat_source(state,active.actor_id) is not None:
+        from towr.domain.pc_summoned_attack_models import build_pc_summon_extra_attack_slot
+        return build_pc_summon_extra_attack_slot(state)
 
     turn = state.round_state.active_turn
     if (turn is None or len(turn.action_slots) != 1 or not turn.action_slots[0].executed

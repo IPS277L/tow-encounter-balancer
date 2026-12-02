@@ -35,8 +35,13 @@ def actor_awareness_profile(state, actor):
     elif actor in state.source.npc_activation_order:
         owner = state.source.enemy(actor).definition.generated_components
     else:
-        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-        owner = pc_actor_npc_snapshot(state, actor).definition.generated_components
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        owner=pc_npc_creature_source(state,actor)
+        if type(owner) is FullCreatureSource:
+            from towr.domain.test_models import InlineProfile
+            return (None if owner.characteristics.initiative<1 else
+                InlineProfile(owner.characteristics.initiative,owner.skills.awareness))
     return None if owner is None or owner.awareness is None else owner.awareness_profile
 
 

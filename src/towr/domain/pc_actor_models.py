@@ -1,4 +1,4 @@
-"""Explicit actor queries for PCs, opposition NPCs and retained mount NPCs.
+"""Explicit actor queries for PCs, NPCs, mounts and independently arrived NPCs.
 
 An allied NPC stays a profile NPC. Side does not imply a Character injury
 table, Fate resource or membership of the original PC/enemy source rosters.
@@ -17,7 +17,7 @@ from towr.domain.turn_models import CombatSide
 from towr.domain.weapon_inventory_models import WeaponInventoryState
 
 
-_actor_query_admissions: ContextVar[dict[tuple[str, int], object] | None] = ContextVar(
+_actor_query_admissions: ContextVar[dict[tuple[object, ...], object] | None] = ContextVar(
     'actor_query_admissions', default=None)
 _actor_query_tactics: ContextVar[dict | None] = ContextVar('actor_query_tactics', default=None)
 
@@ -78,6 +78,30 @@ def _readmit_actor_companion(row):
         admissions[('definition', id(row.snapshot.definition))] = row.snapshot.definition
 
 
+def _readmit_actor_summon(row):
+    admissions = _actor_query_admissions.get()
+    key = ('summon', id(row))
+    if admissions is not None and admissions.get(key) is row:
+        return
+    from towr.domain.faith_prayer_test_models import _same
+    if not _same(row, replace(row)):
+        raise ValueError('summoned actor differs from its complete canonical physical source')
+    _readmit_actor_snapshot(row.snapshot)
+    if admissions is not None:
+        admissions[key] = row
+
+
+def _readmit_actor_reinforcement(row):
+    admissions=_actor_query_admissions.get()
+    key=('reinforcement',id(row))
+    if admissions is not None and admissions.get(key) is row:return
+    from towr.domain.faith_prayer_test_models import _same
+    if not _same(row,replace(row)):
+        raise ValueError('reinforcement changed its complete canonical physical source')
+    _readmit_actor_snapshot(row.snapshot)
+    if admissions is not None:admissions[key]=row
+
+
 def _companions(state) -> tuple[PcMountCompanionState, ...]:
     rows = state.companions
     if type(rows) is not tuple or any(type(row) is not PcMountCompanionState for row in rows):
@@ -88,10 +112,11 @@ def _companions(state) -> tuple[PcMountCompanionState, ...]:
             _readmit_actor_companion(row)
     if len({row.rider_id for row in rows}) != len(rows):
         raise ValueError('each rider owns exactly one actual mount companion')
-    original_ids = (*state.source.pc_activation_order, *state.source.npc_activation_order)
-    if any(row.snapshot.state.actor_id in original_ids for row in rows):
-        raise ValueError('mount companion identity collides with an original actor')
-    if any(row.rider_id not in original_ids for row in rows):
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    source_ids = (*state.source.pc_activation_order, *pc_npc_actor_ids(state))
+    if any(row.snapshot.state.actor_id in source_ids for row in rows):
+        raise ValueError('mount companion identity collides with an original or arrived actor')
+    if any(row.rider_id not in source_ids for row in rows):
         raise ValueError('mount companion must retain its actual source rider')
     return rows
 
@@ -106,21 +131,28 @@ def _original_npc(state, actor):
     from towr.domain._pc_runtime_frame import owned_pc_runtime_frame
     if owned_pc_runtime_frame(state) is None:
         _readmit_actor_snapshot(snapshot)
-    source = next(row for row in state.source.npc_sources if row.state.actor_id == actor)
+    from towr.domain.pc_npc_source_registry import pc_npc_source
+    source = pc_npc_source(state,actor)
     if snapshot.definition != source.definition or snapshot.state.side is not source.state.side:
         raise ValueError('NPC actor changed its static definition or source side')
     return snapshot
 
 
+@_actor_query_operation
 def pc_actor_npc_snapshot(state, actor: str):
     _actor_id(actor)
     if actor in state.source.pc_activation_order:
         raise ValueError('a PC actor has no profile NPC snapshot')
-    if actor in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor in pc_npc_actor_ids(state):
         return _original_npc(state, actor)
     row = pc_companion(state, actor)
     if row is not None:
         return row.snapshot
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned = pc_summon(state, actor)
+    if summoned is not None:
+        return summoned.snapshot
     raise ValueError('actor does not belong to the actual encounter')
 
 
@@ -133,16 +165,22 @@ def pc_actor_is_pc(state, actor: str) -> bool:
     return False
 
 
+@_actor_query_operation
 def pc_actor_side(state, actor: str) -> CombatSide:
     _actor_id(actor)
     if actor in state.source.pc_activation_order:
         state.participant(actor)
         return CombatSide.PLAYERS_AND_ALLIES
-    if actor in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor in pc_npc_actor_ids(state):
         return _original_npc(state, actor).state.side
     row = pc_companion(state, actor)
     if row is not None:
         return row.snapshot.state.side
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned = pc_summon(state, actor)
+    if summoned is not None:
+        return summoned.snapshot.state.side
     raise ValueError('actor does not belong to the actual encounter')
 
 
@@ -203,23 +241,68 @@ def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...
     if side is not None and type(side) is not CombatSide:
         raise TypeError('actor side filter requires an exact CombatSide or None')
     companions = _companions(state)
+    from towr.domain.pc_summon_registry_models import pc_summon_bank
+    summons = pc_summon_bank(state)
+    from towr.domain.pc_npc_source_registry import _reinforcements
+    reinforcements = _reinforcements(state)
     ordered = []
+    visited = set()
+
+    def arrived_children(actor,current_side):
+        # Native history binds the order across Howl and Miracle arrivals.
+        # A pure Howl-only component view can retain its original bank order.
+        if not summons and not reinforcements:
+            return ()
+        from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+        from towr.domain.pc_summon_models import PcSummonPrayerEffect
+        history=getattr(state,'history',())
+        if type(history) is not tuple:
+            raise TypeError('arrival activation order requires its immutable actual history')
+        children=[]
+        for index,row in enumerate(summons):
+            if row.source.summoner_id!=actor or row.snapshot.state.side is not current_side:
+                continue
+            if row.vanished or injury_is_defeated(row.snapshot.state.injury):
+                continue
+            position=next((position for position,proof in enumerate(history)
+                if type(proof) is PcPrayerEffectProof and type(proof.effect) is PcSummonPrayerEffect
+                and proof.effect.creature.actor_id==row.source.actor_id),None)
+            key=(-1,index) if position is None else (position,0)
+            children.append((key,row.source.actor_id))
+        for row in reinforcements:
+            if row.source.summoner_id==actor and row.snapshot.state.side is current_side:
+                children.append(((len(row.source.proof.source.history),row.source.index),row.source.actor_id))
+        return tuple(child for _,child in sorted(children,key=lambda item:item[0]))
+
+    def visit(actor,current_side):
+        if actor in visited:
+            raise ValueError('an actual actor cannot occupy two activation positions')
+        visited.add(actor)
+        arrival=next((row for row in reinforcements if row.source.actor_id==actor),None)
+        if pc_actor_side(state, actor) is current_side:
+            injury = pc_actor_injury(state, actor)
+            alive = (not injury_is_defeated(injury) and actor not in state.exited_npc_ids
+                and (arrival is None or not arrival.departed))
+            if alive:
+                ordered.append(actor)
+        # A dead/departed anchor does not erase an independently living NPC.
+        for row in companions:
+            if (row.rider_id == actor and row.snapshot.state.side is current_side
+                    and _detached_alive(state, row)):
+                visit(row.snapshot.state.actor_id,current_side)
+        for child in arrived_children(actor,current_side):
+            visit(child,current_side)
+
     for current_side in CombatSide:
         if side is not None and current_side is not side:
             continue
         order=(state.source.player_activation_order if current_side is CombatSide.PLAYERS_AND_ALLIES
             else state.source.enemy_activation_order)
         for actor in order:
-            if pc_actor_side(state, actor) is current_side:
-                injury = pc_actor_injury(state, actor)
-                alive = not injury_is_defeated(injury) and actor not in state.exited_npc_ids
-                if alive:
-                    ordered.append(actor)
-            # A dead/departed rider does not erase an independently living NPC.
-            for row in companions:
-                if (row.rider_id == actor and row.snapshot.state.side is current_side
-                        and _detached_alive(state, row)):
-                    ordered.append(row.snapshot.state.actor_id)
+            visit(actor,current_side)
+    if any(row.source.actor_id not in visited for row in reinforcements
+            if side is None or row.snapshot.state.side is side):
+        raise ValueError('a reinforcement lacks its actual invoker activation position')
     return tuple(ordered)
 
 
@@ -259,4 +342,19 @@ def pc_actor_npc_update(state, actor: str, *, injury=None, snapshot=None) -> dic
     if companion is not None:
         return dict(companions=tuple(replace(row, snapshot=after) if row.rider_id == companion.rider_id else row
             for row in state.companions))
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned = pc_summon(state, actor)
+    if summoned is not None:
+        if summoned.vanished:
+            raise ValueError('a vanished summoned body cannot receive a new physical update')
+        return dict(summons=tuple(replace(row, snapshot=after) if row.source.actor_id == actor else row
+            for row in state.summons))
+    from towr.domain.pc_npc_source_registry import _reinforcements
+    reinforcements=_reinforcements(state)
+    arrival=next((row for row in reinforcements if row.source.actor_id==actor),None)
+    if arrival is not None:
+        if arrival.departed:
+            raise ValueError('a departed reinforcement cannot receive a new physical update')
+        return dict(reinforcements=tuple(replace(row,snapshot=after) if row is arrival else row
+            for row in reinforcements))
     return dict(enemies=tuple(after if row.state.actor_id == actor else row for row in state.enemies))

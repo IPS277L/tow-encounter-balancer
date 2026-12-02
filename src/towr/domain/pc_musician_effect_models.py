@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from towr.rules.attack_resolution import ATTACK_TIE_RULE_ID
 from towr.domain.talent_tie_models import compose_talent_tie_break
 from towr.domain.test_models import OpposedSide, TieBreak
-from towr.domain.turn_models import CombatTurnStartResult
+from towr.domain.pc_turn_start_models import pc_turn_start_evidence
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,10 +44,11 @@ def active_music_sources(state):
     """
     sources = []
     for proof in state.history:
-        if type(proof) is CombatTurnStartResult:
-            actor = proof.turn.actor_id
+        start=pc_turn_start_evidence(proof)
+        if start is not None:
+            actor = start.turn.actor_id
             sources = [source for source in sources if source.source_request.source.actor_id != actor]
-        elif type(proof) is PcMusicianActionProof and proof.result.beneficiary_ids:
+        if type(proof) is PcMusicianActionProof and proof.result.beneficiary_ids:
             sources.append(proof.result)
     return tuple(sources)
 

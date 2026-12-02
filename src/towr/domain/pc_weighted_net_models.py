@@ -125,20 +125,55 @@ def initial_weighted_nets(source):
                 location=PcNetLocation.HELD if item.location is PcItemLocation.HELD else PcNetLocation.CARRIED
                 result.append(PcWeightedNetState(item.id,member.actor_id,location))
     for enemy in source.npc_sources:
-        components=enemy.definition.generated_components
-        if enemy.definition.id==NET_DEFINITION_ID:
-            result.append(PcWeightedNetState(enemy.state.actor_id+':weapon',enemy.state.actor_id,PcNetLocation.HELD))
-        elif components is not None:
-            from towr.domain.generated_npc_models import generated_initial_weapon_inventory
-            for unit in generated_initial_weapon_inventory(components,enemy.state.actor_id).items:
-                if unit.kind.value=='weighted_net':
-                    result.append(PcWeightedNetState(unit.id,enemy.state.actor_id,
-                        PcNetLocation.HELD if unit.location is PcItemLocation.HELD else PcNetLocation.CARRIED))
+        result.extend(initial_npc_weighted_nets_for_source(enemy))
     if len({item.item_id for item in result}) != len(result):
         raise ValueError('physical Net instances must have distinct source-bound identities')
     if {item.marker_id for item in result} & {*source.pc_activation_order,*source.npc_activation_order}:
         raise ValueError('Net marker identities must not collide with combat participants')
     return tuple(result)
+
+
+def initial_npc_weighted_nets_for_source(snapshot):
+    """Finite actual initial units, with the original canonical Net policy."""
+    from towr.domain.pc_actor_models import _readmit_actor_snapshot
+    from towr.domain.npc_roster_models import NpcParticipantSnapshot
+    from towr.domain.weapon_inventory_models import WeaponItemLocation
+    if type(snapshot) is not NpcParticipantSnapshot:
+        raise TypeError('NPC Nets require their exact complete initial source snapshot')
+    _readmit_actor_snapshot(snapshot)
+    actor=snapshot.state.actor_id
+    if snapshot.definition.id==NET_DEFINITION_ID:
+        return (PcWeightedNetState(actor+':weapon',actor,PcNetLocation.HELD),)
+    components=snapshot.definition.generated_components
+    if components is not None:
+        from towr.domain.generated_npc_models import generated_initial_weapon_inventory
+        inventory=generated_initial_weapon_inventory(components,actor)
+    else:inventory=snapshot.state.weapon_inventory
+    if inventory is None:return ()
+    result=[]
+    for unit in inventory.items:
+        if unit.kind is not WeaponKind.WEIGHTED_NET:continue
+        if unit.location not in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED):
+            raise ValueError('initial NPC Net requires its actual held or carried inventory source')
+        result.append(PcWeightedNetState(unit.id,actor,
+            PcNetLocation.HELD if unit.location is WeaponItemLocation.HELD else PcNetLocation.CARRIED))
+    return tuple(result)
+
+
+def _npc_ids(state):
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    return pc_npc_actor_ids(state)
+
+
+def _ordinary_actors(state):return (*state.source.pc_activation_order,*_npc_ids(state))
+
+
+def _arrival_turn_eligible(state,actor):
+    from towr.domain.pc_reinforcement_models import pc_reinforcement
+    from towr.domain.injury_models import injury_is_defeated
+    row=pc_reinforcement(state,actor)
+    return row is None or (not row.departed and not injury_is_defeated(row.snapshot.state.injury)
+        and state.round_state.round_number>=row.source.first_turn_round)
 
 
 def weighted_net_item(state,item_id):
@@ -153,7 +188,7 @@ def weighted_net_for_actor(state,actor):
             found = weighted_net_item(state,active)
             if found is not None:
                 return found
-    elif actor in state.source.npc_activation_order:
+    elif actor in _npc_ids(state):
         inventory=state.enemy(actor).state.weapon_inventory
         if inventory is not None:
             found=weighted_net_item(state,inventory.active_item_id)
@@ -167,11 +202,12 @@ def weighted_net_condition_sources(state,target_id,*,bank=None):
 
 
 def _actors(state):
+    departed={row.source.actor_id for row in getattr(state,'reinforcements',()) if row.departed}
     originals = (*state.source.pc_activation_order,
-        *(actor for actor in state.source.npc_activation_order if actor not in state.exited_npc_ids))
+        *(actor for actor in _npc_ids(state) if actor not in state.exited_npc_ids and actor not in departed))
     from towr.domain.pc_actor_models import pc_active_actor_ids
     return (*originals, *(actor for actor in pc_active_actor_ids(state)
-        if actor not in (*state.source.pc_activation_order,*state.source.npc_activation_order)))
+        if actor not in _ordinary_actors(state)))
 
 
 def _ground_position(state,anchor):
@@ -250,8 +286,10 @@ class PcNetThrowLanding:
 def complete_weighted_net_throw(state,request,execution):
     if not is_net_impact(request.kernel_request.attack.impact_spec):
         return None
-    if request.actor_id not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
+    if request.actor_id not in _ordinary_actors(state):
         raise ValueError('a passive mount body cannot throw or acquire its rider\'s Net')
+    if not _arrival_turn_eligible(state,request.actor_id):
+        raise ValueError('a Net throw requires the actual living arrival own first eligible turn')
     item = weighted_net_for_actor(state,request.actor_id)
     if item is None or item.location is not PcNetLocation.HELD:
         raise ValueError('Net throw requires its same actual held physical item')
@@ -305,8 +343,12 @@ def _recover_actor(state):
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.RECOVER
             or state.pending or state.pending_wound is not None or state.magic_pending is not None):
         raise ValueError('Net recovery requires the actual unused Recover action after mandatory work')
-    if turn.actor_id not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
-        raise ValueError('a passive mount body has no alternate Net Recover policy')
+    if turn.actor_id not in _ordinary_actors(state):
+        from towr.domain.pc_summon_registry_models import pc_summon,pc_summon_turn_eligible
+        if pc_summon(state,turn.actor_id) is None or not pc_summon_turn_eligible(state,turn.actor_id):
+            raise ValueError('alternate Net Recover requires an actual original or admitted summoned actor')
+    elif not _arrival_turn_eligible(state,turn.actor_id):
+        raise ValueError('Net Recover requires the actual living arrival own first eligible turn')
     if _conditions(state,turn.actor_id).has(Condition.DEFENCELESS):
         raise ValueError('Defenceless actors cannot perform a Net Recover')
     return turn.actor_id,len(turn.action_slots)
@@ -318,22 +360,40 @@ def _has_close_enemy(state,actor):
 
 
 def _brawn_test(state,actor,test_id):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state,actor) is not None:
+        from towr.domain.pc_summon_tactics_models import summon_test_request
+        return summon_test_request(state,actor,test_id,Skill.BRAWN)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
         if state.source.participant(actor).pc.brawn is None:
             raise ValueError('Net release requires the actor\'s actual Brawn source')
         return _pc_test(state,actor,test_id,Skill.BRAWN)
     enemy = state.enemy(actor)
-    components = enemy.definition.generated_components
-    if components is None or components.brawn is None:
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    components = pc_npc_creature_source(state,actor)
+    if type(components) is FullCreatureSource:
+        profile=InlineProfile(components.characteristic_for_skill(Skill.BRAWN),components.skill_rating(Skill.BRAWN))
+    elif components is not None and components.brawn is not None:
+        profile=InlineProfile(components.strength,components.brawn)
+    else:
         raise ValueError('NPC Net release requires its explicit Brawn source')
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     modifiers = pc_npc_distraction_test_modifiers(state,actor,None)
-    if enemy.state.injury.conditions.has(Condition.DRAINED):
-        modifiers = tuple(modifier for modifier in modifiers if modifier.amount <= 0)
     magic,quality = pc_ongoing_test_modifiers(state,actor,Skill.BRAWN)
-    return TestRequest(test_id,InlineProfile(components.strength,components.brawn),(*modifiers,*magic),quality)
+    from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
+    from towr.domain.pc_medical_models import effective_medical_injury
+    from towr.domain.test_models import TestQuality
+    body_dice,body_quality=npc_champion_test_modifiers(state,actor,Skill.BRAWN)
+    modifiers=(*modifiers,*magic,*body_dice)
+    quality=tuple(dict.fromkeys((*quality,*body_quality)))
+    if effective_medical_injury(state,actor).conditions.has(Condition.DRAINED):
+        modifiers=tuple(modifier for modifier in modifiers if modifier.amount<=0)
+        quality=tuple(modifier for modifier in quality if modifier.quality is not TestQuality.GLORIOUS)
+    from towr.domain.pc_oath_models import filter_honour_test
+    return filter_honour_test(TestRequest(test_id,profile,modifiers,quality))
 
 
 def build_weighted_net_release(state,target_id,item_id):
@@ -352,10 +412,18 @@ def build_weighted_net_release(state,target_id,item_id):
 
 
 def _pickup_hands(state,actor):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state,actor) is not None:
+        return False
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_heavy_wound_models import usable_hands
         return len(usable_hands(state.participant(actor))) == 2
-    return not _conditions(state,actor).has(Condition.DEFENCELESS)
+    from towr.domain.pc_hand_use_models import pc_actor_usable_hands
+    body=state.enemy(actor).state
+    inventory=body.weapon_inventory
+    hands=tuple(hand for hand in pc_actor_usable_hands(state,actor) if hand not in body.tool_inventory.occupied_hands)
+    return (len(hands)==2 and not _conditions(state,actor).has(Condition.DEFENCELESS)
+        and (inventory is None or inventory.shield_hand is None))
 
 
 def build_weighted_net_pickup(state,item_id):
@@ -455,17 +523,26 @@ class PcNetRecoveryIntent:
 
 def weighted_net_recovery_options(state,actor):
     """Pure legal alternatives; the owner binds the final automatic intent."""
-    if actor not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
+    from towr.domain.pc_summon_registry_models import pc_summon,pc_summon_turn_eligible
+    summoned=pc_summon(state,actor)
+    if actor not in _ordinary_actors(state) and summoned is None:
         return ()
+    if summoned is not None and not pc_summon_turn_eligible(state,actor):return ()
+    if not _arrival_turn_eligible(state,actor):return ()
     turn = state.round_state.active_turn
     if (turn is None or turn.actor_id != actor or state.pending or state.pending_wound is not None
             or state.magic_pending is not None or _conditions(state,actor).has(Condition.DEFENCELESS)):
         return ()
-    if actor in state.source.pc_activation_order:
+    if summoned is not None:
+        brawn=summoned.source.profile.skill_rating(Skill.BRAWN)
+    elif actor in state.source.pc_activation_order:
         brawn = state.source.participant(actor).pc.brawn
     else:
-        components = state.enemy(actor).definition.generated_components
-        brawn = None if components is None else components.brawn
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        components=pc_npc_creature_source(state,actor)
+        brawn=(components.skill_rating(Skill.BRAWN) if type(components) is FullCreatureSource else
+            getattr(components,'brawn',None))
     options = []
     if brawn is not None:
         for item in state.weighted_nets:
@@ -489,23 +566,26 @@ def selected_weighted_net_recovery(state,actor):
         if option.kind is not PcNetRecoverKind.RELEASE or state.battlefield is None:
             continue
         target = option.target_id
-        if target not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
+        from towr.domain.pc_summon_registry_models import pc_summon
+        if (target not in _ordinary_actors(state)
+                and pc_summon(state,target) is None):
             continue  # A passive creature has no Attack tactic to repair here.
         from towr.domain.pc_actor_models import pc_opponent_ids
         enemies = pc_opponent_ids(state,target)
         if not any(pc_battlefield_attack_available(state,target,enemy) for enemy in enemies):
             return option
-    if actor in state.source.npc_activation_order and state.enemy(actor).definition.id == NET_DEFINITION_ID:
+    if actor in _npc_ids(state) and state.enemy(actor).definition.id == NET_DEFINITION_ID:
         return None  # Keep the explicit printed Throw-once-then-Spear tactic.
-    if actor in state.source.npc_activation_order:
-        from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
-        if state.enemy(actor).definition.generated_components is not None and npc_attack_weapon_use(state,actor) is not None:
+    if actor in _npc_ids(state):
+        if weighted_net_has_usable_attack(state,actor):
             return None  # A ready alternate implement remains a genuine Attack choice.
     return next((option for option in options if option.kind is PcNetRecoverKind.PICKUP),None)
 
 
 def weighted_net_has_usable_attack(state,actor):
     """Only Net availability is answered; other weapon/actor rules stay owned."""
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state,actor) is not None:return True
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_backup_weapon_models import pc_active_weapon
         from towr.domain.pc_melee_models import PcMeleeWeapon,PcTwoHandedGrip
@@ -513,7 +593,7 @@ def weighted_net_has_usable_attack(state,actor):
         if pc_active_weapon(state,actor) is not PcMeleeWeapon.WEIGHTED_NET:
             return True
         held = usable_weapon_hand(state.participant(actor)) is PcTwoHandedGrip.BOTH
-    elif actor in state.source.npc_activation_order:
+    elif actor in _npc_ids(state):
         from towr.domain.pc_melee_result_models import pc_selected_npc_attack_profile
         profile = pc_selected_npc_attack_profile(state,actor)
         if not is_net_impact(profile.condition_impact):
@@ -522,7 +602,7 @@ def weighted_net_has_usable_attack(state,actor):
     else:
         raise ValueError('Net availability requires an actual encounter actor')
     item = weighted_net_for_actor(state,actor)
-    if (actor in state.source.npc_activation_order and item is not None
+    if (actor in _npc_ids(state) and item is not None
             and item.location is PcNetLocation.CARRIED
             and state.enemy(actor).definition.id == NET_DEFINITION_ID
             and 'weighted_net' in state.enemy(actor).state.available_attack_ids):
@@ -564,11 +644,11 @@ def expected_weighted_net_incidental_pickup(state):
             or state.magic_pending is not None):
         return None
     actor = turn.actor_id
-    if actor not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
+    if actor not in _ordinary_actors(state) or not _arrival_turn_eligible(state,actor):
         return None
     if (any(_conditions(state,actor).has(condition) for condition in (Condition.DEFENCELESS,Condition.BROKEN))
             or _has_close_enemy(state,actor) or not _pickup_hands(state,actor)
-            or actor in state.source.npc_activation_order and state.enemy(actor).definition.id == NET_DEFINITION_ID):
+            or actor in _npc_ids(state) and state.enemy(actor).definition.id == NET_DEFINITION_ID):
         return None
     item = next((item for item in state.weighted_nets if item.owner_id == actor
         and weighted_net_item_close(state,actor,item.item_id)),None)
@@ -648,11 +728,20 @@ def _independent_burden(state,target):
     from towr.domain.pc_inventory_conditions import external_inventory_conditions
     from towr.domain.pc_briarroot_models import external_briarroot_conditions
     from towr.domain.pc_magic_models import external_magic_conditions
-    if target not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    summoned=pc_summon(state,target)
+    if summoned is not None:
+        from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+        from towr.domain.pc_ailment_prayer_models import pc_ailment_conditions
+        return (summoned.source.initial_snapshot.state.injury.conditions.has(Condition.BURDENED)
+            or Condition.BURDENED in (external_briarroot_conditions(state,target)
+                | external_magic_conditions(state,target) | pc_prayer_ongoing_conditions(state,target)
+                | pc_ailment_conditions(state,target)))
+    if target not in _ordinary_actors(state):
         from towr.domain.pc_companion_effect_models import companion_profile
-        from towr.domain.pc_mount_companion_owner import initial_pc_companions
+        from towr.domain.pc_mount_companion_owner import initial_pc_actor_companions
         companion_profile(state,target)  # Exact own species/Barding source, not rider equipment.
-        original = next(row for row in initial_pc_companions(state.source)
+        original = next(row for row in initial_pc_actor_companions(state)
             if row.snapshot.state.actor_id == target)
         return (original.snapshot.state.injury.conditions.has(Condition.BURDENED)
             or Condition.BURDENED in (external_briarroot_conditions(state,target)
@@ -664,7 +753,8 @@ def _independent_burden(state,target):
     if target in state.source.pc_activation_order:
         return any(type(effect) is WoundConditionEffect and effect.condition is Condition.BURDENED
             for effect in injury.active_wound_effects)
-    return state.source.enemy(target).state.injury.conditions.has(Condition.BURDENED)
+    from towr.domain.pc_npc_source_registry import pc_npc_source
+    return pc_npc_source(state,target).state.injury.conditions.has(Condition.BURDENED)
 
 
 def _release_target_injury(state,target,bank):
@@ -714,8 +804,10 @@ def project_weighted_net_step(state,proof):
         else:
             enemy = state.enemy(proof.actor_id)
             picked = replace(enemy,state=replace(enemy.state,wields_weapon=True,
-                available_attack_ids=tuple(profile.id for profile in enemy.definition.attacks)))
-            updates['enemies'] = tuple(picked if current.state.actor_id == proof.actor_id else current for current in state.enemies)
+                available_attack_ids=tuple(profile.id for profile in enemy.definition.attacks),
+                weapon_inventory=_npc_pickup_inventory(enemy.state.weapon_inventory,proof.item_id)))
+            from towr.domain.pc_actor_models import pc_actor_npc_update
+            updates.update(pc_actor_npc_update(state,proof.actor_id,snapshot=picked))
         return updates
     if type(proof) is PcNetApproachProof:
         expected = expected_weighted_net_approach(state,proof.actor_id,proof.item_id)
@@ -791,9 +883,23 @@ def project_weighted_net_step(state,proof):
     else:
         enemy = state.enemy(actor)
         picked = replace(enemy,state=replace(enemy.state,injury=replace(enemy.state.injury,conditions=conditions),
-            wields_weapon=True,available_attack_ids=tuple(profile.id for profile in enemy.definition.attacks)))
-        updates['enemies'] = tuple(picked if current.state.actor_id == actor else current for current in state.enemies)
+            wields_weapon=True,available_attack_ids=tuple(profile.id for profile in enemy.definition.attacks),
+            weapon_inventory=_npc_pickup_inventory(enemy.state.weapon_inventory,item.item_id)))
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        updates.update(pc_actor_npc_update(state,actor,snapshot=picked))
     return updates
+
+
+def _npc_pickup_inventory(inventory,item_id):
+    if inventory is None:return None  # The complete canonical printed Net/Spear policy.
+    from towr.domain.weapon_inventory_models import WeaponGrip,WeaponItemLocation
+    selected=inventory.item(item_id)
+    if selected.kind is not WeaponKind.WEIGHTED_NET:
+        raise ValueError('Net pickup cannot replace another physical inventory item')
+    units=tuple(replace(unit,location=WeaponItemLocation.HELD,grip=WeaponGrip.BOTH) if unit.id==item_id else
+        replace(unit,location=WeaponItemLocation.CARRIED,grip=None) if unit.location is WeaponItemLocation.HELD else unit
+        for unit in inventory.items)
+    return replace(inventory,items=units,active_item_id=item_id)
 
 
 def _expected_net_drops(state,proof):
@@ -915,11 +1021,16 @@ def weighted_nets_after_equipment(state,proof,updates):
             net_condition_sources=tuple(item.binding for item in bank
                 if item.location is PcNetLocation.BOUND and item.bound_target_id == member.actor_id))
     enemies = []
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    proposed=MorrPhysicalView(state,values)
+    originals=values.get('enemies',state.enemies)
+    arrivals=values.get('reinforcements',getattr(state,'reinforcements',()))
     from towr.domain.pc_last_rites_models import pc_last_rites_cleared_actor_ids
     last_rites_cleared=set(pc_last_rites_cleared_actor_ids(state))
-    for enemy in values.get('enemies',state.enemies):
+    for enemy in (*originals,*(row.snapshot for row in arrivals)):
         physical = next((item for item in bank if item.owner_id == enemy.state.actor_id),None)
-        if enemy.definition.generated_components is not None:
+        if pc_npc_creature_source(proposed,enemy.state.actor_id) is not None:
             inventory=enemy.state.weapon_inventory
             if inventory is not None:
                 for unit in inventory.items:
@@ -965,8 +1076,13 @@ def weighted_nets_after_equipment(state,proof,updates):
     values['weighted_nets'] = bank
     if tuple(party) != state.party or 'party' in values:
         values['party'] = tuple(party)
-    if tuple(enemies) != state.enemies or 'enemies' in values:
-        values['enemies'] = tuple(enemies)
+    if tuple(enemies[:len(originals)]) != state.enemies or 'enemies' in values:
+        values['enemies'] = tuple(enemies[:len(originals)])
+    if arrivals:
+        snapshots={row.state.actor_id:row for row in enemies[len(originals):]}
+        updated=tuple(replace(row,snapshot=snapshots[row.source.actor_id]) for row in arrivals)
+        if updated!=getattr(state,'reinforcements',()) or 'reinforcements' in values:
+            values['reinforcements']=updated
     return values
 
 
@@ -976,7 +1092,17 @@ weighted_nets_after_drop = weighted_nets_after_equipment
 def validate_weighted_net_bank(state):
     """Retain each physical item and the complete ordered receipt prefix."""
     from towr.domain.weapon_inventory_models import WeaponItemLocation as PcItemLocation, WeaponInventoryState, WeaponGrip
-    source = initial_weighted_nets(state.source)
+    initial = initial_weighted_nets(state.source)
+    from towr.domain.pc_miracle_models import PcMiracleProof
+    source=(*initial,*(item for proof in state.history if type(proof) is PcMiracleProof
+        for arrival in proof.reinforcements for item in initial_npc_weighted_nets_for_source(arrival.initial_snapshot)))
+    if len({item.item_id for item in source})!=len(source):
+        raise ValueError('actual arrivals cannot duplicate an existing physical Net instance')
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    actors={*_ordinary_actors(state),*(row.snapshot.state.actor_id for row in state.companions),
+        *(row.source.actor_id for row in getattr(state,'summons',()))}
+    if {item.marker_id for item in source}&actors:
+        raise ValueError('actual Net marker aliases an original or arrived body')
     if type(state.weighted_nets) is not tuple or len(source) != len(state.weighted_nets):
         raise TypeError('Net bank must retain its exact source-ordered physical item tuple')
     for actual,original in zip(state.weighted_nets,source,strict=True):
@@ -993,7 +1119,7 @@ def validate_weighted_net_bank(state):
             inventory = state.participant(actual.owner_id).weapon_inventory
             if type(inventory) is not WeaponInventoryState:
                 raise TypeError('PC physical Net requires its actual source inventory state')
-        elif state.enemy(actual.owner_id).definition.generated_components is not None:
+        elif pc_npc_creature_source(state,actual.owner_id) is not None:
             inventory=state.enemy(actual.owner_id).state.weapon_inventory
             if type(inventory) is not WeaponInventoryState:
                 raise TypeError('generated NPC Net requires its actual source inventory state')
@@ -1014,7 +1140,7 @@ def validate_weighted_net_bank(state):
             elif markers:
                 raise ValueError('a non-free Net cannot keep a ground marker')
     if source:
-        _same(state.weighted_nets,_weighted_net_history_bank(state,source))
+        _same(state.weighted_nets,_weighted_net_history_bank(state,initial))
 
 
 def _weighted_net_history_bank(state,source):
@@ -1034,6 +1160,7 @@ def _weighted_net_history_bank(state,source):
     from towr.domain.pc_combat_equipment_models import PcItemLocation
     from towr.domain.pc_melee_models import PcMeleeWeapon
     from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof,PcBoundWeaponPreparationProof
+    from towr.domain.pc_miracle_models import PcMiracleProof
     bank = source
     destruction_actions=set()
     destruction_slots=set()
@@ -1053,6 +1180,13 @@ def _weighted_net_history_bank(state,source):
         return _replace_item(bank,proof.item)
 
     for index,proof in enumerate(state.history):
+        if type(proof) is PcMiracleProof:
+            _same(proof.source.history,state.history[:index])
+            arrived=tuple(item for arrival in proof.reinforcements
+                for item in initial_npc_weighted_nets_for_source(arrival.initial_snapshot))
+            if {item.item_id for item in arrived}&{item.item_id for item in bank}:
+                raise ValueError('a paid arrival cannot supply the same physical Net twice')
+            bank=(*bank,*arrived)
         if type(proof) is PcBoundWeaponDestructionProof:
             result=proof.result
             slot=(result.actor_id,result.action.round_number,result.action.slot_index)

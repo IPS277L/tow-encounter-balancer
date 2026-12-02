@@ -170,6 +170,26 @@ def cleaving_wound_triggers(state):
                 raise ValueError('Cleaving Wound completion replaced the actual weapon roll')
             wound_id=pending.request_id
             count=int(completion.outcome is CharacterWoundLifecycleOutcome.ACCEPTED)
+        elif result.deferred_character_wound is not None:
+            from towr.domain.pc_martyr_models import (
+                pc_martyr_wound_evidence,PcMartyrWoundProof,PcMartyrProfileAck,
+            )
+            evidence=pc_martyr_wound_evidence(state,result.deferred_character_wound)
+            if evidence is None:return
+            actual,profile_request=evidence
+            if profile_request is not None:
+                target=profile_request.target_id
+                wound_id,count=actual.request_id,actual.wounds_inflicted
+                transfer=next(row for row in state.history if type(row) is PcMartyrWoundProof
+                    and _same(row.obligation,result.deferred_character_wound))
+                producer_index=next((i for i,row in enumerate(state.history)
+                    if type(row) is PcMartyrProfileAck and row.transfer_id==transfer.id),producer_index)
+            else:
+                roll=actual.source_request.roll
+                target=roll.source_request.target_id
+                wound_id=roll.request_id
+                count=int(actual.outcome is CharacterWoundLifecycleOutcome.ACCEPTED)
+                producer_index=completed[roll.request_id][0]
         else:
             return
         for ordinal in range(count):

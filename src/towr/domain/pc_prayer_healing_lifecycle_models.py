@@ -131,7 +131,8 @@ def prepare_pc_deferred_tears(state,invocation_id:str)->ShallyaDeferredHealing:
 def _restoration(state,healing):
     from towr.domain.pc_actor_models import pc_actor_character_body
     body=pc_actor_character_body(state,healing.attempt.target_id)
-    application=next((row for row in body.terminal_body if row.wound_sequence==healing.attempt.wound_sequence),None)
+    from towr.domain.pc_terminal_body_models import mortal_wound_applications
+    application=next((row for row in mortal_wound_applications(body) if row.wound_sequence==healing.attempt.wound_sequence),None)
     if application is None:return None
     outcome=next((row for row in _scene(state).terminal_restorations
         if row.target_id==healing.attempt.target_id and row.entry_id is application.facts.entry_id),None)

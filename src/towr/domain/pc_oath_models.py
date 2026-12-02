@@ -18,7 +18,8 @@ from towr.domain.talent_lady_prayer_models import (
 )
 from towr.domain.talent_models import AcquiredTalent
 from towr.domain.test_models import QualityModifier, QualityModifierSource, TestQuality, TestRequest, TestResult
-from towr.domain.turn_models import CombatActionKind, CombatTurnStartResult
+from towr.domain.turn_models import CombatActionKind
+from towr.domain.pc_turn_start_models import pc_turn_start_evidence
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +72,13 @@ class PcOathNegationAckProof:
 
 
 def oath_context_for(source, actor):
+    from towr.domain.pc_melee_models import PcMeleeScenario
+    if type(source) is not PcMeleeScenario:
+        from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+        if actor in source.source.pc_activation_order:
+            return getattr(source.source.participant(actor),'oath_context',None)
+        enemy=next((row for row in pc_npc_source_snapshots(source) if row.state.actor_id==actor),None)
+        return None if enemy is None else getattr(enemy.definition.generated_components,'oath_context',None)
     if actor in source.pc_activation_order:
         return getattr(source.participant(actor), 'oath_context', None)
     enemy = next((enemy for enemy in source.npc_sources if enemy.state.actor_id == actor), None)
@@ -79,8 +87,36 @@ def oath_context_for(source, actor):
     return getattr(enemy.definition.generated_components, 'oath_context', None)
 
 
-def initial_pc_oaths(source):
+def _initial_oath_actor(actor,talents,context,battle_id,session_id):
+    validate_oath_context(talents,context)
+    if context is None:return None
+    honour=lady=None
+    for talent in talents:
+        if talent.id is TalentId.HONOUR_BOUND:
+            from towr.domain.honour_bound_models import initial_honour_bound_state
+            honour=initial_honour_bound_state(actor,talent,session_id,context)
+        elif talent.id is TalentId.BLESSINGS_OF_THE_LADY:
+            lady=LadyBlessingState(actor,talent,battle_id)
+            if not context.in_good_standing_confirmed:
+                lady=record_lady_oath_decision(lady,LadyOathDecision(
+                    context.gm_confirmation_id+':initial-breach',actor,OathDecisionKind.BREACH))
+            elif context.lady_prayer_before_battle_confirmed:
+                lady=record_lady_prayer(lady,context.gm_confirmation_id+':pre-battle-prayer')
+    return PcOathActor(actor,context,honour,lady)
+
+
+def initial_npc_oath_for_source(snapshot,battle_id,session_id)->PcOathActor|None:
+    from towr.domain.pc_actor_models import _readmit_actor_snapshot
     from towr.domain.talent_actor_models import npc_definition_acquired_talents
+    _readmit_actor_snapshot(snapshot)
+    if any(type(value) is not str or not value.strip() for value in (battle_id,session_id)):
+        raise TypeError('NPC Oath needs its actual battle and session identifiers')
+    definition=snapshot.definition
+    return _initial_oath_actor(snapshot.state.actor_id,npc_definition_acquired_talents(definition),
+        getattr(definition.generated_components,'oath_context',None),battle_id,session_id)
+
+
+def initial_pc_oaths(source):
     rows = []
     for actor in (*source.pc_activation_order, *source.npc_activation_order):
         context = oath_context_for(source, actor)
@@ -90,23 +126,9 @@ def initial_pc_oaths(source):
             member = source.participant(actor)
             talents, session = member.talents, member.fate.session_id
         else:
-            definition = next(enemy.definition for enemy in source.npc_sources if enemy.state.actor_id == actor)
-            talents = npc_definition_acquired_talents(definition)
-            session = source.party[0].fate.session_id
-        validate_oath_context(talents, context)
-        honour = lady = None
-        for talent in talents:
-            if talent.id is TalentId.HONOUR_BOUND:
-                from towr.domain.honour_bound_models import initial_honour_bound_state
-                honour = initial_honour_bound_state(actor, talent, session, context)
-            elif talent.id is TalentId.BLESSINGS_OF_THE_LADY:
-                lady = LadyBlessingState(actor, talent, source.id)
-                if not context.in_good_standing_confirmed:
-                    lady = record_lady_oath_decision(lady, LadyOathDecision(
-                        context.gm_confirmation_id + ':initial-breach', actor, OathDecisionKind.BREACH))
-                elif context.lady_prayer_before_battle_confirmed:
-                    lady = record_lady_prayer(lady, context.gm_confirmation_id + ':pre-battle-prayer')
-        rows.append(PcOathActor(actor, context, honour, lady))
+            rows.append(initial_npc_oath_for_source(source.enemy(actor),source.id,source.party[0].fate.session_id))
+            continue
+        rows.append(_initial_oath_actor(actor,talents,context,source.id,session))
     return tuple(rows)
 
 
@@ -195,7 +217,7 @@ def lady_prayer_selected(state):
     injury = pc_actor_injury(state, turn.actor_id)
     if any(injury.conditions.has(value) for value in (Condition.BROKEN, Condition.DEFENCELESS)):
         return False
-    starts = tuple(proof for proof in state.history if type(proof) is CombatTurnStartResult)
+    starts = tuple(start for proof in state.history if (start:=pc_turn_start_evidence(proof)) is not None)
     return sum(proof.turn.actor_id == turn.actor_id for proof in starts) == 1
 
 
@@ -207,7 +229,7 @@ def build_pc_lady_prayer(state):
     actor = state.round_state.active_turn.actor_id
     return LadyPrayerActionRequest(pc_melee_action_id(state, actor) + ':lady-prayer',
         actor_oath(state, actor).lady, state.round_state,
-        tuple(proof for proof in state.history if type(proof) is CombatTurnStartResult),
+        tuple(start for proof in state.history if (start:=pc_turn_start_evidence(proof)) is not None),
         pc_actor_injury(state, actor).conditions, len(state.round_state.active_turn.action_slots))
 
 
@@ -505,6 +527,14 @@ def project_oath_aftermath(before, after, proof):
                 if lady is not None:
                     lady = record_lady_oath_decision(lady, decision)
         rows.append(replace(row, honour=honour, lady=lady, honour_uses=uses, lady_uses=negations))
+    from towr.domain.pc_miracle_models import PcMiracleProof
+    if type(proof) is PcMiracleProof:
+        arrivals=tuple(row for arrival in proof.reinforcements
+            if (row:=initial_npc_oath_for_source(arrival.initial_snapshot,before.source.id,
+                before.source.party[0].fate.session_id)) is not None)
+        if any(row.actor_id in {old.actor_id for old in before.oaths} for row in arrivals):
+            raise ValueError('Miracle arrival cannot duplicate an actual existing Oath owner')
+        rows.extend(arrivals)
     if fate_updates:
         from towr.domain.pc_weapon_inventory import replace_pc_member
         party = tuple(replace_pc_member(member, fate=fate_updates[member.actor_id])

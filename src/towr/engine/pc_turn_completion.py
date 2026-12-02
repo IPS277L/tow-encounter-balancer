@@ -58,11 +58,14 @@ def resolve_pc_turn_end(state: PcMeleeState, rng: RandomSource, decisions: TestD
         request = CriticalInjuryTestRequest(action_id + ':critical', actor, injury, test_request.id)
         critical = PcCriticalProof(test_request, resolve_critical_injury_test(request, test), decline, glorious)
     if not combat.active_turn.action_slots:
-        defenceless = (is_pc or champion) and pc_actor_injury(state, actor).conditions.has(Condition.DEFENCELESS)
+        defenceless = pc_actor_injury(state, actor).conditions.has(Condition.DEFENCELESS)
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+        from towr.domain.pc_miracle_life_models import returned_body_allows_actions
+        terminal=not returned_body_allows_actions(state,actor)
         justice=actor in pc_justice_defeated_actor_ids(state)
-        rule = ('RULE-FAITH-003:justice-defeated-turn' if justice and not defenceless else
+        rule = ('RULE-FAITH-003:terminal-incapacity-turn' if terminal and not defenceless else
+            'RULE-FAITH-003:justice-defeated-turn' if justice and not defenceless else
             'RULE-HEALTH-008:broken-blocked-turn' if pc_broken_turn_blocked(state) and not defenceless else
             'RULE-HEALTH-008:defenceless-turn')
         clock = replace(combat, active_turn=None, completed_turn_entity_ids=(*combat.completed_turn_entity_ids, actor))

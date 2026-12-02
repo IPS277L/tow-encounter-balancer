@@ -18,6 +18,7 @@ def _validator(kind: str, family: str = "simulation") -> Draft202012Validator:
     names.append("pc-melee-common.schema.json")
     names.append("talent-common.schema.json")
     names.append("faith-world-common.schema.json")
+    names.append("faith-reinforcement.schema.json")
     documents = {name: json.loads(files("towr.adapters.schemas").joinpath(name)
                  .read_text(encoding="utf-8")) for name in names}
     registry = Registry().with_resources(

@@ -715,7 +715,7 @@ def validate_briarroot_dropped_weapons(state):
     terminal=native_terminal_equipment_changes(state)
     for index,proof in enumerate(state.history):
         if index in terminal:
-            for item in terminal[index][1].weapon_drops:
+            for item in (item for _,equipment in terminal[index] for item in equipment.weapon_drops):
                 previous=next((row for row in bank if (row.owner_id,row.weapon_id)==(item.owner_id,item.weapon_id)),None)
                 if previous is not None and previous.ground is not None:
                     raise ValueError('terminal weapon loss cannot duplicate a grounded item')

@@ -1,4 +1,4 @@
-"""C39 losses and existing W18 continuation from accepted C38 anatomy.
+"""C39 losses and W18 continuation from accepted harm or a returned body.
 
 This projection neither invents a combat frame nor performs a hand action.
 The mortality owner applies its member/state changes atomically and binds
@@ -180,17 +180,54 @@ def project_terminal_equipment(state,member)->PcTerminalEquipmentProjection:
 
 
 def native_terminal_equipment_changes(state):
-    """Replay C39 receipts at their actual bound Wound-completion indices.
+    """Replay C39 receipts at actual Wound-completion or returned-life indices.
 
-    Physical validators consume these same canonical receipts in history
-    order. No late combat frame, extra action or alias loss proof is created.
-    Complete before-frame admission belongs to the native Faith journal.
+    Each index owns an ordered tuple of ``(actor, projection)`` pairs. A paid
+    Miracle may restore several bodies in one atomic event. Its projections
+    share the proposed ground banks, preserving every physical loss.
     """
     from towr.domain.pc_melee_result_models import PcWoundCompletionProof
     from towr.domain.faith_morr_death_models import MorrCharacterWound,append_morr_mortality
+    from towr.domain.pc_miracle_models import PcMiracleProof
+    from towr.domain.faith_prayer_test_models import _same
+    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.injury_models import CharacterInjuryState
     changes={}
-    for record in state.faith_combat_steps:
-        proof=record.proof
+    records={record.after_step_count:record for record in getattr(state,'faith_combat_steps',())}
+    for history_index,proof in enumerate(state.history):
+        if type(proof) is PcMiracleProof and proof.returns:
+            if not _same(proof.source.history,state.history[:history_index]):
+                raise ValueError('returned equipment lost its actual paid Miracle history prefix')
+            from towr.domain.pc_miracle_life_models import returned_character_body
+            from towr.domain.pc_morr_body_models import MorrPhysicalView
+            from towr.domain.pc_npc_champion_models import npc_champion_updates
+            before=proof.source
+            updates={};group=[]
+            from towr.domain.pc_reinforcement_models import apply_pc_reinforcements
+            apply_pc_reinforcements(before,proof,updates)
+            for return_index,returned in enumerate(proof.returns):
+                actor=returned.spec.target_id
+                view=MorrPhysicalView(before,updates)
+                if type(pc_actor_injury(view,actor)) is not CharacterInjuryState:
+                    from towr.domain.pc_miracle_equipment_models import project_returned_profile_equipment
+                    equipment=project_returned_profile_equipment(view,proof,return_index)
+                    group.append((actor,equipment))
+                    updates.update(equipment.state_updates)
+                    continue
+                updates['morr_protections']=tuple(row for row in view.morr_protections if row.target_id!=actor)
+                member=returned_character_body(view,proof,return_index)
+                equipment=project_terminal_equipment(view,member)
+                group.append((actor,equipment))
+                member=replace(member,**equipment.member_updates)
+                updates.update(equipment.state_updates)
+                if actor in before.source.pc_activation_order:
+                    updates['party']=tuple(member if row.actor_id==actor else row for row in view.party)
+                else:
+                    updates.update(npc_champion_updates(view,actor,body=member))
+            if group:changes[history_index]=tuple(group)
+            continue
+        record=records.get(history_index)
+        if record is None:continue
         if type(proof) is not PcWoundCompletionProof or not proof.completion.state.dead:
             continue
         before=record.source
@@ -204,7 +241,8 @@ def native_terminal_equipment_changes(state):
         from towr.domain.pc_npc_champion_models import npc_champion_body
         body=(before.participant(actor) if actor in before.source.pc_activation_order else
             npc_champion_body(before,actor))
+        from towr.domain.pc_terminal_body_models import retain_returned_body
         member=replace(body,injury=after.state,daily_wounds=after.daily_wounds,
-            terminal_body=after.terminal_wounds)
-        changes[record.after_step_count]=(actor,project_terminal_equipment(before,member))
+            terminal_body=retain_returned_body(body,after.terminal_wounds))
+        changes[history_index]=((actor,project_terminal_equipment(before,member)),)
     return changes

@@ -104,7 +104,7 @@ class NpcAlliesInArmsExecutionTests(unittest.TestCase):
         enemy=initial.enemy('minion1')
         conditions=enemy.state.injury.conditions.with_condition(Condition.DRAINED).with_condition(Condition.BLINDED)
         changed=replace(enemy,state=replace(enemy.state,injury=replace(enemy.state.injury,conditions=conditions)))
-        view=_NpcInventoryView(initial,(changed,initial.enemy('minion2')))
+        view=_NpcInventoryView(initial,{'enemies':(changed,initial.enemy('minion2'))})
         test=npc_help_test(view,'minion1','prepared:help:athletics',Skill.ATHLETICS)
         self.assertTrue(any(mod.amount<0 for mod in test.dice_modifiers))
         self.assertFalse(any(mod.amount>0 for mod in test.dice_modifiers))
@@ -113,7 +113,7 @@ class NpcAlliesInArmsExecutionTests(unittest.TestCase):
         self.assertFalse(any(mod.quality is TestQuality.GRIM for mod in endurance.quality_modifiers))
         deafened=replace(changed,state=replace(changed.state,injury=replace(changed.state.injury,
             conditions=conditions.with_condition(Condition.DEAFENED))))
-        self.assertIsNone(npc_normal_help_choice(_NpcInventoryView(initial,(deafened,initial.enemy('minion2'))),'minion1'))
+        self.assertIsNone(npc_normal_help_choice(_NpcInventoryView(initial,{'enemies':(deafened,initial.enemy('minion2'))}),'minion1'))
 
     def test_completed_help_consumes_only_the_next_test_penalty_in_its_actual_trace(self):
         from tests.unit.test_talent_allies_in_arms_sources import execution

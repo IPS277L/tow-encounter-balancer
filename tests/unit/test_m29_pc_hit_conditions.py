@@ -179,7 +179,7 @@ class HitConditionTests(unittest.TestCase):
         self.assertTrue(ack.state.enemy('white_wolf1').state.injury.conditions.has(Condition.DRAINED))
         self.assertEqual(result.state.party[0].hit_condition_sources,())
 
-    def test_authored_secondary_effect_admission_requires_exact_single_unclassified_drained(self):
+    def test_authored_secondary_effect_admission_requires_distinct_unclassified_drained_sources(self):
         source = make_pc_melee_scenario()
         enemy = source.enemies[0]
         effect = ConditionOnHitSpec(Condition.DRAINED,'authored:hit-drained',EffectClassification.UNCLASSIFIED)
@@ -187,12 +187,15 @@ class HitConditionTests(unittest.TestCase):
             attacks=(replace(enemy.definition.attacks[0],secondary_effects=(effect,)),)))
         source = replace(source,enemies=(enemy,))
         validate_pc_melee_scenario_admission(source)
+        independent=replace(enemy,definition=replace(enemy.definition,attacks=(replace(
+            enemy.definition.attacks[0],secondary_effects=(effect,replace(effect,rule_id='authored:second'))),)))
+        validate_pc_melee_scenario_admission(replace(source,enemies=(independent,)))
         for effects in ((replace(effect,condition=Condition.PRONE),),
                 (replace(effect,classification=EffectClassification.PSYCHOLOGICAL),),
-                (effect,replace(effect,rule_id='authored:second'))):
-            candidate = replace(enemy,definition=replace(enemy.definition,
-                attacks=(replace(enemy.definition.attacks[0],secondary_effects=effects),)))
+                (effect,effect)):
             with self.subTest(effects=effects),self.assertRaises((TypeError,ValueError)):
+                candidate = replace(enemy,definition=replace(enemy.definition,
+                    attacks=(replace(enemy.definition.attacks[0],secondary_effects=effects),)))
                 replace(source,enemies=(candidate,))
         forged = deepcopy(source)
         object.__setattr__(forged.enemies[0].definition.attacks[0].secondary_effects[0],'rule_id',ForeignRule.AUTHORED)

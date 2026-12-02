@@ -34,6 +34,7 @@ from towr.domain.wound_lifecycle_models import (
     CharacterWoundLifecycleCompletionResult,
     CharacterWoundLifecycleRollRequest,
 )
+from towr.domain.wound_interception_models import DeferredCharacterWound
 from towr.rules.condition_effect_resolution import (
     resolve_condition_application,
 )
@@ -94,6 +95,7 @@ def resolve_hazard(
     character_wound = None
     wound_effect = None
     pending_character_wound = None
+    deferred_character_wound = None
     profile_wound = None
     follow_ups: list[FollowUpRequest] = []
     if request.exposure.inflicts_wound:
@@ -107,7 +109,7 @@ def resolve_hazard(
                 if request.target_policy is TargetInjuryPolicy.PLAYER
                 else CharacterWoundType.CHAMPION
             )
-            pending_character_wound = roll_character_wound_lifecycle(
+            rolled = roll_character_wound_lifecycle(
                 CharacterWoundLifecycleRollRequest(
                     id=f"{request.id}:wound-lifecycle",
                     target_id=request.target_id,
@@ -123,15 +125,20 @@ def resolve_hazard(
                 rng,
                 decisions=decisions,
             )
-            character_wound = pending_character_wound.wound_result
-            state = character_wound.state
-            if character_wound.negated_by_rule_id is not None:
-                follow_ups.append(
-                    ConsumeWoundNegationRequest(
-                        resolution_id=request.id,
-                        rule_id=character_wound.negated_by_rule_id,
+            if isinstance(rolled, DeferredCharacterWound):
+                deferred_character_wound = rolled
+                follow_ups.append(rolled)
+            else:
+                pending_character_wound = rolled
+                character_wound = rolled.wound_result
+                state = character_wound.state
+                if character_wound.negated_by_rule_id is not None:
+                    follow_ups.append(
+                        ConsumeWoundNegationRequest(
+                            resolution_id=request.id,
+                            rule_id=character_wound.negated_by_rule_id,
+                        )
                     )
-                )
         else:
             assert isinstance(state, ProfileInjuryState)
             npc_type = {
@@ -158,7 +165,7 @@ def resolve_hazard(
                 follow_ups.append(profile_wound.state_change)
 
     deferred_failure_exposure = None
-    if pending_character_wound is not None:
+    if pending_character_wound is not None or deferred_character_wound is not None:
         failure_conditions = ()
         condition_applications = ()
         deferred_failure_exposure = request.exposure
@@ -202,6 +209,7 @@ def resolve_hazard(
         applied_rule_ids=applied_rule_ids,
         condition_applications=condition_applications,
         pending_character_wound=pending_character_wound,
+        deferred_character_wound=deferred_character_wound,
         deferred_failure_exposure=deferred_failure_exposure,
     )
 

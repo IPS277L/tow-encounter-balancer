@@ -96,6 +96,15 @@ class _SufferWoundDecision:
 
 
 def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
+    if result.deferred_character_wound is not None:
+        from towr.domain.pc_martyr_models import canonical_pc_deferred_kernel
+        canonical_pc_deferred_kernel(kernel,result,state=state,action_request=action_request)
+        return
+    if state is not None and result.pending_character_wound is not None:
+        from towr.domain.pc_martyr_models import PcMartyrDecisions
+        original=result.pending_character_wound.source_request
+        if original.wound.fixed_entry is None and PcMartyrDecisions(state,None).defer_character_wound(request=original):
+            raise ValueError('active Martyr must intercept the original Wound before any table dice')
     from towr.domain.brawn_impact_models import BrawnDisplacementImpactSpec
     if type(kernel.attack.impact_spec) is BrawnDisplacementImpactSpec:
         _same(result,_expected_brawn_resolution(kernel,result.attack),'Brawn displacement changed its actual special impact')
@@ -182,8 +191,12 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
     member = state.participant(pc_actor) if pc_actor is not None else None
     from towr.domain.pc_actor_models import pc_actor_npc_update, pc_actor_npc_snapshot, pc_companion
     companion_target = pc_companion(state, expected.target_id) is not None
+    from towr.domain.pc_summon_registry_models import pc_summon
+    from towr.domain.pc_reinforcement_models import pc_reinforcement
+    independent_target=(companion_target or pc_summon(state,expected.target_id) is not None
+        or pc_reinforcement(state,expected.target_id) is not None)
     pending_owner = ((expected.target_id if result.attack.outcome is AttackOutcome.HIT else expected.actor_id)
-        if companion_target else pc_actor)
+        if independent_target else pc_actor)
     if pc_actor is None:
         pending_owner=expected.target_id if result.attack.outcome is AttackOutcome.HIT else expected.actor_id
     from towr.domain.pc_npc_champion_models import is_npc_champion
@@ -203,12 +216,16 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
             if net_sources is not None: changes['net_condition_sources'] = net_sources
             updates['party'] = _party_update(state, pc_actor, **changes)
         if expected.target_id != pc_actor:
-            if companion_target:
-                updates.update(pc_actor_npc_update(state, expected.target_id, injury=result.target_state))
-            else:
-                updates['enemies'] = _enemy_update(state, expected.target_id, result.target_state)
+            updates.update(pc_actor_npc_update(state, expected.target_id, injury=result.target_state))
         return updates
     before,_ = pc_pre_stagger_target(expected.kernel_request,result.attack.outcome)
+    if result.deferred_character_wound is not None:
+        from towr.domain.pc_martyr_models import canonical_pc_deferred_kernel
+        canonical_pc_deferred_kernel(expected.kernel_request,result,state=state,action_request=expected)
+        hit_sources=((*member.hit_condition_sources,*hit_condition_sources_from_attack(expected,result))
+            if member is not None and expected.target_id==pc_actor else None)
+        return dict(**target_updates(hit_sources=hit_sources),pending=result.follow_ups,pending_wound=None,
+            pending_actor_id=expected.target_id)
     from towr.domain.brawn_impact_models import BrawnDisplacementImpactSpec
     if type(expected.kernel_request.attack.impact_spec) is BrawnDisplacementImpactSpec:
         return dict(**target_updates(),

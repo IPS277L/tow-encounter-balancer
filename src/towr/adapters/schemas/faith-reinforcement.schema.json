@@ -1,0 +1,1000 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:towr:faith-reinforcement:1",
+  "$ref": "#/$defs/reinforcements",
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "inline_profile": {
+      "type": "object",
+      "properties": {
+        "dice": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "threshold": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "pool_cap": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ]
+        }
+      },
+      "required": [
+        "dice",
+        "threshold",
+        "pool_cap"
+      ],
+      "additionalProperties": false
+    },
+    "characteristics": {
+      "type": "object",
+      "properties": {
+        "weapon_skill": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ballistic_skill": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "strength": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "toughness": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "initiative": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "agility": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fellowship": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "weapon_skill",
+        "ballistic_skill",
+        "strength",
+        "toughness",
+        "initiative",
+        "agility",
+        "reason",
+        "fellowship"
+      ],
+      "additionalProperties": false
+    },
+    "skills": {
+      "type": "object",
+      "properties": {
+        "melee": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "defence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "shooting": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "throwing": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "brawn": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "toil": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "survival": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "endurance": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "awareness": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "dexterity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "athletics": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "stealth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "willpower": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "recall": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "leadership": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "charm": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        }
+      },
+      "required": [
+        "melee",
+        "defence",
+        "shooting",
+        "throwing",
+        "brawn",
+        "toil",
+        "survival",
+        "endurance",
+        "awareness",
+        "dexterity",
+        "athletics",
+        "stealth",
+        "willpower",
+        "recall",
+        "leadership",
+        "charm"
+      ],
+      "additionalProperties": false
+    },
+    "condition_impact": {
+      "type": "object",
+      "properties": {
+        "condition": {
+          "enum": [
+            "ablaze",
+            "blinded",
+            "broken",
+            "burdened",
+            "critically_injured",
+            "deafened",
+            "defenceless",
+            "distracted",
+            "drained",
+            "prone",
+            "staggered"
+          ]
+        },
+        "rule_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "classification": {
+          "enum": [
+            "unclassified",
+            "psychological"
+          ]
+        }
+      },
+      "required": [
+        "condition",
+        "rule_id",
+        "classification"
+      ],
+      "additionalProperties": false
+    },
+    "repeated_condition": {
+      "type": "object",
+      "properties": {
+        "condition": {
+          "enum": [
+            "ablaze",
+            "blinded",
+            "broken",
+            "burdened",
+            "critically_injured",
+            "deafened",
+            "defenceless",
+            "distracted",
+            "drained",
+            "prone",
+            "staggered"
+          ]
+        },
+        "replacement": {
+          "enum": [
+            "ablaze",
+            "blinded",
+            "broken",
+            "burdened",
+            "critically_injured",
+            "deafened",
+            "defenceless",
+            "distracted",
+            "drained",
+            "prone",
+            "staggered"
+          ]
+        },
+        "rule_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      },
+      "required": [
+        "condition",
+        "replacement",
+        "rule_id"
+      ],
+      "additionalProperties": false
+    },
+    "hazard_impact": {
+      "type": "object",
+      "properties": {
+        "rating": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "avoidance_skill": {
+          "enum": [
+            "melee",
+            "defence",
+            "shooting",
+            "throwing",
+            "brawn",
+            "toil",
+            "survival",
+            "endurance",
+            "awareness",
+            "dexterity",
+            "athletics",
+            "stealth",
+            "willpower",
+            "recall",
+            "leadership",
+            "charm"
+          ]
+        },
+        "rule_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "inflicts_wound": {
+          "type": "boolean"
+        },
+        "failure_conditions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "ablaze",
+              "blinded",
+              "broken",
+              "burdened",
+              "critically_injured",
+              "deafened",
+              "defenceless",
+              "distracted",
+              "drained",
+              "prone",
+              "staggered"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "classification": {
+          "enum": [
+            "unclassified",
+            "psychological"
+          ]
+        },
+        "repeated_condition_replacements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repeated_condition"
+          }
+        }
+      },
+      "required": [
+        "rating",
+        "avoidance_skill",
+        "rule_id",
+        "inflicts_wound",
+        "failure_conditions",
+        "classification",
+        "repeated_condition_replacements"
+      ],
+      "additionalProperties": false
+    },
+    "secondary_effect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "prone_before_give_ground"
+            },
+            "rule_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "affects_monstrosities": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "rule_id",
+            "affects_monstrosities"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "nearby_targets_stagger"
+            },
+            "rule_id": {
+              "$ref": "#/$defs/identifier"
+            }
+          },
+          "required": [
+            "kind",
+            "rule_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "condition_after_give_ground"
+            },
+            "condition": {
+              "enum": [
+                "ablaze",
+                "blinded",
+                "broken",
+                "burdened",
+                "critically_injured",
+                "deafened",
+                "defenceless",
+                "distracted",
+                "drained",
+                "prone",
+                "staggered"
+              ]
+            },
+            "rule_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "classification": {
+              "enum": [
+                "unclassified",
+                "psychological"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "condition",
+            "rule_id",
+            "classification"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "condition_on_hit"
+            },
+            "condition": {
+              "enum": [
+                "ablaze",
+                "blinded",
+                "broken",
+                "burdened",
+                "critically_injured",
+                "deafened",
+                "defenceless",
+                "distracted",
+                "drained",
+                "prone",
+                "staggered"
+              ]
+            },
+            "rule_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "classification": {
+              "enum": [
+                "unclassified",
+                "psychological"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "condition",
+            "rule_id",
+            "classification"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "condition_on_give_ground_or_wound"
+            },
+            "condition": {
+              "enum": [
+                "ablaze",
+                "blinded",
+                "broken",
+                "burdened",
+                "critically_injured",
+                "deafened",
+                "defenceless",
+                "distracted",
+                "drained",
+                "prone",
+                "staggered"
+              ]
+            },
+            "rule_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "classification": {
+              "enum": [
+                "unclassified",
+                "psychological"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "condition",
+            "rule_id",
+            "classification"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "attack": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "source_rule_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "skill": {
+          "enum": [
+            "melee",
+            "shooting",
+            "throwing",
+            "brawn"
+          ]
+        },
+        "test_profile": {
+          "$ref": "#/$defs/inline_profile"
+        },
+        "damage": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "base": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "success_multiplier": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "base",
+                "success_multiplier"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "range_min": {
+          "enum": [
+            "close",
+            "short",
+            "medium",
+            "long",
+            "extreme"
+          ]
+        },
+        "range_max": {
+          "enum": [
+            "close",
+            "short",
+            "medium",
+            "long",
+            "extreme"
+          ]
+        },
+        "hands": {
+          "enum": [
+            null,
+            "1h",
+            "2h"
+          ]
+        },
+        "ignores_armour": {
+          "type": "boolean"
+        },
+        "secondary_effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/secondary_effect"
+          }
+        },
+        "condition_impact": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/condition_impact"
+            }
+          ]
+        },
+        "hazard_impact": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/hazard_impact"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "source_rule_id",
+        "skill",
+        "test_profile",
+        "damage",
+        "range_min",
+        "range_max",
+        "hands",
+        "ignores_armour",
+        "secondary_effects",
+        "condition_impact",
+        "hazard_impact"
+      ],
+      "additionalProperties": false
+    },
+    "protection": {
+      "type": "object",
+      "properties": {
+        "source_rule_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "skill": {
+          "enum": [
+            "melee",
+            "defence",
+            "athletics",
+            "stealth",
+            "endurance"
+          ]
+        },
+        "test_profile": {
+          "$ref": "#/$defs/inline_profile"
+        }
+      },
+      "required": [
+        "source_rule_id",
+        "skill",
+        "test_profile"
+      ],
+      "additionalProperties": false
+    },
+    "definition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "white_wolf"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "authored"
+            },
+            "id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "source_rule_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "injury_policy": {
+              "enum": [
+                "minion",
+                "brute",
+                "monstrosity",
+                "champion"
+              ]
+            },
+            "wound_limit": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              ]
+            },
+            "resilience": {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/resilience"
+            },
+            "attacks": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/attack"
+              }
+            },
+            "protection": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/protection"
+              }
+            },
+            "talents": {
+              "$ref": "urn:towr:talent:common:1#/$defs/acquired_talents"
+            },
+            "talent_facts": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "id",
+            "source_rule_id",
+            "injury_policy",
+            "wound_limit",
+            "resilience",
+            "attacks",
+            "protection",
+            "talents",
+            "talent_facts"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "npc": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "generated"
+            },
+            "components": {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/generated_components"
+            }
+          },
+          "required": [
+            "kind",
+            "components"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "creature"
+            },
+            "gm_confirmation_id": {
+              "$ref": "#/$defs/identifier"
+            },
+            "characteristics": {
+              "$ref": "#/$defs/characteristics"
+            },
+            "skills": {
+              "$ref": "#/$defs/skills"
+            },
+            "speed": {
+              "enum": [
+                "slow",
+                "normal",
+                "fast"
+              ]
+            },
+            "definition": {
+              "$ref": "#/$defs/definition"
+            },
+            "weapons": {
+              "type": "array",
+              "items": {
+                "$ref": "urn:towr:pc-melee:common:1#/$defs/generated_weapon_item"
+              }
+            },
+            "armour": {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/armour_loadout"
+            },
+            "tools": {
+              "type": "array",
+              "items": {
+                "$ref": "urn:towr:pc-melee:common:1#/$defs/tool_item"
+              }
+            },
+            "shield_hand": {
+              "enum": [
+                null,
+                "left",
+                "right"
+              ]
+            },
+            "undead": {
+              "type": "boolean"
+            },
+            "can_fly": {
+              "type": "boolean"
+            },
+            "usable_hands": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "left",
+                  "right"
+                ]
+              },
+              "uniqueItems": true
+            },
+            "ranged": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ammunition_supply_confirmed": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "has_blackpowder_lore": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "has_blackpowder_kit": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ammunition_supply_confirmed",
+                    "has_blackpowder_lore",
+                    "has_blackpowder_kit"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "white_wolf_abilities": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "white_wolf"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "gm_confirmation_id",
+            "characteristics",
+            "skills",
+            "speed",
+            "definition",
+            "weapons",
+            "armour",
+            "tools",
+            "shield_hand",
+            "undead",
+            "can_fly",
+            "usable_hands",
+            "ranged",
+            "white_wolf_abilities"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "portal_side": {
+      "type": "object",
+      "properties": {
+        "boundary_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "side": {
+          "enum": [
+            "first",
+            "second"
+          ]
+        }
+      },
+      "required": [
+        "boundary_id",
+        "side"
+      ],
+      "additionalProperties": false
+    },
+    "arrival": {
+      "type": "object",
+      "properties": {
+        "zone_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "close_actor_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "uniqueItems": true
+        },
+        "portal_sides": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/portal_side"
+          }
+        }
+      },
+      "required": [
+        "zone_id",
+        "close_actor_ids",
+        "portal_sides"
+      ],
+      "additionalProperties": false
+    },
+    "reinforcement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "npc": {
+          "$ref": "#/$defs/npc"
+        },
+        "arrival": {
+          "$ref": "#/$defs/arrival"
+        },
+        "disposition": {
+          "enum": [
+            "remain",
+            "leave_at_battle_end"
+          ]
+        },
+        "nature": {
+          "enum": [
+            "corporeal",
+            "spectral"
+          ]
+        },
+        "conscious": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "undead": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "undead_mind": {
+          "enum": [
+            null,
+            "mindless",
+            "sentient"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "npc",
+        "arrival",
+        "disposition",
+        "nature"
+      ],
+      "additionalProperties": false
+    },
+    "reinforcements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reinforcement"
+      }
+    }
+  }
+}

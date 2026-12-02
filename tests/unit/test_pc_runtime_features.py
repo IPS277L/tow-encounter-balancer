@@ -39,6 +39,14 @@ def runtime(source=None):
 
 
 class PcRuntimeFeatureTests(TestCase):
+    def test_declared_miracle_arrivals_keep_future_mechanism_checks_without_future_actors(self):
+        from tests.integration.test_pc_reinforcements import reinforcement_source
+        from towr.domain.pc_melee_result_models import prepare_pc_melee_state
+        state=prepare_pc_melee_state(reinforcement_source())
+        self.assertFalse(state.reinforcements)
+        self.assertEqual(PcRuntimeFeatures.from_initial(state).enabled,frozenset(M))
+        self.assertFalse(state.reinforcements)
+
     def test_small_melee_source_has_no_optional_mechanisms(self):
         state=initial_pc_melee_state(automatic_source())
         features=PcRuntimeFeatures.from_initial(state)

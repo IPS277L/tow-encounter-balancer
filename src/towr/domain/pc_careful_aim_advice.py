@@ -53,7 +53,8 @@ def npc_careful_aim_action(state, actor):
     enemy = state.enemy(actor)
     cleared = replace(enemy, state=replace(enemy.state, injury=replace(enemy.state.injury,
         conditions=enemy.state.injury.conditions.without_condition(Condition.STAGGERED))))
-    after = pc_forecast_frame(state, enemies=tuple(cleared if row.state.actor_id == actor else row for row in state.enemies))
+    from towr.domain.pc_actor_models import pc_actor_npc_update
+    after = pc_forecast_frame(state, **pc_actor_npc_update(state,actor,snapshot=cleared))
     has_next = state.round_state.round_number < state.source.max_rounds
     aim = sum(chance*((.5 if successes else 0.) + (_utility(after if successes else state,
         actor, aim_bonus=successes, ignore_aim=True) if has_next else 0.))

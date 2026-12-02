@@ -7,12 +7,18 @@ The implemented component does not open admission for unfinished Faith effects.
 from dataclasses import fields,replace
 
 from towr.domain.pc_faith_models import fold_pc_faith_actors
+from towr.domain.pc_miracle_models import PcMiracleProof,apply_pc_miracle
+from towr.domain._pc_faith_admission import faith_admission_operation
 from towr.domain.pc_faith_observation_models import (
     PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMorrReleaseProof,
 )
 from towr.domain.pc_initial_morr_prayer_models import PcInitialMorrPrayerResult
 from towr.domain.pc_morr_prayer_models import PcMorrPrayerResult
 from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+from towr.domain.pc_summon_models import PcSummonBattleEndProof
+from towr.domain.pc_miracle_end_models import PcMiracleBattleEndProof,apply_pc_miracle_battle_end
+from towr.domain.pc_reinforcement_end_models import PcReinforcementBattleEndProof,apply_pc_reinforcement_battle_end
+from towr.domain.pc_martyr_models import MARTYR_NATIVE_PROOFS,apply_pc_martyr_wound
 from towr.domain.pc_ranald_luck_models import PcRanaldLuckPreludeProof
 from towr.domain.pc_prayer_world_models import PcWorldObservationProof
 from towr.domain.pc_object_prayer_models import PcDeceptionObservationProof
@@ -40,7 +46,7 @@ FAITH_NATIVE_PROOFS=(PcInitialMorrPrayerResult,PcMorrPrayerResult,PcPrayerEffect
     PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,PcFaithCombatProof,
     PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcJusticeDefeatProof,PcSigmarRecoveryProof,PcCorpseObservationProof,
     PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof,PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,PcHoarfrostReactionProof,PcHoarfrostWildInterruptionProof,PcPortalMovementProof,PcPortalDismountMovementProof,
-    PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcPortalGiveGroundProfileAck)
+    PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcPortalGiveGroundProfileAck,PcSummonBattleEndProof,PcMiracleBattleEndProof,PcReinforcementBattleEndProof,PcMiracleProof,*MARTYR_NATIVE_PROOFS)
 
 
 def _validate_component_scope(source):
@@ -56,6 +62,14 @@ def _validate_component_scope(source):
 
 
 def _proof_ids(proof):
+    if type(proof) is PcMiracleBattleEndProof:
+        return (proof.id,*(proof.id+':life-end:'+target for target in proof.targets))
+    if type(proof) is PcMiracleProof:
+        return (proof.id,proof.payment.use_id,
+            *(() if proof.turn_start is None else (proof.turn_start.request_id,)),
+            *(() if proof.reservation is None else (proof.reservation.request_id,)),
+            *(proof.id+':consciousness:'+row.spec.target_id for row in (*proof.recoveries,*proof.returns)
+                if row.spec.body_function is not None))
     if type(proof) is PcPrayerEffectProof:
         action=proof.action
         return (proof.id,action.reservation.request_id,action.prayer.prayers[-1].instance_id,
@@ -88,7 +102,8 @@ def _release_authority(values,proof):
 def _initial_event_ids(source):
     context=None if source.battlefield is None else source.battlefield.faith_context
     return set() if context is None else {fact.id for fact in (*context.consciousness,*context.terminal_wounds,
-        *context.terminal_restorations,*context.ailment_treatments)}
+        *context.terminal_restorations,*context.ailment_treatments,*context.miracle_offers,
+        *(effect for offer in context.miracle_offers for effect in (*offer.recoveries,*offer.returns,*offer.reinforcements)))}
 
 
 def _record_event_ids(proof,record,seen):
@@ -126,6 +141,12 @@ def _portal_movement_scope(state,proof):
         if any(row.id not in settled for row in falls) and type(proof) is not PcFallingProof:
             raise ValueError('the actual forced movement must settle its Hazard before another transition')
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
+    from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
+    if type(proof) in BATTLEFIELD_MANOEUVRE_PROOFS:
+        from towr.domain.pc_portal_manoeuvre_models import pc_portal_manoeuvre_pending
+        if pc_portal_manoeuvre_pending(state):
+            raise ValueError('actual Portal Manoeuvre must use its ordered movement owner')
+        return
     from towr.domain.pc_broken_battlefield_models import PcBrokenMoveProof,PcBrokenRunProof
     if type(proof) is PcBattlefieldMoveProof:
         actor=proof.actor_id
@@ -153,10 +174,23 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     This private function returns data, never an unvalidated native frame.
     Public construction still verifies the complete resulting prefix.
     """
+    if any(row.vanished for row in values.get('summons',())):
+        raise ValueError('battle already ended with its actual summoned creature expiry')
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
     from towr.domain.pc_morr_observation_models import _observe_morr_contacts
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     preceding_values=dict(values)
+    from towr.domain.pc_miracle_end_models import pc_miracle_battle_outcome
+    from towr.domain.pc_reinforcement_end_models import pc_reinforcement_battle_outcome
+    preceding=MorrPhysicalView(physical_source,preceding_values)
+    reinforcement_ended=pc_reinforcement_battle_outcome(preceding) is not None
+    if pc_miracle_battle_outcome(preceding) is not None or reinforcement_ended:
+        from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
+        from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
+        allowed=(PcSummonBattleEndProof,PcCompanionDepartureProof,PcNpcDistractionExpiredProof)
+        if not reinforcement_ended:allowed=(*allowed,PcReinforcementBattleEndProof)
+        if type(proof) not in allowed:
+            raise ValueError('the completed final battle cannot grant another action or divine intervention')
     _portal_movement_scope(MorrPhysicalView(physical_source,preceding_values),proof)
     from towr.domain.pc_hoarfrost_models import validate_pc_hoarfrost_choices
     validate_pc_hoarfrost_choices(MorrPhysicalView(physical_source,preceding_values),proof)
@@ -172,7 +206,13 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     from towr.domain.pc_justice_models import pc_justice_pending_effect
     ordinary=(CombatActionSlotResult,CombatTurnStartResult,CombatRoundAdvanceResult,
         PcTurnEndProof,PcIncapacitatedTurnEndProof,PcPrayerEffectProof,PcMorrPrayerResult,
-        PcWorldObservationProof,PcDeceptionObservationProof,PcFaithGmJudgementProof,PcFaithGmConsciousnessProof)
+        PcWorldObservationProof,PcDeceptionObservationProof,PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMiracleProof)
+    from towr.domain.pc_miracle_life_models import returned_body_allows_actions
+    if type(proof) in (PcMiracleProof,PcPrayerEffectProof,PcMorrPrayerResult):
+        acting=(proof.actor_id if type(proof) is PcMiracleProof else
+            proof.action.source_request.actor_id if type(proof) is PcPrayerEffectProof else proof.source_request.actor_id)
+        if not returned_body_allows_actions(MorrPhysicalView(physical_source,preceding_values),acting):
+            raise ValueError('the actual restored body prohibits this voluntary divine intervention')
     if type(proof) in ordinary and pc_justice_pending_effect(MorrPhysicalView(physical_source,preceding_values)) is not None:
         raise ValueError('the accepted Sword of Justice Wound consequence must precede ordinary continuation')
     from towr.domain.pc_terrain_models import expected_pc_terrain_traversal,PcTerrainTraversalProof
@@ -233,6 +273,33 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
             from towr.domain.pc_ranald_luck_models import apply_pc_ranald_prelude
             apply_pc_ranald_prelude(proof.source,proof,values)
             physical_source=proof.source
+        elif type(proof) is PcMiracleProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            apply_pc_miracle(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in MARTYR_NATIVE_PROOFS:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            apply_pc_martyr_wound(physical_source,proof,values)
+            from towr.domain.faith_morr_martyr_models import apply_pc_martyr_profile_mortality
+            apply_pc_martyr_profile_mortality(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcMiracleBattleEndProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            apply_pc_miracle_battle_end(physical_source,proof,values)
+        elif type(proof) is PcReinforcementBattleEndProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            apply_pc_reinforcement_battle_end(physical_source,proof,values)
+        elif type(proof) is PcSummonBattleEndProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_summon_models import apply_pc_summon_battle_end
+            apply_pc_summon_battle_end(physical_source,proof,values)
         elif type(proof) is PcPortalMovementProof:
             _match_values(proof.source,values)
             physical_source=proof.source
@@ -399,6 +466,10 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     from towr.domain.pc_ailment_prayer_models import refresh_pc_ailment_conditions
     refresh_pc_ailment_conditions(MorrPhysicalView(physical_source,preceding_values),proof,values)
     _refresh_prayer_resilience(source,physical_source,values)
+    from towr.domain.pc_summon_models import refresh_pc_summon_positions
+    refresh_pc_summon_positions(values)
+    from towr.domain.pc_reinforcement_models import refresh_pc_reinforcement_positions
+    refresh_pc_reinforcement_positions(values)
     return physical_source
 
 
@@ -415,6 +486,12 @@ def _refresh_prayer_resilience(source,before,values):
     values['companions']=tuple(replace(row,snapshot=replace(row.snapshot,state=replace(row.snapshot.state,
         current_resilience=npc_current_resilience(view,row.snapshot.state.actor_id))))
         for row in values.get('companions',before.companions))
+    values['summons']=tuple(row if row.vanished else replace(row,snapshot=replace(row.snapshot,state=replace(row.snapshot.state,
+        current_resilience=npc_current_resilience(view,row.source.actor_id))))
+        for row in values.get('summons',before.summons))
+    values['reinforcements']=tuple(row if row.departed else replace(row,snapshot=replace(row.snapshot,state=replace(row.snapshot.state,
+        current_resilience=npc_current_resilience(view,row.source.actor_id))))
+        for row in values.get('reinforcements',before.reinforcements))
 
 
 def _apply_consciousness(before,proof,values):
@@ -495,10 +572,12 @@ def _apply_paid_prayer(before,proof,values):
         context=before.source.battlefield.faith_context
         terminal=() if context is None else tuple(row for row in context.terminal_wounds if row.target_id==target)
         decision=None
-        if type(injury) is ProfileInjuryState and injury.defeated:
+        from towr.domain.pc_miracle_life_models import current_morr_return,MorrReturnedLifeSource
+        returned=(MorrReturnedLifeSource(before,target,proof) if current_morr_return(before.history,target) is not None else None)
+        if type(injury) is ProfileInjuryState and injury.defeated and returned is None:
             decision=_actual_profile_disposition(before,target)
         protections.append(MorrMortalityLedger(target,before.source.id,injury,proof.prayer,proof.contact,
-            initial_profile_decision=decision,terminal_wound_facts=terminal))
+            initial_profile_decision=decision,terminal_wound_facts=terminal,initial_returned_life=returned))
     values['morr_protections']=tuple(protections)
     values['round_state']=proof.prayer.round_state
 
@@ -511,7 +590,8 @@ def _actual_profile_disposition(state,target):
     from towr.domain.faith_prayer_test_models import _same
     if _confirmed_death_source(state.history,target) is not None:
         raise ValueError('Morr cannot resurrect a confirmed dead Profile through an older nonlethal disposition')
-    for index in range(len(state.history)-1,-1,-1):
+    from towr.domain.pc_miracle_life_models import current_life_start
+    for index in range(len(state.history)-1,current_life_start(state.history,target)-1,-1):
         proof=state.history[index]
         if hazard_profile_outcome_at(state.history,index,target) is not None:
             return HazardNpcDefeatSource(state,index,target)
@@ -581,6 +661,7 @@ def validate_native_faith_journal(state):
     _match_values(state,_prefix_values(state.source,state.history,state.faith_combat_steps))
 
 
+@faith_admission_operation
 def project_pc_faith_step(state,proof):
     from towr.domain.pc_melee_result_models import PcMeleeState,validate_pc_melee_state_source
     if type(state) is not PcMeleeState or type(proof) not in FAITH_NATIVE_PROOFS:
@@ -603,6 +684,7 @@ def project_pc_faith_step(state,proof):
             physical_source=state,seen=seen,record=proof)
     else:
         _apply_faith_event(state.source,values,proof,initial=state,physical_source=state,seen=seen)
-    # Keep the ordinary constructor's complete new-prefix audit. No cached
-    # validation, trusted flag or unvalidated native construction is involved.
+    # Keep the ordinary constructor's complete new-prefix audit. The pure
+    # operation shares fully admitted immutable ancestors only within this
+    # call; no trusted flag or unvalidated native construction is involved.
     return replace(state,**values)

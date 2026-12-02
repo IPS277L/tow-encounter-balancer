@@ -124,9 +124,10 @@ class WildAttackBodyPrice:
 
 
 def has_generated_talent(definition: NpcDefinition,talent: TalentId) -> bool:
-    components = definition.generated_components
+    """Read admitted NPC acquisitions, including complete creature sources."""
+    from towr.domain.talent_actor_models import npc_definition_acquired_talents
     from towr.domain.talent_models import has_talent
-    return components is not None and has_talent(components.talents,talent)
+    return has_talent(npc_definition_acquired_talents(definition),talent)
 
 
 def wild_attack_available(definition: NpcDefinition,conditions: ConditionState) -> bool:
@@ -155,8 +156,11 @@ def actor_stagger_removable(state: PcMeleeState,actor_id: str) -> bool:
         from towr.domain.pc_heavy_wound_models import has_ongoing_condition
         member=state.participant(actor_id)
         return not member.injury.dead and not has_ongoing_condition(member.injury,Condition.STAGGERED)
-    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-    return not injury_is_defeated(pc_actor_npc_snapshot(state,actor_id).state.injury)
+    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_heavy_wound_models import has_ongoing_condition
+    injury=pc_actor_injury(state,actor_id)
+    return (not injury_is_defeated(injury) and (type(injury) is not CharacterInjuryState
+        or not has_ongoing_condition(injury,Condition.STAGGERED)))
 
 
 def pending_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:

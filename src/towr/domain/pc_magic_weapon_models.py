@@ -278,6 +278,15 @@ def expected_scarab_charge(state):
         if use is None or not any(use.inventory.item(item).kind is WeaponKind.SCARAB_KNIFE for item in use.item_ids):
             continue
         pending=attack.execution.resolution.pending_character_wound
+        marker=attack.execution.resolution.deferred_character_wound
+        if marker is not None:
+            from towr.domain.pc_martyr_models import pc_martyr_wound_evidence
+            evidence=pc_martyr_wound_evidence(state,marker)
+            if evidence is None:continue
+            actual,profile=evidence
+            actor=attack.request.actor_id
+            transition=prepare_scarab_wound_charge(use,actor_inventory(state,actor),actual,profile_request=profile)
+            return PcScarabChargeProof(attack.request.id,actor,transition)
         if pending is None:
             continue
         completion=next((proof.completion for proof in state.history
@@ -297,6 +306,14 @@ def expected_scarab_charge(state):
             use=attack.weapon_intent.attack_use
             if use is None or not any(use.inventory.item(item).kind is WeaponKind.SCARAB_KNIFE for item in use.item_ids):continue
             impact=price.fallback_result
+            if impact.deferred_character_wound is not None:
+                from towr.domain.pc_martyr_models import pc_martyr_wound_evidence
+                evidence=pc_martyr_wound_evidence(state,impact.deferred_character_wound)
+                if evidence is None:continue
+                actual,profile=evidence
+                actor=attack.request.actor_id
+                transition=prepare_scarab_wound_charge(use,actor_inventory(state,actor),actual,profile_request=profile)
+                return PcScarabChargeProof(price.id,actor,transition)
             completion=None
             if impact.pending_character_wound is not None:
                 completion=next((row.completion for row in state.history if type(row) is PcWoundCompletionProof
@@ -360,6 +377,9 @@ def pc_profile_wound_decision(state,attack):
             raise ValueError('mandatory NPC Decapitation lacks its actual fixed-Wound Attack source')
         return MinionDefeatDecision(attack.request.actor_id,target,
             NpcDefeatDisposition.KILLED,True)
+    from towr.domain.pc_summon_defeat_models import summon_attack_pair,pc_summon_profile_defeat_decision
+    if summon_attack_pair(state,attack.request.actor_id,target):
+        return pc_summon_profile_defeat_decision(state,attack)
     if target not in state.source.npc_activation_order:
         return None
     if attack.request.actor_id in state.source.npc_activation_order:

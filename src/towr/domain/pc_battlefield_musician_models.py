@@ -19,7 +19,7 @@ from towr.domain.talent_battlefield_musician_models import (
     BattlefieldMusicianActionRequest, BattlefieldMusicianSignalRequest,
     BattlefieldMusicianSignalKind,
 )
-from towr.domain.test_models import Skill, TestRequest, TestQuality, QualityModifier
+from towr.domain.test_models import Skill, TestRequest, TestQuality
 from towr.domain.tool_inventory_models import ToolKind, build_tool_use
 from towr.domain.turn_models import CombatTurnParticipant
 from towr.domain.weapon_inventory_models import WeaponGrip, WeaponItemLocation
@@ -45,9 +45,10 @@ def musician_description(state, actor):
     if actor in state.source.pc_activation_order:
         source = state.source.participant(actor)
         return source.pc, source.talent_facts
-    if actor in state.source.npc_activation_order:
-        source = state.enemy(actor).definition
-        return source.generated_components, source.talent_facts
+    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+    source=next((row.definition for row in pc_npc_source_snapshots(state)
+        if row.state.actor_id==actor),None)
+    if source is not None:return source.generated_components,source.talent_facts
     return None, None
 
 
@@ -141,13 +142,16 @@ def musician_leadership_test(state, actor, identifier):
     modifiers, qualities = pc_ongoing_test_modifiers(state, actor, Skill.LEADERSHIP)
     modifiers = (*modifiers, *pc_npc_distraction_test_modifiers(state, actor, None),
         *actor_armour_test_modifiers(state, actor, Skill.LEADERSHIP))
+    from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
+    body_dice,body_quality=npc_champion_test_modifiers(state,actor,Skill.LEADERSHIP)
+    from towr.domain.pc_oath_models import honour_quality_modifiers,filter_honour_test
+    modifiers=(*modifiers,*body_dice)
+    qualities=(*qualities,*body_quality,*honour_quality_modifiers(state,actor))
     conditions = pc_actor_injury(state, actor).conditions
-    if conditions.has(Condition.BLINDED):
-        qualities = (*qualities, QualityModifier('RULE-HEALTH-008:blinded', TestQuality.GRIM))
     if conditions.has(Condition.DRAINED):
         modifiers = tuple(modifier for modifier in modifiers if modifier.amount <= 0)
         qualities = tuple(modifier for modifier in qualities if modifier.quality is not TestQuality.GLORIOUS)
-    return TestRequest(identifier, description.leadership_profile, modifiers, qualities)
+    return filter_honour_test(TestRequest(identifier, description.leadership_profile, modifiers, qualities))
 
 
 def musician_listener_risk(state, musician, ally):
@@ -258,6 +262,14 @@ def project_pc_musician_action(state, proof):
         if proof.decline is not None or proof.glorious is not None:
             raise ValueError('NPC music cannot own or spend PC Fate')
         _test_result(expected.leadership_test, proof.result.test_result)
+        from towr.domain.pc_npc_champion_models import (
+            is_npc_champion,npc_champion_after_test,npc_champion_updates,
+        )
+        if is_npc_champion(state,actor):
+            from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+            from towr.domain.turn_models import CombatActionKind
+            injury=pc_injury_after_hand_use(state,actor,CombatActionKind.IMPROVISE,expected.source.tool_use.used_hands)
+            updates.update(npc_champion_updates(state,actor,injury=npc_champion_after_test(state,actor,injury)))
     canonical = complete_battlefield_musician_action(expected, proof.result.test_result)
     if proof.result != canonical:
         raise ValueError('native music changed its actual tool, final Test, audience, clock or source')
@@ -331,9 +343,28 @@ def project_pc_musician_recover(state, proof):
     if pc_actor_is_pc(state,actor):
         updates['party'] = pc_after_standard_recover(state,request,canonical)
     else:
-        after = proof.equipment.state
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        view=MorrPhysicalView(state,updates)
+        after = pc_actor_npc_snapshot(view,actor)
         injury = battlefield_recovered_injury(after.state.injury,canonical)
-        updates['enemies'] = tuple(replace(after,state=replace(after.state,injury=injury))
-            if enemy.state.actor_id == actor else enemy for enemy in state.enemies)
+        from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_body,npc_champion_updates
+        if is_npc_champion(view,actor):
+            from towr.domain.pc_heavy_wound_models import critical_for_action,merge_effective_critical_consequences
+            from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+            from towr.domain.pc_medical_models import medical_effective_body
+            from towr.domain.turn_models import CombatActionKind
+            body=npc_champion_body(view,actor)
+            item=body.tool_inventory.item(request.choice.object_interaction.object_id)
+            injury=battlefield_recovered_injury(pc_injury_after_hand_use(view,actor,CombatActionKind.RECOVER,
+                item.occupied_hands),canonical)
+            effective=medical_effective_body(view,actor)
+            changed=critical_for_action(replace(effective,injury=battlefield_recovered_injury(effective.injury,canonical)),
+                CombatActionKind.RECOVER,
+                removes_prone=body.injury.conditions.has(Condition.PRONE) and not injury.conditions.has(Condition.PRONE))
+            injury=merge_effective_critical_consequences(injury,changed)
+            updates.update(npc_champion_updates(view,actor,injury=injury))
+        else:
+            updates.update(pc_actor_npc_update(view,actor,snapshot=replace(after,state=replace(after.state,injury=injury))))
     updates['round_state'] = canonical.round_state
     return updates

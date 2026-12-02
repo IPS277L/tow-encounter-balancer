@@ -19,9 +19,21 @@ RAZORGOR_DEVOUR_RULE_ID = 'RULE-PROFILE-CREATURE-009:devour-the-fallen'
 MINOTAUR_DEVOUR_RULE_ID = 'RULE-PROFILE-BEASTMEN-005:devour-the-fallen'
 
 
+def validate_pc_npc_ability_definition(definition):
+    """Printed presets and the full source-defined summoned White Wolf."""
+    if type(definition) is NpcDefinition and definition.id=='faith:white-wolf':
+        from towr.domain.faith_summon_models import white_wolf_definition
+        from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
+        expected=white_wolf_definition()
+        validate_pc_melee_source_types(definition,expected)
+        if definition!=expected:raise ValueError('summoned NPC changed its complete printed ability source')
+        return
+    validate_pc_book_npc_definition(definition)
+
+
 def pc_npc_outnumbering_modifier(definition: NpcDefinition) -> DiceModifier:
     """Caller has established Melee, current numerical superiority and GM approval."""
-    validate_pc_book_npc_definition(definition)
+    validate_pc_npc_ability_definition(definition)
     if definition.id == 'pc-book-npc:brigand_axe':
         return DiceModifier(CRAVEN_OPPORTUNIST_RULE_ID,2)
     return DiceModifier('RULE-COMBAT-007:outnumbering',1)
@@ -29,19 +41,19 @@ def pc_npc_outnumbering_modifier(definition: NpcDefinition) -> DiceModifier:
 
 def pc_npc_allows_give_ground(definition: NpcDefinition) -> bool:
     """The Giant Wolf and Pinning Claws' actual victims cannot choose Give Ground."""
-    validate_pc_book_npc_definition(definition)
+    validate_pc_npc_ability_definition(definition)
     return definition.id not in ('pc-book-npc:giant_wolf','pc-book-npc:chaos_warhound',
         'pc-book-npc:white_wolf_clamping_jaws')
 
 
 def pc_npc_allows_enemy_higher_ground(definition: NpcDefinition) -> bool:
-    validate_pc_book_npc_definition(definition)
+    validate_pc_npc_ability_definition(definition)
     return definition.id!='pc-book-npc:dwarf_miner_pickaxe'
 
 
 def pc_npc_attack_modifiers(definition: NpcDefinition,conditions: ConditionState,
         *,target_conditions: ConditionState,attacker_wounds: int) -> tuple[DiceModifier,...]:
-    validate_pc_book_npc_definition(definition)
+    validate_pc_npc_ability_definition(definition)
     if type(attacker_wounds) is not int:
         raise TypeError('NPC attack requires its exact actual Wound count')
     from towr.domain.resolution_models import TargetInjuryPolicy
@@ -71,7 +83,7 @@ def pc_npc_attack_modifiers(definition: NpcDefinition,conditions: ConditionState
 
 
 def pc_npc_damage_modifiers(definition: NpcDefinition) -> tuple[DamageModifier,...]:
-    validate_pc_book_npc_definition(definition)
+    validate_pc_npc_ability_definition(definition)
     if definition.id=='pc-book-npc:gor_dual_axes':
         return (DamageModifier(GOR_DUAL_AXES_RULE_ID,1),)
     if definition.id=='pc-book-npc:minotaur_dual_axes':
@@ -82,7 +94,7 @@ def pc_npc_damage_modifiers(definition: NpcDefinition) -> tuple[DamageModifier,.
 def pc_npc_wound_dice_modifiers(definition: NpcDefinition,
         target_injury: CharacterInjuryState) -> tuple[WoundDiceModifier,...]:
     """Bind Devour to the actual target before Attack; never inspect the new Wound."""
-    validate_pc_book_npc_definition(definition)
+    validate_pc_npc_ability_definition(definition)
     if type(target_injury) is not CharacterInjuryState:
         raise TypeError('Devour requires the actual PC injury snapshot')
     vulnerable=(target_injury.conditions.has(Condition.STAGGERED)
@@ -98,7 +110,7 @@ def pc_npc_wound_dice_modifiers(definition: NpcDefinition,
 
 def pc_npc_damage_profile(definition: NpcDefinition,*,unopposed: bool) -> DamageProfile:
     """Backstabba uses the actual absence of opposition, not zero defender successes."""
-    validate_pc_book_npc_definition(definition)
+    validate_pc_npc_ability_definition(definition)
     if type(unopposed) is not bool:
         raise TypeError('unopposed Attack eligibility must be an exact boolean')
     printed=definition.attacks[0].damage
@@ -108,7 +120,7 @@ def pc_npc_damage_profile(definition: NpcDefinition,*,unopposed: bool) -> Damage
 
 
 def pc_npc_stagger_defeat_spec(definition: NpcDefinition) -> MinionStaggerDefeatSpec | None:
-    validate_pc_book_npc_definition(definition)
+    validate_pc_npc_ability_definition(definition)
     if definition.id in ('pc-book-npc:goblin_warrior_spear','pc-book-npc:night_goblin_spear','pc-book-npc:night_goblin_net_spear'):
         return MinionStaggerDefeatSpec(GOBLIN_DIRTY_COWARD_RULE_ID)
     return None

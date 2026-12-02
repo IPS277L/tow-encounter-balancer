@@ -107,7 +107,8 @@ def project_pc_equipment_step(state,proof,finish,*,member,swap,wild,stance,appro
             return finish(party=_party_update(state,proof.actor_id,injury=injury))
         enemy=state.enemy(proof.actor_id)
         injury=WildAttackBodyPrice(proof,enemy.state.injury).state
-        return finish(enemies=_enemy_update(state,proof.actor_id,injury))
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        return finish(**pc_actor_npc_update(state,proof.actor_id,injury=injury))
     if type(proof) is PcDefensiveStanceProof:
         replace(proof)
         if stance is None:
@@ -120,7 +121,8 @@ def project_pc_equipment_step(state,proof,finish,*,member,swap,wild,stance,appro
         enemy=state.enemy(proof.actor_id)
         injury=replace(enemy.state.injury,
             conditions=enemy.state.injury.conditions.without_condition(Condition.STAGGERED))
-        return finish(enemies=_enemy_update(state,proof.actor_id,injury),pending=state.pending[1:])
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        return finish(**pc_actor_npc_update(state,proof.actor_id,injury=injury),pending=state.pending[1:])
     if type(proof) is PcNpcApproachProof:
         replace(proof)
         if approach is None:

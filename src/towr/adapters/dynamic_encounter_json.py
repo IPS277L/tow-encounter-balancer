@@ -65,7 +65,7 @@ class DynamicEncounterExecutionError(RuntimeError):
 def _validator(kind):
     if kind not in ('request', 'result', 'error'):
         raise ValueError('unknown dynamic schema kind')
-    names = ['talent-common.schema.json','faith-world-common.schema.json','dynamic-encounter-common.schema.json', 'pc-melee-common.schema.json',
+    names = ['talent-common.schema.json','faith-world-common.schema.json','faith-reinforcement.schema.json','dynamic-encounter-common.schema.json', 'pc-melee-common.schema.json',
         'pc-melee-simulation-request-v1.schema.json'] + [
         f'dynamic-encounter-{k}-v1.schema.json' for k in ('request', 'result', 'error')]
     docs = {name: json.loads(files('towr.adapters.schemas').joinpath(name).read_text(encoding='utf-8')) for name in names}

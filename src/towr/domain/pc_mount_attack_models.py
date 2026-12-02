@@ -39,7 +39,10 @@ def pc_mount_attack_profile(mount: CombatMount):
 
 def available_pc_attack_mount(state, actor):
     """A composite live rider can use only their current actual ridden mount."""
-    if actor not in (*state.source.pc_activation_order, *state.source.npc_activation_order):
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state,actor) is not None:return None
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor not in (*state.source.pc_activation_order, *pc_npc_actor_ids(state)):
         raise ValueError('mount Attack actor must belong to the complete encounter')
     from towr.domain.pc_oath_models import oath_allows_attack
     if not oath_allows_attack(state,actor,Skill.MELEE):

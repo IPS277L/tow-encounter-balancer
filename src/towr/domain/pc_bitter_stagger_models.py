@@ -60,6 +60,8 @@ class PcBitterStaggerProof:
                 or not _same(self.request,pc_bitter_stagger_request(self.source))):
             raise ValueError('Bitter physical price replaced its actual pending paid transfer or priest body')
         canonical_faith_stagger_impact(self.request,self.result)
+        from towr.domain.pc_martyr_models import validate_pc_martyr_interception
+        validate_pc_martyr_interception(self.source,self.result)
         if self.result.minion_stagger_defeat is not None:
             raise ValueError('Bitter non-Wound authored Minion defeat needs its actual source-specific equipment owner')
         if self.result.profile_wound is not None:
@@ -70,6 +72,19 @@ class PcBitterStaggerProof:
 
     @property
     def id(self):return self.request.id+':actual-application'
+
+
+def resolve_pc_bitter_stagger(state,rng,decisions):
+    if state.pending or state.pending_wound is not None:return None
+    request=pc_bitter_stagger_request(state)
+    if request is None:return None
+    from towr.domain.pc_martyr_models import pc_martyr_decisions
+    from towr.domain.pc_oath_models import LadyWoundDecisions
+    from towr.domain.pc_warped_form_models import WarpedFormDecisions
+    from towr.rules.stagger_impact_resolution import resolve_stagger_impact
+    result=resolve_stagger_impact(request,rng,decisions=pc_martyr_decisions(state,
+        LadyWoundDecisions(decisions if decisions is not None else WarpedFormDecisions())))
+    return PcBitterStaggerProof(state,pc_pending_bitter_stagger(state).id,request,result)
 
 
 def _paid_for_impact(state,impact):

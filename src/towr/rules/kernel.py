@@ -56,6 +56,7 @@ from towr.domain.wound_lifecycle_models import (
     CharacterWoundLifecycleOutcome,
     CharacterWoundLifecycleRollRequest,
 )
+from towr.domain.wound_interception_models import DeferredCharacterWound
 from towr.rules.attack_resolution import resolve_attack
 from towr.rules.condition_effect_resolution import (
     resolve_condition_application,
@@ -412,6 +413,7 @@ def _resolve_stagger_impact(
         applied_secondary_rule_ids=impact.applied_rule_ids,
         condition_applications=impact.condition_applications,
         pending_character_wound=impact.pending_character_wound,
+        deferred_character_wound=impact.deferred_character_wound,
         deferred_wound_conditions=impact.deferred_wound_conditions,
         deferred_wound_condition_immunities=(
             impact.deferred_wound_condition_immunities
@@ -547,6 +549,25 @@ def _resolve_wound(
             rng,
             decisions=decisions,
         )
+        if isinstance(pending, DeferredCharacterWound):
+            return ResolutionResult(
+                request_id=request.id,
+                attack=attack,
+                replacement_impact=None,
+                target_state=state,
+                stagger=None,
+                character_wound=None,
+                wound_effect=None,
+                profile_wound=None,
+                monstrosity_impact=None,
+                follow_ups=(pending,),
+                deferred_character_wound=pending,
+                deferred_wound_conditions=tuple(
+                    effect for effect in request.attack.secondary_effects
+                    if isinstance(effect, ConditionOnGiveGroundOrWoundSpec)
+                ),
+                deferred_wound_condition_immunities=request.target_effect_immunities,
+            )
         wound = pending.wound_result
         if wound.negated_by_rule_id is not None:
             follow_ups.append(

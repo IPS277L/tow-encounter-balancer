@@ -30,16 +30,50 @@ def pc_selected_help_policy(state):
 
 
 def help_side_order(state,actor):
-    from towr.domain.pc_actor_models import pc_actor_side
-    from towr.domain.turn_models import CombatSide
-    return (state.source.player_activation_order if pc_actor_side(state,actor) is CombatSide.PLAYERS_AND_ALLIES
-        else state.source.enemy_activation_order)
+    from towr.domain.pc_actor_models import pc_actor_side,pc_combatant_actor_ids
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    ordinary={*state.source.pc_activation_order,*pc_npc_actor_ids(state)}
+    return tuple(other for other in pc_combatant_actor_ids(state,pc_actor_side(state,actor)) if other in ordinary)
+
+
+def _help_turn_eligible(state,actor,*,round_number=None):
+    """An actual upcoming turn; physical Protection needs no turn grant."""
+    current=state.round_state.round_number
+    selected=current if round_number is None else round_number
+    if type(selected) is not int or selected<current:
+        raise ValueError('Help forecast retains its actual current or future round')
+    from towr.domain.pc_reinforcement_models import pc_reinforcement
+    row=pc_reinforcement(state,actor)
+    if row is not None and (row.departed or selected<row.source.first_turn_round):return False
+    if selected==current and (actor not in tuple(row.entity_id for row in state.round_state.participants)
+            or actor in state.round_state.excluded_turn_entity_ids):return False
+    from towr.domain.pc_miracle_life_models import current_morr_return,returned_body_allows_actions
+    returned=current_morr_return(state.history,actor)
+    if returned is not None and selected<=returned[0].source.round_state.round_number:return False
+    return returned_body_allows_actions(state,actor)
+
+
+def _help_opponent_order(state,actor,*,round_number=None):
+    from towr.domain.pc_actor_models import pc_opponent_ids
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    ordinary={*state.source.pc_activation_order,*pc_npc_actor_ids(state)}
+    return tuple(other for other in pc_opponent_ids(state,actor) if other in ordinary
+        and _help_turn_eligible(state,other,round_number=round_number))
+
+
+def _help_beneficiary_snapshot(state,actor):
+    if actor in tuple(row.entity_id for row in state.round_state.participants):return None
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor not in pc_npc_actor_ids(state):return None
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+    return pc_actor_npc_snapshot(state,actor)
 
 
 def help_recipient_attack(state,actor,*,planned_choice=None):
     """Current attainable Attack and physical item, with no resource mutation."""
     from towr.domain.pc_actor_models import pc_combatant_actor_ids
     if actor not in pc_combatant_actor_ids(state):return None
+    if not _help_turn_eligible(state,actor):return None
     from towr.domain.pc_medical_models import effective_medical_injury
     from towr.domain.pc_melee_result_models import pc_attack_skill,pc_selected_npc_attack_profile,_pc_recover_needed
     from towr.domain.turn_models import CombatActionKind
@@ -100,7 +134,8 @@ def eligible_pc_help_beneficiary(state,strategy,actor=None,*,planned_choice=None
     actor=actor or state.round_state.active_turn.actor_id
     if actor not in state.source.pc_activation_order or strategy is None:return None
     beneficiary=strategy.beneficiary_id
-    if (beneficiary==actor or beneficiary not in (*state.source.pc_activation_order,*state.source.npc_activation_order)
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if (beneficiary==actor or beneficiary not in (*state.source.pc_activation_order,*pc_npc_actor_ids(state))
             or pc_actor_side(state,actor) is not pc_actor_side(state,beneficiary)):return None
     from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
     if strategy.skill in (Skill.SHOOTING,Skill.THROWING) and actor_bound_to_chivalric_combat(state,actor):return None
@@ -146,7 +181,7 @@ def eligible_pc_help_beneficiary(state,strategy,actor=None,*,planned_choice=None
 
 
 def pc_help_incoming_actor(state,strategy=None):
-    """First actual opposing NPC intending this recipient, never a friendly NPC."""
+    """First actual opposing actor intending this recipient."""
     strategy=strategy or pc_selected_help_policy(state)
     if strategy is None:return None
     from towr.domain.pc_actor_models import pc_opponent_ids
@@ -154,7 +189,7 @@ def pc_help_incoming_actor(state,strategy=None):
     opponents=pc_opponent_ids(state,strategy.beneficiary_id)
     unavailable=(*state.round_state.completed_turn_entity_ids,*state.round_state.excluded_turn_entity_ids)
     from towr.domain.pc_npc_ranged_models import pc_npc_ranged_weapon
-    for incoming in state.source.npc_activation_order:
+    for incoming in _help_opponent_order(state,strategy.beneficiary_id):
         if incoming not in opponents or incoming in unavailable:continue
         weapon=pc_npc_ranged_weapon(state,incoming)
         if weapon is not None and not ranged_weapon_is_loaded(weapon):continue
@@ -188,7 +223,7 @@ def build_pc_help_action(state):
         test=replace(test,dice_modifiers=(*test.dice_modifiers,*pc_repeater_attack_modifiers(state,actor)))
     return HelpActionExecutionRequest(action_id+':help:execute',state.round_state,actor,
         state.participant(actor).injury.conditions,beneficiary,
-        intended,1,test,skill,skill)
+        intended,1,test,skill,skill,beneficiary_snapshot=_help_beneficiary_snapshot(state,beneficiary))
 
 
 def pc_help_weapon_use(state):

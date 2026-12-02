@@ -21,10 +21,21 @@ from towr.domain.weapon_inventory_models import WeaponGrip,WeaponItemLocation
 
 def pc_actor_usable_hands(state,actor)->tuple[WeaponGrip,...]:
     """Read actual PC/Champion anatomy, including current medical suppression."""
+    declared=None
+    if actor not in state.source.pc_activation_order:
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        if actor in pc_npc_actor_ids(state):
+            source=pc_npc_creature_source(state,actor)
+            if type(source) is FullCreatureSource:declared=source.usable_hands
     injury=pc_actor_injury(state,actor)
     if type(injury) is CharacterInjuryState:
-        return tuple(WeaponGrip(side.value) for side in usable_hands(medical_effective_body(state,actor)))
-    return WeaponGrip.LEFT,WeaponGrip.RIGHT
+        hands=tuple(WeaponGrip(side.value) for side in usable_hands(medical_effective_body(state,actor)))
+    else:
+        from towr.domain.pc_miracle_life_models import returned_profile_function
+        function=returned_profile_function(state,actor)
+        hands=(WeaponGrip.LEFT,WeaponGrip.RIGHT) if function is None else function.usable_hands
+    return hands if declared is None else tuple(hand for hand in hands if hand in declared)
 
 
 def pc_actor_free_hands(state,actor)->tuple[WeaponGrip,...]:

@@ -16,7 +16,6 @@ from towr.domain.talent_actor_models import actor_acquired_talents, actor_has_ta
 from towr.domain.talent_catalog import TalentId
 from towr.domain.turn_models import (
     ActionSlotGrant, CombatActionDeclaration, CombatActionKind, CombatActionSlotRequest,
-    CombatTurnStartResult,
 )
 from towr.domain.weapon_inventory_models import WeaponItemLocation
 
@@ -44,14 +43,16 @@ def actor_moved_this_turn(state: PcMeleeState, actor: str) -> bool:
     from towr.domain.pc_broken_battlefield_models import PcBrokenMoveProof
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_brawn_displacement_models import PcBrawnShoveProof
+    from towr.domain.pc_turn_start_models import pc_turn_start_evidence
     turn = state.round_state.active_turn
     if turn is None or turn.actor_id != actor:
         raise ValueError('current-turn movement requires the actual active actor')
     movement_types = (PcBattlefieldMoveProof, PcNpcApproachProof, PcShieldApproachProof,
         PcNetApproachProof, PcBriarrootWeaponApproachProof, PcGiveGroundProof, PcBrokenMoveProof)
     for proof in reversed(state.history):
-        if type(proof) is CombatTurnStartResult:
-            if proof.turn.actor_id != actor or proof.state.round_number != state.round_state.round_number:
+        start=pc_turn_start_evidence(proof)
+        if start is not None:
+            if start.turn.actor_id != actor or start.state.round_number != state.round_state.round_number:
                 raise ValueError('Rapid Reload lost its actual current-turn start')
             return False
         if type(proof) in movement_types and proof.actor_id == actor:

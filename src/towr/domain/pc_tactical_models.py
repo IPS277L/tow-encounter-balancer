@@ -869,9 +869,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
         # recipients; their profile role never creates a PC resource owner.
         from towr.domain.pc_help_models import help_recipient_attack,help_side_order
         from towr.domain.pc_npc_weapon_inventory import _utility as npc_attack_value
-        for ally_source in state.source.npc_allies:
-            ally_id=ally_source.state.actor_id
-            order=help_side_order(state,actor)
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+        npc_ids=pc_npc_actor_ids(state)
+        order=help_side_order(state,actor)
+        for ally_id in order:
+            if ally_id not in npc_ids:continue
             if ally_id in unavailable or order.index(ally_id)<=order.index(actor):continue
             prepared=help_recipient_attack(state,ally_id)
             if prepared is None:continue

@@ -66,7 +66,8 @@ def reserve_combat_action_slot(
 ) -> CombatActionSlotResult:
     """Validate and reserve an action slot without executing the action."""
     if (request.enduring_strength is not None or request.crown_of_antlers is not None
-            or request.duellist_blades is not None or request.rapid_reload is not None):
+            or request.duellist_blades is not None or request.rapid_reload is not None
+            or request.pin_and_tear is not None):
         replace(request)
     turn = request.state.active_turn
     if turn is None:
@@ -92,7 +93,8 @@ def reserve_combat_action_slot(
         previous = turn.action_slots[0].declaration
         current = request.declaration
         if (previous.kind is current.kind and request.enduring_strength is None
-                and request.crown_of_antlers is None and request.duellist_blades is None):
+                and request.crown_of_antlers is None and request.duellist_blades is None
+                and request.pin_and_tear is None):
             if current.kind is not CombatActionKind.IMPROVISE:
                 raise ValueError("a combat turn cannot repeat the same action")
             if not request.allows_second_improvise:
@@ -105,7 +107,7 @@ def reserve_combat_action_slot(
                 )
         if (previous.produces_attack and current.produces_attack
                 and request.enduring_strength is None and request.crown_of_antlers is None
-                and request.duellist_blades is None):
+                and request.duellist_blades is None and request.pin_and_tear is None):
             raise ValueError("a combat turn cannot contain a second attack")
 
     slot = CombatActionSlot(
@@ -117,6 +119,7 @@ def reserve_combat_action_slot(
         crown_of_antlers=request.crown_of_antlers,
         duellist_blades=request.duellist_blades,
         rapid_reload=request.rapid_reload,
+        pin_and_tear=request.pin_and_tear,
     )
     updated_turn = replace(turn, action_slots=(*turn.action_slots, slot))
     updated_state = replace(request.state, active_turn=updated_turn)

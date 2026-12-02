@@ -49,9 +49,11 @@ def _known_pair(state,actor,attacker,*,allow_friendly_source=False):
     if actor==attacker and not allow_friendly_source:
         raise ValueError('an actor cannot Give Ground away from itself')
     from towr.domain.pc_actor_models import pc_actor_side
-    actors=(*state.source.pc_activation_order,*state.source.npc_activation_order,
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    actors=(*state.source.pc_activation_order,*pc_npc_actor_ids(state),
         *(row.snapshot.state.actor_id for row in state.companions
-          if row.retained_since_round is not None))
+          if row.retained_since_round is not None),
+        *(row.source.actor_id for row in getattr(state,'summons',()) if not row.vanished))
     if actor not in actors or attacker is not None and attacker not in actors:
         raise ValueError('Give Ground requires two actual source participants')
     if not allow_friendly_source and pc_actor_side(state, actor) is pc_actor_side(state, attacker):
@@ -151,7 +153,9 @@ def automatic_pc_stagger_reaction(state, target):
         from towr.domain.pc_melee_models import PcMeleePolicy
         return state.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_companion
+    from towr.domain.pc_summon_registry_models import pc_summon
     return (pc_companion(state, target) is not None
+        or pc_summon(state,target) is not None
         or pc_actor_npc_snapshot(state, target).definition.generated_components is not None)
 
 
@@ -188,7 +192,8 @@ def pc_attack_decisions(state,request,base):
     replace(request)
     _known_pair(state,request.target_id,request.actor_id)
     from towr.domain.pc_oath_models import LadyWoundDecisions
-    return _AttackDecisions(state,request,LadyWoundDecisions(base))
+    from towr.domain.pc_martyr_models import pc_martyr_decisions
+    return _AttackDecisions(state,request,LadyWoundDecisions(pc_martyr_decisions(state,base)))
 
 
 def _source_attack(state,resolution_id):

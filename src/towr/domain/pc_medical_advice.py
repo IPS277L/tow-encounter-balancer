@@ -45,14 +45,24 @@ class MedicalAdviceView:
     def __init__(self,base,**changes):self._base=base;self._changes=changes
     def __getattr__(self,name):return self._changes[name] if name in self._changes else getattr(self._base,name)
     def participant(self,actor):return next(row for row in self.party if row.actor_id==actor)
-    def enemy(self,actor):return next(row for row in self.enemies if row.state.actor_id==actor)
+    def enemy(self,actor):
+        original=next((row for row in self.enemies if row.state.actor_id==actor),None)
+        if original is not None:return original
+        from towr.domain.pc_reinforcement_models import pc_reinforcement
+        arrival=pc_reinforcement(self,actor)
+        if arrival is not None:return arrival.snapshot
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        return pc_actor_npc_snapshot(self,actor)
     @property
     def live_party(self):return tuple(row for row in self.party if not row.injury.dead)
     @property
     def live_enemies(self):
-        hostile=set(self.source.enemy_activation_order)
-        return tuple(row for row in self.enemies if row.state.actor_id in hostile
-            and not injury_is_defeated(row.state.injury) and row.state.actor_id not in self.exited_npc_ids)
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+        from towr.domain.turn_models import CombatSide
+        departed={row.source.actor_id for row in getattr(self,'reinforcements',()) if row.departed}
+        return tuple(row for actor in pc_npc_actor_ids(self) if actor not in departed
+            and (row:=self.enemy(actor)).state.side is CombatSide.OPPOSITION
+            and not injury_is_defeated(row.state.injury) and actor not in self.exited_npc_ids)
 
 
 def _body(state,actor):
@@ -69,7 +79,8 @@ def _with_body(state,actor,body):
     updated=replace(enemy,state=replace(enemy.state,injury=body.injury,weapon_inventory=inventory,
         tool_inventory=body.tool_inventory,wields_weapon=any(item.location is WeaponItemLocation.HELD for item in inventory.items),
         holds_shield=inventory.shield_hand is not None,available_attack_ids=npc_inventory_attack_ids(enemy.definition,inventory)))
-    changes=dict(enemies=tuple(updated if row.state.actor_id==actor else row for row in state.enemies))
+    from towr.domain.pc_actor_models import pc_actor_npc_update
+    changes=pc_actor_npc_update(state,actor,snapshot=updated)
     if type(body.injury) is CharacterInjuryState:
         changes['npc_champions']=tuple(replace(row,body_facts=body.body_facts,
             timed_wounds=tuple(t for t in body.timed_wounds if t.effect in body.injury.active_wound_effects))
@@ -77,8 +88,9 @@ def _with_body(state,actor,body):
     view=MedicalAdviceView(state,**changes)
     from towr.domain.pc_npc_resilience_models import npc_current_resilience
     resilience=npc_current_resilience(view,actor)
-    return MedicalAdviceView(view,enemies=tuple(replace(row,state=replace(row.state,current_resilience=resilience))
-        if row.state.actor_id==actor else row for row in view.enemies))
+    snapshot=view.enemy(actor)
+    return MedicalAdviceView(view,**pc_actor_npc_update(view,actor,snapshot=replace(snapshot,
+        state=replace(snapshot.state,current_resilience=resilience))))
 
 
 def _ordinary(state,actor):

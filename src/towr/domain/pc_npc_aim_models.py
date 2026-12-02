@@ -41,12 +41,13 @@ class PcNpcAimConsumptionProof:
     action: ActionExecutionReceipt
 
 
-def _npc_source(source, actor):
+def _npc_source(state, actor):
     if type(actor) is not str or not actor.strip():
         raise TypeError('NPC Aim needs an exact nonempty actor ID')
-    if actor not in source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_source
+    if actor not in pc_npc_actor_ids(state):
         raise ValueError('NPC Aim actor must belong to the opposition source')
-    return source.enemy(actor)
+    return pc_npc_source(state,actor)
 
 
 def _action(proof):
@@ -137,7 +138,8 @@ def _journal(state):
         receipt = _action(proof)
         if receipt is None:
             continue
-        if receipt.actor_id not in state.source.npc_activation_order:
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+        if receipt.actor_id not in pc_npc_actor_ids(state):
             if type(proof) is PcNpcAimProof:
                 raise ValueError('NPC Aim proof belongs to a player actor')
             continue
@@ -166,7 +168,7 @@ def _journal(state):
 
 
 def current_npc_aim(state: PcMeleeState, actor: str) -> AimActionExecutionResult | None:
-    _npc_source(state.source, actor)
+    _npc_source(state, actor)
     return _journal(state)[0].get(actor)
 
 
@@ -196,7 +198,7 @@ def npc_needs_aim(state: PcMeleeState, actor: str) -> bool:
     from towr.domain.pc_npc_ranged_source_models import pc_npc_ranged_profile
     from towr.domain.pc_short_opening_models import pc_enemy_range
     from towr.domain.pc_careful_aim_advice import npc_careful_aim_action
-    _npc_source(state.source, actor)
+    _npc_source(state, actor)
     enemy = state.enemy(actor)
     weapon = pc_npc_ranged_weapon(state, actor)
     if (injury_is_defeated(enemy.state.injury) or actor in state.exited_npc_ids
@@ -249,7 +251,8 @@ def build_npc_aim(state: PcMeleeState) -> AimActionExecutionRequest:
     turn = state.round_state.active_turn
     from towr.domain.pc_rapid_reload_models import pending_rapid_reload
     rapid = pending_rapid_reload(state)
-    if (turn is None or turn.actor_id not in state.source.npc_activation_order
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if (turn is None or turn.actor_id not in pc_npc_actor_ids(state)
             or len(turn.action_slots) > 1 and rapid is None):
         raise ValueError('NPC Aim requires its own ordinary turn and standard slot')
     actor = turn.actor_id
@@ -314,12 +317,19 @@ def project_npc_aim_step(state: PcMeleeState, proof) -> PcMeleeState:
         raise ValueError('NPC Aim altered its roll, bonus, standard slot or round receipt')
     validate_pc_melee_source_types(proof, expected)
     from towr.domain.pc_magic_models import consume_magic_modifiers
-    enemies = state.enemies
+    from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_update
+    from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test
+    from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+    from towr.domain.pc_aim_source_models import actor_aim_weapon_use
+    use=actor_aim_weapon_use(state,request.actor_id)
+    injury=pc_injury_after_hand_use(state,request.actor_id,CombatActionKind.AIM,
+        () if use is None else use.used_hands)
+    if is_npc_champion(state,request.actor_id):
+        injury=npc_champion_after_test(state,request.actor_id,injury)
     if expected.careful_aim is not None:
-        enemies = tuple(replace(enemy, state=replace(enemy.state, injury=replace(enemy.state.injury,
-            conditions=enemy.state.injury.conditions.without_condition(Condition.STAGGERED))))
-            if enemy.state.actor_id == request.actor_id else enemy for enemy in enemies)
-    return replace(state, history=(*state.history, proof), round_state=clock, enemies=enemies,
+        injury=replace(injury,conditions=injury.conditions.without_condition(Condition.STAGGERED))
+    updates=pc_actor_npc_update(state,request.actor_id,injury=injury)
+    return replace(state, history=(*state.history, proof), round_state=clock, **updates,
         magic_modifiers=consume_magic_modifiers(state.magic_modifiers, proof))
 
 

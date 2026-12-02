@@ -539,8 +539,8 @@ def validate_pc_shields(state):
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index, proof in enumerate(state.history):
-        if index in terminal:
-            actor,equipment=terminal[index]
+        for actor,equipment in terminal.get(index,()):
+            if actor not in expected:continue
             shield=equipment.member_updates.get('shield')
             if shield is not None:
                 if expected[actor] is not None:

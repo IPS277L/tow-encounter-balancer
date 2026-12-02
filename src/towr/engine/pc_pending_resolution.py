@@ -152,7 +152,9 @@ def _resolve_wave_consequence(state, pending, pc_actor, rng):
             if target is None:
                 return PcBlunderbussEndProof(blunderbuss.request.kernel_request.id)
             else:
-                return PcBlunderbussTargetProof(blunderbuss.request.kernel_request.id, target, resolve_stagger_impact(target, rng, decisions=WarpedFormDecisions()))
+                from towr.domain.pc_martyr_models import pc_martyr_decisions
+                return PcBlunderbussTargetProof(blunderbuss.request.kernel_request.id, target,
+                    resolve_stagger_impact(target,rng,decisions=pc_martyr_decisions(state,WarpedFormDecisions())))
         request = build_pc_blunderbuss_nearby(state)
         result = resolve_nearby_targets_stagger(request, rng, decisions=PcNearbyDecisions())
         attack = next((p for p in reversed(state.history) if type(p) is PcAttackProof and p.request.kernel_request.id == request.source.resolution_id))

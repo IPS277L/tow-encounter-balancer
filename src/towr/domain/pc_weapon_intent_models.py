@@ -88,6 +88,7 @@ def pc_attack_selection(state):
     from towr.domain.pc_melee_result_models import current_pc_charge
     from towr.domain.pc_mount_attack_models import pc_uses_mount_attack, pc_best_mount_attack
     from towr.domain.pc_melee_models import PcMeleePolicy
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.pc_battlefield_movement_models import pc_battlefield_attack_available
     turn = state.round_state.active_turn
     actor = turn.actor_id
@@ -99,7 +100,7 @@ def pc_attack_selection(state):
     mounted = pc_uses_mount_attack(state, actor)
     pc_attacks = actor in state.source.pc_activation_order
     grant = ((turn.action_slots[-1].enduring_strength or turn.action_slots[-1].crown_of_antlers
-        or turn.action_slots[-1].duellist_blades)
+        or turn.action_slots[-1].duellist_blades or turn.action_slots[-1].pin_and_tear)
         if turn.action_slots else None)
     if grant is not None and turn.action_slots[-1].duellist_blades is not None:
         return actor,grant.target_id,False
@@ -110,8 +111,8 @@ def pc_attack_selection(state):
         else:
             target = pc_best_mount_attack(state, actor)[1]
     elif pc_attacks:
-        target = next(a for a in state.source.participant(actor).target_priority
-            if not injury_is_defeated(state.enemy(a).state.injury) and a not in state.exited_npc_ids)
+        from towr.domain.pc_battlefield_movement_models import _enemies
+        target=next(iter(_enemies(state,actor)))
         if charge is None and state.source.participant(actor).policy is PcMeleePolicy.AUTOMATIC_COMBAT:
             from towr.domain.pc_tactical_models import select_pc_tactic
             target = select_pc_tactic(state, actor).target_id
@@ -147,6 +148,7 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
         weapon_use=_SELECT_EXPLICIT_USE):
     """Prepare one already chosen attack, also used by natural follow-ups."""
     from towr.domain.pc_melee_result_models import pc_attack_skill, pc_selected_npc_attack_profile
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.pc_weapon_inventory import pc_attack_weapon_use, pc_protection_weapon_use
     from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use, npc_protection_weapon_use
     from towr.domain.condition_models import Condition
@@ -158,7 +160,7 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
         else pc_selected_npc_attack_profile(state, actor).skill)
     use = (None if mounted else pc_attack_weapon_use(state, actor, target) if pc_attacks
         else npc_attack_weapon_use(state, actor, target)
-        if state.enemy(actor).definition.generated_components is not None else None)
+        if pc_npc_creature_source(state,actor) is not None else None)
     if weapon_use is not _SELECT_EXPLICIT_USE:
         from towr.domain.pc_magic_weapon_models import actor_inventory
         if mounted or type(weapon_use) is not WeaponUse:
@@ -181,7 +183,7 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
         profile, _ = npc_protection_test(state, target, actor, action_id+':protection', profile, attack_skill=skill)
         protection_skill = profile.skill
         protection_use = (npc_protection_weapon_use(state, target, protection_skill, skill)
-            if target_snapshot.definition.generated_components is not None else None)
+            if pc_npc_creature_source(state,target) is not None else None)
         injury = target_snapshot.state.injury
     else:
         from towr.domain.pc_melee_result_models import pc_protection_skill

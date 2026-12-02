@@ -47,6 +47,9 @@ BODIES = ('pc1:mount', 'minion1:mount')
 class PreparedSource(SimpleNamespace):
     participant = PcMeleeScenario.participant
     enemy = PcMeleeScenario.enemy
+    npc_activation_order = PcMeleeScenario.npc_activation_order
+    player_activation_order = PcMeleeScenario.player_activation_order
+    npc_sources = PcMeleeScenario.npc_sources
 
 
 @dataclass(frozen=True)

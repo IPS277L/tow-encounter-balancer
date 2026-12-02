@@ -174,8 +174,10 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             updates["party"] = tuple(replace_pc_member(item,ranged=expected_shot.execution.weapon_state)
                 if item.actor_id==pc_actor else item for item in updates["party"])
         if expected_npc_shot is not None:
-            updates['enemies']=npc_ranged_inventory_update_enemies(updates.get('enemies',state.enemies),
-                expected.actor_id,expected_npc_shot.execution.weapon_state)
+            from towr.domain.pc_morr_body_models import MorrPhysicalView
+            from towr.domain.pc_npc_ranged_models import npc_ranged_inventory_updates
+            updates.update(npc_ranged_inventory_updates(MorrPhysicalView(state,updates),
+                expected.actor_id,expected_npc_shot.execution.weapon_state))
         net_updates=weighted_net_updates_from_attack(state,expected,execution,proof.weighted_net_landing)
         from towr.domain.pc_throwing_inventory_models import throwing_inventory_updates
         updates=throwing_inventory_updates(state,expected,execution,weapon_intent.attack_use,proof.throwing_inventory,updates)

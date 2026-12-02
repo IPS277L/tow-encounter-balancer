@@ -3,7 +3,7 @@
 Read-only proposals never enter the native journal. A real selected intention
 is recorded before an instrument's hand use can change a wounded actor.
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from towr.domain.condition_models import Condition
 from towr.domain.pc_actor_models import pc_actor_is_pc, pc_actor_injury
@@ -20,23 +20,33 @@ from towr.domain.pc_runtime_features import PcMechanism, pc_mechanism_active
 class MusicEquipmentView:
     base: object
     proof: object
+    changes:dict=field(init=False,repr=False,compare=False)
 
-    def __getattr__(self, name):
-        if name == 'party' and self.proof.actor_id in self.base.source.pc_activation_order:
-            return tuple(self.proof.state if member.actor_id == self.proof.actor_id else member for member in self.base.party)
-        if name == 'enemies' and self.proof.actor_id in self.base.source.npc_activation_order:
-            return tuple(self.proof.state if member.state.actor_id == self.proof.actor_id else member for member in self.base.enemies)
-        if name == 'battlefield':
-            return self.proof.battlefield
-        if name == 'npc_shields' and self.proof.npc_shield is not None:
-            return tuple(self.proof.npc_shield if item.actor_id == self.proof.actor_id else item for item in self.base.npc_shields)
-        return getattr(self.base, name)
+    def __post_init__(self):
+        object.__setattr__(self,'changes',self._updates())
+
+    def _updates(self):
+        if self.proof.actor_id in self.base.source.pc_activation_order:
+            updates=dict(party=tuple(self.proof.state if member.actor_id==self.proof.actor_id else member
+                for member in self.base.party))
+        else:
+            from towr.domain.pc_actor_models import pc_actor_npc_update
+            updates=pc_actor_npc_update(self.base,self.proof.actor_id,snapshot=self.proof.state)
+        updates['battlefield']=self.proof.battlefield
+        if self.proof.npc_shield is not None:
+            updates['npc_shields']=tuple(self.proof.npc_shield if item.actor_id==self.proof.actor_id else item
+                for item in self.base.npc_shields)
+        return updates
+
+    def __getattr__(self,name):
+        return self.changes[name] if name in self.changes else getattr(self.base,name)
 
     def participant(self, actor):
         return next(member for member in self.party if member.actor_id == actor)
 
     def enemy(self, actor):
-        return next(enemy for enemy in self.enemies if enemy.state.actor_id == actor)
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        return MorrPhysicalView(self.base,self.changes).enemy(actor)
 
 
 def music_cleanup_view(state, actor):
@@ -187,7 +197,8 @@ def current_music_choice(state):
         from towr.domain.pc_tactical_models import select_pc_tactic
         choice = select_pc_tactic(state, turn.actor_id)
         return choice if choice.music_item_id is not None else None
-    if turn.actor_id in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if turn.actor_id in pc_npc_actor_ids(state):
         return npc_music_choice(state, turn.actor_id)
     return None
 

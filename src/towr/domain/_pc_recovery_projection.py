@@ -77,7 +77,8 @@ def project_pc_recovery_step(state,proof,finish,pc_actor,member):
     if type(proof) is PcNpcRangedReloadProof:
         _ready(state)
         actor = combat.active_turn.actor_id
-        if actor not in scenario.npc_activation_order or pc_melee_selected_action(state) is not CombatActionKind.IMPROVISE:
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+        if actor not in pc_npc_actor_ids(state) or pc_melee_selected_action(state) is not CombatActionKind.IMPROVISE:
             raise ValueError('NPC Reload cannot replace another actor or selected action')
         request = build_pc_npc_ranged_reload(state)
         _same(proof.request,request,'NPC Reload changed its current actor/weapon/slot/Test')
@@ -85,8 +86,8 @@ def project_pc_recovery_step(state,proof,finish,pc_actor,member):
         _test_result(request.dexterity_test,actual)
         canonical = _complete_reload_action_after_test(request,actual)
         _same(proof.result,canonical,'NPC Reload changed its actual Test/progress/receipt')
-        return finish(round_state=canonical.round_state,
-            enemies=npc_ranged_inventory_update(state,actor,canonical.state))
+        from towr.domain.pc_npc_ranged_models import npc_ranged_inventory_updates
+        return finish(round_state=canonical.round_state,**npc_ranged_inventory_updates(state,actor,canonical.state))
     if type(proof) is PcRangedReloadProof:
         _ready(state)
         if pc_melee_selected_action(state) is not CombatActionKind.IMPROVISE:

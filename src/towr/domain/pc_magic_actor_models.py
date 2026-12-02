@@ -32,24 +32,62 @@ def source_actor_magic_capable(source,actor):
 
 
 def initial_npc_magic(source):
-    return tuple(PcNpcMagicState(npc.state.actor_id,WizardMagicState()) for npc in source.npc_sources
-        if source_actor_magic_capable(source,npc.state.actor_id))
+    return tuple(row for npc in source.npc_sources if (row:=initial_npc_magic_for_source(npc)) is not None)
+
+
+def initial_npc_magic_for_source(snapshot)->PcNpcMagicState|None:
+    """One actual Wizard/Dispeller source; an ordinary NPC gets no pool."""
+    from towr.domain.npc_roster_models import NpcParticipantSnapshot
+    from towr.domain.pc_actor_models import _readmit_actor_snapshot
+    from towr.domain.talent_models import has_talent
+    from towr.domain.talent_catalog import TalentId
+    if type(snapshot) is not NpcParticipantSnapshot:
+        raise TypeError('NPC magic initialization requires its exact actual source snapshot')
+    _readmit_actor_snapshot(snapshot)
+    components=snapshot.definition.generated_components
+    capable=(components is not None and components.wizard is not None
+        or has_talent(snapshot.definition.talents,TalentId.DISPELLER))
+    return PcNpcMagicState(snapshot.state.actor_id,WizardMagicState()) if capable else None
 
 
 def validate_npc_magic(state):
-    expected=tuple(row.actor_id for row in initial_npc_magic(state.source))
+    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+    expected=tuple(row.actor_id for snapshot in pc_npc_source_snapshots(state)
+        if (row:=initial_npc_magic_for_source(snapshot)) is not None)
     if type(state.npc_magic) is not tuple or any(type(row) is not PcNpcMagicState for row in state.npc_magic):
         raise TypeError('NPC magic bank needs exact typed ordered rows')
     if tuple(row.actor_id for row in state.npc_magic)!=expected:raise ValueError('NPC magic bank changed complete source membership')
     for row in state.npc_magic:replace(row)
 
 
-def actor_wizard(state,actor):return source_actor_wizard(state.source,actor)
+def actor_wizard(state,actor):
+    if actor in state.source.pc_activation_order:return source_actor_wizard(state.source,actor)
+    from towr.domain.pc_actor_models import pc_actor_side
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
+    pc_actor_side(state,actor)
+    if actor not in pc_npc_actor_ids(state):return None
+    return getattr(pc_npc_creature_source(state,actor),'wizard',None)
+
+
+def actor_magic_capable(state,actor):
+    if actor_wizard(state,actor) is not None:return True
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+    from towr.domain.talent_models import has_talent
+    from towr.domain.talent_catalog import TalentId
+    talents=(state.source.participant(actor).talents if actor in state.source.pc_activation_order
+        else pc_actor_npc_snapshot(state,actor).definition.talents)
+    return has_talent(talents,TalentId.DISPELLER)
 
 
 def magic_count_actors(source):
     return tuple(actor for actor in (*source.pc_activation_order,*source.npc_activation_order)
         if source_actor_magic_capable(source,actor))
+
+
+def actual_magic_count_actors(state):
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    return tuple(actor for actor in (*state.source.pc_activation_order,*pc_npc_actor_ids(state))
+        if actor_magic_capable(state,actor))
 
 
 def actor_magic_state(state,actor):
@@ -74,9 +112,12 @@ def actor_magic_hand(state,actor):
     from towr.domain.pc_medical_models import medical_effective_body
     from towr.domain.pc_potion_models import pc_potion_hand
     from towr.domain.injury_models import CharacterInjuryState
-    from towr.domain.pc_heavy_wound_models import usable_hands
+    from towr.domain.pc_actor_models import pc_actor_injury
+    if type(pc_actor_injury(state,actor)) is not CharacterInjuryState:
+        from towr.domain.pc_hand_use_models import pc_actor_free_hands
+        from towr.domain.pc_melee_models import PcWeaponHand
+        return next((PcWeaponHand(hand.value) for hand in pc_actor_free_hands(state,actor)),None)
     body=medical_effective_body(state,actor)
-    if type(body.injury) is not CharacterInjuryState:return next(iter(usable_hands(body)),None)
     return pc_potion_hand(body)
 
 
@@ -85,8 +126,15 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
         from towr.domain.pc_melee_result_models import _pc_test
         return _pc_test(state,actor,identifier,Skill.WILLPOWER,casting=casting,
             magical_reaction=magical_reaction)
-    source=state.enemy(actor).definition.generated_components
-    if source is None or source.reason is None or source.willpower is None:
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    source=pc_npc_creature_source(state,actor)
+    if type(source) is FullCreatureSource:
+        reason=source.characteristic_for_skill(Skill.WILLPOWER)
+        willpower=source.skill_rating(Skill.WILLPOWER)
+    else:
+        reason=getattr(source,'reason',None);willpower=getattr(source,'willpower',None)
+    if reason is None or willpower is None:
         raise ValueError('NPC Willpower needs its real common Reason/Willpower')
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
@@ -107,7 +155,7 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     if effective_medical_injury(state,actor).conditions.has(Condition.DRAINED):
         dice=tuple(mod for mod in dice if mod.amount<=0)
         qualities=tuple(mod for mod in qualities if mod.quality is not TestQuality.GLORIOUS)
-    return filter_honour_test(TestRequest(identifier,TestProfile(source.reason,source.willpower),dice,qualities))
+    return filter_honour_test(TestRequest(identifier,TestProfile(reason,willpower),dice,qualities))
 
 
 def npc_magic_tactic(state,actor,*,with_utility=False):

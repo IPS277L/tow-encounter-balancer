@@ -25,6 +25,8 @@ from towr.domain.pc_object_prayer_models import PcObjectPrayerEffect
 from towr.domain.pc_last_rites_models import PcLastRitesPrayerEffect
 from towr.domain.pc_ailment_prayer_models import PcBitterPrayerEffect
 from towr.domain.pc_portal_prayer_models import PcPortalPrayerEffect
+from towr.domain.pc_summon_models import PcSummonPrayerEffect
+from towr.domain.pc_martyr_prayer_models import PcMartyrPrayerEffect
 from towr.domain.pc_prayer_test_fate_models import (
     PcPrayerTestFate,effective_pc_prayer_test,validate_pc_prayer_effect_test_fates,
 )
@@ -75,11 +77,11 @@ class PcTearsPrayerEffect:
     def source(self):return self.healing.source
 
 
-PcConnectedPrayerEffect=PcOngoingPrayerEffect|PcTearsPrayerEffect|FaithWeaponPrayerSource|PcBeaconPrayerEffect|PcBlazingPrayerEffect|PcWorldPrayerEffect|PcDrownedPrayerEffect|PcObjectPrayerEffect|PcLastRitesPrayerEffect|PcBitterPrayerEffect|PcPortalPrayerEffect
+PcConnectedPrayerEffect=PcOngoingPrayerEffect|PcTearsPrayerEffect|FaithWeaponPrayerSource|PcBeaconPrayerEffect|PcBlazingPrayerEffect|PcWorldPrayerEffect|PcDrownedPrayerEffect|PcObjectPrayerEffect|PcLastRitesPrayerEffect|PcBitterPrayerEffect|PcPortalPrayerEffect|PcSummonPrayerEffect|PcMartyrPrayerEffect
 
 
 def pc_prayer_effect_source(effect:PcConnectedPrayerEffect)->PaidPrayerEffectSource:
-    if type(effect) not in (PcOngoingPrayerEffect,PcTearsPrayerEffect,FaithWeaponPrayerSource,PcBeaconPrayerEffect,PcBlazingPrayerEffect,PcWorldPrayerEffect,PcDrownedPrayerEffect,PcObjectPrayerEffect,PcLastRitesPrayerEffect,PcBitterPrayerEffect,PcPortalPrayerEffect):
+    if type(effect) not in (PcOngoingPrayerEffect,PcTearsPrayerEffect,FaithWeaponPrayerSource,PcBeaconPrayerEffect,PcBlazingPrayerEffect,PcWorldPrayerEffect,PcDrownedPrayerEffect,PcObjectPrayerEffect,PcLastRitesPrayerEffect,PcBitterPrayerEffect,PcPortalPrayerEffect,PcSummonPrayerEffect,PcMartyrPrayerEffect):
         raise TypeError('native Prayer requires an explicitly connected typed effect')
     if not _same(replace(effect),effect):raise ValueError('native Prayer effect differs from its actual complete sources')
     return effect.source
@@ -168,6 +170,9 @@ class PcPrayerEffectProof:
         if type(self.effect) is PcPortalPrayerEffect:
             from towr.domain.pc_portal_prayer_models import validate_pc_portal_effect
             validate_pc_portal_effect(before,self.action,self.effect)
+        if type(self.effect) is PcMartyrPrayerEffect:
+            from towr.domain.pc_martyr_prayer_models import validate_pc_martyr_effect
+            validate_pc_martyr_effect(before,self.action,self.effect)
         if type(self.effect) is FaithWeaponPrayerSource:
             if self.effect.use!=paid.activation.weapon_use:
                 raise ValueError('native blessing must start on the actual praying owner\'s selected held item')

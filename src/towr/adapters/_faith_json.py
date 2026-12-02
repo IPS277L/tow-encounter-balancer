@@ -106,7 +106,7 @@ def _bitter_treatment(raw):
 def parse_faith_scene_context(raw)->FaithSceneContext|None:
     if raw is None:return None
     if type(raw) is not dict:raise TypeError('Faith scene requires an exact JSON object')
-    if not _SCENE_FIELDS<=raw.keys() or raw.keys()-_SCENE_FIELDS-{'creatures','terminal_restorations','world','ailments','ailment_treatments','portal_scene'}:
+    if not _SCENE_FIELDS<=raw.keys() or raw.keys()-_SCENE_FIELDS-{'creatures','terminal_restorations','world','ailments','ailment_treatments','portal_scene','summon_defeat_disposition','summon_arrival_same_portal_side_confirmed','martyr_defeat_disposition','miracle_offers'}:
         raise ValueError('Faith scene requires its declared fields and optional creatures')
     row=raw
     consciousness=[]
@@ -129,12 +129,20 @@ def parse_faith_scene_context(raw)->FaithSceneContext|None:
     try:world=parse_faith_world_context(row.get('world'))
     except RangedInputError as error:raise ValueError(str(error)) from error
     from towr.adapters._faith_portal_json import parse_faith_portal_scene
+    from towr.adapters._faith_miracle_json import parse_faith_miracle_offers
+    disposition=row.get('summon_defeat_disposition')
     return FaithSceneContext(row['gm_confirmation_id'],tuple(consciousness),
         tuple(_terminal_facts(value) for value in _array(row['terminal_wounds'],'terminal Wound facts')),
         tuple(creatures),tuple(restorations),world,
         tuple(_ailment_state(value) for value in _array(row.get('ailments',[]),'initial ailment bodies')),
         tuple(_bitter_treatment(value) for value in _array(row.get('ailment_treatments',[]),'GM treatment contexts')),
-        portal_scene=parse_faith_portal_scene(row.get('portal_scene')))
+        portal_scene=parse_faith_portal_scene(row.get('portal_scene')),
+        miracle_offers=parse_faith_miracle_offers(row.get('miracle_offers')),
+        summon_arrival_same_portal_side_confirmed=row.get('summon_arrival_same_portal_side_confirmed',False),
+        martyr_defeat_disposition=None if row.get('martyr_defeat_disposition') is None else
+            _enum(row['martyr_defeat_disposition'],NpcDefeatDisposition,'GM Martyr profile defeat disposition'),
+        summon_defeat_disposition=None if disposition is None else
+            _enum(disposition,NpcDefeatDisposition,'GM summoned profile defeat disposition'))
 
 
 def faith_scene_context_document(source:FaithSceneContext|None)->dict|None:
@@ -180,4 +188,13 @@ def faith_scene_context_document(source:FaithSceneContext|None)->dict|None:
     if source.portal_scene is not None:
         from towr.adapters._faith_portal_json import faith_portal_scene_document
         document['portal_scene']=faith_portal_scene_document(source.portal_scene)
+    if source.summon_defeat_disposition is not None:
+        document['summon_defeat_disposition']=source.summon_defeat_disposition.value
+    if source.martyr_defeat_disposition is not None:
+        document['martyr_defeat_disposition']=source.martyr_defeat_disposition.value
+    if source.summon_arrival_same_portal_side_confirmed:
+        document['summon_arrival_same_portal_side_confirmed']=True
+    if source.miracle_offers:
+        from towr.adapters._faith_miracle_json import faith_miracle_offers_document
+        document['miracle_offers']=faith_miracle_offers_document(source.miracle_offers)
     return document

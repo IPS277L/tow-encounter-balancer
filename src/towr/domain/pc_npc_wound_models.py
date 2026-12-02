@@ -22,6 +22,7 @@ OFFICIAL_BROKEN_RULE_ID = 'RULE-PROFILE-TALABEC-007:first-wound-broken'
 ELF_MERCHANT_DEFINITION_ID = 'pc-book-npc:elf_merchant_jewelled_blade'
 CENTIGOR_DEFINITION_ID = 'pc-book-npc:centigor_spear'
 _FIRST_WOUND_DRAINED_DEFINITIONS = (
+    'faith:white-wolf',
     'pc-book-npc:white_wolf_clamping_jaws',
     'pc-book-npc:empire_knight_lance',
     'pc-book-npc:empire_knight_lance_shield',
@@ -126,7 +127,8 @@ def pc_npc_drained_profile_wound_state(definition: NpcDefinition,injury: Profile
         return replace(injury,conditions=injury.conditions.with_condition(Condition.DRAINED))
     if definition.id not in _FIRST_WOUND_DRAINED_DEFINITIONS:
         return injury
-    validate_pc_book_npc_definition(definition)
+    from towr.domain.pc_npc_ability_models import validate_pc_npc_ability_definition
+    validate_pc_npc_ability_definition(definition)
     if not _first_wound(change):
         return injury
     if injury.wounds!=1 or injury.defeated:
@@ -145,6 +147,48 @@ def pc_npc_prone_profile_wound_state(definition: NpcDefinition,injury: ProfileIn
     if injury.wounds != 1 or injury.defeated:
         raise ValueError('Centigor first-Wound Prone requires its actual updated injury')
     return replace(injury,conditions=injury.conditions.with_condition(Condition.PRONE))
+
+
+def pc_creature_profile_wound_state(source,injury,request,result):
+    """Apply a canonical creature's own band at its actual Wound ACK.
+
+    Generic Miracle arrivals inherit no White Wolf rule. The complete paid
+    creature source and original Wound request/result authenticate that rule;
+    unrelated Conditions already settled on the current body are retained.
+    """
+    from towr.domain.faith_summon_models import SummonedNpcSource,white_wolf_wound_application
+    from towr.domain.pc_reinforcement_models import PcReinforcementSource
+    from towr.domain.injury_models import ProfileWoundRequest,ProfileWoundResult,validate_profile_wound_result_provenance
+    if type(source) not in (SummonedNpcSource,PcReinforcementSource):
+        raise TypeError('creature Wound ACK requires its actual paid Prayer or Miracle source')
+    if (type(injury) is not ProfileInjuryState or type(request) is not ProfileWoundRequest
+            or type(result) is not ProfileWoundResult):
+        raise TypeError('creature Wound ACK retains its exact current body and actual Wound pair')
+    original=source.initial_snapshot.state.injury
+    if (type(original) is not ProfileInjuryState or request.target_id!=source.actor_id
+            or request.state.wound_limit!=original.wound_limit):
+        raise ValueError('creature Wound ACK requires its actual source-bound profile body')
+    validate_profile_wound_result_provenance(request,result)
+    if (injury.wounds!=result.state.wounds or injury.wound_limit!=result.state.wound_limit
+            or injury.defeated is not result.state.defeated):
+        raise ValueError('creature Wound ACK changed its actual current injury')
+    if type(source) is PcReinforcementSource and source.abilities is None:
+        return injury
+    application=white_wolf_wound_application(source,request,result)
+    if application is None or application.blocked:return injury
+    return replace(injury,conditions=injury.conditions.with_condition(application.condition))
+
+
+def pc_creature_stagger_wound_state(state,actor,injury,request,result):
+    """Actual non-Attack Wound owners share the same creature W1 component."""
+    from towr.domain.pc_reinforcement_models import pc_reinforcement
+    from towr.domain.pc_summon_registry_models import pc_summon
+    creature=pc_reinforcement(state,actor) or pc_summon(state,actor)
+    if creature is None or result.profile_wound is None:return injury
+    from towr.rules.injury_resolution import profile_wound_request_for_impact
+    source=replace(request.target_state,conditions=result.stagger.state)
+    wound=profile_wound_request_for_impact(request,source)
+    return pc_creature_profile_wound_state(creature.source,injury,wound,result.profile_wound)
 
 
 def profile_wound_condition_sources(definition: NpcDefinition,injury: ProfileInjuryState,
@@ -173,7 +217,8 @@ def pc_npc_broken_turn_unsupported(state: PcMeleeState) -> PcNpcBrokenTurnUnsupp
     from towr.domain.pc_melee_result_models import PcAttackProof, PcProfileWoundProof, pc_melee_next_actor
     from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof,pc_kernel_resolution
     actor = pc_melee_next_actor(state)
-    if actor not in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor not in pc_npc_actor_ids(state):
         return None
     enemy = state.enemy(actor)
     if (enemy.definition.id not in OFFICIAL_DEFINITION_IDS or injury_is_defeated(enemy.state.injury)

@@ -1,6 +1,6 @@
-"""C39 physical loss changes Carrying, without healing a mortal cause."""
+"""C39 physical loss from accepted harm or a returned body, without healing."""
 from __future__ import annotations
-from dataclasses import dataclass,field,replace
+from dataclasses import dataclass,field,fields,replace
 from typing import TYPE_CHECKING
 
 from towr.domain.condition_models import Condition
@@ -13,13 +13,22 @@ from towr.domain.faith_morr_recover_models import _readmit_children
 
 if TYPE_CHECKING:
     from towr.domain.faith_morr_death_models import MorrTerminalWoundApplication
+    from towr.domain.pc_miracle_life_models import MorrReturnedBodyApplication
+
+
+def _terminal_source_id(application):
+    from towr.domain.faith_morr_death_models import MorrTerminalWoundApplication
+    from towr.domain.pc_miracle_life_models import MorrReturnedBodyApplication
+    if type(application) is MorrReturnedBodyApplication:return application.id
+    if type(application) is MorrTerminalWoundApplication:return application.source.source_id
+    raise TypeError('terminal physical source requires its actual Wound or returned-life application')
 
 
 @dataclass(frozen=True,slots=True)
 class MorrTerminalCarrying:
     target_id:str
     previous_state:CharacterInjuryState
-    terminal_wounds:tuple[MorrTerminalWoundApplication,...]
+    terminal_wounds:tuple[MorrTerminalWoundApplication|MorrReturnedBodyApplication,...]
     previous_inventory:WeaponInventoryState
     inventory:WeaponInventoryState
     strength:int
@@ -28,6 +37,8 @@ class MorrTerminalCarrying:
 
     def __post_init__(self):
         from towr.domain.faith_morr_death_models import _injury,MorrTerminalWoundApplication
+        from towr.domain.pc_miracle_life_models import MorrReturnedBodyApplication
+        from towr.domain.faith_prayer_test_models import _same
         if type(self.target_id) is not str or not self.target_id.strip():
             raise TypeError('terminal Carrying requires its actual target identifier')
         if type(self.previous_state) is not CharacterInjuryState:
@@ -41,10 +52,24 @@ class MorrTerminalCarrying:
             raise TypeError('terminal Carrying retains its exact independent Burdened source fact')
         if type(self.terminal_wounds) is not tuple or not self.terminal_wounds:
             raise TypeError('terminal Carrying requires its actual immutable terminal application bank')
-        sequences=set()
+        sequences=set();returned_ids=set()
         for application in self.terminal_wounds:
+            if type(application) is MorrReturnedBodyApplication:
+                if not _same(application,replace(application)) or application.target_id!=self.target_id:
+                    raise ValueError('terminal Carrying replaced its actual returned life or target')
+                if application.id in returned_ids:
+                    raise ValueError('terminal Carrying cannot repeat its actual returned-life application')
+                returned_ids.add(application.id)
+                original=application.transition.after.wounds
+                if len(original)>len(self.previous_state.wounds):
+                    raise ValueError('terminal Carrying cannot erase its earlier returned injuries')
+                for old,current in zip(original,self.previous_state.wounds):
+                    if any(not _same(getattr(old,item.name),getattr(current,item.name))
+                            for item in fields(old) if item.name not in {'treated','effect_resolved','healed'}):
+                        raise ValueError('terminal Carrying replaced an intrinsic returned injury source')
+                continue
             if type(application) is not MorrTerminalWoundApplication:
-                raise TypeError('terminal Carrying retains actual complete Wound applications')
+                raise TypeError('terminal Carrying retains actual complete Wound or returned-life applications')
             _readmit_children(application)
             sequence=application.wound_sequence
             if (application.facts.target_id!=self.target_id or application.source.target_id!=self.target_id
@@ -68,7 +93,7 @@ class MorrTerminalCarrying:
         if self.inventory!=expected or self.inventory==self.previous_inventory:
             raise ValueError('terminal Carrying requires precisely the actual C39 physical losses')
         # Structural equality alone cannot accept int/enum/bool substitutions.
-        from dataclasses import fields,is_dataclass
+        from dataclasses import is_dataclass
         def same_types(actual,canonical):
             if type(actual) is not type(canonical):
                 raise TypeError('terminal Carrying changed a physical source value type')
@@ -87,4 +112,4 @@ class MorrTerminalCarrying:
         object.__setattr__(self,'state',replace(self.previous_state,conditions=conditions))
 
     @property
-    def source_id(self):return self.terminal_wounds[-1].source.source_id+':terminal-carrying'
+    def source_id(self):return _terminal_source_id(self.terminal_wounds[-1])+':terminal-carrying'

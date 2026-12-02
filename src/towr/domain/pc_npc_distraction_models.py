@@ -86,7 +86,14 @@ class PcNpcPortalPriceDistractionSource:
         replace(self.profile_change)
 
 
-def portal_price_distraction_from_ack(source,price,ack):
+def _distraction_target(source,actor,state):
+    if state is None:return source.enemy(actor)
+    from towr.domain.pc_npc_source_registry import pc_npc_source
+    if state.source is not source:raise ValueError('distraction requires its actual encounter source')
+    return pc_npc_source(state,actor)
+
+
+def portal_price_distraction_from_ack(source,price,ack,*,state=None):
     from towr.domain.pc_portal_give_ground_models import (PcPortalGiveGroundProof,
         PcPortalGiveGroundProfileAck,pc_portal_give_ground_profile_receipt)
     if type(price) is not PcPortalGiveGroundProof or type(ack) is not PcPortalGiveGroundProfileAck:
@@ -94,18 +101,18 @@ def portal_price_distraction_from_ack(source,price,ack):
     actual,wound=pc_portal_give_ground_profile_receipt(ack.source.history,ack)
     from towr.domain.faith_prayer_test_models import _same
     if not _same(actual,price):raise ValueError('Portal price distraction replaced its actual preceding price')
-    enemy=source.enemy(ack.target_id)
+    enemy=_distraction_target(source,ack.target_id,state)
     if enemy.definition.id!=BREWGUARD_DEFINITION_ID or not _first_wound(ack.change):return None
     validate_pc_book_npc_definition(enemy.definition)
     if wound.wounds_inflicted!=1:raise ValueError('Brewguard price focus requires one actual first Wound')
     return PcNpcPortalPriceDistractionSource(ack.target_id,price.request.pending.inflictor_id,price.id,ack.change)
 
 
-def cleaving_distraction_from_profile_wound(source,wave,ack):
+def cleaving_distraction_from_profile_wound(source,wave,ack,*,state=None):
     from towr.domain.pc_cleaving_blow_models import PcCleavingStartProof,PcCleavingProfileProof
     if type(wave) is not PcCleavingStartProof or type(ack) is not PcCleavingProfileProof:
         raise TypeError('Cleaving distraction requires its exact actual wave and acknowledgement')
-    enemy=source.enemy(ack.target_id)
+    enemy=_distraction_target(source,ack.target_id,state)
     if enemy.definition.id!=BREWGUARD_DEFINITION_ID or not _first_wound(ack.source): return None
     validate_pc_book_npc_definition(enemy.definition)
     if ack.wave_id!=wave.wave_id or ack.target_id not in wave.target_ids:
@@ -126,33 +133,47 @@ class PcNpcDistractionExpiredProof:
             raise TypeError('distraction expiry requires its confirmed death source')
 
 
-def distraction_from_profile_wound(source,attack,change):
+def distraction_from_profile_wound(source,attack,change,*,target_source=None,state=None):
     """Source IDs supplement the actual Attack/profile receipt, never replace it."""
-    enemy=source.enemy(attack.request.target_id)
+    if state is not None:
+        from towr.domain.pc_npc_source_registry import pc_npc_source
+        from towr.domain.pc_actor_models import pc_actor_side
+        from towr.domain.faith_prayer_test_models import _same
+        if state.source is not source:raise ValueError('distraction requires its actual encounter source')
+        pc_actor_side(state,attack.request.actor_id)
+        actual=pc_npc_source(state,attack.request.target_id)
+        if target_source is not None and not _same(target_source,actual):
+            raise ValueError('distraction replaced the actual arrived target source')
+        enemy=actual
+    else:
+        enemy=source.enemy(attack.request.target_id)
+        if target_source is not None and target_source!=enemy:
+            raise ValueError('new distraction target requires its actual current actor registry')
     if enemy.definition.id!=BREWGUARD_DEFINITION_ID or not _first_wound(change):
         return None
     validate_pc_book_npc_definition(enemy.definition)
     from towr.domain.pc_demigryph_models import pc_kernel_resolution
     result=pc_kernel_resolution(attack).profile_wound
-    if (attack.request.actor_id not in source.pc_activation_order or result is None
+    allowed=(*source.pc_activation_order,*source.npc_activation_order)
+    if (state is None and attack.request.actor_id not in allowed or result is None
             or result.state_change!=change or attack.request.target_id!=enemy.state.actor_id):
         raise ValueError('Brewguard distraction requires its actual attacker/profile Wound')
     return PcNpcDistractionSource(enemy.state.actor_id,attack.request.actor_id,
         attack.request.id,change)
 
 
-def wave_distraction_from_profile_wound(source,activation,ack):
+def wave_distraction_from_profile_wound(source,activation,ack,*,state=None):
     """Called only for the actual target-scoped wave profile acknowledgement."""
     from towr.domain.pc_warped_form_models import PcWarpedFormActivationProof,PcWarpedFormProfileProof
     if type(activation) is not PcWarpedFormActivationProof or type(ack) is not PcWarpedFormProfileProof:
         raise TypeError('wave distraction requires exact activation and profile proofs')
     replace(activation)
     replace(ack)
-    enemy=source.enemy(ack.target_id)
+    enemy=_distraction_target(source,ack.target_id,state)
     if enemy.definition.id!=BREWGUARD_DEFINITION_ID or not _first_wound(ack.source):
         return None
     validate_pc_book_npc_definition(enemy.definition)
-    causer=source.enemy(activation.actor_id)
+    causer=_distraction_target(source,activation.actor_id,state)
     validate_pc_book_npc_definition(causer.definition)
     if (causer.definition.id!='pc-book-npc:skin_wolf' or ack.activation_id!=activation.activation_id
             or ack.target_id not in activation.target_ids or ack.decision is not None):
@@ -194,24 +215,31 @@ def _wave_receipt(history,ack):
     return activation,target
 
 
-def ordered_npc_distractions(source,causes):
-    actors={enemy.state.actor_id for enemy in source.npc_sources}
+def ordered_npc_distractions(source,causes,*,state=None):
+    if state is not None:
+        from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+        if state.source is not source:raise ValueError('distraction order requires its actual encounter registry')
+        sources=pc_npc_source_snapshots(state)
+    else:sources=source.npc_sources
+    actors={enemy.state.actor_id for enemy in sources}
     for cause in causes:
         if type(cause) not in (PcNpcDistractionSource,PcNpcGrudgeDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource):
             raise TypeError('NPC distraction requires an exact typed cause')
         replace(cause)
         focus_ids=(actors if type(cause) is PcNpcWaveDistractionSource else
-            (*actors,*source.pc_activation_order) if type(cause) in (PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource) else source.pc_activation_order)
+            (*actors,*source.pc_activation_order))
         if cause.actor_id not in actors or cause.focus_actor_id not in focus_ids:
             raise ValueError('NPC distraction source/focus must belong to the complete scenario')
     by_actor={cause.actor_id:cause for cause in causes}
     if len(by_actor)!=len(causes):
         raise ValueError('an NPC cannot own several simultaneous distraction sources')
-    return tuple(by_actor[enemy.state.actor_id] for enemy in source.npc_sources
+    return tuple(by_actor[enemy.state.actor_id] for enemy in sources
         if enemy.state.actor_id in by_actor)
 
 
 def _confirmed_death_source(history,actor):
+    from towr.domain.pc_miracle_life_models import current_life_start
+    from towr.domain.pc_miracle_end_models import PcMiracleBattleEndProof,MorrMiracleLifeEnd
     from towr.domain.faith_morr_hazard_models import hazard_profile_outcome_at
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProfileAck,pc_portal_give_ground_profile_receipt
     from towr.domain.pc_melee_result_models import (
@@ -228,8 +256,17 @@ def _confirmed_death_source(history,actor):
     from towr.domain.pc_bitter_stagger_models import PcBitterProfileAck,PcBitterStaggerProof,_paid_for_impact
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.injury_models import ProfileInjuryState,injury_is_defeated
-    for index in range(len(history)-1,-1,-1):
+    first=current_life_start(history,actor)
+    for index in range(len(history)-1,first-1,-1):
         proof=history[index]
+        if type(proof) is PcMiracleBattleEndProof and actor in proof.targets:
+            from towr.domain.faith_prayer_test_models import _same
+            if not _same(proof.source.history,history[:index]) or not _same(proof,replace(proof)):
+                raise ValueError('Miracle life end lost its exact actual terminal source prefix')
+            return MorrMiracleLifeEnd(proof,actor).source_id
+        from towr.domain.pc_martyr_models import pc_martyr_profile_outcome_at
+        martyr=pc_martyr_profile_outcome_at(history,index,actor)
+        if martyr is not None and martyr[0] is NpcDefeatDisposition.KILLED:return martyr[1]
         hazard=hazard_profile_outcome_at(history,index,actor)
         if hazard is not None and hazard[0] is NpcDefeatDisposition.KILLED:return hazard[1]
         if type(proof) is PcPortalGiveGroundProfileAck and proof.target_id==actor:
@@ -392,7 +429,8 @@ def validate_pc_npc_distractions(state):
     if type(state.npc_distractions) is not tuple:
         raise TypeError('NPC distraction bank must be an exact tuple')
     supported=(BREWGUARD_DEFINITION_ID,MINER_DEFINITION_ID)
-    if not any(enemy.definition.id in supported for enemy in state.enemies):
+    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+    if not any(enemy.definition.id in supported for enemy in pc_npc_source_snapshots(state)):
         if state.npc_distractions:
             raise ValueError('no admitted book source can own these distractions')
         return
@@ -420,22 +458,22 @@ def validate_pc_npc_distractions(state):
         elif type(proof) is PcProfileWoundProof:
             if attack is None:
                 raise ValueError('profile ACK has no source Attack')
-            cause=distraction_from_profile_wound(state.source,attack,proof.source)
+            cause=distraction_from_profile_wound(state.source,attack,proof.source,state=state)
             if cause is not None:
                 expected.append(cause)
         elif type(proof) is PcWarpedFormProfileProof:
             activation,_=_wave_receipt(state.history[:index],proof)
-            cause=wave_distraction_from_profile_wound(state.source,activation,proof)
+            cause=wave_distraction_from_profile_wound(state.source,activation,proof,state=state)
             if cause is not None:
                 expected.append(cause)
         elif type(proof) is PcCleavingProfileProof:
             wave,_=cleaving_wave_receipt(state.history[:index],proof)
-            cause=cleaving_distraction_from_profile_wound(state.source,wave,proof)
+            cause=cleaving_distraction_from_profile_wound(state.source,wave,proof,state=state)
             if cause is not None:
                 expected.append(cause)
         elif type(proof) is PcPortalGiveGroundProfileAck:
             price,_=pc_portal_give_ground_profile_receipt(state.history[:index],proof)
-            cause=portal_price_distraction_from_ack(state.source,price,proof)
+            cause=portal_price_distraction_from_ack(state.source,price,proof,state=state)
             if cause is not None:expected.append(cause)
         elif type(proof) is PcNpcDistractionExpiredProof:
             replace(proof)
@@ -445,7 +483,7 @@ def validate_pc_npc_distractions(state):
                     _confirmed_death_source(state.history[:index],proof.source.focus_actor_id)):
                 raise ValueError('distraction expiry is detached, duplicated or lacks confirmed death')
             expected.remove(proof.source)
-    expected=ordered_npc_distractions(state.source,expected)
+    expected=ordered_npc_distractions(state.source,expected,state=state)
     if state.npc_distractions!=expected:
         raise ValueError('NPC distraction bank changed its actual Wound/expiry history')
     for cause in state.npc_distractions:

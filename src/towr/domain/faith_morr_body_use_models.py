@@ -26,6 +26,7 @@ class MorrBodyUseKind(str,Enum):
     PROTECTION='protection'
     EQUIPMENT='equipment'
     PRAYER='prayer'
+    MIRACLE='miracle'
     CASTING='casting'
     RELOAD='reload'
     MANOEUVRE='manoeuvre'
@@ -74,7 +75,7 @@ class MorrBodyUse:
             after=critical_for_action(body,CombatActionKind.HELP,used_hand=hand)
         elif self.kind is MorrBodyUseKind.MOVEMENT:
             after=critical_for_action(body,None,used_hand=hand)
-        elif self.kind in (MorrBodyUseKind.PRAYER,MorrBodyUseKind.CASTING,MorrBodyUseKind.RELOAD):
+        elif self.kind in (MorrBodyUseKind.PRAYER,MorrBodyUseKind.MIRACLE,MorrBodyUseKind.CASTING,MorrBodyUseKind.RELOAD):
             after=critical_for_action(body,CombatActionKind.IMPROVISE)
             for grip in self.used_hands:
                 after=critical_for_hand(replace(body,injury=after),PcWeaponHand(grip.value))
@@ -113,5 +114,5 @@ class MorrNpcShieldRecovery:
     def used_hands(self):
         if self.proof.champion_body is None:return ()
         from towr.domain.pc_npc_shield_models import _free_shield_hand_from_body
-        hand=_free_shield_hand_from_body(self.proof.champion_body)
+        hand=_free_shield_hand_from_body(self.proof.champion_body,creature_source=self.proof.creature_source)
         return () if hand is None else (hand,)

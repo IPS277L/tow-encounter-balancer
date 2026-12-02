@@ -272,7 +272,7 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
             del changed['scenario']['enemies'][1]['definition'][field]
             with self.subTest(missing=field),self.assertRaises(ValidationError):
                 schema.validate_pc_melee_simulation_document(changed)
-        for field,value in (('injury_policy','champion'),('injury_policy','monstrosity'),
+        for field,value in (('injury_policy','champion'),('injury_policy','invented'),
                             ('wound_limit',True),('wound_limit',None),('wound_limit',0),
                             ('wound_effect',None)):
             changed=deepcopy(raw)
@@ -287,9 +287,14 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
             changed=deepcopy(raw)
             changed['scenario']['enemies'][1]['definition']['wound_limit']=limit
             schema.validate_pc_melee_simulation_document(changed)
+            # The current shared contract also admits an explicit profile
+            # Monstrosity; generated NPCs have their separate narrower source.
+            changed['scenario']['enemies'][1]['definition']['injury_policy']='monstrosity'
+            schema.validate_pc_melee_simulation_document(changed)
 
     def test_current_documents_and_shared_refs_resolve_offline(self):
-        names=['pc-melee-common.schema.json','talent-common.schema.json','faith-world-common.schema.json', *[
+        names=['pc-melee-common.schema.json','talent-common.schema.json','faith-world-common.schema.json',
+            'faith-reinforcement.schema.json', *[
             f'pc-melee-{family}-{kind}-v1.schema.json'
             for family in ('simulation','balance') for kind in ('request','result','error')]]
         resources=files('towr.adapters.schemas')

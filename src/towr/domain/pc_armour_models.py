@@ -14,9 +14,15 @@ from towr.domain.test_models import Skill
 
 
 def actor_armour(state,actor: str) -> ArmourLoadout | None:
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state,actor) is not None:return None
     if actor in state.source.pc_activation_order:
         return state.source.participant(actor).armour
-    if actor in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor in pc_npc_actor_ids(state):
+        from towr.domain.pc_reinforcement_models import pc_reinforcement
+        arrival=pc_reinforcement(state,actor)
+        if arrival is not None:return arrival.source.npc.armour
         components=state.enemy(actor).definition.generated_components
         return components.armour if components is not None else None
     from towr.domain.pc_actor_models import pc_companion

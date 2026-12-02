@@ -329,6 +329,10 @@ def weapon_hazard_completion(state):
     for proof in state.history:
         if type(proof) is not PcWeaponHazardProof or proof.request.id in done:
             continue
+        if proof.result.deferred_character_wound is not None:
+            from towr.domain.pc_martyr_hazard_models import pc_martyr_hazard_return
+            pc_martyr_hazard_return(state,proof)
+            continue
         pending = proof.result.pending_character_wound
         if pending is None:
             continue
@@ -355,14 +359,22 @@ def _canonical_hazard(request, test, result):
         expected = HazardResolutionResult(request.id, injury, True, test.effective_successes, rating, 0,
             None, None, None, (), (), (rule,))
     elif request.target_policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION):
-        pending = result.pending_character_wound
-        if pending is None:
-            raise ValueError('failed weapon Hazard must retain the real PC Wound lifecycle')
-        replace(pending)
         expected_source = CharacterWoundLifecycleRollRequest(request.id + ':wound-lifecycle', request.actor_id,
             CharacterWoundRequest(request.id + ':wound', injury, base_dice=shortfall,
                 subject_type=CharacterWoundType.PLAYER if request.target_policy is TargetInjuryPolicy.PLAYER else CharacterWoundType.CHAMPION,
                 dice_modifiers=request.wound_dice_modifiers,negation_options=request.wound_negation_options))
+        if result.deferred_character_wound is not None:
+            from towr.domain.wound_interception_models import DeferredCharacterWound
+            marker = DeferredCharacterWound(expected_source)
+            expected = HazardResolutionResult(request.id, injury, False, test.effective_successes,
+                rating, shortfall, None, None, None, (), (marker,), (rule,),
+                deferred_character_wound=marker, deferred_failure_exposure=request.exposure)
+            _same(result, expected, 'weapon Martyr changed its actual unrolled Hazard source')
+            return
+        pending = result.pending_character_wound
+        if pending is None:
+            raise ValueError('failed weapon Hazard must retain the real PC Wound lifecycle')
+        replace(pending)
         _same(pending.source_request, expected_source, 'Hazard Wound changed its source/shortfall')
         if pending.wound_result.negated_by_rule_id != selected:
             raise ValueError('weapon Hazard changed its actual automatic negation choice')
@@ -423,12 +435,17 @@ def project_weapon_area_step(state, proof):
             raise ValueError('NPC Hazard cannot spend PC Fate')
         _test_result(request.avoidance_test, proof.test)
     _canonical_hazard(request, proof.test, proof.result)
+    from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
+    validate_pc_martyr_hazard_interception(state,proof.result)
     injury = proof.result.state
     if pc_companion(state, actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_profile, companion_wound_band_injury
         injury = companion_wound_band_injury(companion_profile(state, actor), injury)
     updates = _with_injury(state, actor, injury, fate=fate)
     updates['pending'] = tuple(item for item in state.pending if type(item) is not HazardExposureRequest)
+    if proof.result.deferred_character_wound is not None:
+        updates['pending'] = (*proof.result.follow_ups, *updates['pending'])
+        updates['pending_actor_id'] = actor
     if pc:
         updates['pending_wound'] = proof.result.pending_character_wound
         if proof.result.pending_character_wound is not None:

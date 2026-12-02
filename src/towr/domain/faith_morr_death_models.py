@@ -14,6 +14,8 @@ from towr.domain.faith_morr_contact_models import MorrContactLedger,observe_morr
 from towr.domain.faith_morr_protection_models import MorrProtectionGrant
 from towr.domain.faith_morr_medical_models import MorrWoundTreatment
 from towr.domain.faith_morr_prayer_healing_models import MorrPrayerHealing
+from towr.domain.faith_morr_miracle_models import MorrMiracleHealing,MorrTerminalMiracleRestoration
+from towr.domain.pc_miracle_end_models import MorrMiracleLifeEnd
 from towr.domain.faith_morr_miscast_models import MorrCatastrophicMiscast
 from towr.domain.faith_morr_magic_models import MorrMagicConditions,MorrMagicProfileWound
 from towr.domain.faith_morr_last_rites_models import MorrLastRitesDestruction,MorrLastRitesProfileAftermath
@@ -36,6 +38,10 @@ from towr.domain.faith_morr_hazard_price_models import (
 )
 MORR_HAZARD_INJURIES=(MorrHazardProfileWound,MorrHazardPriceWound,MorrHazardMinionDefeat)
 MORR_HAZARD_CONDITIONS=(MorrHazardStaggerConditions,MorrHazardTailConditions,MorrHazardProfileAftermath)
+from towr.domain.faith_morr_martyr_models import (
+    MorrMartyrProfileWound,MorrMartyrOriginalConditions,MorrMartyrProfileAftermath,
+)
+MORR_MARTYR_CONDITIONS=(MorrMartyrOriginalConditions,MorrMartyrProfileAftermath)
 
 from towr.domain.faith_morr_give_ground_models import MorrBitterGiveGroundConditions
 from towr.domain.faith_morr_surgery_models import MorrSurgeryRisk
@@ -86,6 +92,17 @@ MORR_DEFERRED_DEATH_RULE_ID='RULE-FAITH-003:stay-morrs-hand-deferred-death'
 
 def _id(value,label):
     if type(value) is not str or not value.strip():raise TypeError(label+' requires an exact nonempty identifier')
+
+
+def _mortal_applications(bank,returned):
+    from towr.domain.pc_miracle_life_models import MorrReturnedBodyApplication,current_morr_return
+    from towr.domain.faith_prayer_test_models import _same
+    for application in bank:
+        if type(application) is not MorrReturnedBodyApplication:continue
+        actual=None if returned is None else current_morr_return(returned.source.history,returned.target_id)
+        if actual is None or not _same(application.proof,actual[0]) or application.return_index!=actual[1]:
+            raise ValueError('mortality cannot borrow the body of another returned life')
+    return tuple(row for row in bank if type(row) is MorrTerminalWoundApplication)
 
 
 def _injury(state):
@@ -310,7 +327,7 @@ class MorrPotionHealing:
 
 
 MorrInjuryReceipt=(MorrCharacterWound|MorrFixedCharacterWound|MorrCriticalTest|MorrProfileWound|MorrMagicProfileWound|MorrLastRitesDestruction
-    |MorrSurgeryRisk|MorrCatastrophicMiscast|MorrBitterProfileWound|MorrCleavingMinionDefeat|MorrPortalGiveGroundProfileWound|MorrHazardProfileWound|MorrHazardPriceWound|MorrHazardMinionDefeat)
+    |MorrSurgeryRisk|MorrCatastrophicMiscast|MorrBitterProfileWound|MorrCleavingMinionDefeat|MorrPortalGiveGroundProfileWound|MorrHazardProfileWound|MorrHazardPriceWound|MorrHazardMinionDefeat|MorrMartyrProfileWound)
 
 
 @dataclass(frozen=True,slots=True)
@@ -318,7 +335,7 @@ class MorrTerminalWoundApplication:
     """Actual terminal Wound plus the scene's explicit C38 physical outcome."""
     source:MorrCharacterWound|MorrFixedCharacterWound
     facts:MorrTerminalWoundFacts
-    restoration:MorrTerminalPrayerRestoration|None=field(default=None,kw_only=True)
+    restoration:MorrTerminalPrayerRestoration|MorrTerminalMiracleRestoration|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         if type(self.source) not in (MorrCharacterWound,MorrFixedCharacterWound):
@@ -331,8 +348,8 @@ class MorrTerminalWoundApplication:
                 or not self.facts.matches_wound(self.source.state.wounds[self.source.wound_sequence-1])):
             raise ValueError('terminal anatomy differs from its actual target or Wounds Table entry')
         if self.restoration is not None:
-            if type(self.restoration) is not MorrTerminalPrayerRestoration or replace(self.restoration)!=self.restoration:
-                raise TypeError('terminal anatomy retains its actual complete Prayer restoration')
+            if type(self.restoration) not in (MorrTerminalPrayerRestoration,MorrTerminalMiracleRestoration) or replace(self.restoration)!=self.restoration:
+                raise TypeError('terminal anatomy retains its actual complete Prayer or Miracle restoration')
             if self.restoration.original_facts!=self.facts or self.restoration.wound_sequence!=self.wound_sequence:
                 raise ValueError('restoration cannot replace a different terminal application')
 
@@ -361,11 +378,12 @@ class MorrMortalityLedger:
     initial_state:CharacterInjuryState|ProfileInjuryState
     prayer:FaithPrayerActionResult
     contact:MorrContactLedger
-    entries:tuple[MorrInjuryReceipt|MorrHazardProfileAftermath|MorrPotionHealing|MorrWoundTreatment|MorrPrayerHealing|MorrContactLedger
+    entries:tuple[MorrInjuryReceipt|MorrMiracleLifeEnd|MorrMartyrOriginalConditions|MorrMartyrProfileAftermath|MorrHazardProfileAftermath|MorrPotionHealing|MorrWoundTreatment|MorrPrayerHealing|MorrMiracleHealing|MorrContactLedger
         |MorrStandardRecover|MorrFireRecovery|MorrMissStagger|MorrWildAttackPrice|MorrWoundEffectExpiry|MorrActionlessWoundExpiry|MorrTerminalCarrying|MorrTestConsumption|MorrBodyUse|MorrAlliesInArms|MorrHoarfrostCondition|MorrCleavingConditions|MorrPortalAthletics|MorrPortalGiveGroundConditions|MorrFallingConditions|MorrBitterGiveGroundConditions|MorrPortalGiveGroundCompletion|MorrPortalGiveGroundProfileAftermath
         |MorrWoundEndurance|MorrWoundChoice|MorrBodyConsequence|MorrTerminalClutch|MorrProtectionGrant|MorrConsciousnessChange|MorrAttackConditions|MorrProfileAcknowledgement|MorrBeaconConditionChange|MorrBlazingApplication|MorrBlazingExpiry|MorrDrownedConditions|MorrDrownedOngoing|MorrDrownedExpiry|MorrDrownedProfileAftermath|MorrLastRitesProfileAftermath|MorrMagicConditions|MorrAilmentConditions|MorrAilmentRetention|MorrNpcShieldRecovery|MorrJusticeDefenceless|MorrSigmarRecovery|MorrTerrainTraversal|MorrBitterStaggerConditions|MorrPortalConditionChange|MorrHazardStaggerConditions|MorrHazardTailConditions,...]=()
     initial_profile_decision:MinionDefeatDecision|BitterNpcDefeatSource|HazardNpcDefeatSource|None=field(default=None,kw_only=True)
     terminal_wound_facts:tuple[MorrTerminalWoundFacts,...]=field(default=(),kw_only=True)
+    initial_returned_life:object|None=field(default=None,kw_only=True)
     state:CharacterInjuryState|ProfileInjuryState=field(init=False)
     dead:bool=field(init=False)
     pending_causes:tuple[MorrInjuryReceipt,...]=field(init=False)
@@ -380,12 +398,21 @@ class MorrMortalityLedger:
     def __post_init__(self):
         _id(self.target_id,'Morr target');_id(self.battle_id,'Morr battle')
         _injury(self.initial_state)
+        returned=self.initial_returned_life
+        if returned is not None:
+            from towr.domain.pc_miracle_life_models import MorrReturnedLifeSource
+            from towr.domain.faith_prayer_test_models import _same
+            if (type(returned) is not MorrReturnedLifeSource or not _same(returned,replace(returned))
+                    or returned.target_id!=self.target_id or returned.battle_id!=self.battle_id
+                    or not _same(returned.state,self.initial_state)
+                    or not _same(returned.prayer.prayer,self.prayer)):
+                raise ValueError('Morr ward needs its actual living returned-body source')
         if type(self.initial_state) is CharacterInjuryState:
             if self.initial_state.dead:raise ValueError('Stay Morr\'s Hand cannot resurrect an already dead character')
-            if any(wound.table_total>=24 and not wound.healed for wound in self.initial_state.wounds):
+            if returned is None and any(wound.table_total>=24 and not wound.healed for wound in self.initial_state.wounds):
                 raise ValueError('living terminal Wounds require their preceding actual protection history')
             if self.initial_profile_decision is not None:raise ValueError('Character mortality cannot borrow a profile disposition')
-        elif self.initial_state.defeated:
+        elif self.initial_state.defeated and returned is None:
             if type(self.initial_state.defeat_cause) is LastRitesMinionDestructionCause:
                 raise ValueError('Morr cannot protect an already destroyed undead Minion as a living surrendered target')
             if self.initial_profile_decision is None:
@@ -482,19 +509,40 @@ class MorrMortalityLedger:
                 if dead and type(current) is CharacterInjuryState:current=replace(current,dead=True)
                 continue
             if type(entry) not in (MorrCharacterWound,MorrFixedCharacterWound,MorrCriticalTest,MorrProfileWound,MorrMagicProfileWound,MorrLastRitesDestruction,MorrLastRitesProfileAftermath,MorrMagicConditions,MorrAilmentConditions,MorrAilmentRetention,MorrSigmarRecovery,MorrTerrainTraversal,MorrPortalConditionChange,MorrNpcShieldRecovery,
-                    MorrPotionHealing,MorrWoundTreatment,MorrPrayerHealing,MorrSurgeryRisk,MorrCatastrophicMiscast,
+                    MorrPotionHealing,MorrWoundTreatment,MorrPrayerHealing,MorrMiracleHealing,MorrMiracleLifeEnd,MorrSurgeryRisk,MorrCatastrophicMiscast,
                     MorrStandardRecover,MorrFireRecovery,MorrMissStagger,MorrWildAttackPrice,MorrWoundEffectExpiry,MorrActionlessWoundExpiry,MorrTerminalCarrying,MorrTestConsumption,MorrBodyUse,MorrAlliesInArms,
                     MorrPortalAthletics,MorrPortalGiveGroundConditions,MorrPortalGiveGroundProfileWound,MorrFallingConditions,MorrBitterGiveGroundConditions,
                     MorrPortalGiveGroundCompletion,MorrPortalGiveGroundProfileAftermath,
                     MorrTerminalClutch,MorrConsciousnessChange,MorrAttackConditions,MorrProfileAcknowledgement,MorrBeaconConditionChange,MorrJusticeDefenceless,MorrHoarfrostCondition,MorrCleavingConditions,MorrCleavingMinionDefeat,
-                    MorrBlazingApplication,MorrBlazingExpiry,MorrDrownedConditions,MorrDrownedOngoing,MorrDrownedExpiry,MorrDrownedProfileAftermath,MorrBitterStaggerConditions,MorrBitterProfileWound,*MORR_WOUND_FOLLOW_UPS,*MORR_HAZARD_INJURIES,*MORR_HAZARD_CONDITIONS):
+                    MorrBlazingApplication,MorrBlazingExpiry,MorrDrownedConditions,MorrDrownedOngoing,MorrDrownedExpiry,MorrDrownedProfileAftermath,MorrBitterStaggerConditions,MorrBitterProfileWound,MorrMartyrProfileWound,*MORR_WOUND_FOLLOW_UPS,*MORR_HAZARD_INJURIES,*MORR_HAZARD_CONDITIONS,*MORR_MARTYR_CONDITIONS):
                 raise TypeError('Morr mortality accepts only connected canonical mortal/healing sources')
             canonical_entry=replace(entry)
             if canonical_entry!=entry:raise ValueError('Morr mortality receipt changed its canonical derived state')
+            if type(entry) is MorrMiracleLifeEnd:
+                from towr.domain.faith_prayer_test_models import _same
+                bound=next((row for row in entry.proof.source.morr_protections if row.target_id==self.target_id),None)
+                if bound is None or entry.battle_id!=self.battle_id:
+                    raise ValueError('returned-life expiry lost its actual preceding ward')
+                expected=replace(self,entries=self.entries[:entry_index])
+                if not _same(bound,expected):
+                    raise ValueError('returned-life expiry replaced its complete actual mortality prefix')
             if type(entry) in (MorrMagicProfileWound,MorrLastRitesDestruction,MorrLastRitesProfileAftermath,MorrCleavingMinionDefeat) and entry.battle_id!=self.battle_id:
                 raise ValueError('magical Profile Wound belongs to another actual battle')
             if type(entry) is MorrNpcShieldRecovery and entry.battle_id!=self.battle_id:
                 raise ValueError('NPC Shield Recover belongs to another actual battle')
+            if type(entry) in (MorrMartyrProfileWound,*MORR_MARTYR_CONDITIONS):
+                from towr.domain.faith_prayer_test_models import _same
+                if entry.battle_id!=self.battle_id or not _same(entry,canonical_entry):
+                    raise ValueError('Martyr consequence changed its actual complete source or battle')
+                bound=next((row for row in entry.proof.source.morr_protections
+                    if row.target_id==self.target_id),None)
+                if bound is None:raise ValueError('Martyr consequence lost its actual preceding Morr protection')
+                actual=(bound.target_id,bound.battle_id,bound.initial_state,bound.prayer,bound.contact,
+                    bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts,bound.initial_returned_life)
+                expected=(self.target_id,self.battle_id,self.initial_state,self.prayer,self.contact,
+                    self.entries[:entry_index],self.initial_profile_decision,self.terminal_wound_facts,self.initial_returned_life)
+                if not _same(actual,expected):
+                    raise ValueError('Martyr consequence replaced its actual complete mortality prefix')
             if type(entry) in (*MORR_HAZARD_INJURIES,*MORR_HAZARD_CONDITIONS):
                 from towr.domain.faith_prayer_test_models import _same
                 if entry.battle_id!=self.battle_id or not _same(entry,canonical_entry):
@@ -503,9 +551,9 @@ class MorrMortalityLedger:
                 bound=next((row for row in before.morr_protections if row.target_id==self.target_id),None)
                 if bound is None:raise ValueError('Hazard consequence lost its actual preceding Morr protection')
                 actual=(bound.target_id,bound.battle_id,bound.initial_state,bound.prayer,bound.contact,
-                    bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts)
+                    bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts,bound.initial_returned_life)
                 expected=(self.target_id,self.battle_id,self.initial_state,self.prayer,self.contact,
-                    self.entries[:len(bound.entries)],self.initial_profile_decision,self.terminal_wound_facts)
+                    self.entries[:len(bound.entries)],self.initial_profile_decision,self.terminal_wound_facts,self.initial_returned_life)
                 tail=self.entries[len(bound.entries):entry_index]
                 if (not _same(actual,expected) or len(bound.entries)>entry_index
                         or any(type(row) is not MorrHazardStaggerConditions
@@ -553,11 +601,11 @@ class MorrMortalityLedger:
                         raise ValueError('an actual cure or Dawn cannot be applied twice')
                 ailment_history=entry.history
             permission=(entry.destruction.living_profile_harm if type(entry) is MorrLastRitesDestruction else
-                entry.request.living_profile_harm if type(entry) in (MorrProfileWound,MorrMagicProfileWound,MorrBitterProfileWound,MorrPortalGiveGroundProfileWound,MorrHazardProfileWound,MorrHazardPriceWound) else None)
+                entry.request.living_profile_harm if type(entry) in (MorrProfileWound,MorrMagicProfileWound,MorrBitterProfileWound,MorrPortalGiveGroundProfileWound,MorrHazardProfileWound,MorrHazardPriceWound,MorrMartyrProfileWound) else None)
             if permission is not None:
                 source=permission.ledger
                 actual=(source.target_id,source.battle_id,source.initial_state,source.prayer,source.contact,
-                    source.entries,source.initial_profile_decision,source.terminal_wound_facts)
+                    source.entries,source.initial_profile_decision,source.terminal_wound_facts,source.initial_returned_life)
                 prefix=self.entries[:entry_index]
                 # Drowned records admission of its existing condition cause
                 # before the same actual profile Wound. For an already
@@ -578,7 +626,7 @@ class MorrMortalityLedger:
                             and _same(effect.impact.profile_wound,entry.result)):
                         prefix=prefix[:-1]
                 expected=(self.target_id,self.battle_id,self.initial_state,self.prayer,self.contact,
-                    prefix,self.initial_profile_decision,self.terminal_wound_facts)
+                    prefix,self.initial_profile_decision,self.terminal_wound_facts,self.initial_returned_life)
                 if actual!=expected:
                     raise ValueError('further Profile harm changed its actual complete mortality prefix')
                 from towr.domain.wound_expiry_models import _exact
@@ -618,9 +666,10 @@ class MorrMortalityLedger:
                 current=entry.state
             elif type(entry) is MorrTerminalClutch:
                 from towr.domain.wound_expiry_models import _exact
-                if entry.body.terminal_body!=tuple(terminal_wounds):
+                from towr.domain.pc_terminal_body_models import mortal_wound_applications
+                if _mortal_applications(entry.body.terminal_body,returned)!=tuple(terminal_wounds):
                     raise ValueError('terminal clutch must retain its actual complete terminal application bank')
-                _exact(entry.body.terminal_body,tuple(terminal_wounds))
+                _exact(mortal_wound_applications(entry.body),tuple(terminal_wounds))
                 if carrying_inventory is not None and entry.body.weapon_inventory!=carrying_inventory:
                     raise ValueError('terminal clutch cannot replace the observed actual inventory')
                 carrying_inventory=entry.after.weapon_inventory
@@ -628,9 +677,10 @@ class MorrMortalityLedger:
             elif type(entry) in MORR_WOUND_FOLLOW_UPS:
                 from towr.domain.wound_expiry_models import _exact
                 if type(entry) is MorrBodyConsequence:
-                    if getattr(entry.body,'terminal_body',())!=tuple(terminal_wounds):
+                    from towr.domain.pc_terminal_body_models import mortal_wound_applications
+                    if _mortal_applications(entry.body.terminal_body,returned)!=tuple(terminal_wounds):
                         raise ValueError('Morr anatomy must retain its actual terminal Wound application bank')
-                    _exact(getattr(entry.body,'terminal_body',()),tuple(terminal_wounds))
+                    _exact(mortal_wound_applications(entry.body),tuple(terminal_wounds))
                     if carrying_inventory is not None and entry.body.weapon_inventory!=carrying_inventory:
                         raise ValueError('Morr anatomy cannot replace the observed actual inventory')
                     carrying_inventory=entry.after.weapon_inventory
@@ -650,22 +700,22 @@ class MorrMortalityLedger:
                 _exact(entry.previous_state,current)
                 current=entry.state
             elif type(entry) is MorrTerminalCarrying:
-                if entry.terminal_wounds!=tuple(terminal_wounds):
+                if _mortal_applications(entry.terminal_wounds,returned)!=tuple(terminal_wounds):
                     raise ValueError('terminal Carrying must retain this actual mortality application prefix')
                 if carrying_inventory is not None and entry.previous_inventory!=carrying_inventory:
                     raise ValueError('terminal Carrying cannot refill or replace its observed physical inventory')
                 carrying_inventory=entry.inventory
                 current=entry.state
-            elif type(entry) in (MorrStandardRecover,MorrFireRecovery,MorrMissStagger,MorrWildAttackPrice,MorrWoundEffectExpiry,MorrActionlessWoundExpiry,MorrTestConsumption,MorrBodyUse,MorrAlliesInArms,MorrNpcShieldRecovery,MorrAttackConditions,MorrProfileAcknowledgement,MorrBeaconConditionChange,MorrBlazingApplication,MorrBlazingExpiry,MorrDrownedConditions,MorrDrownedOngoing,MorrDrownedExpiry,MorrDrownedProfileAftermath,MorrLastRitesProfileAftermath,MorrMagicConditions,MorrAilmentConditions,MorrAilmentRetention,MorrJusticeDefenceless,MorrSigmarRecovery,MorrTerrainTraversal,MorrBitterStaggerConditions,MorrPortalConditionChange,MorrCleavingConditions,MorrPortalAthletics,MorrPortalGiveGroundConditions,MorrFallingConditions,MorrBitterGiveGroundConditions,MorrPortalGiveGroundCompletion,MorrPortalGiveGroundProfileAftermath,*MORR_HAZARD_CONDITIONS):
+            elif type(entry) in (MorrStandardRecover,MorrFireRecovery,MorrMissStagger,MorrWildAttackPrice,MorrWoundEffectExpiry,MorrActionlessWoundExpiry,MorrTestConsumption,MorrBodyUse,MorrAlliesInArms,MorrNpcShieldRecovery,MorrAttackConditions,MorrProfileAcknowledgement,MorrBeaconConditionChange,MorrBlazingApplication,MorrBlazingExpiry,MorrDrownedConditions,MorrDrownedOngoing,MorrDrownedExpiry,MorrDrownedProfileAftermath,MorrLastRitesProfileAftermath,MorrMagicConditions,MorrAilmentConditions,MorrAilmentRetention,MorrJusticeDefenceless,MorrSigmarRecovery,MorrTerrainTraversal,MorrBitterStaggerConditions,MorrPortalConditionChange,MorrCleavingConditions,MorrPortalAthletics,MorrPortalGiveGroundConditions,MorrFallingConditions,MorrBitterGiveGroundConditions,MorrPortalGiveGroundCompletion,MorrPortalGiveGroundProfileAftermath,*MORR_HAZARD_CONDITIONS,*MORR_MARTYR_CONDITIONS):
                 # These real condition/expiry benefits update the body source;
                 # neither is treatment or healing of a mortal cause.
                 if type(entry) is MorrFallingConditions:
                     from towr.domain.faith_prayer_test_models import _same
                     bound=entry.ledger
                     actual_prefix=(self.target_id,self.battle_id,self.initial_state,self.prayer,self.contact,
-                        self.entries[:entry_index],self.initial_profile_decision,self.terminal_wound_facts)
+                        self.entries[:entry_index],self.initial_profile_decision,self.terminal_wound_facts,self.initial_returned_life)
                     bound_prefix=(bound.target_id,bound.battle_id,bound.initial_state,bound.prayer,bound.contact,
-                        bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts)
+                        bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts,bound.initial_returned_life)
                     if not _same(bound_prefix,actual_prefix):
                         raise ValueError('falling Conditions must extend their actual complete current mortality prefix')
                 if type(entry) in (MorrTerrainTraversal,MorrPortalConditionChange,
@@ -690,9 +740,9 @@ class MorrMortalityLedger:
                     if bound is None:
                         raise ValueError('Condition consequence lost its actual preceding Morr protection')
                     actual=(bound.target_id,bound.battle_id,bound.initial_state,bound.prayer,bound.contact,
-                        bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts)
+                        bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts,bound.initial_returned_life)
                     expected=(self.target_id,self.battle_id,self.initial_state,self.prayer,self.contact,
-                        self.entries[:entry_index],self.initial_profile_decision,self.terminal_wound_facts)
+                        self.entries[:entry_index],self.initial_profile_decision,self.terminal_wound_facts,self.initial_returned_life)
                     if not _same(actual,expected):
                         raise ValueError('Condition consequence changed its actual preceding mortality prefix')
                     _exact(actual,expected)
@@ -708,9 +758,9 @@ class MorrMortalityLedger:
                     bound=next((row for row in bank if row.target_id==self.target_id),None)
                     if bound is None:raise ValueError('Portal post-Wound Conditions lost their actual protection')
                     actual=(bound.target_id,bound.battle_id,bound.initial_state,bound.prayer,bound.contact,
-                        bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts)
+                        bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts,bound.initial_returned_life)
                     expected=(self.target_id,self.battle_id,self.initial_state,self.prayer,self.contact,
-                        self.entries[:len(bound.entries)],self.initial_profile_decision,self.terminal_wound_facts)
+                        self.entries[:len(bound.entries)],self.initial_profile_decision,self.terminal_wound_facts,self.initial_returned_life)
                     if len(bound.entries)>entry_index or not _same(actual,expected):
                         raise ValueError('Portal post-Wound Conditions changed the actual preceding mortality prefix')
                     if not any((type(old) is MorrCharacterWound and entry.completion is not None
@@ -794,9 +844,9 @@ class MorrMortalityLedger:
                     source=entry.preceding_protection
                     if source is not None:
                         actual=(source.target_id,source.battle_id,source.initial_state,source.prayer,source.contact,
-                            source.entries,source.initial_profile_decision,source.terminal_wound_facts)
+                            source.entries,source.initial_profile_decision,source.terminal_wound_facts,source.initial_returned_life)
                         expected=(self.target_id,self.battle_id,self.initial_state,self.prayer,self.contact,
-                            self.entries[:entry_index],self.initial_profile_decision,self.terminal_wound_facts)
+                            self.entries[:entry_index],self.initial_profile_decision,self.terminal_wound_facts,self.initial_returned_life)
                         if actual!=expected:raise ValueError('Morr profile acknowledgement changed its actual mortality prefix')
                         from towr.domain.wound_expiry_models import _exact
                         _exact(actual,expected)
@@ -812,13 +862,30 @@ class MorrMortalityLedger:
                         hand not in self._terminal_hands(terminal_wounds) for hand in entry.used_hands):
                     raise ValueError('body use cannot borrow a hand lost in its actual terminal Wound')
                 if type(entry) is MorrActionlessWoundExpiry:
-                    if entry.terminal_wounds!=tuple(terminal_wounds):
+                    if _mortal_applications(entry.terminal_wounds,returned)!=tuple(terminal_wounds):
                         raise ValueError('actionless expiry must retain this actual mortality application prefix')
                     preceding=self.entries[entry_index-1] if entry_index else None
                     critical=preceding.result if type(preceding) is MorrCriticalTest else None
                     if entry.critical_result!=critical:
                         raise ValueError('actionless expiry must retain its actual immediately preceding Critical result')
                 current=entry.state
+            elif type(entry) is MorrMiracleHealing:
+                from towr.domain.faith_prayer_test_models import _same
+                bound=next((row for row in entry.proof.source.morr_protections if row.target_id==self.target_id),None)
+                if bound is None or entry.battle_id!=self.battle_id:
+                    raise ValueError('Miracle healing lost its actual protected before-source')
+                prefix=(self.target_id,self.battle_id,self.initial_state,self.prayer,self.contact,
+                    self.entries[:len(bound.entries)],self.initial_profile_decision,self.terminal_wound_facts,self.initial_returned_life)
+                actual=(bound.target_id,bound.battle_id,bound.initial_state,bound.prayer,bound.contact,
+                    bound.entries,bound.initial_profile_decision,bound.terminal_wound_facts,bound.initial_returned_life)
+                tail=self.entries[len(bound.entries):entry_index]
+                if (not _same(prefix,actual) or len(tail)>1 or any(type(row) is not MorrBodyUse
+                        or row.source_id!=entry.proof.id+':body-use' for row in tail)):
+                    raise ValueError('Miracle healing changed its complete preceding mortality prefix')
+                current=entry.state
+                terminal_wounds=[entry.restore_terminal(application) for application in terminal_wounds]
+                pending=[cause for cause in pending if not entry.clears(cause)]
+                if entry.consciousness_fact is not None:consciousness_fact=entry.consciousness_fact
             elif type(entry) in (MorrPotionHealing,MorrWoundTreatment,MorrPrayerHealing):
                 # The native owner binds the first actual item inventory. Once
                 # observed here, that same finite source cannot refill between
@@ -932,13 +999,17 @@ class MorrMortalityLedger:
 
     @property
     def consciousness_fact(self):
-        return next((entry.fact for entry in reversed(self.entries)
-            if type(entry) is MorrConsciousnessChange),None)
+        for entry in reversed(self.entries):
+            if type(entry) is MorrConsciousnessChange:return entry.fact
+            if type(entry) is MorrMiracleHealing and entry.consciousness_fact is not None:
+                return entry.consciousness_fact
+        return None
 
     @property
     def consciousness_independent_conditions(self):
         return next((entry.independent_conditions for entry in reversed(self.entries)
-            if type(entry) is MorrConsciousnessChange),frozenset())
+            if type(entry) is MorrConsciousnessChange or type(entry) is MorrMiracleHealing
+                and entry.consciousness_fact is not None),frozenset())
 
     def contact_for(self,instance_id):
         _id(instance_id,'Morr contact instance')

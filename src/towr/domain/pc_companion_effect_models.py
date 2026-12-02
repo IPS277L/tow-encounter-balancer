@@ -50,8 +50,8 @@ def companion_profile(state, actor: str) -> MountCompanionProfile:
     if companion is None:
         raise ValueError('own mount profile requires an actual companion actor')
     snapshot = pc_actor_npc_snapshot(state, actor)
-    from towr.domain.pc_mount_companion_owner import initial_pc_companions
-    expected = next((row for row in initial_pc_companions(state.source)
+    from towr.domain.pc_mount_companion_owner import initial_pc_actor_companions
+    expected = next((row for row in initial_pc_actor_companions(state)
         if row.snapshot.state.actor_id == actor), None)
     if expected is None or companion.rider_id != expected.rider_id:
         raise ValueError('companion profile is not attached to its actual initial mount source')
@@ -59,7 +59,13 @@ def companion_profile(state, actor: str) -> MountCompanionProfile:
     validate_pc_melee_source_types(snapshot.definition, expected.snapshot.definition)
     if snapshot.definition != expected.snapshot.definition or snapshot.state.side is not expected.snapshot.state.side:
         raise ValueError('companion profile changed its physical definition or source side')
-    original = next(mount for mount in initial_pc_mounts(state.source) if mount.actor_id == companion.rider_id)
+    if companion.rider_id in state.source.pc_activation_order:
+        original=next(mount for mount in initial_pc_mounts(state.source) if mount.actor_id==companion.rider_id)
+    else:
+        from towr.domain.pc_mount_models import initial_npc_mount_for_source
+        from towr.domain.pc_npc_source_registry import pc_npc_source
+        original=initial_npc_mount_for_source(pc_npc_source(state,companion.rider_id))
+        if original is None:raise ValueError('arrived mount companion requires its actual mounted rider source')
     if type(state.mounts) is not tuple or any(type(mount) is not PcMountedState for mount in state.mounts):
         raise TypeError('companion profile requires the exact actual mount state bank')
     current = tuple(mount for mount in state.mounts if mount.actor_id == companion.rider_id)
@@ -70,7 +76,7 @@ def companion_profile(state, actor: str) -> MountCompanionProfile:
         raise ValueError('companion profile changed its actual mount kind')
     rider = (state.source.participant(companion.rider_id)
         if companion.rider_id in state.source.pc_activation_order
-        else state.source.enemy(companion.rider_id).definition.generated_components)
+        else pc_npc_source(state,companion.rider_id).definition.generated_components)
     armour = rider.armour
     barding = armour is not None and armour.barding
     return mount_companion_profile(original.mount, barding=barding)
