@@ -4,7 +4,7 @@ from unittest import TestCase
 
 from tests.integration.test_pc_initial_morr_prayer import source
 from tests.integration.test_pc_world_prayers import miss_turn
-from tests.integration.test_pc_morr_combat import start_attack,strike,finish_turn,commit
+from tests.integration.test_pc_morr_combat import start_attack,strike,finish_turn,commit,Constant
 from tests.integration.test_pc_terminal_prayer_healing import FirstSuccesses
 from towr.domain.faith_catalog import PrayerId
 from towr.domain.faith_favour_models import FaithFavourTestPurpose
@@ -29,7 +29,7 @@ from towr.rules.test_resolution import resolve_test,KeepAllFailures
 from towr.rules.wound_lifecycle_resolution import complete_character_wound_lifecycle
 
 
-def wounded_healer():
+def wounded_healer(*,source_transform=None,wound_values=(3,)):
     from tests.unit.test_talent_actor_source import npc
     from tests.unit.test_faith_sources import faith_talents
     from towr.domain.faith_battle_source_models import FaithBattleSource
@@ -48,12 +48,17 @@ def wounded_healer():
         FaithCreatureFact('minion1',False),FaithCreatureFact('healer',False)))
     scene=replace(scene,party=(member,),enemies=(*scene.enemies,healer.participant('healer')),
         enemy_activation_order=('minion1','healer'),battlefield=replace(scene.battlefield,faith_context=context),max_rounds=3)
+    if source_transform is not None:scene=source_transform(scene)
     before=prepare_pc_melee_state(scene)
     protected=PcMeleeStep(before,execute_pc_morr_prayer(build_pc_morr_prayer(before,'pc','pc'))).state
-    wounded=strike(start_attack(finish_turn(protected)),(3,))
+    wounded=strike(start_attack(finish_turn(protected)),wound_values)
     completed=complete_character_wound_lifecycle(build_pc_wound_completion(wounded))
     completed=commit(wounded,PcWoundCompletionProof(completed,
         PcFateDecline('pc',wounded.pending_wound.request_id,'wound',member.fate_policy)))
+    from towr.engine.pc_pending_resolution import resolve_pending_pc_step
+    from towr.engine.pc_melee_runner import _Decisions
+    while completed.pending:
+        completed=commit(completed,resolve_pending_pc_step(completed,Constant(10),_Decisions()))
     return finish_turn(completed)
 
 

@@ -812,12 +812,28 @@ class ProfileMiracleLifeEndCause:
 
 
 @dataclass(frozen=True, slots=True)
+class ProfileCriticalDeathCause:
+    """PG123 failed Endurance while Defenceless: death without another Wound."""
+    source_id:str
+    target_id:str
+    test_id:str
+    rule_id:str='RULE-HEALTH-008:critically-injured'
+
+    def __post_init__(self):
+        for value in (self.source_id,self.target_id,self.test_id):
+            if type(value) is not str or not value.strip():
+                raise TypeError('Critical profile death retains its exact actual Test source')
+        if type(self.rule_id) is not str or self.rule_id!='RULE-HEALTH-008:critically-injured':
+            raise ValueError('Critical profile death retains the PG123 Condition rule')
+
+
+@dataclass(frozen=True, slots=True)
 class ProfileInjuryState:
     wounds: int
     wound_limit: int
     conditions: ConditionState = field(default_factory=ConditionState)
     defeated: bool = False
-    defeat_cause: MinionStaggerDefeatCause | ProfileDecapitationCause | ProfileDirectDeathCause | LastRitesMinionDestructionCause | ProfileMiracleLifeEndCause | None = None
+    defeat_cause: MinionStaggerDefeatCause | ProfileDecapitationCause | ProfileDirectDeathCause | LastRitesMinionDestructionCause | ProfileMiracleLifeEndCause | ProfileCriticalDeathCause | None = None
 
     def __post_init__(self) -> None:
         _validate_non_negative_int(self.wounds, "wounds")
@@ -829,14 +845,14 @@ class ProfileInjuryState:
         _validate_bool(self.defeated, "defeated")
         if self.defeat_cause is not None:
             if type(self.defeat_cause) not in (MinionStaggerDefeatCause, ProfileDecapitationCause, ProfileDirectDeathCause,
-                    LastRitesMinionDestructionCause,ProfileMiracleLifeEndCause):
+                    LastRitesMinionDestructionCause,ProfileMiracleLifeEndCause,ProfileCriticalDeathCause):
                 raise TypeError("profile defeat requires its exact typed printed cause")
             replace(self.defeat_cause)
             if type(self.defeat_cause) is LastRitesMinionDestructionCause:
                 if (type(self.wound_limit) is not int or self.wound_limit != 1
                         or type(self.defeated) is not bool or not self.defeated):
                     raise ValueError('Last Rites destroys an undead Minion without manufacturing a Wound')
-            elif type(self.defeat_cause) in (ProfileDirectDeathCause,ProfileMiracleLifeEndCause):
+            elif type(self.defeat_cause) in (ProfileDirectDeathCause,ProfileMiracleLifeEndCause,ProfileCriticalDeathCause):
                 if type(self.defeated) is not bool or not self.defeated:
                     raise ValueError('direct profile death requires an actually defeated target')
             elif type(self.defeat_cause) is ProfileDecapitationCause:

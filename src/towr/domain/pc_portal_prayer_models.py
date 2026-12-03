@@ -94,6 +94,11 @@ def prepare_pc_portal_effect(before,action):
     if offer is None or source.activation.actor_id not in offer.accessible_actor_ids:
         raise ValueError('Portal cannot invent a boundary or permission to physically draw it')
     frozen=_willpower(_paid_view(before,action),source.activation.actor_id,action.id+':portal:activation-willpower')
+    from towr.domain.honour_bound_models import HONOUR_BOUND_GLORIOUS_RULE_ID
+    # This profile is saved without rolling. Saving it cannot reserve a
+    # session Talent for later rolls by an absent/dead caster.
+    frozen=replace(frozen,test=replace(frozen.test,quality_modifiers=tuple(
+        value for value in frozen.test.quality_modifiers if value.rule_id!=HONOUR_BOUND_GLORIOUS_RULE_ID)))
     return PcPortalPrayerEffect(PortalThreshold(source,offer.shape,frozen))
 
 
@@ -136,6 +141,7 @@ class PortalMovementBudget(str,Enum):
     MANOEUVRE='manoeuvre'
     GIVE_GROUND='give_ground'
     FORCED='forced'
+    WATER_CONTINUATION='water_continuation'
 
 
 @dataclass(frozen=True,slots=True)
@@ -232,6 +238,23 @@ def _compile_movement_plan(before,intent):
     from towr.domain.pc_faith_movement_models import PcFaithFreeMoveRequest,prepare_pc_faith_free_move_geometry
     actor=getattr(intent,'actor_id',None)
     field,injury,speed=_voluntary_portal_actor(before,actor)
+    from towr.domain.pc_beast_movement_models import PcBeastExitPathIntent
+    if type(intent) is PcBeastExitPathIntent:
+        if not _same(intent,replace(intent)):
+            raise ValueError('beast exit path replaced its actual source-derived path')
+        replace(intent)
+        if intent.source is not before:raise ValueError('exit path changed its actual preceding body/Portal source')
+        return PortalMovementPlan(actor,before.round_state,field,injury.conditions,speed,
+            (),(),PortalMovementBudget.FREE,physical_path_ids=(intent.path_id,))
+    from towr.domain.pc_beast_movement_models import PcBeastMovementIntent
+    if type(intent) is PcBeastMovementIntent:
+        if not _same(intent,replace(intent)):
+            raise ValueError('beast movement replaced its actual source-derived route')
+        replace(intent)
+        if intent.source is not before or intent.run:
+            raise ValueError('Portal beast free movement requires its actual free-budget source')
+        return PortalMovementPlan(actor,before.round_state,field,injury.conditions,speed,
+            intent.traversed_zone_ids,intent.close_to_ids,PortalMovementBudget.FREE)
     if type(intent) is PcBattlefieldMoveProof:
         replace(intent)
         from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
@@ -414,7 +437,7 @@ def pc_portal_histories(state):
 def pc_portal_sides(state):
     if type(state) is PortalPhysicalView:return state.sides
     context=state.source.battlefield.faith_context
-    if context.portal_scene is None:
+    if context is None or context.portal_scene is None:
         if pc_portal_histories(state):
             raise ValueError('actual Portal histories require their physical scene')
         return ()
@@ -475,6 +498,8 @@ def pc_portal_touches_route(state,actor,path=()):
     Declared physical side state must remain truthful even before a Prayer is
     drawn. An absent relation is never permission to bypass its future line.
     """
+    from towr.domain.pc_water_movement_models import water_touches_route
+    if water_touches_route(state,actor,path):return True
     if not getattr(state,'faith_actors',()):return False
     spec=state.source.battlefield
     context=None if spec is None else spec.faith_context
@@ -562,19 +587,23 @@ class PortalRouteSegmentResult:
     request:PortalRouteSegmentRequest
     crossings:tuple[PortalCrossingResult,...]=()
     test_fates:tuple=()
+    water_tests:tuple=()
+    ordered_test_fates:tuple=field(init=False)
     histories:tuple=field(init=False)
     sides:tuple=field(init=False)
     battlefield:PcBattlefieldState=field(init=False)
     completed_zone_ids:tuple[str,...]=field(init=False)
     blocked:bool=field(init=False)
     interrupted:bool=field(init=False)
+    paused_water:bool=field(init=False)
+    remaining_zone_ids:tuple[str,...]=field(init=False)
     updates:dict=field(init=False,repr=False,compare=False)
 
     def __post_init__(self):
         if type(self.request) is not PortalRouteSegmentRequest:
             raise TypeError('Portal segment result requires its exact full prepared source')
         replace(self.request)
-        values=_calculate_segment(self.request,self.crossings,self.test_fates)
+        values=_calculate_segment(self.request,self.crossings,self.test_fates,self.water_tests)
         for name,value in values.items():object.__setattr__(self,name,value)
 
 
@@ -582,7 +611,7 @@ def _segment_paths(request):
     """Select an explicit consistent physical path; absence never means clear."""
     plan=request.plan;actor=plan.actor_id
     context=request.view.source.battlefield.faith_context
-    if context.portal_scene is None:
+    if context is None or context.portal_scene is None:
         if (request.view.histories or request.view.sides or plan.local_boundary_id is not None
                 or plan.physical_path_ids):
             raise ValueError('a physical Portal route requires its actual GM scene')
@@ -665,6 +694,8 @@ def _portal_independent_drained(view,actor):
 
 def pc_portal_known_route_blocked(state,actor,path):
     """Read only known mindless prohibitions; unknown geometry grants nothing."""
+    spec=state.source.battlefield
+    if spec is None or spec.faith_context is None or spec.faith_context.portal_scene is None:return False
     if not pc_portal_touches_route(state,actor,path):return False
     from towr.domain.faith_undead_prayer_models import UndeadMind
     from towr.domain.pc_actor_models import pc_actor_injury
@@ -719,19 +750,19 @@ def settle_portal_segment_contacts(request,changes,*,phase='completed'):
     changes.update(proposed)
 
 
-def _calculate_segment(request,crossings,test_fates,*,roll=None):
+def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.faith_undead_prayer_models import (PortalCrossingRequest,PortalCrossingGeometry,
         PortalCasterStatus,UndeadMind)
-    from towr.domain.pc_prayer_test_fate_models import PcPrayerTestFate,validate_pc_prayer_test_fate
+    from towr.domain.pc_prayer_test_fate_models import PcPrayerTestFate,pc_prayer_test_resource_updates
     from towr.domain.pc_prayer_projection import consume_pc_prayer_test
     from towr.domain.pc_opposed_test_models import pc_opposed_tie_break
     from towr.domain.test_models import OpposedTestRequest
     from towr.rules.opposed_test import complete_opposed_test
     from towr.domain.faith_portal_condition_models import PortalDrainedGroupApplication,PortalDrainedCleanup
     from towr.domain.pc_battlefield_models import with_actor_placement
-    if type(crossings) is not tuple or type(test_fates) is not tuple:
+    if type(crossings) is not tuple or type(test_fates) is not tuple or type(water_tests) is not tuple:
         raise TypeError('Portal segment retains exact immutable ordered crossings and Fate receipts')
     if any(type(row) is not PortalCrossingResult for row in crossings) or any(type(row) is not PcPrayerTestFate for row in test_fates):
         raise TypeError('Portal segment cannot replace actual crossing/Test source types')
@@ -739,7 +770,8 @@ def _calculate_segment(request,crossings,test_fates,*,roll=None):
     histories={row.threshold.id:row for row in before.histories}
     sides={(row.boundary_id,row.actor_id):row for row in before.sides}
     changes={'morr_protections':before.morr_protections,'battlefield':before.battlefield}
-    actualcross=[];actualtests=[];crossindex=0;testindex=0;completed=[];blocked=False;moved=False;interrupted=False
+    actualcross=[];actualtests=[];actualwater=[];orderedtests=[];crossindex=0;testindex=0;waterindex=0
+    completed=[];blocked=False;moved=False;interrupted=False;water_attempted=False;paused_water=False
     def view():return PortalPhysicalView(MorrPhysicalView(before,dict(changes)),tuple(histories.values()),tuple(sides.values()))
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     def movement_price():
@@ -762,18 +794,36 @@ def _calculate_segment(request,crossings,test_fates,*,roll=None):
         if not _same(receipt.base,base):raise ValueError('Portal Test changed the current body/Skill/price or frozen source')
         if frozen:
             from towr.domain.talent_test_source import validate_completed_talent_test
-            if receipt.decline is not None or receipt.glorious is not None:
+            if receipt.decline is not None or receipt.glorious is not None or receipt.result.test.honour_bound is not None:
                 raise ValueError('a dead or departed caster cannot spend Fate or act through a frozen opposition')
             validate_completed_talent_test(base.test,receipt.result.test)
             if not _same(receipt.result.source,base):raise ValueError('frozen opposition changed the saved activation Test')
         else:
-            fate=validate_pc_prayer_test_fate(current,receipt)
-            if fate is not None:
-                changes['party']=tuple(replace(row,fate=fate) if row.actor_id==base.actor_id else row for row in current.party)
+            changes.update(pc_prayer_test_resource_updates(current,receipt))
             consume_pc_prayer_test(before,changes,receipt.result)
-        actualtests.append(receipt);testindex+=1
+        actualtests.append(receipt);orderedtests.append(receipt);testindex+=1
         return receipt.result
-    for original,last,path in _segment_paths(request):
+    for edge_index,(original,last,path) in enumerate(_segment_paths(request)):
+        from towr.domain.pc_water_movement_models import (
+            water_swimming_subjects,PcWaterSwimmingRequest,PcWaterSwimmingProof,validate_pc_water_swimming,
+        )
+        failed_water=False
+        swimming=(() if plan.budget is PortalMovementBudget.FORCED else
+            water_swimming_subjects(view(),actor,original,last))
+        for swimmer in swimming:
+            current=view()
+            prepared=PcWaterSwimmingRequest(request.id+':water:'+str(waterindex),current,actor,swimmer,original,last)
+            if roll is None:
+                if waterindex>=len(water_tests):raise ValueError('water route omitted an actual swimming Test')
+                receipt=validate_pc_water_swimming(water_tests[waterindex],prepared)
+            else:receipt=PcWaterSwimmingProof(prepared,roll(current,prepared.test,False))
+            changes.update(receipt.updates);actualwater.append(receipt);orderedtests.append(receipt.fate)
+            waterindex+=1;water_attempted=True
+            if not receipt.passed:
+                failed_water=True
+                if receipt.destination_zone_id==original:blocked=True
+                break
+        if blocked:break
         ordered=sorted(((offer,route) for offer,route in path if route.relation is PortalRouteRelation.CROSSING),
             key=lambda pair:pair[1].crossing_order)
         for offer,route in ordered:
@@ -807,8 +857,11 @@ def _calculate_segment(request,crossings,test_fates,*,roll=None):
                             baseother=_willpower(current,threshold.source.activation.actor_id,identifier+':caster-willpower')
                             other=test(baseother)
                         else:
-                            baseother=replace(threshold.activation_willpower,test=replace(threshold.activation_willpower.test,
-                                id=identifier+':frozen-caster-willpower'))
+                            from towr.domain.honour_bound_models import HONOUR_BOUND_GLORIOUS_RULE_ID
+                            frozen=threshold.activation_willpower.test
+                            baseother=replace(threshold.activation_willpower,test=replace(frozen,
+                                id=identifier+':frozen-caster-willpower',quality_modifiers=tuple(
+                                    value for value in frozen.quality_modifiers if value.rule_id!=HONOUR_BOUND_GLORIOUS_RULE_ID)))
                             other=test(baseother,frozen=True)
                         tie=pc_opposed_tie_break(current,subject,threshold.source.activation.actor_id)
                     raw=PortalCrossingRequest(identifier,threshold,source,creature,geometry,current.battlefield,
@@ -868,26 +921,35 @@ def _calculate_segment(request,crossings,test_fates,*,roll=None):
             moved=True
             physical_prefix('edge:'+str(len(completed)))
             if interrupted:break
+        if failed_water:
+            blocked=True
+            break
+        from towr.domain.pc_water_movement_models import water_crossing_hazards_present
+        if original!=last and water_crossing_hazards_present(view(),actor,original,last):
+            paused_water=True
+            break
     field=view().battlefield
-    if not blocked and not interrupted and plan.close_to_ids:
+    if not blocked and not interrupted and not paused_water and plan.close_to_ids:
         positioned=with_actor_placement(field,actor,field.spatial.placement_for(actor).zone_id,
             close_to_ids=plan.close_to_ids)
         moved=moved or positioned!=field
         field=positioned
-    if moved:
+    if moved or water_attempted:
         if plan.budget is PortalMovementBudget.FREE:
             used=field.spatial.free_move_used_entity_ids
             if actor not in used:field=replace(field,spatial=replace(field.spatial,free_move_used_entity_ids=(*used,actor)))
-        if not blocked and not interrupted and not plan.close_to_ids:
+        if not blocked and not interrupted and not paused_water and not plan.close_to_ids:
             field=with_actor_placement(field,actor,field.spatial.placement_for(actor).zone_id,close_to_ids=plan.close_to_ids)
         changes['battlefield']=field
         movement_price()
     settle_portal_segment_contacts(request,changes)
-    if roll is None and (crossindex!=len(crossings) or testindex!=len(test_fates)):
+    if roll is None and (crossindex!=len(crossings) or testindex!=len(test_fates) or waterindex!=len(water_tests)):
         raise ValueError('Portal retains no unused/replayed crossing or Test/Fate receipts')
     values=dict(histories=tuple(histories.values()),sides=tuple(sides.values()),battlefield=changes['battlefield'],
-        completed_zone_ids=tuple(completed),blocked=blocked,interrupted=interrupted,updates=changes)
-    if roll is not None:return values,tuple(actualcross),tuple(actualtests)
+        completed_zone_ids=tuple(completed),blocked=blocked,interrupted=interrupted,updates=changes,
+        paused_water=paused_water,remaining_zone_ids=plan.traversed_zone_ids[len(completed):] if paused_water else (),
+        ordered_test_fates=tuple(orderedtests))
+    if roll is not None:return values,tuple(actualcross),tuple(actualtests),tuple(actualwater)
     return values
 
 
@@ -900,8 +962,8 @@ def execute_pc_portal_segment(request,rng,decisions=None):
         from towr.domain.pc_prayer_test_fate_models import validate_pc_prayer_test_oath_scope
         validate_pc_prayer_test_oath_scope(None,base)
         return PcPrayerTestFate(base,PrayerTestResult(base,resolve_test(base.test,rng,decisions=decisions)))
-    _,crossings,tests=_calculate_segment(request,(),(),roll=roll)
-    return PortalRouteSegmentResult(request,crossings,tests)
+    _,crossings,tests,water=_calculate_segment(request,(),(),roll=roll)
+    return PortalRouteSegmentResult(request,crossings,tests,water)
 
 
 def pc_portal_segment_view(before,updates=None):
@@ -950,13 +1012,23 @@ def pc_portal_fate_after_proof(actor,fate,proof):
     """Consume only actual ordered PC spends; saved corpse Tests never spend."""
     if type(proof) not in pc_portal_movement_proof_types():return fate
     if type(proof) in pc_portal_phase_proof_types():spends=proof.fate_spends
-    else:spends=tuple(receipt.glorious for receipt in proof.result.test_fates if receipt.glorious is not None)
+    else:spends=pc_portal_test_spends(proof.result.ordered_test_fates)
     for spend in spends:
-        if spend.previous_state.actor_id!=actor:continue
-        if not _same(spend.previous_state,fate):
+        from towr.domain.honour_bound_models import HonourBoundUnmitigatedResult
+        previous=(spend.source_request.fate_state if type(spend) is HonourBoundUnmitigatedResult else spend.previous_state)
+        current=spend.fate_state if type(spend) is HonourBoundUnmitigatedResult else spend.state
+        if previous.actor_id!=actor:continue
+        if not _same(previous,fate):
             raise ValueError('Portal Willpower Fate must extend the actual preceding resource bank')
-        fate=spend.state
+        fate=current
     return fate
+
+
+def pc_portal_test_spends(receipts):
+    """The two concrete paid Test choices, in their actual execution order."""
+    return tuple(spend for receipt in receipts for spend in (
+        receipt.glorious,None if receipt.result.test.honour_bound is None else receipt.result.test.honour_bound.activation)
+        if spend is not None)
 
 
 def pc_portal_movement_proof_types():
@@ -969,7 +1041,10 @@ def pc_portal_phase_proof_types():
     from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
     from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
-    return (PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof)
+    from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof
+    from towr.domain.pc_water_rescue_models import PcWaterRescueProof
+    from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
+    return (PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof)
 
 
 def pc_portal_proof_banks(proof):

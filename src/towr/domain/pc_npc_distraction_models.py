@@ -86,6 +86,43 @@ class PcNpcPortalPriceDistractionSource:
         replace(self.profile_change)
 
 
+@dataclass(frozen=True,slots=True)
+class PcNpcDrownedDistractionSource:
+    """First Wound from this actual paid Drowned Prayer and its health ACK."""
+    prayer: 'PcPrayerEffectProof'
+    ack: 'PcDrownedProfileProof'
+
+    def __post_init__(self):
+        from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof,drowned_profile_receipt
+        from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+        from towr.domain.faith_prayer_test_models import _same
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        if type(self.prayer) is not PcPrayerEffectProof or type(self.ack) is not PcDrownedProfileProof:
+            raise TypeError('Drowned distraction retains its exact paid Prayer and actual profile ACK')
+        paid,wound=drowned_profile_receipt(self.ack.source.history,self.ack)
+        if not _same(paid,self.prayer) or not _first_wound(wound.state_change):
+            raise ValueError('Drowned distraction requires its actual paid first Brute Wound')
+        definition=pc_actor_npc_snapshot(self.ack.source,self.actor_id).definition
+        if definition.id!=BREWGUARD_DEFINITION_ID or self.actor_id==self.focus_actor_id:
+            raise ValueError('Drowned distraction belongs to its actual Brewguard and another caster')
+        validate_pc_book_npc_definition(definition)
+
+    @property
+    def actor_id(self):return self.ack.target_id
+    @property
+    def focus_actor_id(self):return self.prayer.action.source_request.actor_id
+    @property
+    def profile_change(self):return self.ack.change
+    @property
+    def source_id(self):return self.prayer.id
+
+
+def drowned_distraction_from_ack(source,prayer,ack,*,state):
+    enemy=_distraction_target(source,ack.target_id,state)
+    if enemy.definition.id!=BREWGUARD_DEFINITION_ID or not _first_wound(ack.change):return None
+    return PcNpcDrownedDistractionSource(prayer,ack)
+
+
 def _distraction_target(source,actor,state):
     if state is None:return source.enemy(actor)
     from towr.domain.pc_npc_source_registry import pc_npc_source
@@ -122,11 +159,11 @@ def cleaving_distraction_from_profile_wound(source,wave,ack,*,state=None):
 
 @dataclass(frozen=True,slots=True)
 class PcNpcDistractionExpiredProof:
-    source: PcNpcDistractionSource | PcNpcGrudgeDistractionSource | PcNpcWaveDistractionSource | PcNpcCleavingDistractionSource | PcNpcPortalPriceDistractionSource
+    source: PcNpcDistractionSource | PcNpcGrudgeDistractionSource | PcNpcWaveDistractionSource | PcNpcCleavingDistractionSource | PcNpcPortalPriceDistractionSource | PcNpcDrownedDistractionSource
     death_source_id: str
 
     def __post_init__(self):
-        if type(self.source) not in (PcNpcDistractionSource,PcNpcGrudgeDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource):
+        if type(self.source) not in (PcNpcDistractionSource,PcNpcGrudgeDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource,PcNpcDrownedDistractionSource):
             raise TypeError('distraction expiry requires its exact typed source')
         replace(self.source)
         if type(self.death_source_id) is not str or not self.death_source_id.strip():
@@ -223,7 +260,7 @@ def ordered_npc_distractions(source,causes,*,state=None):
     else:sources=source.npc_sources
     actors={enemy.state.actor_id for enemy in sources}
     for cause in causes:
-        if type(cause) not in (PcNpcDistractionSource,PcNpcGrudgeDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource):
+        if type(cause) not in (PcNpcDistractionSource,PcNpcGrudgeDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource,PcNpcDrownedDistractionSource):
             raise TypeError('NPC distraction requires an exact typed cause')
         replace(cause)
         focus_ids=(actors if type(cause) is PcNpcWaveDistractionSource else
@@ -251,7 +288,9 @@ def _confirmed_death_source(history,actor):
     from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof,cleaving_wave_receipt
     from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
-    from towr.domain.pc_drowned_prayer_models import PcDrownedPrayerEffect,PcDrownedProfileProof
+    from towr.domain.pc_drowned_prayer_models import (
+        PcDrownedPrayerEffect,PcDrownedProfileProof,PcDrownedMinionDefeatProof,drowned_minion_receipt,
+    )
     from towr.domain.pc_last_rites_models import PcLastRitesMinionAck,PcLastRitesProfileAck,PcLastRitesPrayerEffect
     from towr.domain.pc_bitter_stagger_models import PcBitterProfileAck,PcBitterStaggerProof,_paid_for_impact
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
@@ -259,6 +298,10 @@ def _confirmed_death_source(history,actor):
     first=current_life_start(history,actor)
     for index in range(len(history)-1,first-1,-1):
         proof=history[index]
+        from towr.domain.pc_profile_critical_models import PcMountedProfileCriticalProof,profile_critical_death_receipt
+        if type(proof) is PcMountedProfileCriticalProof and proof.request.actor_id==actor and proof.result.fatal:
+            profile_critical_death_receipt(history,actor,proof.result.state.defeat_cause)
+            return proof.request.id
         if type(proof) is PcMiracleBattleEndProof and actor in proof.targets:
             from towr.domain.faith_prayer_test_models import _same
             if not _same(proof.source.history,history[:index]) or not _same(proof,replace(proof)):
@@ -269,6 +312,11 @@ def _confirmed_death_source(history,actor):
         if martyr is not None and martyr[0] is NpcDefeatDisposition.KILLED:return martyr[1]
         hazard=hazard_profile_outcome_at(history,index,actor)
         if hazard is not None and hazard[0] is NpcDefeatDisposition.KILLED:return hazard[1]
+        if type(proof) is PcDrownedMinionDefeatProof and proof.target_id==actor:
+            from towr.domain.injury_models import MinionStaggerDefeatOutcome
+            _,defeat=drowned_minion_receipt(history[:index],proof)
+            if defeat.cause.outcome is MinionStaggerDefeatOutcome.DESTROYED:
+                return defeat.request_id
         if type(proof) is PcPortalGiveGroundProfileAck and proof.target_id==actor:
             price,result=pc_portal_give_ground_profile_receipt(history[:index],proof)
             if (proof.change.defeated and result.wounds_inflicted
@@ -372,10 +420,17 @@ def _confirmed_death_source(history,actor):
         if (type(proof) is PcWoundCompletionProof and proof.completion.state.dead
                 and proof.completion.source_request.roll.source_request.target_id==actor):
             return proof.completion.request_id
-        if (type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof)
-                and proof.critical is not None and proof.critical.result.state.dead
-                and proof.critical.result.source_request.actor_id==actor):
-            return proof.result.request_id
+        from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
+        from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
+        if (type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,PcBeastTurnEndProof,PcCompanionWaitProof)
+                and proof.critical is not None and proof.critical.result.source_request.actor_id==actor):
+            from towr.domain.profile_critical_injury_models import ProfileCriticalInjuryTestResult
+            if type(proof.critical.result) is ProfileCriticalInjuryTestResult:
+                if proof.critical.result.fatal:
+                    from towr.domain.pc_profile_critical_models import profile_critical_death_receipt
+                    profile_critical_death_receipt(history,actor,proof.critical.result.state.defeat_cause)
+                    return proof.critical.result.source_request.id
+            elif proof.critical.result.state.dead:return proof.result.request_id
     return None
 
 
@@ -391,13 +446,14 @@ def expected_pc_npc_distraction_expiry(state):
     for cause in state.npc_distractions:
         if _living_morr_focus(state,cause.focus_actor_id):
             continue
-        if (type(cause) is PcNpcWaveDistractionSource or type(cause) in (PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource)
-                and cause.focus_actor_id in state.source.npc_activation_order):
+        if (type(cause) is PcNpcWaveDistractionSource or type(cause) in (PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource,PcNpcDrownedDistractionSource)
+                and cause.focus_actor_id not in state.source.pc_activation_order):
             # Defeat alone does not establish death: surrendered/knocked out lives.
             source_id=_confirmed_death_source(state.history,cause.focus_actor_id)
             if source_id is None:
                 continue
-            if not injury_is_defeated(state.enemy(cause.focus_actor_id).state.injury):
+            from towr.domain.pc_actor_models import pc_actor_injury
+            if not injury_is_defeated(pc_actor_injury(state,cause.focus_actor_id)):
                 raise ValueError('NPC focus death proof disagrees with its actual injury')
         else:
             if not state.participant(cause.focus_actor_id).injury.dead:
@@ -421,6 +477,7 @@ def pc_npc_distraction_test_modifiers(state,actor_id,target_id):
 
 
 def validate_pc_npc_distractions(state):
+    from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof,drowned_profile_receipt
     from towr.domain.pc_melee_result_models import PcAttackProof,PcProfileWoundProof
     from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof
     from towr.domain.pc_warped_form_models import PcWarpedFormProfileProof
@@ -475,6 +532,10 @@ def validate_pc_npc_distractions(state):
             price,_=pc_portal_give_ground_profile_receipt(state.history[:index],proof)
             cause=portal_price_distraction_from_ack(state.source,price,proof,state=state)
             if cause is not None:expected.append(cause)
+        elif type(proof) is PcDrownedProfileProof:
+            paid,_=drowned_profile_receipt(state.history[:index],proof)
+            cause=drowned_distraction_from_ack(state.source,paid,proof,state=state)
+            if cause is not None:expected.append(cause)
         elif type(proof) is PcNpcDistractionExpiredProof:
             replace(proof)
             if _living_morr_focus(state,proof.source.focus_actor_id):
@@ -487,7 +548,7 @@ def validate_pc_npc_distractions(state):
     if state.npc_distractions!=expected:
         raise ValueError('NPC distraction bank changed its actual Wound/expiry history')
     for cause in state.npc_distractions:
-        if type(cause) not in (PcNpcDistractionSource,PcNpcGrudgeDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource):
+        if type(cause) not in (PcNpcDistractionSource,PcNpcGrudgeDistractionSource,PcNpcWaveDistractionSource,PcNpcCleavingDistractionSource,PcNpcPortalPriceDistractionSource,PcNpcDrownedDistractionSource):
             raise TypeError('NPC distraction bank requires exact typed sources')
         replace(cause)
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types

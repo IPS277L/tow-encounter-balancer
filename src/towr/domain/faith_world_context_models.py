@@ -20,6 +20,7 @@ from towr.domain.faith_object_prayer_models import FaithFastenerState,FaithDecep
 from towr.domain.faith_undead_prayer_models import FaithCorpseFact
 from towr.domain.faith_weapon_prayer_models import SwordJusticeOutcome
 from towr.domain.faith_ongoing_prayer_models import VegetatedPrayerZone
+from towr.domain.faith_beast_goal_models import BeastCombatGoal
 
 
 @dataclass(frozen=True,slots=True)
@@ -46,6 +47,8 @@ class BeastCommandOffer:
     great_danger:bool
     far_from_hunting_grounds:bool
     accessible_actor_ids:tuple[str,...]
+    combat_goal:BeastCombatGoal|None=None
+    misunderstood_goal:BeastCombatGoal|None=None
 
     def __post_init__(self):
         for name in ('gm_confirmation_id','beast_id','intended_order_id'):
@@ -53,6 +56,13 @@ class BeastCommandOffer:
         for name in ('within_understanding','great_danger','far_from_hunting_grounds'):
             world_bool(getattr(self,name),name)
         world_ids(self.accessible_actor_ids,'actual beast-command access')
+        for goal in (self.combat_goal,self.misunderstood_goal):
+            if goal is not None:
+                world_source(goal,BeastCombatGoal)
+                if goal.target_id==self.beast_id:
+                    raise ValueError('beast combat goal cannot target or follow itself')
+        if self.misunderstood_goal is not None and self.combat_goal is None:
+            raise ValueError('a misunderstood combat goal requires its actual intended combat goal')
 
 
 WORLD_COLLECTION_TYPES=(
@@ -122,10 +132,16 @@ class FaithWorldContext:
 
         for row in self.beast_orders:
             actors((row.beast_id,*row.accessible_actor_ids),'beast order')
+            for goal in (row.combat_goal,row.misunderstood_goal):
+                if goal is not None and goal.target_id is not None:
+                    actors((goal.target_id,),'actual beast-goal target')
         for name in ('shelter_offers','harvest_offers','rhya_meals','rhya_homes','taal_following',
                 'morr_mortality','morr_corpse_ages','penalties','wild_wolves','gambling_opportunities',
-                'ranald_witnesses','verena_speech','verena_references','manann_water','ranald_games'):
+                'ranald_witnesses','verena_speech','verena_references','ranald_games'):
             for row in getattr(self,name):actors((row.actor_id,),name)
+        for row in self.manann_water:
+            if row.actor_id is not None:actors((row.actor_id,),'manann_water')
+            else:row.body_source.validate_actors(tuple(self.actor_ids))
         for row in self.harvest_offers:actors(row.fed_actor_ids,'Harvest companions')
         for row in self.rhya_homes:actors(row.companion_ids,'Rhya travelling companions')
         for row in self.morr_mortality:actors((row.person_id,),'actual conversation target')
@@ -163,7 +179,7 @@ class FaithWorldContext:
             ('ranald_witnesses',lambda row:(row.actor_id,row.incident_id)),
             ('verena_speech',lambda row:(row.actor_id,row.utterance_id)),
             ('verena_references',lambda row:(row.actor_id,row.library_id,row.query_id)),
-            ('manann_water',lambda row:(row.actor_id,row.context_id)),
+            ('manann_water',lambda row:(row.actor_id,row.body_source,row.context_id)),
             ('fasteners',lambda row:row.id),('deceptions',lambda row:row.id),
             ('corpses',lambda row:row.corpse_id),
             ('justice_judgements',lambda row:row.target_id),
@@ -224,7 +240,7 @@ class FaithWorldContext:
                     or row.actor_id not in session.pc_actor_ids):
                 raise ValueError('an actual Ranald game must bind this declared session start and real PC')
 
-    def validate_scene(self,gm_confirmation_id:str,actor_ids:tuple[str,...],zone_ids:tuple[str,...])->None:
+    def validate_scene(self,gm_confirmation_id:str,actor_ids:tuple[str,...],zone_ids:tuple[str,...],*,portal_scene=None)->None:
         """Bind source declarations to the native owner's actual world registry."""
         world_source(self,FaithWorldContext)
         world_id(gm_confirmation_id,'owning scene GM confirmation')
@@ -238,5 +254,13 @@ class FaithWorldContext:
         wanted.update(row.zone_id for row in self.corpses)
         wanted.update(row.zone_id for row in self.fasteners)
         wanted.update(row.zone_id for row in self.vegetation)
+        for row in self.beast_orders:
+            for goal in (row.combat_goal,row.misunderstood_goal):
+                if goal is not None:
+                    if goal.zone_id is not None:wanted.add(goal.zone_id)
+                    if goal.exit is not None:wanted.add(goal.exit.zone_id)
+                    if goal.exit is not None:
+                        from towr.domain.faith_beast_goal_models import validate_beast_exit_path
+                        validate_beast_exit_path(goal.exit,portal_scene)
         if not wanted<=set(zone_ids):
             raise ValueError('Faith world census/corpse locations reference unknown actual scene Zones')

@@ -91,7 +91,8 @@ def pc_beacon_test_request(before,action,preparation)->PrayerTestRequest:
     from towr.domain.test_models import Skill
     if not _same(preparation,prepare_pc_beacon(before,action)):
         raise ValueError('Beacon Willpower changed its actual allied preparation')
-    updates={}
+    from towr.domain.pc_prayer_test_fate_models import pc_prayer_post_payment_view
+    updates=dict(pc_prayer_post_payment_view(action).changes)
     actor=action.source_request.actor_id
     _put_conditions(before,updates,actor,action.actor_injury.conditions)
     # The real action's body price, including next-Test effects, is retained.

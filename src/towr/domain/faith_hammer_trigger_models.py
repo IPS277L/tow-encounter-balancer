@@ -99,9 +99,18 @@ class HammerPrayerAttack:
 
 
 @dataclass(frozen=True, slots=True)
+class HammerPrayerBattleEnd:
+    battle_id:str
+    source_id:str
+
+    def __post_init__(self):
+        _id(self.battle_id,'Hammer actual battle end');_id(self.source_id,'Hammer actual battle-end source')
+
+
+@dataclass(frozen=True, slots=True)
 class HammerPrayerBank:
     battle_id: str
-    events: tuple[PaidPrayerEffectSource | HammerPrayerAttack, ...] = ()
+    events: tuple[PaidPrayerEffectSource | HammerPrayerAttack | HammerPrayerBattleEnd, ...] = ()
     pending_ids: tuple[str, ...] = field(init=False)
     consumed_ids: tuple[str, ...] = field(init=False)
     observed_attack_ids: tuple[str, ...] = field(init=False)
@@ -123,6 +132,7 @@ class HammerPrayerBank:
         consumed = []
         ignitions = []
         latest_activation_round = 0
+        ended=False
 
         def retain_observance(source):
             actor = source.activation.actor_id
@@ -134,6 +144,12 @@ class HammerPrayerBank:
             owner_histories[actor] = current
 
         for event in self.events:
+            if ended:raise ValueError('an ended Hammer source cannot absorb another activation, Attack or ending')
+            if type(event) is HammerPrayerBattleEnd:
+                if replace(event)!=event or event.battle_id!=self.battle_id:
+                    raise ValueError('Hammer ending changed its actual source battle')
+                pending.clear();ended=True
+                continue
             if type(event) is PaidPrayerEffectSource:
                 invocation = _activation(event)
                 if invocation.battle_id != self.battle_id:

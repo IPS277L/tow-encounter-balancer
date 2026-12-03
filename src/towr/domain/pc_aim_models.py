@@ -254,6 +254,10 @@ def build_pc_aim_second_action(state):
 
 
 def project_pc_aim_step(state, proof):
+    return replace(state,**project_pc_aim_step_updates(state,proof))
+
+
+def project_pc_aim_step_updates(state, proof):
     from towr.domain.pc_melee_result_models import (
         _party_update, _test_result, _decline, pc_after_test, validate_pc_melee_source_types,
         pc_melee_selected_action,
@@ -263,7 +267,7 @@ def project_pc_aim_step(state, proof):
         if expected is None or proof != expected:
             raise ValueError('Aim consumption changed its source or actual action')
         validate_pc_melee_source_types(proof,expected)
-        return replace(state,history=(*state.history,proof))
+        return dict(history=(*state.history,proof))
     if type(proof) is PcAimSecondActionProof:
         from towr.rules.fate_resolution import spend_fate_for_second_action
         request = build_pc_aim_second_action(state)
@@ -273,7 +277,7 @@ def project_pc_aim_step(state, proof):
         if proof != expected:
             raise ValueError('second action changed its funding, actor, session, slot or declaration')
         validate_pc_melee_source_types(proof,expected)
-        return replace(state,history=(*state.history,proof),round_state=proof.result.slot_result.state,
+        return dict(history=(*state.history,proof),round_state=proof.result.slot_result.state,
             party=_party_update(state,request.state.actor_id,fate=proof.result.state))
     if pc_melee_selected_action(state) is not CombatActionKind.AIM:
         raise ValueError('Aim cannot replace the selected action')
@@ -302,7 +306,7 @@ def project_pc_aim_step(state, proof):
     if expected.careful_aim is not None:
         injury = replace(injury, conditions=injury.conditions.without_condition(Condition.STAGGERED))
     from towr.domain.pc_magic_models import consume_magic_modifiers
-    return replace(state,history=(*state.history,proof),round_state=combat,
+    return dict(history=(*state.history,proof),round_state=combat,
         magic_modifiers=consume_magic_modifiers(state.magic_modifiers,proof),
         party=_party_update(state,request.actor_id,injury=injury,fate=fate))
 

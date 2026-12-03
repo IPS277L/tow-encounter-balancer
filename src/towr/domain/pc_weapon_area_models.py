@@ -288,7 +288,9 @@ def expected_ablaze_hazard(state):
         from towr.domain.pc_justice_models import pc_justice_empty_turn
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         from towr.domain.pc_companion_turn_models import expected_companion_wait
-        if not pc_justice_empty_turn(state) and not pc_broken_turn_blocked(state) and expected_companion_wait(state) is None:
+        from towr.domain.pc_beast_command_models import pending_beast_departure
+        if (not pc_justice_empty_turn(state) and not pc_broken_turn_blocked(state)
+                and expected_companion_wait(state) is None and pending_beast_departure(state,actor) is None):
             return None
     from towr.domain.pc_demigryph_models import build_pc_demigryph_strike
     from towr.domain.pc_aim_models import build_pc_aim_second_action

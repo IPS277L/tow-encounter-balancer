@@ -9,6 +9,22 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_faith_ordinary_models import FaithOrdinaryProof
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
+    from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
+    from towr.domain.pc_medical_models import (PcMedicalTreatmentProof,PcMedicalTreatmentApplicationProof,
+        PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMedicalRiskProof)
+    from towr.domain.pc_medical_tactics import PcMedicalIntentProof
+    from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
+    from towr.domain.pc_musician_tactics import PcMusicianIntentProof
+    from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
+    from towr.domain.pc_musician_effect_models import PcMusicianActionProof,PcMusicianSignalProof
+    from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
+    FaithMedicalProof=(PcMedicalTreatmentProof|PcMedicalTreatmentApplicationProof|PcMedicalSuppressionProof
+        |PcMedicalSurgeryProof|PcMedicalRiskProof|PcMedicalIntentProof|PcMedicalEquipmentProof|PcMedicalToolRecoverProof)
+    FaithMusicProof=(PcMusicianIntentProof|PcMusicianEquipmentProof|PcMusicianActionProof
+        |PcMusicianSignalProof|PcMusicianRecoverProof)
+    from towr.domain.pc_oath_models import PcLadyPrayerProof,PcOathNegationAckProof
     from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldChargeProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof
     from towr.domain.pc_magic_weapon_models import PcScarabChargeProof
     from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
@@ -27,7 +43,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_weighted_net_models import PcNetReleaseProof
     from towr.domain.pc_briarroot_models import PcBriarrootProof,PcBriarrootReleaseProof
     from towr.domain.pc_npc_champion_models import PcNpcChampionRecoverProof
-    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof,PcWeaponAreaConditionProof,PcWeaponAreaEndProof
     from towr.domain.pc_extinguish_models import PcExtinguishProof
     from towr.domain.pc_npc_shield_models import PcNpcShieldDropProof,PcNpcShieldRecoverProof
     from towr.domain.pc_npc_ranged_models import PcNpcRangedReloadProof
@@ -40,7 +56,34 @@ if TYPE_CHECKING:
     from towr.domain.pc_cleaving_blow_models import PcCleavingStartProof,PcCleavingTargetProof,PcCleavingProfileProof,PcCleavingMinionDefeatProof,PcCleavingEndProof
 
 
+def pc_uses_faith_journal(state):
+    """Real acquired sources or explicit initial symptoms require the native journal."""
+    context=None if state.source.battlefield is None else state.source.battlefield.faith_context
+    return bool(state.faith_actors or state.morr_protections or state.faith_combat_steps
+        or context is not None and context.ailments
+        or state.source.battlefield is not None and state.source.battlefield.water is not None)
+
+
+def faith_medical_proof_types():
+    from towr.domain.pc_medical_models import MEDICAL_PROOFS
+    from towr.domain.pc_medical_tactics import PcMedicalIntentProof
+    from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
+    return (*MEDICAL_PROOFS,PcMedicalIntentProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof)
+
+
+def faith_music_proof_types():
+    from towr.domain.pc_musician_tactics import PcMusicianIntentProof
+    from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
+    from towr.domain.pc_musician_effect_models import PcMusicianActionProof,PcMusicianSignalProof
+    from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
+    return (PcMusicianIntentProof,PcMusicianEquipmentProof,PcMusicianActionProof,PcMusicianSignalProof,PcMusicianRecoverProof)
+
+
 def faith_combat_proof_types():
+    from towr.domain.pc_faith_ordinary_models import faith_ordinary_proof_types
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
+    from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
+    from towr.domain.pc_oath_models import PcLadyPrayerProof,PcOathNegationAckProof
     from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
     from towr.domain.pc_magic_weapon_models import PcScarabChargeProof
     from towr.domain.pc_falling_models import PcFallingProof,PcFallingAcknowledgementProof
@@ -58,7 +101,7 @@ def faith_combat_proof_types():
     from towr.domain.pc_cleaving_blow_models import CLEAVING_PROOFS
     from towr.domain.pc_generated_talents import PcWildAttackProof
     from towr.domain.pc_immediate_attack_models import PcBashDecisionProof,PcImmediateStrikeProof
-    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof,PcWeaponAreaConditionProof,PcWeaponAreaEndProof
     from towr.domain.pc_extinguish_models import PcExtinguishProof
     from towr.domain.pc_npc_champion_models import PcNpcChampionRecoverProof
     from towr.domain.pc_melee_result_models import (
@@ -71,31 +114,58 @@ def faith_combat_proof_types():
     from towr.domain.pc_weighted_net_models import PcNetReleaseProof
     from towr.domain.pc_briarroot_models import PcBriarrootProof,PcBriarrootReleaseProof
     from towr.domain.turn_models import CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult
-    return (*BATTLEFIELD_MANOEUVRE_PROOFS,PcFallingProof,PcFallingAcknowledgementProof,PcCompanionLandingProof,PcCompanionWaitProof,PcCompanionDepartureProof,PcBattlefieldMoveProof,PcBattlefieldRecoverProof,*PC_BROKEN_BATTLEFIELD_PROOFS,PcTerrainTraversalProof,CombatTurnStartResult,CombatActionSlotResult,PcAttackProof,PcHelpProof,PcAttackerStaggerProof,
+    return (*faith_ordinary_proof_types(),*faith_medical_proof_types(),*faith_music_proof_types(),PcBeastTurnEndProof,PcNpcDistractionExpiredProof,PcLadyPrayerProof,PcOathNegationAckProof,*BATTLEFIELD_MANOEUVRE_PROOFS,PcFallingProof,PcFallingAcknowledgementProof,PcCompanionLandingProof,PcCompanionWaitProof,PcCompanionDepartureProof,PcBattlefieldMoveProof,PcBattlefieldRecoverProof,*PC_BROKEN_BATTLEFIELD_PROOFS,PcTerrainTraversalProof,CombatTurnStartResult,CombatActionSlotResult,PcAttackProof,PcHelpProof,PcAttackerStaggerProof,
         PcScarabChargeProof,PcWoundCompletionProof,PcRecoverProof,PcTurnEndProof,CombatRoundAdvanceResult,
         PcIncapacitatedTurnEndProof,PcProfileWoundProof,PcHandDropProof,PcWeaponSwapProof,PcBriarrootWeaponDropProof,
         PcNetReleaseProof,PcBriarrootProof,PcBriarrootReleaseProof,
         PcEnduranceProof,PcWoundChoiceProof,PcBodyConsequenceProof,PcNpcChampionRecoverProof,
-        PcWeaponHazardProof,PcWeaponHazardCompletionProof,PcExtinguishProof,PcNpcShieldDropProof,PcNpcShieldRecoverProof,PcNpcRangedReloadProof,PcDismountProof,PcMountRetentionProof,PcWildAttackProof,PcBashDecisionProof,PcImmediateStrikeProof,*faith_casting_proof_types(),*CLEAVING_PROOFS)
+        PcWeaponHazardProof,PcWeaponHazardCompletionProof,PcWeaponAreaConditionProof,PcWeaponAreaEndProof,PcExtinguishProof,PcNpcShieldDropProof,PcNpcShieldRecoverProof,PcNpcRangedReloadProof,PcDismountProof,PcMountRetentionProof,PcWildAttackProof,PcBashDecisionProof,PcImmediateStrikeProof,*faith_casting_proof_types(),*CLEAVING_PROOFS)
 
 
 @dataclass(frozen=True,slots=True)
 class PcFaithCombatProof:
     source:PcMeleeState
-    proof:PcBattlefieldChargeProof|PcBattlefieldRunProof|PcBattlefieldCarefulProof|PcScarabChargeProof|PcBattlefieldMoveProof|PcBattlefieldRecoverProof|PcBrokenMoveProof|PcBrokenRunProof|PcBrokenBlockedProof|PcTerrainTraversalProof|CombatTurnStartResult|CombatActionSlotResult|CombatRoundAdvanceResult|PcAttackProof|PcHelpProof|PcAttackerStaggerProof|PcWoundCompletionProof|PcRecoverProof|PcTurnEndProof|PcIncapacitatedTurnEndProof|PcProfileWoundProof|PcHandDropProof|PcWeaponSwapProof|PcBriarrootWeaponDropProof|PcNetReleaseProof|PcBriarrootProof|PcBriarrootReleaseProof|PcEnduranceProof|PcWoundChoiceProof|PcBodyConsequenceProof|PcNpcChampionRecoverProof|PcWeaponHazardProof|PcWeaponHazardCompletionProof|PcExtinguishProof|PcNpcShieldDropProof|PcNpcShieldRecoverProof|PcNpcRangedReloadProof|PcDismountProof|PcMountRetentionProof|PcCastingTestProof|PcCastingCommitProof|PcCountercastingProof|PcCountercastingMiscastProof|PcCastingProof|PcMagicInterruptionProof|PcMiscastRollProof|PcMagicEffectProof|PcMagicCleanupProof|PcNpcMagicRecoverProof|PcCleavingStartProof|PcCleavingTargetProof|PcCleavingProfileProof|PcCleavingMinionDefeatProof|PcCleavingEndProof|PcWildAttackProof|PcBashDecisionProof|PcImmediateStrikeProof|PcCompanionWaitProof|PcCompanionDepartureProof
+    proof:FaithOrdinaryProof|PcBeastTurnEndProof|PcBattlefieldChargeProof|PcBattlefieldRunProof|PcBattlefieldCarefulProof|PcScarabChargeProof|PcBattlefieldMoveProof|PcBattlefieldRecoverProof|PcBrokenMoveProof|PcBrokenRunProof|PcBrokenBlockedProof|PcTerrainTraversalProof|CombatTurnStartResult|CombatActionSlotResult|CombatRoundAdvanceResult|PcAttackProof|PcHelpProof|PcAttackerStaggerProof|PcWoundCompletionProof|PcRecoverProof|PcTurnEndProof|PcIncapacitatedTurnEndProof|PcProfileWoundProof|PcHandDropProof|PcWeaponSwapProof|PcBriarrootWeaponDropProof|PcNetReleaseProof|PcBriarrootProof|PcBriarrootReleaseProof|PcEnduranceProof|PcWoundChoiceProof|PcBodyConsequenceProof|PcNpcChampionRecoverProof|PcWeaponHazardProof|PcWeaponHazardCompletionProof|PcWeaponAreaConditionProof|PcWeaponAreaEndProof|PcExtinguishProof|PcNpcShieldDropProof|PcNpcShieldRecoverProof|PcNpcRangedReloadProof|PcDismountProof|PcMountRetentionProof|PcCastingTestProof|PcCastingCommitProof|PcCountercastingProof|PcCountercastingMiscastProof|PcCastingProof|PcMagicInterruptionProof|PcMiscastRollProof|PcMagicEffectProof|PcMagicCleanupProof|PcNpcMagicRecoverProof|PcCleavingStartProof|PcCleavingTargetProof|PcCleavingProfileProof|PcCleavingMinionDefeatProof|PcCleavingEndProof|PcWildAttackProof|PcBashDecisionProof|PcImmediateStrikeProof|PcCompanionWaitProof|PcCompanionDepartureProof|PcLadyPrayerProof|PcOathNegationAckProof|FaithMedicalProof|FaithMusicProof|PcNpcDistractionExpiredProof
 
     def __post_init__(self):
         from towr.domain.pc_melee_result_models import PcMeleeState
         if type(self.source) is not PcMeleeState or type(self.proof) not in faith_combat_proof_types():
             raise TypeError('Faith combat retains its exact preceding frame and connected concrete proof')
-        if not self.source.faith_actors:
-            raise ValueError('bounded Faith combat requires its actual acquired Faith owners')
+        if not pc_uses_faith_journal(self.source):
+            raise ValueError('Faith combat requires its actual acquired owner or explicit mechanical scene source')
 
     @property
     def after_step_count(self):return len(self.source.history)
 
 
 def faith_combat_proof_id(proof,source=None):
+    from towr.domain.pc_faith_ordinary_models import faith_ordinary_proof_types,faith_ordinary_proof_id
+    if type(proof) in faith_ordinary_proof_types():
+        if source is None:raise ValueError('ordinary Faith receipt retains its actual before-frame')
+        return faith_ordinary_proof_id(proof,source)
+    from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
+    if type(proof) is PcNpcDistractionExpiredProof:
+        return proof.source.actor_id+':distraction-expiry:'+proof.death_source_id
+    from towr.domain.pc_medical_models import (
+        PcMedicalTreatmentProof,PcMedicalTreatmentApplicationProof,PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMedicalRiskProof,
+    )
+    from towr.domain.pc_medical_tactics import PcMedicalIntentProof
+    from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
+    from towr.domain.pc_musician_tactics import PcMusicianIntentProof
+    from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
+    from towr.domain.pc_musician_effect_models import PcMusicianActionProof,PcMusicianSignalProof
+    from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
+    if type(proof) is PcMedicalIntentProof:return proof.action_id+':medical-intent'
+    if type(proof) is PcMusicianIntentProof:return proof.action_id+':music-intent'
+    if type(proof) is PcMedicalEquipmentProof:return proof.action_id+':medical-equipment'
+    if type(proof) is PcMusicianEquipmentProof:return proof.action_id+':music-equipment'
+    if type(proof) is PcMedicalTreatmentApplicationProof:return proof.result.request_id
+    if type(proof) in (PcMedicalTreatmentProof,PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMedicalRiskProof):return proof.request.id
+    if type(proof) in (PcMedicalToolRecoverProof,PcMusicianRecoverProof,PcMusicianActionProof):return proof.result.request_id
+    if type(proof) is PcMusicianSignalProof:return proof.result.source_request.id
+    from towr.domain.pc_oath_models import PcLadyPrayerProof,PcOathNegationAckProof
+    if type(proof) is PcLadyPrayerProof:return proof.result.source_request.id
+    if type(proof) is PcOathNegationAckProof:return proof.source.resolution_id+':lady-wound-ack'
     from towr.domain.pc_weighted_net_models import PcNetReleaseProof
     from towr.domain.pc_briarroot_models import PcBriarrootProof,PcBriarrootReleaseProof
     if type(proof) is PcBriarrootProof:return proof.id
@@ -143,7 +213,7 @@ def faith_combat_proof_id(proof,source=None):
     if type(proof) in CLEAVING_PROOFS:
         from towr.domain.pc_faith_cleaving_models import faith_cleaving_proof_id
         return faith_cleaving_proof_id(proof)
-    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof,PcWeaponAreaConditionProof,PcWeaponAreaEndProof
     from towr.domain.pc_extinguish_models import PcExtinguishProof
     from towr.domain.pc_melee_result_models import (
         PcAttackProof,PcHelpProof,PcAttackerStaggerProof,PcWoundCompletionProof,PcProfileWoundProof,PcHandDropProof,
@@ -156,6 +226,8 @@ def faith_combat_proof_id(proof,source=None):
     if type(proof) in (PcAttackProof,PcHelpProof):return proof.request.id
     if type(proof) is PcAttackerStaggerProof:return proof.source.attack_id+':attacker-stagger'
     if type(proof) in (PcWeaponHazardProof,PcExtinguishProof):return proof.request.id
+    if type(proof) is PcWeaponAreaEndProof:return proof.action_id+':area-end'
+    if type(proof) is PcWeaponAreaConditionProof:return proof.action_id+':area-condition:'+proof.actor_id
     if type(proof) is PcWeaponHazardCompletionProof:return proof.source_id+':hazard-completion'
     if type(proof) is PcWoundCompletionProof:return proof.completion.request_id
     if type(proof) is PcWeaponSwapProof:return proof.action_id+':weapon-swap'

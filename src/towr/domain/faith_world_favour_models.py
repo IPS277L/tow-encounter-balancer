@@ -4,10 +4,11 @@ Queries return only the printed knowledge or permission, from real GM facts.
 They grant no success, movement, faction change, immunity to all psychology,
 new meal, resurrection or universal probability for an actual game.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 from enum import Enum
 
 from towr.domain.faith_observance_models import FaithObservanceLedger
+from towr.domain.faith_miracle_patient_models import MiraclePatientSource
 from towr.domain.faith_undead_prayer_models import FaithCorpseFact
 from towr.domain.faith_world_models import world_id,world_ids,world_bool,world_int,world_source
 from towr.domain.talent_models import DeityId
@@ -240,7 +241,7 @@ def verena_reference(observance,fact:VerenaReferenceFact)->str|None:
 @dataclass(frozen=True,slots=True)
 class ManannWaterFacts:
     gm_confirmation_id:str
-    actor_id:str
+    actor_id:str|None
     context_id:str
     at_sea:bool
     fallen_into_open_water:bool
@@ -248,9 +249,15 @@ class ManannWaterFacts:
     nearest_rescue_destination_id:str|None
     fishing_without_net_or_rod:bool
     gear_penalty_source_ids:tuple[str,...]=()
+    body_source:MiraclePatientSource|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
-        _identifiers(self,('gm_confirmation_id','actor_id','context_id'))
+        _identifiers(self,('gm_confirmation_id','context_id'))
+        if self.actor_id is not None:world_id(self.actor_id,'actual Manann water actor')
+        if (self.actor_id is None)==(self.body_source is None):
+            raise ValueError('Manann water facts retain one actual actor or one typed future-body source')
+        if self.body_source is not None:
+            world_source(self.body_source,MiraclePatientSource)
         for name in ('at_sea','fallen_into_open_water','cast_adrift','fishing_without_net_or_rod'):
             world_bool(getattr(self,name),name)
         if self.nearest_rescue_destination_id is not None:

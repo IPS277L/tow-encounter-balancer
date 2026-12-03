@@ -382,10 +382,16 @@ class NpcSearchSpace:
                 else (*facts.equipment,TalentEquipmentRequirement.MUSICIANS_GEAR))
         return dict(tools=tools,talent_facts=facts,fellowship=fellowship,leadership=leadership)
 
-    def sample(self,rng:Random)->GeneratedNpc:
-        magic_source=(rng.choice((None,*self.allowed_magic_sources)) if self.allowed_magic_sources else None)
-        faith_source=(rng.choice((None,*tuple(source for source in self.allowed_faith_sources
-            if _compatible_preparation_sources(magic_source,None,None,source)))) if self.allowed_faith_sources else None)
+    def sample(self,rng:Random,*,required_faith:GeneratedFaithSource|None=None)->GeneratedNpc:
+        if required_faith is not None and (type(required_faith) is not GeneratedFaithSource
+                or required_faith not in self.allowed_faith_sources):
+            raise ValueError('required Faith sample must retain an actual allowed acquisition source')
+        magic_sources=(self.allowed_magic_sources if required_faith is None else tuple(source
+            for source in self.allowed_magic_sources if _compatible_preparation_sources(source,None,None,required_faith)))
+        magic_source=(rng.choice((None,*magic_sources)) if self.allowed_magic_sources else None)
+        faith_source=(required_faith if required_faith is not None else
+            (rng.choice((None,*tuple(source for source in self.allowed_faith_sources
+                if _compatible_preparation_sources(magic_source,None,None,source)))) if self.allowed_faith_sources else None))
         medical_source=(rng.choice((None,*tuple(source for source in self.allowed_medical_sources
             if _compatible_preparation_sources(magic_source,source,None,faith_source)))) if self.allowed_medical_sources else None)
         medical=None if medical_source is None else medical_source.medical
@@ -1048,7 +1054,14 @@ class DynamicEncounterRequest:
         validate_scene_visibility_actors(self.battlefield,(*player_ids,
             *tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs))))
         if self.battlefield is not None and self.battlefield.faith_context is not None:
-            self.battlefield.faith_context.validate_actors(guaranteed_ids)
+            from towr.application.generated_faith_sources import validate_dynamic_faith_context
+            possible_ids=(*player_ids,*(f'generated-npc:{index+1}' for index in range(self.maximum_npcs)))
+            validate_dynamic_faith_context(self.battlefield.faith_context,guaranteed_ids,possible_ids)
+        if self.battlefield is not None and self.battlefield.water is not None:
+            self.battlefield.water.validate_world(None if self.battlefield.faith_context is None
+                else self.battlefield.faith_context.world)
+            self.battlefield.water.validate_actors(guaranteed_ids,offers=(
+                () if self.battlefield.faith_context is None else self.battlefield.faith_context.miracle_offers))
         if type(self.master_seed) is not int or not 0 <= self.master_seed < 2**64:
             raise ValueError('master seed must fit uint64')
         for name in ('target_win_rate', 'target_rounds'):
@@ -1063,7 +1076,61 @@ class DynamicEncounterRequest:
         from towr.domain.talent_actor_models import validate_generated_talent_execution
         for source in self.space.allowed_faith_sources:
             validate_generated_talent_execution(source)
-        self.scenario(tuple(self.space.sample(Random(0)) for _ in range(self.maximum_npcs)), 'preflight')
+        self.scenario(tuple(self.sample_npc(Random(0)) for _ in range(self.maximum_npcs)), 'preflight')
+        # A random probe may omit an allowed deity or the Champion role.
+        # Check each genuine permitted bundle/role before any trial, using
+        # ordinary legal sampling and real declared numeric ranges. These
+        # descriptor-only probes never create an arrival or combat frame.
+        for faith in self.space.allowed_faith_sources:
+            for policy in self.space.injury_policy:
+                space=replace(self.space,injury_policy=(policy,))
+                rng=Random(0)
+                composition=tuple(self._prepare_generated_test_profiles(
+                    space.sample(rng,required_faith=faith),rng) for _ in range(self.maximum_npcs))
+                self.scenario(composition,'preflight:faith:'+faith.talents[0].acquisitions[0].choice.deity.value+':'+policy.value)
+
+    def _prayer_test_profiles_needed(self):
+        """Potential real Prayer reactions need generated resistance sources."""
+        from towr.domain.faith_models import faith_access
+        owners=(*self.party,*self.space.allowed_faith_sources,
+            *(ally.definition.generated_components for ally in self.npc_allies))
+        return any(owner.faith is not None and faith_access(owner.talents,
+            owner.faith.miracles_spent).prayers for owner in owners)
+
+    def _prepare_generated_test_profiles(self,npc,rng):
+        """Generate missing declared resistance/scene Skills before simulation."""
+        needed=set()
+        if self._prayer_test_profiles_needed():needed.update(('reason','willpower','endurance'))
+        context=None if self.battlefield is None else self.battlefield.faith_context
+        if context is not None:
+            from towr.domain.condition_models import Condition
+            possible={f'generated-npc:{index+1}' for index in range(self.maximum_npcs)}
+            if any(row.actor_id in possible and row.conditions.intersection(
+                    (Condition.ABLAZE,Condition.CRITICALLY_INJURED)) for row in context.ailments):
+                needed.add('endurance')
+        if self.battlefield is not None and self.battlefield.water is not None:
+            from towr.domain.condition_models import Condition
+            from towr.domain.test_models import Skill
+            dependencies={Skill.ENDURANCE:('endurance',),Skill.WILLPOWER:('reason','willpower'),
+                Skill.RECALL:('reason','recall'),Skill.DEXTERITY:('initiative','dexterity'),
+                Skill.AWARENESS:('initiative','awareness'),Skill.LEADERSHIP:('fellowship','leadership'),
+                Skill.BRAWN:('brawn',)}
+            for fact in self.battlefield.water.hazards:
+                needed.update(dependencies.get(fact.avoidance_skill,()))
+                if Condition.CRITICALLY_INJURED in fact.failure_conditions:needed.add('endurance')
+        # A stable order is part of reproducible proposal generation. Values
+        # come from the declared search ranges, never a runtime guessed default.
+        updates={}
+        for name in ('reason','willpower','endurance','initiative','dexterity','awareness',
+                'fellowship','leadership','recall','brawn'):
+            if name not in needed or getattr(npc,name) is not None:continue
+            declared=(getattr(npc.talent_facts,name,None) if npc.talent_facts is not None
+                and name in ('reason','initiative','fellowship') else None)
+            updates[name]=rng.choice(getattr(self.space,name)) if declared is None else declared
+        return replace(npc,**updates) if updates else npc
+
+    def sample_npc(self,rng):
+        return self._prepare_generated_test_profiles(self.space.sample(rng),rng)
 
     def scenario(self, composition: tuple[GeneratedNpc, ...], candidate_id: str) -> PcMeleeScenario:
         actors = tuple(f'generated-npc:{i+1}' for i in range(len(composition)))
@@ -1078,6 +1145,12 @@ class DynamicEncounterRequest:
             and not any(npc.mount is not None for npc in composition)
             and not any(ally.definition.generated_components.mount is not None for ally in self.npc_allies))
         enemies=tuple(n.participant(a) for n,a in zip(composition,actors))
+        battlefield=self.battlefield
+        if battlefield is not None and battlefield.faith_context is not None:
+            from towr.application.generated_faith_sources import dynamic_faith_context_for_actors
+            actual_ids=(*tuple(p.actor_id for p in party),*(a.state.actor_id for a in self.npc_allies),*actors)
+            battlefield=replace(battlefield,faith_context=dynamic_faith_context_for_actors(
+                battlefield.faith_context,actual_ids))
         npc_pairs=tuple(MinionDefeatDecision(attacker.state.actor_id,target.state.actor_id,self.defeat_disposition,True)
             for attacker in (*enemies,*self.npc_allies) for target in (*enemies,*self.npc_allies)
             if attacker.state.side is not target.state.side
@@ -1091,7 +1164,7 @@ class DynamicEncounterRequest:
                 for npc,actor in (*tuple(zip(composition,actors)),
                     *((ally.definition.generated_components,ally.state.actor_id) for ally in self.npc_allies))
                 if npc.ranged is not None),
-            battlefield=self.battlefield,music_acoustics=self.music_acoustics,
+            battlefield=battlefield,music_acoustics=self.music_acoustics,
             surgery_risk=self.surgery_risk,npc_allies=self.npc_allies,npc_defeat_decisions=npc_pairs,
             player_side_activation_order=self.player_side_activation_order,
             single_combat_pairs=self.single_combat_pairs)
@@ -1271,7 +1344,7 @@ def _propose(request: DynamicEncounterRequest, explored: list[GeneratedCandidate
     if type(operation) is not _ProposalOperation:
         raise TypeError('proposal operation must be typed')
     if operation is _ProposalOperation.RESTART:
-        composition = tuple(request.space.sample(rng)
+        composition = tuple(request.sample_npc(rng)
             for _ in range(rng.randint(request.minimum_npcs, request.maximum_npcs)))
         return _Proposal(operation, operation, composition)
     if not explored:
@@ -1283,13 +1356,13 @@ def _propose(request: DynamicEncounterRequest, explored: list[GeneratedCandidate
     if parent is not None:
         composition = list(parent.composition)
         if parent.win_rate > request.target_win_rate:
-            composition.append(request.space.sample(rng))
+            composition.append(request.sample_npc(rng))
         else:
             composition.pop(rng.randrange(len(composition)))
         applied = _ProposalOperation.COUNT
     else:
         index = rng.randrange(len(composition))
-        composition[index] = request.space.mutate(composition[index], rng)
+        composition[index] = request._prepare_generated_test_profiles(request.space.mutate(composition[index], rng),rng)
         applied = _ProposalOperation.COMPONENT
     return _Proposal(operation, applied, tuple(composition))
 

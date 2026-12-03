@@ -573,13 +573,16 @@ def _test_updates(state,proof):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.injury_models import CharacterInjuryState
     actor=proof.actor_id;updates=actor_magic_update(state,actor,proof.result.state)
+    from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+    injury=(pc_injury_after_hand_use(state,actor,CombatActionKind.IMPROVISE,())
+        if type(proof) is PcOngoingDispelTestProof else pc_actor_injury(state,actor))
     if actor in state.source.pc_activation_order:
         _,fate=validate_pc_test_fate(state,actor,Skill.WILLPOWER,guarded_magic_willpower_test(proof.request),
             proof.result.test,proof.fate_decline,proof.glorious)
-        updates['party']=_party_update(state,actor,injury=pc_after_test(state,actor),fate=fate,magic=proof.result.state)
+        updates['party']=_party_update(state,actor,injury=pc_after_test(state,actor,injury),fate=fate,magic=proof.result.state)
     elif type(pc_actor_injury(state,actor)) is CharacterInjuryState:
         from towr.domain.pc_npc_champion_models import npc_champion_after_test,npc_champion_updates
-        updates.update(npc_champion_updates(state,actor,injury=npc_champion_after_test(state,actor)))
+        updates.update(npc_champion_updates(state,actor,injury=npc_champion_after_test(state,actor,injury)))
     return updates
 
 
@@ -589,6 +592,10 @@ class _OngoingView:
 
 
 def project_ongoing_step(state,proof):
+    return replace(state,**project_ongoing_step_updates(state,proof))
+
+
+def project_ongoing_step_updates(state,proof):
     from towr.domain.pc_melee_result_models import _ready
     from towr.domain.pc_magic_models import consume_magic_modifiers,PcMagicPending
     from towr.domain.pc_magic_actor_models import actor_magic_update
@@ -601,15 +608,15 @@ def project_ongoing_step(state,proof):
         view=_OngoingView(state,history)
         enemies=tuple(replace(enemy,state=replace(enemy.state,current_resilience=npc_current_resilience(view,enemy.state.actor_id)))
             for enemy in state.enemies)
-        return replace(state,history=history,enemies=enemies)
+        return dict(history=history,enemies=enemies)
     if type(proof) is PcOngoingDispelTestProof:
         _ready(state)
         _same(proof,complete_ongoing_dispel_test(state,proof.instance_id,proof.result.test,proof.fate_decline,proof.glorious))
-        return replace(state,history=history,ongoing_dispel_window=PcOngoingDispelWindow(proof),
+        return dict(history=history,ongoing_dispel_window=PcOngoingDispelWindow(proof),
             magic_modifiers=consume_magic_modifiers(state.magic_modifiers,proof),**_test_updates(state,proof))
     if type(proof) is PcOngoingMaintenanceProof:
         _same(proof,complete_ongoing_maintenance(state,proof.result.test,proof.fate_decline,proof.glorious))
-        return replace(state,history=history,ongoing_dispel_window=replace(state.ongoing_dispel_window,maintenance=proof),
+        return dict(history=history,ongoing_dispel_window=replace(state.ongoing_dispel_window,maintenance=proof),
             magic_modifiers=consume_magic_modifiers(state.magic_modifiers,proof),**_test_updates(state,proof))
     if type(proof) is PcOngoingDispelCommitProof:
         _same(proof,build_ongoing_dispel_commit(state))
@@ -621,11 +628,11 @@ def project_ongoing_step(state,proof):
         enemies=tuple(replace(enemy,state=replace(enemy.state,
             current_resilience=npc_current_resilience(view,enemy.state.actor_id))) for enemy in state.enemies)
         magic=(proof.result.source.dispelling.state if proof.dispelling_pool is None else proof.dispelling_pool.state)
-        return replace(state,history=history,round_state=proof.result.round_state,ongoing_dispel_window=None,
+        return dict(history=history,round_state=proof.result.round_state,ongoing_dispel_window=None,
             enemies=enemies,**actor_magic_update(state,proof.actor_id,magic))
     if type(proof) is PcOngoingMiscastProof:
         _same(proof,expected_ongoing_miscast(state))
-        return replace(state,history=history,magic_pending=PcMagicPending(proof.actor_id,proof.action_id,(),
+        return dict(history=history,magic_pending=PcMagicPending(proof.actor_id,proof.action_id,(),
             proof.preparation.follow_ups[-1]),**actor_magic_update(state,proof.actor_id,proof.preparation.state))
     raise TypeError('unknown ongoing spell proof')
 

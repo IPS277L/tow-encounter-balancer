@@ -102,6 +102,35 @@ class PcBestigorPortalPriceGloriousSource:
         replace(self.profile_change)
 
 
+@dataclass(frozen=True,slots=True)
+class PcBestigorDrownedGloriousSource:
+    prayer: 'PcPrayerEffectProof'
+    ack: 'PcDrownedProfileProof'
+
+    def __post_init__(self):
+        from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof,drowned_profile_receipt
+        from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+        from towr.domain.faith_prayer_test_models import _same
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        from towr.domain.pc_npc_wound_models import _first_wound
+        if type(self.prayer) is not PcPrayerEffectProof or type(self.ack) is not PcDrownedProfileProof:
+            raise TypeError('Drowned Bestigor source retains its exact paid Prayer and actual profile ACK')
+        paid,wound=drowned_profile_receipt(self.ack.source.history,self.ack)
+        if not _same(paid,self.prayer) or not _first_wound(wound.state_change):
+            raise ValueError('Drowned Bestigor source requires its actual paid first Brute Wound')
+        definition=pc_actor_npc_snapshot(self.ack.source,self.actor_id).definition
+        if definition.id!=BESTIGOR_DEFINITION_ID:
+            raise ValueError('Drowned next-Attack Glorious belongs to its actual Bestigor')
+        validate_pc_book_npc_definition(definition)
+
+    @property
+    def actor_id(self):return self.ack.target_id
+    @property
+    def profile_change(self):return self.ack.change
+    @property
+    def source_id(self):return self.prayer.id
+
+
 def expected_pc_npc_blood_rage(state):
     """Only a selected actor's reserved, unexecuted Attack may acquire Staggered."""
     from towr.domain.pc_melee_result_models import pc_melee_action_id
@@ -130,6 +159,7 @@ def pc_bestigor_glorious_source(state, actor_id):
     from towr.domain.pc_warped_form_models import PcWarpedFormProfileProof
     from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof,cleaving_wave_receipt
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProfileAck,pc_portal_give_ground_profile_receipt
+    from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof,drowned_profile_receipt
     if actor_id not in state.source.npc_activation_order:
         return None
     enemy = state.enemy(actor_id)
@@ -171,6 +201,10 @@ def pc_bestigor_glorious_source(state, actor_id):
             if proof.decision is not None or not wound.wounds_inflicted:
                 raise ValueError('living Bestigor price W1 cannot invent defeat or a negated Wound')
             entitlement=PcBestigorPortalPriceGloriousSource(actor_id,price.id,proof.change)
+        elif (type(proof) is PcDrownedProfileProof and proof.target_id==actor_id
+                and proof.change.previous_wounds==0 and proof.change.current_wounds==1):
+            paid,_=drowned_profile_receipt(state.history[:index],proof)
+            entitlement=PcBestigorDrownedGloriousSource(paid,proof)
     return entitlement
 
 

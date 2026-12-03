@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:towr:water-scene:common:1",
+  "$ref": "#/$defs/scene",
+  "$defs": {
+    "identifier": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "condition": {
+      "enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone", "staggered"]
+    },
+    "skill": {
+      "enum": ["melee", "defence", "shooting", "throwing", "brawn", "toil", "survival", "endurance", "awareness", "dexterity", "athletics", "stealth", "willpower", "recall", "leadership", "charm"]
+    },
+    "zone": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "zone_id": {"$ref": "#/$defs/identifier"},
+        "open_water": {"type": "boolean"}
+      },
+      "required": ["id", "gm_confirmation_id", "zone_id", "open_water"],
+      "additionalProperties": false
+    },
+    "swimming_test": {
+      "type": "object",
+      "properties": {
+        "required_successes": {"type": "integer", "minimum": 1},
+        "failure_destination_zone_id": {"$ref": "#/$defs/identifier"}
+      },
+      "required": ["required_successes", "failure_destination_zone_id"],
+      "additionalProperties": false
+    },
+    "passage": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "origin_zone_id": {"$ref": "#/$defs/identifier"},
+        "destination_zone_id": {"$ref": "#/$defs/identifier"},
+        "water_zone_id": {"$ref": "#/$defs/identifier"},
+        "swimmable": {"type": "boolean"},
+        "swimming_test": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/swimming_test"}]}
+      },
+      "required": ["id", "gm_confirmation_id", "origin_zone_id", "destination_zone_id", "water_zone_id", "swimmable"],
+      "additionalProperties": false,
+      "if": {"properties": {"swimmable": {"const": false}}},
+      "then": {"properties": {"swimming_test": {"type": "null"}}}
+    },
+    "hazard": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "water_zone_id": {"$ref": "#/$defs/identifier"},
+        "kind": {"enum": ["pure_drowning", "other_water"]},
+        "scope": {"enum": ["immersion", "surface_and_immersion"]},
+        "frequency": {"enum": ["crossing", "end_own_turn"]},
+        "avoidance_skill": {"$ref": "#/$defs/skill"},
+        "rating": {"type": "integer", "minimum": 1},
+        "failure_causes_wound": {"type": "boolean"},
+        "failure_conditions": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "uniqueItems": true},
+        "profile_defeat_disposition": {"enum": [null, "killed", "knocked_out"]}
+      },
+      "required": ["id", "gm_confirmation_id", "water_zone_id", "kind", "scope", "frequency", "avoidance_skill", "rating", "failure_causes_wound"],
+      "additionalProperties": false,
+      "anyOf": [
+        {"properties": {"failure_causes_wound": {"const": true}}},
+        {"required": ["failure_conditions"], "properties": {"failure_conditions": {"minItems": 1}}}
+      ]
+    },
+    "rescue": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "actor_id": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/identifier"}]},
+        "body_source": {"anyOf": [{"type": "null"}, {"$ref": "urn:towr:pc-melee:common:1#/$defs/faith_miracle_patient_source"}]},
+        "context_id": {"$ref": "#/$defs/identifier"},
+        "round_number": {"type": "integer", "minimum": 1},
+        "phase": {"enum": ["start_own_turn", "end_own_turn"]},
+        "origin_zone_id": {"$ref": "#/$defs/identifier"},
+        "destination_zone_ids": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "minItems": 1, "uniqueItems": true},
+        "destination_path_ids": {"type": "array", "items": {"$ref": "#/$defs/identifier"}}
+      },
+      "required": ["id", "gm_confirmation_id", "context_id", "round_number", "phase", "origin_zone_id", "destination_zone_ids"],
+      "additionalProperties": false,
+      "oneOf": [
+        {"required": ["actor_id"], "properties": {"actor_id": {"$ref": "#/$defs/identifier"}, "body_source": {"type": "null"}}},
+        {"required": ["body_source"], "properties": {"actor_id": {"type": "null"}, "body_source": {"$ref": "urn:towr:pc-melee:common:1#/$defs/faith_miracle_patient_source"}}}
+      ]
+    },
+    "water": {
+      "type": "object",
+      "properties": {
+        "zones": {"type": "array", "items": {"$ref": "#/$defs/zone"}, "uniqueItems": true},
+        "passages": {"type": "array", "items": {"$ref": "#/$defs/passage"}, "uniqueItems": true},
+        "hazards": {"type": "array", "items": {"$ref": "#/$defs/hazard"}, "uniqueItems": true},
+        "rescues": {"type": "array", "items": {"$ref": "#/$defs/rescue"}, "uniqueItems": true}
+      },
+      "additionalProperties": false
+    },
+    "scene": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/water"}]}
+  }
+}

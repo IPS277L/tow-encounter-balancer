@@ -110,6 +110,10 @@ class PcMorrPrayerRequest:
         if not returned_body_allows_actions(self.source,self.actor_id):
             raise ValueError('the current terminal body prohibits a voluntary Prayer')
         pc_actor_injury(self.source,self.target_id)
+        from towr.domain.pc_morr_hand_models import pc_morr_hand_intent
+        prepared=pc_morr_hand_intent(self.source,self.actor_id)
+        if prepared is not None and prepared.target_id!=self.target_id:
+            raise ValueError('Morr payment must preserve its actual prepared patient')
         if self.second_action is not None:
             if type(self.second_action) is not FateSecondActionSpendResult:
                 raise TypeError('Morr second action retains its exact complete Fate spend')

@@ -5,6 +5,7 @@ from functools import partial
 from towr.adapters._oath_json import parse_oath_context, oath_context_document
 from towr.adapters._faith_json import (parse_faith_battle_source,faith_battle_source_document,
     parse_faith_scene_context,faith_scene_context_document)
+from towr.adapters._water_scene_json import parse_water_scene,water_scene_document
 
 from towr.adapters._json_common import build_value, resilience_document
 from towr.adapters.pc_melee_json_errors import PcMeleeInputError
@@ -339,7 +340,7 @@ def _parse_battlefield(data, *, path_prefix, error_type):
         return None
     path = path_prefix + '/battlefield'
     if (type(raw) is not dict or not {'initial_range','two_handed_max_range'} <= raw.keys()
-            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context'}):
+            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water'}):
         raise error_type(Code.INVALID_INPUT, 'Battlefield requires its complete scene ranges', path=path)
     return build_value(error_type, path, PcBattlefieldSpec,
         RangedWeaponRange(raw['initial_range']), RangedWeaponRange(raw['two_handed_max_range']),
@@ -366,7 +367,8 @@ def parse_scene_features(raw,*,path,error_type):
         enemy_zone_blocking=raw.get('enemy_zone_blocking',False),
         dismounted_mount_policy=DismountedMountPolicy(raw.get('dismounted_mount_policy','wait_and_recover')),
         dismounted_mounts_are_combatants=raw.get('dismounted_mounts_are_combatants',False),
-        faith_context=build_value(error_type,path+'/faith_context',parse_faith_scene_context,raw.get('faith_context')))
+        faith_context=build_value(error_type,path+'/faith_context',parse_faith_scene_context,raw.get('faith_context')),
+        water=build_value(error_type,path+'/water',parse_water_scene,raw.get('water')))
 
 
 def parse_airspace(raw,*,path,error_type):
@@ -974,6 +976,10 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         document['short_range_opening'] = asdict(scenario.short_range_opening)
     if scenario.battlefield is not None:
         document['battlefield'] = _plain(asdict(scenario.battlefield))
+        if scenario.battlefield.water is None:
+            del document['battlefield']['water']
+        else:
+            document['battlefield']['water']=water_scene_document(scenario.battlefield.water)
         if scenario.battlefield.faith_context is None:
             del document['battlefield']['faith_context']
         else:

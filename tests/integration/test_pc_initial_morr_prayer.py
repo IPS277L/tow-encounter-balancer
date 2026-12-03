@@ -95,7 +95,7 @@ class InitialMorrPrayerTests(TestCase):
         self.assertEqual(state.history,())
         self.assertIsNone(state.round_state.active_turn)
         self.assertEqual(state.participant('pc').fate,result.source_request.source.participant('pc').fate)
-        with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
+        with self.assertRaisesRegex(ValueError,'Morr weapon Favour requires actual creature nature'):
             initial_pc_melee_state(state.source)
 
     def test_no_free_hand_release_no_faked_awareness_and_no_unowned_prayer(self):

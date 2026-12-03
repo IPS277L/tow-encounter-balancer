@@ -12,6 +12,10 @@ WARPED_PROOFS = (PcWarpedFormActivationProof, PcWarpedFormTargetProof, PcWarpedF
 
 
 def project_warped_form_step(state, proof):
+    return replace(state,**project_warped_form_step_updates(state,proof))
+
+
+def project_warped_form_step_updates(state, proof):
     from towr.domain.pc_melee_result_models import _enemy_update, _party_update, validate_pc_melee_source_types
     from towr.domain.pc_npc_wound_models import (official_profile_wound_state,
         elf_merchant_profile_wound_state, pc_npc_drained_profile_wound_state, pc_npc_prone_profile_wound_state)
@@ -31,7 +35,7 @@ def project_warped_form_step(state, proof):
         wound = updates.get('pending_wound', state.pending_wound)
         if not pending and wound is None:
             updates['pending_actor_id'] = None
-        return replace(state, history=(*state.history, proof), **updates)
+        return dict(history=(*state.history, proof), **updates)
 
     replace(proof)
     activation = current_warped_form(state)
@@ -83,19 +87,18 @@ def project_warped_form_step(state, proof):
     if type(proof) is not PcWarpedFormProfileProof or target_proof.result.profile_wound is None:
         raise ValueError('wave profile ACK lacks its actual Wound')
     same(proof.source, target_proof.result.profile_wound.state_change)
+    from towr.domain.pc_warped_form_models import warped_form_profile_decision,warped_form_profile_source
+    decision=warped_form_profile_decision(state,activation,target_proof)
+    same(proof.decision,decision)
+    same(proof.defeat_source,warped_form_profile_source(state,activation,target_proof,decision))
     same(state.pending, (proof.source,))
     same(pc_actor_npc_snapshot(state, target).state.injury, target_proof.result.profile_wound.state)
     if pc_companion(state, target) is not None:
-        if proof.decision is not None:
-            raise ValueError('a companion wave Wound cannot invent an original-roster GM disposition')
         from towr.domain.pc_companion_effect_models import companion_profile_wound_injury
         injury = companion_profile_wound_injury(state, target, proof.source)
         return finish(**pc_actor_npc_update(state, target, injury=injury), pending=(),
             round_state=_exclude(combat, target) if proof.source.defeated else combat)
     if proof.source.defeated:
-        policy = next(p for p in state.source.npc_warped_form_policies if p.actor_id == activation.actor_id)
-        decision = next(d for d in policy.npc_defeat_decisions if d.target_id == target)
-        same(proof.decision, decision)
         return finish(pending=(), round_state=_exclude(combat, target))
     if proof.decision is not None:
         raise ValueError('living wave target cannot receive a defeat disposition')

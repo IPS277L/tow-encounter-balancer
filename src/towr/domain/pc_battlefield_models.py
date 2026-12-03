@@ -10,6 +10,10 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from towr.domain.water_scene_models import WaterScene
 from itertools import combinations
 
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -98,8 +102,13 @@ class PcBattlefieldSpec:
     dismounted_mount_policy: DismountedMountPolicy = field(default=DismountedMountPolicy.WAIT_AND_RECOVER,kw_only=True)
     dismounted_mounts_are_combatants: bool = field(default=False,kw_only=True)
     faith_context: FaithSceneContext|None = field(default=None,kw_only=True)
+    water: WaterScene|None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.water is not None:
+            from towr.domain.water_scene_models import WaterScene
+            if type(self.water) is not WaterScene or replace(self.water)!=self.water:
+                raise TypeError('water scene retains its exact complete GM source')
         if self.faith_context is not None:
             if type(self.faith_context) is not FaithSceneContext:
                 raise TypeError('Faith scene requires its explicit typed GM context')
@@ -198,12 +207,18 @@ def build_pc_battlefield(spec: PcBattlefieldSpec, party_ids: tuple[str, ...],
     graph = ZoneGraph((*zone_ids, *air_ids), (*ground_edges,
         *(ZoneConnection(air, ground) for air, ground in mapping),
         *(ZoneConnection(first, second) for first, second in zip(air_ids, air_ids[1:]))))
+    if spec.water is not None:
+        spec.water.validate_geometry(graph)
+        spec.water.validate_world(None if spec.faith_context is None else spec.faith_context.world)
+        spec.water.validate_actors((*party_ids,*enemy_ids),offers=(
+            () if spec.faith_context is None else spec.faith_context.miracle_offers))
     if spec.faith_context is not None and spec.faith_context.world is not None:
         world=spec.faith_context.world
         # Explicit world actors may be outside the battle. Their registry is
         # GM evidence, never permission to add a combat side, placement or turn.
         world.validate_scene(spec.faith_context.gm_confirmation_id,
-            tuple(dict.fromkeys((*party_ids,*enemy_ids,*world.actor_ids))),graph.zone_ids)
+            tuple(dict.fromkeys((*party_ids,*enemy_ids,*world.actor_ids))),graph.zone_ids,
+            portal_scene=spec.faith_context.portal_scene)
     placements = tuple(
         SpatialEntityPlacement(actor_id, 'players_and_allies', f'{arena_id}:zone:0')
         for actor_id in party_ids) + tuple(

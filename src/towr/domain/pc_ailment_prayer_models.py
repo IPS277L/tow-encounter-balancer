@@ -62,15 +62,18 @@ def _has_sources(state):
 def validate_pc_initial_ailments(source):
     """Reject symptoms whose mandatory Tests have no actual supplied profile."""
     from towr.domain.test_models import Skill
-    for row in _initial(source):
-        if row.actor_id in source.pc_activation_order:continue
-        definition=source.enemy(row.actor_id).definition
-        required=[]
-        if Condition.ABLAZE in row.conditions:required.append(Skill.ATHLETICS)
-        if Condition.CRITICALLY_INJURED in row.conditions:required.append(Skill.ENDURANCE)
-        for skill in required:
-            if not any(option.skill is skill for option in definition.protection):
-                raise ValueError('initial ailment '+skill.value+' consequence needs its actual NPC profile before RNG')
+    rows=tuple(row for row in _initial(source) if row.conditions.intersection(
+        (Condition.ABLAZE,Condition.CRITICALLY_INJURED)))
+    if not rows:return
+    # Ablaze's mandatory end-phase Hazard and Critically Injured both use
+    # actual Endurance. Athletics is an optional extinguishing action, not
+    # a substitute for the fire Hazard. Generated actors retain the profile
+    # in their complete component source rather than a Protection option.
+    from towr.domain.pc_faith_admission_models import _sources,_require_test
+    context=source.battlefield.faith_context
+    bodies={body.actor_id:body for body in _sources(source,context) if body.actor_id is not None}
+    for row in rows:
+        _require_test(bodies[row.actor_id],Skill.ENDURANCE,'initial ailment consequence')
 
 
 def pc_ailment_conditions(state,actor)->frozenset[Condition]:
@@ -246,14 +249,17 @@ class PcBitterPrayerEffect:
 
 
 def pc_bitter_test_request(before,action)->PrayerTestRequest:
-    from towr.domain.pc_prayer_action_models import pc_prayer_test_request
+    from towr.domain.pc_prayer_action_models import _pc_prayer_test_request
+    from towr.domain.pc_prayer_test_fate_models import pc_prayer_post_payment_view
     from towr.domain.faith_favour_models import FaithFavourTestPurpose
     from towr.domain.test_models import Skill
     # Hands must be physically prepared before payment. The actual payment
     # already charges a wounded touching hand and non-Recover body prices.
-    # Critical12/14 add Critically Injured but do not change Endurance dice;
-    # the actual before-body still contains every unconsumed next-Test effect.
-    return pc_prayer_test_request(before,action.source_request.actor_id,
+    # The next Test uses that paid body and current Fate/Oath banks; any
+    # unconsumed next-Test restriction remains present until the real roll.
+    if not _same(before,action.source_request.source):
+        raise ValueError('Bitter Prayer Test changed its actual paid before source')
+    return _pc_prayer_test_request(pc_prayer_post_payment_view(action),action.source_request.actor_id,
         action.source_request.id+':endurance',Skill.ENDURANCE,
         purpose=FaithFavourTestPurpose.ALLEVIATE_INJURY_OR_ILLNESS)
 

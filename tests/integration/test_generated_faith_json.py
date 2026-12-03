@@ -41,12 +41,15 @@ class GeneratedFaithJsonTests(TestCase):
         self.assertEqual(explicit.request.space, implicit.request.space)
         self.assertEqual(explicit.request.space.allowed_faith_sources, ())
 
-    def test_full_search_rejects_unconnected_faith_before_allocating_rng_or_trials(self):
+    def test_missing_prayer_profiles_are_rejected_before_trials_or_processes(self):
         raw = document((faith_source(),))
         validate_dynamic_encounter_document(raw, 'request')
-        with patch('towr.application.dynamic_encounter.Random', side_effect=AssertionError('no RNG before execution admission')):
-            with self.assertRaisesRegex(DynamicEncounterInputError, 'execution is not connected'):
+        with patch('towr.simulation.pc_melee_simulation.run_pc_melee_simulation') as simulate, patch(
+                'towr.simulation.pc_melee_process.PcMeleeProcessSession') as processes:
+            with self.assertRaisesRegex(DynamicEncounterInputError, 'Hoarfrost.*willpower'):
                 parse_dynamic_encounter_request(json.dumps(raw))
+            simulate.assert_not_called()
+            processes.assert_not_called()
 
     def test_current_offline_refs_reject_wrong_god_nonfaith_acquisition_and_unknown_fields(self):
         original = document((faith_source(),))

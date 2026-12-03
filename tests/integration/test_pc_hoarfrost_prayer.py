@@ -59,7 +59,7 @@ def missed_turn(before):
     return finish_turn(missed)
 
 
-def ready(role='pc',*,prepare_only=False,glorious=False,wild=False):
+def ready(role='pc',*,prepare_only=False,glorious=False,wild=False,source_transform=None):
     source=description(PrayerId.HOARFROSTS_CHILL)
     member=source.party[0]
     member=replace(member,pc=replace(member.pc,weapon=PcMeleeWeapon.STAFF,toughness=7,reason=3,willpower=4),
@@ -92,6 +92,7 @@ def ready(role='pc',*,prepare_only=False,glorious=False,wild=False):
             player_side_activation_order=('ally','pc'),enemy_target_priority=('pc','ally'),npc_defeat_decisions=())
         source=replace(source,battlefield=replace(source.battlefield,faith_context=replace(
             source.battlefield.faith_context,consciousness=(FaithConsciousnessFact('gm:awake',actor,True),))))
+    if source_transform is not None:source=source_transform(source)
     before=prepare_pc_melee_state(source)
     spend_turn=missed_turn if wild else hit_turn
     if role=='enemy':before=spend_turn(before)

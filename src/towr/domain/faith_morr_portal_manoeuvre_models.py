@@ -1,5 +1,11 @@
 """The real failed ordinary Athletics price inside a Portal manoeuvre."""
+from __future__ import annotations
+
 from dataclasses import dataclass,field,replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from towr.domain.pc_water_manoeuvre_models import WaterRunExtensionAthleticsSource
 
 from towr.domain.charge_models import ChargeMovementRequest
 from towr.domain.condition_models import Condition
@@ -13,7 +19,7 @@ from towr.domain.test_models import TestResult
 class MorrPortalAthletics:
     target_id:str
     previous_state:CharacterInjuryState|ProfileInjuryState
-    source:ChargeMovementRequest|PortalRunExtensionAthleticsSource
+    source:ChargeMovementRequest|PortalRunExtensionAthleticsSource|WaterRunExtensionAthleticsSource
     test:TestResult
     state:CharacterInjuryState|ProfileInjuryState=field(init=False)
 
@@ -21,7 +27,8 @@ class MorrPortalAthletics:
         from towr.domain.faith_morr_death_models import _injury
         _injury(self.previous_state)
         from towr.domain.talent_test_source import validate_completed_talent_test
-        if type(self.source) not in (ChargeMovementRequest,PortalRunExtensionAthleticsSource) or not _same(self.source,replace(self.source)):
+        from towr.domain.pc_water_manoeuvre_models import WaterRunExtensionAthleticsSource
+        if type(self.source) not in (ChargeMovementRequest,PortalRunExtensionAthleticsSource,WaterRunExtensionAthleticsSource) or not _same(self.source,replace(self.source)):
             raise TypeError('Portal Athletics retains its exact ordinary prepared phase source')
         actor=self.source.actor_id
         if actor!=self.target_id or self.source.athletics_test is None:

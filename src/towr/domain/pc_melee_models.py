@@ -1070,8 +1070,7 @@ def _validate_short_range_opening(scenario: PcMeleeScenario) -> None:
             raise ValueError('the open battlefield must retain legal movement between its Zones')
         if any(member.policy is not PcMeleePolicy.AUTOMATIC_COMBAT for member in scenario.party):
             raise ValueError('the battlefield requires automatic participant decisions')
-        if (any(enemy.definition.id.startswith('pc-book-npc:') for enemy in scenario.enemies)
-                or scenario.npc_broken_exit_policy is not None or scenario.npc_help_policies
+        if (scenario.npc_broken_exit_policy is not None or scenario.npc_help_policies
                 or scenario.npc_extra_attack_actor_ids or scenario.npc_grudge_policies
                 or scenario.npc_blood_rage_actor_ids or scenario.npc_flagellant_policies
                 or scenario.npc_warped_form_policies or scenario.npc_net_policies):
@@ -1133,15 +1132,17 @@ def validate_pc_melee_scenario_admission(scenario: PcMeleeScenario) -> None:
 
 def validate_pc_melee_scenario_execution_scope(scenario: PcMeleeScenario) -> None:
     """Require effect coverage after a boundary readmitted the complete source."""
-    context=None if scenario.battlefield is None else scenario.battlefield.faith_context
-    if context is not None and context.ailments:
-        raise ValueError('initial ailments require the connected Faith journal; ordinary battle admission remains closed until ongoing symptoms are supported')
+    if scenario.battlefield is not None and any(
+            enemy.definition.id.startswith('pc-book-npc:') for enemy in scenario.enemies):
+        raise ValueError('ordinary battlefield execution still requires connected canonical NPC movement/equipment owners')
     from towr.domain.talent_actor_models import validate_pc_talent_execution,validate_generated_talent_execution
     for member in scenario.party:
         validate_pc_talent_execution(member)
     for enemy in scenario.npc_sources:
         if enemy.definition.generated_components is not None:
             validate_generated_talent_execution(enemy.definition.generated_components)
+    from towr.domain.pc_faith_admission_models import validate_pc_faith_execution_source
+    validate_pc_faith_execution_source(scenario)
 
 
 def _readmit_fate(fate: FateSessionState, actor_id: str) -> None:

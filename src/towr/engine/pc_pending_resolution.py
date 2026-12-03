@@ -30,6 +30,7 @@ from towr.domain.pc_blunderbuss_models import (
     next_pc_blunderbuss_target,
     pc_blunderbuss_pending_npc_target,
     pc_blunderbuss_profile_decision,
+    pc_blunderbuss_profile_source,
 )
 from towr.domain.pc_demigryph_models import latest_pc_kernel_attack
 from towr.domain.pc_flagellant_models import (
@@ -134,16 +135,21 @@ def _resolve_wave_consequence(state, pending, pc_actor, rng):
             return PcBlunderbussMinionDefeatProof(blunderbuss.request.kernel_request.id, pc_actor, pending)
         if type(pending) is not ProfileStateChangeRequest:
             raise ValueError('unexpected ordinary nearby Minion continuation')
-        return PcBlunderbussProfileProof(blunderbuss.request.kernel_request.id, pc_actor, pending, pc_blunderbuss_profile_decision(state, nearby_target))
+        decision=pc_blunderbuss_profile_decision(state,nearby_target)
+        return PcBlunderbussProfileProof(blunderbuss.request.kernel_request.id, pc_actor, pending, decision,
+            defeat_source=pc_blunderbuss_profile_source(state,nearby_target,decision))
     wave = current_warped_form(state)
     from towr.domain.pc_actor_models import pc_companion
     if wave is not None and pc_actor not in scenario.pc_activation_order:
         if type(pending) is MinionStaggerDefeatCause:
             return PcWarpedFormMinionDefeatProof(wave.activation_id, pc_actor)
         elif type(pending) is ProfileStateChangeRequest:
-            policy = next((p for p in scenario.npc_warped_form_policies if p.actor_id == wave.actor_id))
-            decision = next((d for d in policy.npc_defeat_decisions if d.target_id == pc_actor)) if pending.defeated and pc_companion(state, pc_actor) is None else None
-            return PcWarpedFormProfileProof(wave.activation_id, pc_actor, pending, decision)
+            from towr.domain.pc_warped_form_models import warped_form_profile_decision,warped_form_profile_source
+            target=next(row for row in reversed(state.history) if type(row) is PcWarpedFormTargetProof
+                and row.activation_id==wave.activation_id and row.request.target_id==pc_actor)
+            decision=warped_form_profile_decision(state,wave,target)
+            return PcWarpedFormProfileProof(wave.activation_id, pc_actor, pending, decision,
+                defeat_source=warped_form_profile_source(state,wave,target,decision))
         else:
             raise ValueError('unexpected wave NPC continuation')
     if type(pending) is NearbyTargetsStaggerRequest:

@@ -62,3 +62,61 @@ def faith_rider_choices(source: GeneratedFaithSource | None, choices):
         TalentOrigin.BRETONNIAN_HUMAN) else RiderKind.ELF if origin in (
         TalentOrigin.HIGH_ELF, TalentOrigin.WOOD_ELF) else RiderKind.OTHER)
     return tuple(choice for choice in choices if choice is None or choice is wanted)
+
+
+def validate_dynamic_faith_context(context, guaranteed_ids, possible_ids):
+    """C58: only four initial fact banks may name optional composition slots."""
+    from towr.domain.faith_scene_models import FaithSceneContext
+    if type(context) is not FaithSceneContext or replace(context)!=context:
+        raise TypeError('dynamic Faith retains its complete initial GM context')
+    known=set(possible_ids)
+    merciful=context.shallya_merciful_actor_ids
+    if merciful is not None and not set(merciful)<=known:
+        raise ValueError('conditional Shallya preference names an actor outside the possible composition')
+    for collection,attribute in (('consciousness','actor_id'),('creatures','actor_id'),
+            ('terminal_wounds','target_id'),('terminal_restorations','target_id')):
+        if any(getattr(row,attribute) not in known for row in getattr(context,collection)):
+            raise ValueError('conditional Faith fact names an actor outside the possible composition: '+collection)
+    # Treatments, diseases and particular Miracle patients still require
+    # guaranteed bodies; C58 does not widen these independent permissions.
+    fixed=replace(context,consciousness=(),creatures=(),terminal_wounds=(),terminal_restorations=(),
+        shallya_merciful_actor_ids=None if merciful is None else ())
+    fixed.validate_actors(guaranteed_ids)
+    if context.world is not None:
+        guaranteed=set(guaranteed_ids)
+        optional=known-guaranteed
+        world=context.world
+        physical=(*world.actor_ids,*(row.ship_id for row in world.ships),
+            *(row.id for row in world.fasteners),*(row.shelter_id for row in world.shelter_offers),
+            *(row.batch_id for row in world.harvest_offers),
+            *(food.id for row in world.harvest_offers for food in row.food),
+            *(row.eagle_id for row in world.eagle_views),
+            *(row.corpse_id for row in world.corpses),
+            *(row.corpse.corpse_id for row in world.morr_corpse_ages),
+            *((row.id for row in world.living_census.individuals) if world.living_census is not None else ()))
+        if optional.intersection(physical):
+            raise ValueError('world actors and objects cannot alias optional generated bodies; C58 only conditions its initial fact banks')
+        for offer in context.world.beast_orders:
+            if offer.combat_goal is None:continue
+            if offer.beast_id not in guaranteed or any(goal is not None and goal.target_id is not None
+                    and goal.target_id not in guaranteed for goal in (offer.combat_goal,offer.misunderstood_goal)):
+                raise ValueError('a concrete combat beast order still requires actors present in every candidate')
+    if context.portal_scene is not None:
+        portal=context.portal_scene
+        guaranteed=set(guaranteed_ids)
+        if (any(row.actor_id not in guaranteed for row in (*portal.initial_sides,*portal.undead_minds))
+                or any(not set(row.accessible_actor_ids)<=guaranteed for row in portal.boundaries)):
+            raise ValueError('concrete Portal actor facts still require bodies present in every candidate')
+
+
+def dynamic_faith_context_for_actors(context, actor_ids):
+    """Bind declared initial facts to actual bodies without creating a body."""
+    if context is None:return None
+    actual=set(actor_ids)
+    return replace(context,
+        consciousness=tuple(row for row in context.consciousness if row.actor_id in actual),
+        creatures=tuple(row for row in context.creatures if row.actor_id in actual),
+        terminal_wounds=tuple(row for row in context.terminal_wounds if row.target_id in actual),
+        terminal_restorations=tuple(row for row in context.terminal_restorations if row.target_id in actual),
+        shallya_merciful_actor_ids=(None if context.shallya_merciful_actor_ids is None else
+            tuple(actor for actor in context.shallya_merciful_actor_ids if actor in actual)))

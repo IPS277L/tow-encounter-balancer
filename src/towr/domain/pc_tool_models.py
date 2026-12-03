@@ -40,6 +40,7 @@ def validate_native_tools(state):
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+    from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
     if any(row.snapshot.state.tool_inventory != ToolInventoryState() for row in state.companions):
         raise ValueError('passive mount bodies cannot acquire tool items outside their actual source')
     initial={member.actor_id:initial_tool_inventory(member.actor_id,
@@ -59,7 +60,7 @@ def validate_native_tools(state):
                 initial[actor]=arrival.initial_snapshot.state.tool_inventory
                 bank[actor]=initial[actor]
         equipment=(proof.equipment if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
-                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof) else
+                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof) else
             proof if type(proof) is PcMusicianEquipmentProof else None)
         if equipment is not None:
             replace(proof)

@@ -138,6 +138,16 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
                 pc_test,actual_test,proof.fate_decline,proof.glorious)
             effective_attack = replace(expected.kernel_request.attack,
                 **({'attacker_test':effective_test} if expected.actor_id == pc_actor else {'defender_test':effective_test}))
+        both_pc=(expected.actor_id in state.source.pc_activation_order
+            and expected.target_id in state.source.pc_activation_order)
+        defender_fate=None
+        if both_pc and expected.kernel_request.attack.defender_test is not None:
+            defender_test,defender_fate=validate_pc_test_fate(state,expected.target_id,
+                protection.selected_skill,expected.kernel_request.attack.defender_test,
+                result.attack.defender_test,proof.defender_fate_decline,proof.defender_glorious)
+            effective_attack=replace(effective_attack,defender_test=defender_test)
+        elif proof.defender_fate_decline is not None or proof.defender_glorious is not None:
+            raise ValueError('only an actual second PC Protection Test has a defender Fate window')
         expected_shot = (complete_pc_ranged_shot(state,expected,
             replace(expected,kernel_request=replace(expected.kernel_request,attack=effective_attack)),execution)
             if mount_attack is None and expected.actor_id==pc_actor and pc_attack_skill(state,pc_actor) is Skill.SHOOTING else None)
@@ -169,6 +179,9 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             pc_injury = pc_after_test(state,pc_actor,caused)
         updates = _kernel_impact_updates(state,expected,result,pc_actor,pc_fate,pc_injury,
             mount_attack=proof.mount_attack is not None)
+        if defender_fate is not None:
+            updates['party']=tuple(replace_pc_member(row,fate=defender_fate)
+                if row.actor_id==expected.target_id else row for row in updates['party'])
         updates["enemies"] = spend_pc_npc_net(state,updates["enemies"],expected)
         if expected_shot is not None:
             updates["party"] = tuple(replace_pc_member(item,ranged=expected_shot.execution.weapon_state)

@@ -75,6 +75,7 @@ class MiracleReinforcementSpec:
     conscious: bool|None=field(default=None,kw_only=True)
     undead: bool|None=field(default=None,kw_only=True)
     undead_mind: UndeadMind|None=field(default=None,kw_only=True)
+    shallya_merciful: bool|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         _id(self.id,'Miracle reinforcement')
@@ -83,10 +84,13 @@ class MiracleReinforcementSpec:
             raise TypeError('Miracle reinforcement needs its exact actual arrival facts')
         if type(self.disposition) is not MiracleReinforcementDisposition or type(self.nature) is not CreatureNature:
             raise TypeError('Miracle reinforcement requires explicit typed nature and disposition')
-        for value in (self.conscious,self.undead):
+        for value in (self.conscious,self.undead,self.shallya_merciful):
             if value is not None and type(value) is not bool:
                 raise TypeError('Miracle creature GM facts require exact bool or absence')
         from towr.domain.faith_creature_source_models import FullCreatureSource
+        if (self.shallya_merciful is True and type(self.npc) is FullCreatureSource
+                and self.npc.white_wolf_abilities is not None):
+            raise ValueError('a canonical White Wolf cannot be a merciful Human attacker')
         known=self.npc.undead if type(self.npc) is FullCreatureSource else self.undead
         if type(self.npc) is FullCreatureSource and self.undead is not None and self.undead is not known:
             raise ValueError('Miracle cannot contradict its complete creature undeath source')

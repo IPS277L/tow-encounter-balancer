@@ -30,8 +30,8 @@ def description():
     source=priest_source(held=True,rank=3,deity=DeityId.SHALLYA)
     priest=replace(source.party[0],mount=CombatMount.PEGASUS,rider_kind=RiderKind.HUMAN)
     context=source.battlefield.faith_context
-    # This original actor is a legal future healing recipient. The current
-    # original-only offer gate does not admit a mount companion as a target.
+    # A concrete actor ID binds the original roster. A C56 patient_source
+    # can instead bind the separately retained animal when it is present.
     healing=ShallyaMiracleRecovery('gm:profile-recovery','minion1',(),1,(),True,True)
     offer=FaithMiracleOffer('gm:original-patient',context.gm_confirmation_id,DeityId.SHALLYA,
         MiracleTiming.OWN_TURN,MiracleCost.ACTION,(healing,),('pc',))
@@ -125,7 +125,7 @@ class PcMiracleLandingOwnerTests(TestCase):
         self.assertEqual(resources(view),before)
         self.assertEqual(actor_faith(view,'pc').observance.miracles.access.miracles_spent,0)
 
-    def test_companion_recovery_is_explicitly_outside_the_current_original_actor_offer_gate(self):
+    def test_direct_companion_actor_id_requires_a_patient_source_reference(self):
         source=description()
         context=source.battlefield.faith_context
         offer=context.miracle_offers[0]
@@ -133,3 +133,10 @@ class PcMiracleLandingOwnerTests(TestCase):
         with self.assertRaisesRegex(ValueError,'outside the actual encounter'):
             prepare_pc_melee_state(replace(source,battlefield=replace(source.battlefield,
                 faith_context=replace(context,miracle_offers=(replace(offer,recoveries=(healing,)),)))))
+        from towr.domain.faith_miracle_patient_models import MiraclePatientSource,MiraclePatientKind
+        permitted=replace(healing,target_id=None,patient_source=MiraclePatientSource(
+            MiraclePatientKind.MOUNT_COMPANION,True,owner_id='pc'))
+        frame=prepare_pc_melee_state(replace(source,battlefield=replace(source.battlefield,
+            faith_context=replace(context,miracle_offers=(replace(offer,recoveries=(permitted,)),)))))
+        self.assertEqual(pc_actor_injury(frame,'pc:mount').wounds,0)
+        self.assertEqual(actor_faith(frame,'pc').observance.miracles.access.miracles_spent,0)

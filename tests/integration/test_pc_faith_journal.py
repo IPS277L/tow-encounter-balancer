@@ -165,13 +165,13 @@ class PcFaithJournalTests(TestCase):
         with self.assertRaises((ValueError,TypeError)):
             PcMeleeStep(state,judgement(state,FaithObservanceKind.BREACH))
 
-    def test_full_battle_and_ordinary_proofs_stay_closed_after_the_real_paid_prefix(self):
+    def test_partial_paid_prefix_does_not_replace_missing_morr_creature_facts(self):
         step=paid_step();state=step.state
         for run in (lambda:initial_pc_melee_state(state.source),
                 lambda:PcMeleeSimulationRequest(state.source,42,1),
                 lambda:run_pc_melee_scenario(state.source,NoDraw()),
                 lambda:PcMeleeScenarioResult(state.source,(step,),PcMeleeOutcome.ROUND_LIMIT)):
-            with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):run()
+            with self.assertRaisesRegex(ValueError,'Morr weapon Favour requires actual creature nature'):run()
         ordinary=start_combat_turn(CombatTurnStartRequest('ordinary',step.source.round_state,'pc'))
-        with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
+        with self.assertRaisesRegex(ValueError,'Morr weapon Favour requires actual creature nature'):
             PcMeleeStep(step.source,ordinary)

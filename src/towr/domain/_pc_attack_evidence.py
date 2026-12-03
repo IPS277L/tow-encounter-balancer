@@ -199,6 +199,10 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
         if independent_target else pc_actor)
     if pc_actor is None:
         pending_owner=expected.target_id if result.attack.outcome is AttackOutcome.HIT else expected.actor_id
+    both_pc=(expected.actor_id in state.source.pc_activation_order
+        and expected.target_id in state.source.pc_activation_order)
+    if both_pc:
+        pending_owner=expected.target_id if result.attack.outcome is AttackOutcome.HIT else expected.actor_id
     from towr.domain.pc_npc_champion_models import is_npc_champion
     if is_npc_champion(state,expected.target_id) and result.attack.outcome is AttackOutcome.HIT:
         pending_owner=expected.target_id
@@ -216,7 +220,14 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
             if net_sources is not None: changes['net_condition_sources'] = net_sources
             updates['party'] = _party_update(state, pc_actor, **changes)
         if expected.target_id != pc_actor:
-            updates.update(pc_actor_npc_update(state, expected.target_id, injury=result.target_state))
+            if both_pc:
+                from towr.domain.pc_weapon_inventory import replace_pc_member
+                target=state.participant(expected.target_id)
+                updates['party']=tuple(replace_pc_member(row,injury=result.target_state,
+                    hit_condition_sources=(*target.hit_condition_sources,*hit_condition_sources_from_attack(expected,result)),
+                    net_condition_sources=(*target.net_condition_sources,*net_condition_sources_from_attack(expected,result)))
+                    if row.actor_id==expected.target_id else row for row in updates['party'])
+            else:updates.update(pc_actor_npc_update(state, expected.target_id, injury=result.target_state))
         return updates
     before,_ = pc_pre_stagger_target(expected.kernel_request,result.attack.outcome)
     if result.deferred_character_wound is not None:

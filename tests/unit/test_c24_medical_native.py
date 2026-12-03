@@ -125,6 +125,18 @@ def boundary_npc_surgery():
 
 
 class MedicalNativeTests(unittest.TestCase):
+    def test_surgery_choice_requires_prior_wound_treatment(self):
+        from towr.domain.pc_medical_tactics import medical_actions,MedicalActionKind
+        state=boundary_pc_surgery()
+        self.assertTrue(any(choice.kind is MedicalActionKind.SURGERY
+            for choice in medical_actions(state,'pc1')))
+        patient=state.participant('pc2')
+        untreated=replace(patient,injury=replace(patient.injury,
+            wounds=tuple(replace(wound,treated=False) for wound in patient.injury.wounds)))
+        boundary=replace(state,party=tuple(untreated if row.actor_id=='pc2' else row for row in state.party))
+        self.assertFalse(any(choice.kind is MedicalActionKind.SURGERY
+            for choice in medical_actions(boundary,'pc1')))
+
     def test_actual_champion_treatment_physical_preparation_and_suppression_replay(self):
         result=run_pc_melee_scenario(treatment_source(rounds=2),treatment_rng())
         self.assertIsNone(result.unsupported)

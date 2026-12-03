@@ -711,6 +711,11 @@ def magic_effect_stagger_request(state, task=None):
     injury=pc_actor_injury(state,task.target_id)
     is_pc=task.target_id in state.source.pc_activation_order
     policy=TargetInjuryPolicy.PLAYER if is_pc else pc_actor_npc_snapshot(state,task.target_id).definition.injury_policy
+    from towr.domain.pc_npc_ability_models import pc_npc_stagger_defeat_spec
+    minion_defeat=(None if is_pc else pc_npc_stagger_defeat_spec(
+        pc_actor_npc_snapshot(state,task.target_id).definition))
+    if minion_defeat is None:
+        minion_defeat=undead_minion_stagger_defeat_spec(pc_undead_minion_source(state,task.target_id),task.target_id)
     from towr.domain.pc_flagellant_models import pc_flagellant_first_stagger_spec
     first=None if is_pc else pc_flagellant_first_stagger_spec(state,task.target_id)
     permission=None
@@ -720,7 +725,7 @@ def magic_effect_stagger_request(state, task=None):
         if ledger is None:raise ValueError('further magical Stagger requires its actual living Profile protection')
         permission=MorrProfileHarmPermission(ledger,task.id+':wound')
     return StaggerImpactRequest(task.id,task.target_id,policy,injury,False,False,
-        minion_stagger_defeat=undead_minion_stagger_defeat_spec(pc_undead_minion_source(state,task.target_id),task.target_id),
+        minion_stagger_defeat=minion_defeat,
         wound_dice_modifiers=hardy_wound_dice_modifiers(actor_acquired_talents(state,task.target_id))
             if type(injury) is CharacterInjuryState else (),
         wound_negation_options=pc_oath_wound_options(state,task.target_id),living_profile_harm=permission,
@@ -806,7 +811,11 @@ def build_magic_effect(state, rng):
         result if type(result) is ProfileWoundResult else None)
     caused_defeat=(profile_wound is not None and profile_wound.wounds_inflicted>0
         or type(result) is StaggerImpactResult and result.minion_stagger_defeat is not None)
-    if (not character and caused_defeat and type(result.state) is ProfileInjuryState
+    if type(result) is StaggerImpactResult and result.minion_stagger_defeat is not None:
+        from towr.domain.injury_models import MinionStaggerDefeatOutcome
+        disposition=(NpcDefeatDisposition.KILLED if result.minion_stagger_defeat.cause.outcome
+            is MinionStaggerDefeatOutcome.DESTROYED else None)
+    elif (not character and caused_defeat and type(result.state) is ProfileInjuryState
             and result.state.defeated):
         decision,disposition=_magic_profile_defeat(state,task.target_id)
     if task.kind is PcMagicTaskKind.DEATH and not character:

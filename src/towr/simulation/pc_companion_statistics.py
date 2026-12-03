@@ -3,6 +3,7 @@
 The caller admits complete native replay before extracting observations. These
 totals grant no turn, Attack, Help, movement, wound or additional action budget.
 """
+from towr.domain.pc_melee_result_models import pc_melee_proof_event
 from dataclasses import dataclass, replace
 
 from towr.domain.pc_companion_models import PcMountCompanionState, mount_companion_actor_id
@@ -169,7 +170,7 @@ def companion_observations(result):
             raise ValueError('companion action observation changed its actual one standard Recover/Run source')
 
     for index,step in enumerate(result.steps):
-        proof = step.proof
+        proof = pc_melee_proof_event(step.proof)
         if type(proof) is CombatRoundAdvanceResult:
             clock = proof.state
             if (type(clock) is not CombatRoundState or type(clock.round_number) is not int

@@ -4,7 +4,12 @@ The payment fixes the original queue. Departed actors retain only a place in
 that queue; observing it never creates a turn, action or execution receipt.
 The native owner must bind actual roster exclusions to its death/exit proofs.
 """
+from __future__ import annotations
 from dataclasses import dataclass,field,replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
 
 from towr.domain.faith_catalog import PrayerDuration
 from towr.domain.faith_prayer_effect_source_models import PaidPrayerEffectSource,validate_paid_prayer_effect_source
@@ -133,7 +138,39 @@ class PrayerRoundAdvanceEvidence:
             raise ValueError('Prayer round boundary changed its canonical K1 transition')
 
 
-PrayerTurnBoundary=PrayerTurnEndEvidence|PrayerTurnStartEvidence|PrayerRoundAdvanceEvidence|PrayerIncapacitatedTurnEndEvidence
+@dataclass(frozen=True,slots=True)
+class PrayerCommandTurnEndEvidence:
+    """The concrete C57 voluntary end, retaining its full body/goal authority."""
+    battle_id:str
+    proof:PcBeastTurnEndProof
+
+    def __post_init__(self):
+        from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
+        from towr.domain.pc_melee_result_models import validate_pc_melee_state_source
+        from towr.domain.pc_npc_champion_models import is_npc_champion,project_npc_champion_step_updates
+        from towr.domain.pc_heavy_turn_projection import project_heavy_turn_end
+        _id(self.battle_id)
+        if type(self.proof) is not PcBeastTurnEndProof or not _same(self.proof,replace(self.proof)):
+            raise TypeError('Prayer command boundary retains its complete actual C57 turn end')
+        state=self.proof.source
+        if state.source.id!=self.battle_id:raise ValueError('Prayer command boundary belongs to another actual battle')
+        validate_pc_melee_state_source(state)
+        actor=state.round_state.active_turn.actor_id
+        if is_npc_champion(state,actor):project_npc_champion_step_updates(state,self.proof)
+        else:project_heavy_turn_end(state,self.proof,lambda **updates:updates)
+
+    @property
+    def request(self):
+        # A reference to the real clock only. The dedicated evidence above
+        # authenticates C57; it never claims K1's paid-action end permission.
+        return CombatTurnEndRequest(self.proof.result.request_id,self.proof.source.round_state,
+            self.proof.result.completed_turn.actor_id)
+
+    @property
+    def result(self):return self.proof.result
+
+
+PrayerTurnBoundary=PrayerTurnEndEvidence|PrayerTurnStartEvidence|PrayerRoundAdvanceEvidence|PrayerIncapacitatedTurnEndEvidence|PrayerCommandTurnEndEvidence
 
 
 def _continues(previous,current):
@@ -203,7 +240,7 @@ class PrayerTurnDeadline:
         original_sides={row.entity_id:row.side for row in origin.participants}
         for index,boundary in enumerate(self.boundaries):
             if expired:raise ValueError('an expired Prayer deadline cannot consume another boundary')
-            if type(boundary) not in (PrayerTurnEndEvidence,PrayerTurnStartEvidence,PrayerRoundAdvanceEvidence,PrayerIncapacitatedTurnEndEvidence):
+            if type(boundary) not in (PrayerTurnEndEvidence,PrayerTurnStartEvidence,PrayerRoundAdvanceEvidence,PrayerIncapacitatedTurnEndEvidence,PrayerCommandTurnEndEvidence):
                 raise TypeError('Prayer deadline advances only through actual typed K1 clock evidence')
             if not _same(boundary,replace(boundary)):raise ValueError('Prayer boundary changed its complete source')
             if boundary.battle_id!=activation.battle_id:raise ValueError('Prayer boundary belongs to another battle')
@@ -218,7 +255,7 @@ class PrayerTurnDeadline:
                     raise ValueError('Prayer deadline cannot change its original actual sides')
             _continues(clock,before)
             ghost_before=_ghost_reached(before,self.subject_id,order,due)
-            actual_end=(type(boundary) in (PrayerTurnEndEvidence,PrayerIncapacitatedTurnEndEvidence) and boundary.request.actor_id==self.subject_id
+            actual_end=(type(boundary) in (PrayerTurnEndEvidence,PrayerIncapacitatedTurnEndEvidence,PrayerCommandTurnEndEvidence) and boundary.request.actor_id==self.subject_id
                 and before.round_number==due)
             ghost_after=_ghost_reached(after,self.subject_id,order,due)
             expired=actual_end or ghost_before or ghost_after

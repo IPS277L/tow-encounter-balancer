@@ -28,6 +28,7 @@ from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState,PcFateDecline
     from towr.domain.fate_models import FateGloriousSpendResult
+    from towr.domain.honour_bound_models import HonourBoundUnmitigatedResult
     from towr.domain.pc_broken_battlefield_models import PcBrokenMoveProof,PcBrokenRunProof
 
 
@@ -70,11 +71,19 @@ def _canonical_intent(before,intent=None):
         owner=actor_faith(before,turn.actor_id)
         if owner is not None and owner.current_consciousness is not None and not owner.current_consciousness.conscious:
             raise ValueError('actual unconsciousness prohibits a voluntary Portal manoeuvre')
-        proposal=proposed_pc_battlefield_manoeuvre(before)
-        if proposal is None:raise ValueError('Portal manoeuvre needs its actual selected positioning proposal')
-        builder={ManoeuvreKind.CHARGE:build_pc_battlefield_charge,
-            ManoeuvreKind.RUN:build_pc_battlefield_run,ManoeuvreKind.MOVE_CAREFULLY:build_pc_battlefield_careful}[proposal.kind]
-        expected=builder(before,proposal.target_id)
+        from towr.domain.pc_beast_command_models import pc_beast_command,pc_beast_selected_action
+        if (pc_beast_command(before,turn.actor_id) is not None
+                and pc_beast_selected_action(before) is CombatActionKind.MANOEUVRE):
+            from towr.domain.pc_beast_movement_models import build_beast_movement
+            goal=build_beast_movement(before,run=True)
+            if goal is None:raise ValueError('Portal beast Run needs its actual goal route')
+            expected=goal.request
+        else:
+            proposal=proposed_pc_battlefield_manoeuvre(before)
+            if proposal is None:raise ValueError('Portal manoeuvre needs its actual selected positioning proposal')
+            builder={ManoeuvreKind.CHARGE:build_pc_battlefield_charge,
+                ManoeuvreKind.RUN:build_pc_battlefield_run,ManoeuvreKind.MOVE_CAREFULLY:build_pc_battlefield_careful}[proposal.kind]
+            expected=builder(before,proposal.target_id)
     if intent is not None and (type(intent) is not type(expected) or not _same(intent,expected)):
         raise ValueError('Portal manoeuvre changed its complete current selected source')
     return expected
@@ -100,6 +109,8 @@ def _parts(intent):
 def _prospective_route(before,intent):
     actor,_,path,_=_parts(intent)
     if type(intent) is RunActionExecutionRequest:
+        from towr.domain.pc_beast_command_models import pc_beast_command
+        if pc_beast_command(before,actor) is not None:return path
         from towr.domain.pc_battlefield_manoeuvre_models import proposed_pc_battlefield_manoeuvre,build_pc_battlefield_run_extension
         from towr.rules.run_action_execution import execute_run_action
         proposal=proposed_pc_battlefield_manoeuvre(before)
@@ -245,6 +256,10 @@ def _completed_athletics(before,changes,actor,receipt):
     else:
         if receipt.decline is not None or receipt.glorious is not None:raise ValueError('ordinary NPC Athletics never acquires PC Fate')
         effective=receipt.base;validate_completed_talent_test(effective,receipt.result)
+    from towr.domain.pc_oath_models import advance_oath_test_resources
+    resources=advance_oath_test_resources(current,actor,effective,receipt.result)
+    if 'oaths' in resources:changes['oaths']=resources['oaths']
+    if 'party' in resources:changes['party']=resources['party']
     current=MorrPhysicalView(before,dict(changes));injury=pc_actor_injury(current,actor)
     if type(injury) is CharacterInjuryState:
         after=replace(injury,active_wound_effects=tuple(row for row in injury.active_wound_effects
@@ -294,6 +309,7 @@ def _calculate(request,segments,athletics_fates,*,roll_segment=None,roll_athleti
         effective=_completed_athletics(before,changes,actor,receipt)
         actualathletics.append(receipt);testindex+=1
         if receipt.glorious is not None:spends.append(receipt.glorious)
+        if receipt.result.honour_bound is not None:spends.append(receipt.result.honour_bound.activation)
         return receipt,effective
     def one_segment(route,close=(),*,budget=PortalMovementBudget.MANOEUVRE):
         nonlocal histories,sides,segmentindex
@@ -314,18 +330,15 @@ def _calculate(request,segments,athletics_fates,*,roll_segment=None,roll_athleti
             raise ValueError('Portal manoeuvre changed a cached physical update')
         changes.update(checked.updates);histories=result.histories;sides=result.sides
         actualsegments.append(result);segmentindex+=1
-        for receipt in result.test_fates:
+        for receipt in result.ordered_test_fates:
             if receipt.glorious is not None:spends.append(receipt.glorious)
+            if receipt.result.test.honour_bound is not None:spends.append(receipt.result.test.honour_bound.activation)
         return result
     def segment(route,close=(),*,budget=PortalMovementBudget.MANOEUVRE):
-        if not route:return one_segment((),close,budget=budget)
-        # A multi-Zone action has one paid budget but real consecutive edges.
-        # Morr contact/mortality settles inside each returned segment before
-        # another physical edge, Willpower Test or optional Athletics begins.
-        for index,destination in enumerate(route):
-            result=one_segment((destination,),close if index==len(route)-1 else (),budget=budget)
-            if result.blocked or not can_continue():break
-        return result
+        # The source retains its literal full route. The segment owner settles
+        # each physical prefix and may pause for a real water Hazard before a
+        # later edge; continuation owns the same already-paid intent.
+        return one_segment(route,close,budget=budget)
     def stagger(source,test):
         old=pc_actor_injury(view(),actor)
         after=replace(old,conditions=old.conditions.with_condition(Condition.STAGGERED))
@@ -357,7 +370,9 @@ def _calculate(request,segments,athletics_fates,*,roll_segment=None,roll_athleti
             stagger(effective,test)
             path=(intent.intermediate_zone_id,)
         result=segment(path,(target,) if allowance.attack_allowed else ())
-        if allowance.attack_allowed and not result.blocked and can_continue() and target_available():
+        if result.paused_water:
+            pass  # The same Attack slot stays open until the retained route settles.
+        elif allowance.attack_allowed and not result.blocked and can_continue() and target_available():
             if not _same(result.battlefield.spatial,allowance.spatial_state):
                 raise ValueError('a full Charge witness requires the exact actually achieved complete spatial route')
             charge=allowance
@@ -365,7 +380,7 @@ def _calculate(request,segments,athletics_fates,*,roll_segment=None,roll_athleti
     elif type(intent) in (PcBrokenMoveProof,PcBrokenRunProof):
         if not free:changes['round_state']=_close(before.round_state,request.id+':attempt',actor)
         result=segment(path,budget=PortalMovementBudget.FREE if free else PortalMovementBudget.MANOEUVRE)
-        if not free and not result.blocked and can_continue():
+        if not free and not result.blocked and not result.paused_water and can_continue():
             allowance=execute_run_action(intent.request)
             if not _same(result.battlefield.spatial,allowance.spatial_state):
                 raise ValueError('Broken extra-Zone Athletics requires its fully completed real base Run')
@@ -387,18 +402,24 @@ def _calculate(request,segments,athletics_fates,*,roll_segment=None,roll_athleti
     else:
         allowance=execute_run_action(intent)
         changes['round_state']=_close(before.round_state,request.id+':attempt',actor)
-        proposal=proposed_pc_battlefield_manoeuvre(before);target=proposal.target_id
-        _,high,_,_=_ranges(before,actor)
-        targetzone=before.battlefield.spatial.placement_for(target).zone_id
-        result=segment(path,(target,) if path[-1]==targetzone and high is RangedWeaponRange.CLOSE else ())
-        if not result.blocked and can_continue() and target_available():
-            if not _same(result.battlefield.spatial,allowance.spatial_state):
-                raise ValueError('optional Run extension requires its fully completed real base Run')
-            extension=build_pc_battlefield_run_extension(view(),allowance,target,
-                base_battlefield=result.request.plan.previous)
-            if extension is not None:
-                close=(target,) if extension.destination_zone_id==targetzone and high is RangedWeaponRange.CLOSE else ()
-                extension_phase(extension,result,close)
+        from towr.domain.pc_beast_command_models import pc_beast_command
+        if pc_beast_command(before,actor) is not None:
+            from towr.domain.pc_beast_movement_models import build_beast_movement
+            goal=build_beast_movement(before,run=True)
+            result=segment(path,goal.close_to_ids)
+        else:
+            proposal=proposed_pc_battlefield_manoeuvre(before);target=proposal.target_id
+            _,high,_,_=_ranges(before,actor)
+            targetzone=before.battlefield.spatial.placement_for(target).zone_id
+            result=segment(path,(target,) if path[-1]==targetzone and high is RangedWeaponRange.CLOSE else ())
+            if not result.blocked and not result.paused_water and can_continue() and target_available():
+                if not _same(result.battlefield.spatial,allowance.spatial_state):
+                    raise ValueError('optional Run extension requires its fully completed real base Run')
+                extension=build_pc_battlefield_run_extension(view(),allowance,target,
+                    base_battlefield=result.request.plan.previous)
+                if extension is not None:
+                    close=(target,) if extension.destination_zone_id==targetzone and high is RangedWeaponRange.CLOSE else ()
+                    extension_phase(extension,result,close)
     if roll_segment is None and (segmentindex!=len(segments) or testindex!=len(athletics_fates)):
         raise ValueError('Portal manoeuvre retains no unused or repeated phase/Test receipts')
     values=dict(segments=tuple(actualsegments),athletics_fates=tuple(actualathletics),battlefield=changes['battlefield'],
@@ -415,7 +436,7 @@ class PcPortalManoeuvreProof:
     battlefield:PcBattlefieldState=field(init=False)
     portal_histories:tuple[PortalThresholdHistory,...]=field(init=False)
     portal_sides:tuple[PortalActorSideFact,...]=field(init=False)
-    fate_spends:tuple[FateGloriousSpendResult,...]=field(init=False)
+    fate_spends:tuple[FateGloriousSpendResult|HonourBoundUnmitigatedResult,...]=field(init=False)
     charge_movement:ChargeMovementResult|None=field(init=False)
     terrain_is_careful:bool=field(init=False)
     updates:dict=field(init=False,repr=False,compare=False)
@@ -458,7 +479,8 @@ def apply_pc_portal_manoeuvre(before,proof,updates):
 
 
 def pc_portal_manoeuvre_pending(state):
-    if not getattr(state,'faith_actors',()) or state.battlefield is None:return False
+    from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
+    if not pc_uses_faith_journal(state) or state.battlefield is None:return False
     try:
         _mandatory_before_manoeuvre(state)
         intent=_canonical_intent(state)
@@ -472,7 +494,8 @@ def pc_portal_current_charge(state,actor):
     from towr.domain.pc_actor_models import pc_actor_injury
     if any(pc_actor_injury(state,actor).conditions.has(condition) for condition in (Condition.PRONE,Condition.DEFENCELESS,Condition.BROKEN)):
         return None
-    proof=next((row for row in reversed(state.history) if type(row) is PcPortalManoeuvreProof and row.actor_id==actor),None)
+    from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
+    proof=next((row for row in reversed(state.history) if type(row) in (PcPortalManoeuvreProof,PcWaterManoeuvreCompletionProof) and row.actor_id==actor),None)
     if proof is None or proof.charge_movement is None:return None
     movement=proof.charge_movement
     from towr.domain.pc_battlefield_models import battlefield_range

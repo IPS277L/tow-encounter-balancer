@@ -146,6 +146,60 @@ class ShallyaMiracleHealingTests(TestCase):
         with self.assertRaises(ValueError):
             resolve_shallya_miracle_recovery(recovery(),ProfileInjuryState(1,3),frozenset())
 
+    def test_full_numeric_healing_removes_only_the_explicit_profile_wound_drained(self):
+        owned=frozenset((Condition.DRAINED,))
+        body=ProfileInjuryState(1,2,conditions=ConditionState(frozenset((Condition.DRAINED,Condition.STAGGERED))))
+        spec=recovery(sequences=(),profile=1)
+        result=resolve_shallya_miracle_recovery(spec,body,frozenset(),profile_wound_conditions=owned)
+        self.assertEqual(result.after.wounds,0)
+        self.assertEqual(result.after.wound_limit,2)
+        self.assertEqual(result.after.conditions.conditions,frozenset((Condition.STAGGERED,)))
+        self.assertEqual(result.profile_wound_conditions,owned)
+        self.assertEqual(result.before,body)
+        self.assertTrue(body.conditions.has(Condition.DRAINED))
+        self.assertEqual(replace(pickle.loads(pickle.dumps(result))),result)
+        with self.assertRaises((TypeError,ValueError)):
+            resolve_shallya_miracle_recovery(spec,result.after,frozenset(),profile_wound_conditions=owned)
+        with self.assertRaises(ValueError):replace(result,after=body)
+        with self.assertRaises(ValueError):replace(result,profile_wound_conditions=frozenset())
+
+    def test_partial_numeric_healing_keeps_the_still_active_profile_wound_drained(self):
+        body=ProfileInjuryState(2,3,conditions=ConditionState(frozenset((Condition.DRAINED,))))
+        result=resolve_shallya_miracle_recovery(recovery(sequences=(),profile=1),body,frozenset(),
+            profile_wound_conditions=frozenset((Condition.DRAINED,)))
+        self.assertEqual(result.after.wounds,1)
+        self.assertTrue(result.after.conditions.has(Condition.DRAINED))
+        self.assertEqual(result.before.wounds,2)
+
+    def test_independent_drained_survives_healing_its_coincident_profile_wound_source(self):
+        drained=frozenset((Condition.DRAINED,))
+        body=ProfileInjuryState(1,3,conditions=ConditionState(drained))
+        spec=recovery(sequences=(),profile=1)
+        result=resolve_shallya_miracle_recovery(spec,body,drained,profile_wound_conditions=drained)
+        self.assertEqual(result.after.wounds,0)
+        self.assertEqual(result.after.conditions,body.conditions)
+        # No supplied profile source preserves the previous pure-owner contract:
+        # native admission must identify an actual printed wound-band source.
+        default=resolve_shallya_miracle_recovery(spec,body,frozenset())
+        self.assertTrue(default.after.conditions.has(Condition.DRAINED))
+
+    def test_profile_wound_condition_source_requires_exact_present_profile_drained(self):
+        drained=frozenset((Condition.DRAINED,))
+        body=ProfileInjuryState(1,3,conditions=ConditionState(drained))
+        spec=recovery(sequences=(),profile=1)
+        for malformed in ({Condition.DRAINED},[Condition.DRAINED],(Condition.DRAINED,),
+                frozenset(('drained',)),frozenset((True,))):
+            with self.subTest(malformed=malformed),self.assertRaises(TypeError):
+                resolve_shallya_miracle_recovery(spec,body,frozenset(),profile_wound_conditions=malformed)
+        for invalid in (frozenset((Condition.STAGGERED,)),frozenset((Condition.DRAINED,Condition.STAGGERED))):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):
+                resolve_shallya_miracle_recovery(spec,body,frozenset(),profile_wound_conditions=invalid)
+        for absent in (ProfileInjuryState(1,3),ProfileInjuryState(0,3,conditions=ConditionState(drained))):
+            with self.subTest(absent=absent),self.assertRaises(ValueError):
+                resolve_shallya_miracle_recovery(spec,absent,frozenset(),profile_wound_conditions=drained)
+        with self.assertRaisesRegex(ValueError,'Character injuries'):
+            resolve_shallya_miracle_recovery(recovery(),injuries(10),frozenset(),profile_wound_conditions=drained)
+
     def test_numeric_profile_healing_cannot_erase_an_independent_defeat_source(self):
         for cause in (ProfileDirectDeathCause('actual:catastrophic-miscast'),
                 ProfileDecapitationCause('actual:headsman','patient')):

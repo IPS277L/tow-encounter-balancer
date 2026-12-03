@@ -106,7 +106,7 @@ def _bitter_treatment(raw):
 def parse_faith_scene_context(raw)->FaithSceneContext|None:
     if raw is None:return None
     if type(raw) is not dict:raise TypeError('Faith scene requires an exact JSON object')
-    if not _SCENE_FIELDS<=raw.keys() or raw.keys()-_SCENE_FIELDS-{'creatures','terminal_restorations','world','ailments','ailment_treatments','portal_scene','summon_defeat_disposition','summon_arrival_same_portal_side_confirmed','martyr_defeat_disposition','miracle_offers'}:
+    if not _SCENE_FIELDS<=raw.keys() or raw.keys()-_SCENE_FIELDS-{'creatures','terminal_restorations','world','ailments','ailment_treatments','portal_scene','summon_defeat_disposition','summon_arrival_same_portal_side_confirmed','martyr_defeat_disposition','nearby_profile_defeat_disposition','miracle_offers','shallya_merciful_actor_ids'}:
         raise ValueError('Faith scene requires its declared fields and optional creatures')
     row=raw
     consciousness=[]
@@ -138,9 +138,13 @@ def parse_faith_scene_context(raw)->FaithSceneContext|None:
         tuple(_bitter_treatment(value) for value in _array(row.get('ailment_treatments',[]),'GM treatment contexts')),
         portal_scene=parse_faith_portal_scene(row.get('portal_scene')),
         miracle_offers=parse_faith_miracle_offers(row.get('miracle_offers')),
+        shallya_merciful_actor_ids=(None if row.get('shallya_merciful_actor_ids') is None else
+            tuple(_array(row['shallya_merciful_actor_ids'],'Shallya merciful Human attackers'))),
         summon_arrival_same_portal_side_confirmed=row.get('summon_arrival_same_portal_side_confirmed',False),
         martyr_defeat_disposition=None if row.get('martyr_defeat_disposition') is None else
             _enum(row['martyr_defeat_disposition'],NpcDefeatDisposition,'GM Martyr profile defeat disposition'),
+        nearby_profile_defeat_disposition=None if row.get('nearby_profile_defeat_disposition') is None else
+            _enum(row['nearby_profile_defeat_disposition'],NpcDefeatDisposition,'GM nearby profile defeat disposition'),
         summon_defeat_disposition=None if disposition is None else
             _enum(disposition,NpcDefeatDisposition,'GM summoned profile defeat disposition'))
 
@@ -162,6 +166,8 @@ def faith_scene_context_document(source:FaithSceneContext|None)->dict|None:
             for fact in source.terminal_wounds])
     if source.creatures:
         document['creatures']=[dict(actor_id=fact.actor_id,undead=fact.undead) for fact in source.creatures]
+    if source.shallya_merciful_actor_ids is not None:
+        document['shallya_merciful_actor_ids']=list(source.shallya_merciful_actor_ids)
     if source.terminal_restorations:
         document['terminal_restorations']=[dict(id=fact.id,gm_confirmation_id=fact.gm_confirmation_id,
             target_id=fact.target_id,entry_id=fact.entry_id.value,conscious=fact.conscious,
@@ -192,6 +198,8 @@ def faith_scene_context_document(source:FaithSceneContext|None)->dict|None:
         document['summon_defeat_disposition']=source.summon_defeat_disposition.value
     if source.martyr_defeat_disposition is not None:
         document['martyr_defeat_disposition']=source.martyr_defeat_disposition.value
+    if source.nearby_profile_defeat_disposition is not None:
+        document['nearby_profile_defeat_disposition']=source.nearby_profile_defeat_disposition.value
     if source.summon_arrival_same_portal_side_confirmed:
         document['summon_arrival_same_portal_side_confirmed']=True
     if source.miracle_offers:

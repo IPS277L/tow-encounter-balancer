@@ -279,6 +279,10 @@ def npc_aim_attack_modifiers(state: PcMeleeState, actor: str, target: str) -> tu
 
 
 def project_npc_aim_step(state: PcMeleeState, proof) -> PcMeleeState:
+    return replace(state,**project_npc_aim_step_updates(state,proof))
+
+
+def project_npc_aim_step_updates(state: PcMeleeState, proof):
     from towr.domain.pc_melee_result_models import (
         _test_result, pc_melee_selected_action, validate_pc_melee_source_types,
     )
@@ -287,7 +291,7 @@ def project_npc_aim_step(state: PcMeleeState, proof) -> PcMeleeState:
         if expected is None or proof != expected:
             raise ValueError('NPC Aim consumption changed its source or actual action')
         validate_pc_melee_source_types(proof, expected)
-        return replace(state, history=(*state.history, proof))
+        return dict(history=(*state.history, proof))
     if type(proof) is not PcNpcAimProof:
         raise TypeError('NPC Aim projection requires its exact typed proof')
     if pc_melee_selected_action(state) is not CombatActionKind.AIM:
@@ -329,7 +333,7 @@ def project_npc_aim_step(state: PcMeleeState, proof) -> PcMeleeState:
     if expected.careful_aim is not None:
         injury=replace(injury,conditions=injury.conditions.without_condition(Condition.STAGGERED))
     updates=pc_actor_npc_update(state,request.actor_id,injury=injury)
-    return replace(state, history=(*state.history, proof), round_state=clock, **updates,
+    return dict(history=(*state.history, proof), round_state=clock, **updates,
         magic_modifiers=consume_magic_modifiers(state.magic_modifiers, proof))
 
 

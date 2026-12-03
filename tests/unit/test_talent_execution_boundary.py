@@ -1,4 +1,4 @@
-"""Legal descriptions and prepared bodies never authorise unfinished effects."""
+"""Legal descriptions cannot replace missing mandatory execution sources."""
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -18,7 +18,7 @@ from towr.domain.faith_battle_source_models import FaithBattleSource
 from towr.domain.pc_melee_models import validate_pc_melee_scenario_source,validate_pc_melee_scenario_admission
 from towr.domain.pc_melee_result_models import prepare_pc_melee_state,initial_pc_melee_state,PcMeleeStep
 from towr.domain.talent_catalog import TalentOrigin
-from towr.domain.talent_models import TalentOwnerFacts
+from towr.domain.talent_models import TalentOwnerFacts,DeityId
 from towr.domain.turn_models import CombatSide,CombatTurnStartRequest
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.minion_defeat_models import MinionDefeatDecision,NpcDefeatDisposition
@@ -44,21 +44,21 @@ def priest_npc(*,champion=False):
 
 
 class NoDraw:
-    def randint(self,*args):raise AssertionError('unfinished effects cannot consume RNG')
+    def randint(self,*args):raise AssertionError('incomplete execution sources cannot consume RNG')
 
 
 class TalentExecutionBoundaryTests(TestCase):
-    def test_cached_request_cannot_allocate_rng_or_processes_for_unfinished_faith(self):
+    def test_cached_request_cannot_allocate_rng_or_processes_without_prayer_geometry(self):
         from towr.simulation.pc_melee_parallel import run_pc_melee_simulation_parallel
         from towr.simulation.pc_melee_simulation import run_pc_melee_simulation
         request=PcMeleeSimulationRequest(make_pc_melee_scenario(max_rounds=1),42,1)
         object.__setattr__(request,'scenario',priest_pc())
         rng=Mock()
-        with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
+        with self.assertRaisesRegex(ValueError,'automatic Prayers require their actual explicit battlefield'):
             run_pc_melee_simulation(request,rng_factory=rng)
         rng.assert_not_called()
         with patch('towr.simulation.pc_melee_process.ProcessPoolExecutor') as pool:
-            with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
+            with self.assertRaisesRegex(ValueError,'automatic Prayers require their actual explicit battlefield'):
                 run_pc_melee_simulation_parallel(request,workers=1,batch_size=1)
         pool.assert_not_called()
 
@@ -72,10 +72,10 @@ class TalentExecutionBoundaryTests(TestCase):
                 lambda:initial_pc_melee_state(source),
                 lambda:PcMeleeSimulationRequest(source,42,1),
                 lambda:run_pc_melee_scenario(source,NoDraw())):
-            with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):run()
+            with self.assertRaisesRegex(ValueError,'automatic Prayers require their actual explicit battlefield'):run()
         turn=start_combat_turn(CombatTurnStartRequest('unpaid:turn',prepared.round_state,
             source.pc_activation_order[0]))
-        with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
+        with self.assertRaisesRegex(ValueError,'automatic Prayers require their actual explicit battlefield'):
             PcMeleeStep(prepared,turn)
 
     def test_real_pc_description_prepares_items_bodies_and_resources_but_cannot_act(self):
@@ -101,14 +101,14 @@ class TalentExecutionBoundaryTests(TestCase):
                     side=CombatSide.PLAYERS_AND_ALLIES),),enemy_target_priority=('pc','priest:ally'),
                     npc_defeat_decisions=decisions))
 
-    def test_source_serialisation_is_lossless_while_simulation_parse_stays_closed(self):
+    def test_lossless_serialisation_does_not_replace_missing_execution_geometry(self):
         source=priest_pc()
         raw=scenario_document(source)
         self.assertEqual(raw['party'][0]['faith'],faith_battle_source_document(FAITH))
         request=dict(schema_version='1',kind='pc_melee_simulation',request_id='faith:boundary',
             ruleset='towr-pg1.4-gmg1.1',scenario=raw,simulation=dict(master_seed='42',trials=1),
             execution=dict(mode='sequential'))
-        with self.assertRaisesRegex(PcMeleeInputError,'execution is not connected: faith'):
+        with self.assertRaisesRegex(PcMeleeInputError,'automatic Prayers require their actual explicit battlefield'):
             parse_pc_melee_simulation_request(json.dumps(request))
         creature=priest_npc()
         encoded=generated_components_document(creature)
@@ -118,13 +118,13 @@ class TalentExecutionBoundaryTests(TestCase):
     def test_dynamic_preflight_and_candidate_builder_cannot_skip_scope_with_custom_simulation(self):
         request=parse_dynamic_encounter_request(json.dumps(dynamic_document())).request
         member=request.party[0]
-        priest=replace(member,talents=(*member.talents,*faith_talents(2)),faith=FAITH,talent_facts=FACTS)
-        with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
+        priest=replace(member,talents=(*member.talents,*faith_talents(2,deity=DeityId.MORR)),faith=FAITH,talent_facts=FACTS)
+        with self.assertRaisesRegex(ValueError,'Morr weapon Favour requires actual creature nature'):
             replace(request,party=(priest,*request.party[1:]))
         # The application builder itself is an execution boundary, including
         # callers which inject an aggregate simulator rather than the runner.
-        with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
-            request.scenario((priest_npc(),),'candidate:unfinished')
+        with self.assertRaisesRegex(ValueError,'Morr weapon Favour requires actual creature nature'):
+            request.scenario((replace(priest_npc(),talents=faith_talents(2,deity=DeityId.MORR)),),'candidate:unfinished')
 
     def test_cached_descriptors_retain_requirement_and_funding_validation(self):
         source=priest_pc()

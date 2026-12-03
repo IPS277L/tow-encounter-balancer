@@ -9,7 +9,7 @@ and their order; this ledger neither grants an action nor rewrites rolls.
 from dataclasses import dataclass, field, replace
 
 from towr.domain.condition_models import Condition, ConditionState
-from towr.domain.faith_attack_source_models import FaithWeaponAttackWitness
+from towr.domain.faith_attack_source_models import FaithWeaponAttackWitness, FaithMeleeAttackWitness
 from towr.domain.faith_observance_models import FaithObservanceLedger
 from towr.domain.faith_prayer_test_models import _same
 from towr.domain.injury_models import (
@@ -99,7 +99,7 @@ class UlricWoundEvent:
 class UlricAttackPreparation:
     observance: FaithObservanceLedger
     pending_wounds: tuple[UlricWoundEvent, ...]
-    use: WeaponUse
+    use: WeaponUse | None
     skill: Skill
     base_test: TestRequest
     conditions: ConditionState
@@ -107,10 +107,13 @@ class UlricAttackPreparation:
 
     def __post_init__(self):
         _ulric(self.observance)
-        _canonical(self.use, WeaponUse, 'Ulric Attack weapon use')
-        if type(self.skill) is not Skill or self.skill is not self.use.skill:
+        if self.use is not None:
+            _canonical(self.use, WeaponUse, 'Ulric Attack weapon use')
+        if (type(self.skill) is not Skill
+                or (self.use is None and self.skill is not Skill.MELEE)
+                or (self.use is not None and self.skill is not self.use.skill)):
             raise ValueError('Ulric Attack preparation retains its actual selected weapon Skill')
-        if self.use.actor_id != self.observance.source.actor_id:
+        if self.use is not None and self.use.actor_id != self.observance.source.actor_id:
             raise ValueError('Ulric Attack preparation belongs to another actual actor')
         _canonical(self.base_test, TestRequest, 'Ulric prepared Attack Test')
         _readmit_children(self.base_test)
@@ -136,17 +139,23 @@ class UlricAttackPreparation:
 @dataclass(frozen=True, slots=True)
 class UlricAttackReceipt:
     preparation: UlricAttackPreparation
-    attack: FaithWeaponAttackWitness
+    attack: FaithWeaponAttackWitness | FaithMeleeAttackWitness
     consumed_wound_ids: tuple[str, ...] = field(init=False)
 
     def __post_init__(self):
         _canonical(self.preparation, UlricAttackPreparation, 'Ulric actual prepared Attack')
-        _canonical(self.attack, FaithWeaponAttackWitness, 'Ulric actual Attack witness')
+        if type(self.attack) not in (FaithWeaponAttackWitness, FaithMeleeAttackWitness):
+            raise TypeError('Ulric actual Attack requires a complete physical Attack witness')
+        _canonical(self.attack, type(self.attack), 'Ulric actual Attack witness')
         prepared = self.preparation
         if (self.attack.battle_id != prepared.observance.source.battle_id
                 or self.attack.use != prepared.use or self.attack.skill is not prepared.skill
                 or not _same(self.attack.request.attack.attacker_test, prepared.test)):
             raise ValueError('Ulric cannot replace the frozen weapon, Skill or actually rolled prepared Test')
+        actor = (self.attack.actor_id if type(self.attack) is FaithMeleeAttackWitness
+            else self.attack.use.actor_id)
+        if actor != prepared.observance.source.actor_id:
+            raise ValueError('Ulric cannot borrow another actor actual Melee Attack')
         consumed = (tuple(row.wound_id for row in prepared.pending_wounds)
             if prepared.skill is Skill.MELEE else ())
         object.__setattr__(self, 'consumed_wound_ids', consumed)
@@ -204,7 +213,7 @@ class UlricFavourLedger:
 
 
 def prepare_ulric_attack(ledger: UlricFavourLedger, current_observance: FaithObservanceLedger,
-        use: WeaponUse, skill: Skill, test: TestRequest, conditions: ConditionState) -> UlricAttackPreparation:
+        use: WeaponUse | None, skill: Skill, test: TestRequest, conditions: ConditionState) -> UlricAttackPreparation:
     """Read-only query; only an actual matching Attack receipt consumes it."""
     _canonical(ledger, UlricFavourLedger, 'Ulric Favour query ledger')
     _extends(current_observance, ledger.current_observance)

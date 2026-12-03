@@ -63,6 +63,7 @@ def pc_active_martyr_sources(state)->tuple[PaidPrayerEffectSource,...]:
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.pc_faith_models import actor_faith
     from towr.domain.faith_ongoing_prayer_models import _sources
+    from towr.domain.pc_faith_battle_end_models import pc_faith_prayer_source_current
     if not getattr(state,'faith_actors',()):return ()
     values=[]
     for proof in state.history:
@@ -71,6 +72,7 @@ def pc_active_martyr_sources(state)->tuple[PaidPrayerEffectSource,...]:
         if not _same(effect,replace(effect)):
             raise ValueError('Martyr bank changed an actual paid activation')
         paid=effect.source
+        if not pc_faith_prayer_source_current(state,paid):continue
         owner=actor_faith(state,paid.activation.actor_id)
         if owner is None:raise ValueError('Martyr source lost its actual current Faith owner')
         values.append(replace(paid,observance=owner.observance))

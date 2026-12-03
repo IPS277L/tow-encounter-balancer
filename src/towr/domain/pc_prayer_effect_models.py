@@ -93,24 +93,36 @@ def pc_prayer_healing_history(state)->ShallyaHealingHistory:
 
 
 def _independent_conditions(state,target):
+    from towr.domain.condition_models import Condition
+    conditions=_independent_nonconscious_conditions(state,target)
+    protection=next((row for row in state.morr_protections if row.target_id==target),None)
+    if (protection is not None and protection.consciousness_fact is not None
+            and not protection.consciousness_fact.conscious):conditions|=frozenset((Condition.DEFENCELESS,))
+    return conditions
+
+
+def _independent_nonconscious_conditions(state,target):
+    """Current causes other than the separately replaceable Morr GM observation."""
     from towr.domain.pc_magic_models import external_magic_conditions
     from towr.domain.pc_armour_models import external_armour_conditions
     from towr.domain.pc_briarroot_models import external_briarroot_conditions
     from towr.domain.pc_inventory_conditions import external_inventory_conditions
+    from towr.domain.pc_actor_models import pc_actor_inventory
     from towr.domain.condition_models import Condition
-    if target not in state.source.pc_activation_order:
-        from towr.domain.pc_npc_champion_models import npc_champion_expiry_independent_conditions
-        return npc_champion_expiry_independent_conditions(state,target)
-    body=state.participant(target)
+    carrying=(external_inventory_conditions(state,target) if pc_actor_inventory(state,target) is not None else frozenset())
     conditions=(external_magic_conditions(state,target)|external_armour_conditions(state,target)
-        |external_briarroot_conditions(state,target)|external_inventory_conditions(state,target))
+        |external_briarroot_conditions(state,target)|carrying)
     from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
     conditions|=pc_prayer_ongoing_conditions(state,target)
-    if body.hit_condition_sources:conditions|=frozenset((Condition.DRAINED,))
-    if body.net_condition_sources:conditions|=frozenset((Condition.BURDENED,))
-    protection=next((row for row in state.morr_protections if row.target_id==target),None)
-    if (protection is not None and protection.consciousness_fact is not None
-            and not protection.consciousness_fact.conscious):conditions|=frozenset((Condition.DEFENCELESS,))
+    from towr.domain.pc_ailment_prayer_models import pc_ailment_conditions
+    from towr.domain.pc_justice_models import pc_justice_conditions
+    from towr.domain.pc_weighted_net_models import weighted_net_condition_sources
+    conditions|=pc_ailment_conditions(state,target)|pc_justice_conditions(state,target)
+    if weighted_net_condition_sources(state,target):conditions|=frozenset((Condition.BURDENED,))
+    if target in state.source.pc_activation_order:
+        body=state.participant(target)
+        if body.hit_condition_sources:conditions|=frozenset((Condition.DRAINED,))
+        if body.net_condition_sources:conditions|=frozenset((Condition.BURDENED,))
     return conditions
 
 
@@ -129,7 +141,7 @@ class PcPrayerEffectProof:
     test_fates:tuple[PcPrayerTestFate,...]=field(default=(),kw_only=True)
 
     def __post_init__(self):
-        from towr.domain.pc_prayer_action_models import PcPrayerActionResult,pc_prayer_test_request
+        from towr.domain.pc_prayer_action_models import PcPrayerActionResult,_pc_prayer_test_request
         from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
         from towr.domain.pc_actor_models import pc_actor_injury
         from towr.domain.test_models import Skill
@@ -193,7 +205,8 @@ class PcPrayerEffectProof:
                     or healing.injury_id!=pc_prayer_injury_id(before,target,healing.wound_sequence)
                     or healing.independent_conditions!=_independent_conditions(before,target)):
                 raise ValueError('native Tears changed the actual patient, injury, period or independent Condition causes')
-            expected=pc_prayer_test_request(before,actor,self.id+':willpower',Skill.WILLPOWER,
+            from towr.domain.pc_prayer_test_fate_models import pc_prayer_post_payment_view
+            expected=_pc_prayer_test_request(pc_prayer_post_payment_view(self.action),actor,self.id+':willpower',Skill.WILLPOWER,
                 purpose=FaithFavourTestPurpose.ALLEVIATE_INJURY_OR_ILLNESS)
             expected=effective_pc_prayer_test(expected,self.test_fates)
             if healing.test.source!=expected:raise ValueError('native Tears replaced its actual actor Test profile or modifiers')
@@ -224,11 +237,13 @@ def pc_active_prayer_sources(state)->tuple[PaidPrayerEffectSource,...]:
     """Current observance views retain each immutable actual paid invocation."""
     if not getattr(state,'faith_actors',()):return ()
     from towr.domain.pc_faith_models import actor_faith
+    from towr.domain.pc_faith_battle_end_models import pc_faith_prayer_source_current
     values=[]
     for proof in state.history:
         if (type(proof) is not PcPrayerEffectProof
                 or type(proof.effect) not in (PcOngoingPrayerEffect,FaithWeaponPrayerSource)):continue
         source=pc_prayer_effect_source(proof.effect)
+        if not pc_faith_prayer_source_current(state,source):continue
         owner=actor_faith(state,source.activation.actor_id)
         if owner is None:raise ValueError('an active Prayer lost its actual Faith owner')
         values.append(replace(source,observance=owner.observance))

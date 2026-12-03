@@ -22,6 +22,29 @@ from towr.domain.pc_turn_start_models import pc_turn_start_evidence
 
 def _broken_gains(proof):
     """Actual transition witnesses, including a gain later removed again."""
+    from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
+    from towr.domain.pc_hazard_stagger_models import PcHazardConditionsProof,hazard_tail_state
+    from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
+    if type(proof) is PcHoarfrostReactionProof:
+        application=proof.result.broken_result
+        if application is not None and not application.blocked and not application.was_already_present:
+            yield proof.actor_id,proof.result.source.conditions,application.state
+        return
+    if type(proof) is PcHazardConditionsProof:
+        from towr.domain.pc_actor_models import pc_actor_injury
+        old=pc_actor_injury(proof.source,proof.target_id)
+        new=hazard_tail_state(proof,old)
+        if not old.conditions.has(Condition.BROKEN) and new.conditions.has(Condition.BROKEN):
+            yield proof.target_id,old.conditions,new.conditions
+        return
+    if type(proof) is PcPortalGiveGroundProof:
+        ground=proof.give_ground_result
+        applications=(() if ground is None or ground.condition_application is None else (ground.condition_application,))
+        applications=(*applications,*(row.application for row in proof.after_give_ground_results))
+        for application in applications:
+            if application.condition is Condition.BROKEN and not application.blocked and not application.was_already_present:
+                yield proof.actor_id,application.state.without_condition(Condition.BROKEN),application.state
+        return
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
     from towr.domain.pc_give_ground_models import PcGiveGroundProof, PcAfterGiveGroundProof
     from towr.domain.pc_magic_models import PcMagicEffectProof

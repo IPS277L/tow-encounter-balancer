@@ -1,4 +1,5 @@
 """Independent PC encounters; retain observations, discard the battle journal."""
+from towr.domain.pc_melee_result_models import pc_melee_proof_event
 from towr.simulation.pc_npc_ally_statistics import observe_npc_allies
 from towr.simulation.pc_ranged_statistics import PcRangedCount,pc_ranged_count_actors
 
@@ -39,7 +40,7 @@ def _rapid_reload_observations(result):
     counts=dict.fromkeys(actors,0)
     seen=set()
     for step in result.steps:
-        proof=step.proof
+        proof=pc_melee_proof_event(step.proof)
         slot=(proof.execution.slot if type(proof) is PcAttackProof else proof.result.slot
             if type(proof) in (PcAimProof,PcNpcAimProof) else None)
         if slot is None or slot.rapid_reload is None:
@@ -64,7 +65,7 @@ def _immediate_attack_observations(result):
     counts = dict.fromkeys(actors, 0)
     seen = set()
     for step in result.steps:
-        proof = step.proof
+        proof = pc_melee_proof_event(step.proof)
         if type(proof) is not PcImmediateStrikeProof:
             continue
         replace(proof)

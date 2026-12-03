@@ -185,6 +185,9 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
     Long prefers an unused free move. Once that move is spent, Long Charge is
     available with its actual Athletics risk. Existing legal attacks win here.
     """
+    from towr.domain.pc_beast_command_models import pc_beast_command
+    if (state.round_state.active_turn is not None
+            and pc_beast_command(state,state.round_state.active_turn.actor_id) is not None):return None
     if (state.source.battlefield is None or state.battlefield is None or state.pending
             or state.pending_wound is not None or state.magic_pending is not None
             or not state.live_party or not state.live_enemies):

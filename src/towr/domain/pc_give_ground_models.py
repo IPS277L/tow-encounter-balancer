@@ -57,7 +57,9 @@ def _known_pair(state,actor,attacker,*,allow_friendly_source=False):
     if actor not in actors or attacker is not None and attacker not in actors:
         raise ValueError('Give Ground requires two actual source participants')
     if not allow_friendly_source and pc_actor_side(state, actor) is pc_actor_side(state, attacker):
-        raise ValueError('Give Ground requires an opposing actual attacker')
+        from towr.domain.pc_beast_command_models import pc_beast_attack_command
+        if pc_beast_attack_command(state,attacker,actor) is None:
+            raise ValueError('Give Ground requires an opposing or actually commanded attacker')
 
 
 def _enemies(state,actor):

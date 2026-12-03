@@ -7177,6 +7177,9 @@
     "battlefield": {
       "type": "object",
       "properties": {
+        "water": {
+          "$ref": "urn:towr:water-scene:common:1#/$defs/scene"
+        },
         "initial_range": {
           "enum": [
             "close",
@@ -9485,6 +9488,67 @@
       ],
       "additionalProperties": false
     },
+    "faith_miracle_patient_source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "mount_companion",
+                "prayer_summon"
+              ]
+            },
+            "same_side_only": {
+              "type": "boolean"
+            },
+            "owner_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "kind",
+            "same_side_only"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "miracle_reinforcement"
+            },
+            "same_side_only": {
+              "type": "boolean"
+            },
+            "owner_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "offer_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "reinforcement_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "kind",
+            "same_side_only",
+            "offer_id",
+            "reinforcement_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "shallya_miracle_recovery": {
       "type": "object",
       "properties": {
@@ -9494,7 +9558,10 @@
           "pattern": "\\S"
         },
         "target_id": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "minLength": 1,
           "pattern": "\\S"
         },
@@ -9539,6 +9606,9 @@
               "$ref": "#/$defs/faith_miracle_body_function"
             }
           ]
+        },
+        "patient_source": {
+          "$ref": "#/$defs/faith_miracle_patient_source"
         }
       },
       "required": [
@@ -9591,6 +9661,34 @@
               }
             }
           }
+        },
+        {
+          "oneOf": [
+            {
+              "properties": {
+                "target_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                }
+              },
+              "not": {
+                "required": [
+                  "patient_source"
+                ]
+              }
+            },
+            {
+              "properties": {
+                "target_id": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "patient_source"
+              ]
+            }
+          ]
         }
       ],
       "additionalProperties": false
@@ -9811,6 +9909,11 @@
     "faith_scene_context": {
       "type": "object",
       "properties": {
+        "shallya_merciful_actor_ids": {
+          "type": ["array", "null"],
+          "items": {"$ref": "#/$defs/identifier"},
+          "uniqueItems": true
+        },
         "miracle_offers": {
           "anyOf": [
             {
@@ -9834,6 +9937,9 @@
             "killed",
             "knocked_out"
           ]
+        },
+        "nearby_profile_defeat_disposition": {
+          "enum": [null, "killed", "knocked_out"]
         },
         "summon_defeat_disposition": {
           "enum": [

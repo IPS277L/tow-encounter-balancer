@@ -246,16 +246,11 @@ def project_pc_musician_action(state, proof):
     updates = {}
     if pc_actor_is_pc(state, actor):
         from towr.domain.pc_fate_test_models import validate_pc_test_fate
-        from towr.domain.pc_heavy_wound_models import critical_for_action
-        from towr.domain.pc_weapon_inventory import pc_hand
+        from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
         from towr.domain.turn_models import CombatActionKind
         effective, fate = validate_pc_test_fate(state, actor, Skill.LEADERSHIP, expected.leadership_test,
             proof.result.test_result, proof.decline, proof.glorious)
-        member = state.participant(actor)
-        injury = member.injury
-        for hand in expected.source.tool_use.used_hands:
-            injury = critical_for_action(replace(member, injury=injury), CombatActionKind.IMPROVISE,
-                used_hand=pc_hand(hand))
+        injury=pc_injury_after_hand_use(state,actor,CombatActionKind.IMPROVISE,expected.source.tool_use.used_hands)
         updates['party'] = _party_update(state, actor, injury=pc_after_test(state, actor, injury), fate=fate)
         expected = replace(expected, leadership_test=effective)
     else:

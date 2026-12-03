@@ -80,6 +80,10 @@ def pc_prayer_clock_boundaries(before,proof):
         CombatTurnEndRequest,CombatRoundAdvanceRequest,
     )
     battle=before.source.id;clock=before.round_state
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
+    if type(proof) is PcBeastTurnEndProof:
+        from towr.domain.faith_prayer_duration_models import PrayerCommandTurnEndEvidence
+        return (PrayerCommandTurnEndEvidence(battle,proof),)
     if type(proof) is CombatTurnStartResult:
         return (PrayerTurnStartEvidence(battle,CombatTurnStartRequest(proof.request_id,clock,proof.turn.actor_id),proof),)
     if type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof):
@@ -103,6 +107,7 @@ def pc_prayer_clock_events(state):
     from towr.domain.pc_faith_combat_models import faith_combat_proof_types
     bindings={record.after_step_count:record for record in state.faith_combat_steps}
     for index,proof in enumerate(state.history):
+        from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
         if type(proof) in faith_combat_proof_types():
             record=bindings.get(index)
             if record is None or not _same(record.proof,proof):
@@ -112,6 +117,7 @@ def pc_prayer_clock_events(state):
             preceding=proof.action.source_request.source
         elif type(proof) is PcMiracleProof:
             preceding=proof.source
+        elif type(proof) is PcBeastTurnEndProof:preceding=proof.source
         else:
             preceding=getattr(getattr(proof,'source_request',None),'source',None)
         yield index,() if preceding is None else pc_prayer_clock_boundaries(preceding,proof)

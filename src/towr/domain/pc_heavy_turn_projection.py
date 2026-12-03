@@ -31,6 +31,9 @@ def project_heavy_turn_end(state,proof,finish):
     turn = combat.active_turn
     if turn is None or state.pending or state.pending_wound is not None:
         raise ValueError('end phase requires its active turn and closed mandatory work')
+    from towr.domain.pc_profile_critical_models import expected_mounted_profile_critical
+    if expected_mounted_profile_critical(state) is not None:
+        raise ValueError('the attached mount must complete its actual Critical end phase first')
     validate_pc_melee_combat_shape(proof.result.state)
     replace(proof.result.completed_turn)
     if type(proof.result.round_complete) is not bool:
@@ -38,7 +41,14 @@ def project_heavy_turn_end(state,proof,finish):
     action_id = pc_melee_action_id(state,turn.actor_id)
     is_pc = turn.actor_id in state.source.pc_activation_order
     incapable = isinstance(proof,PcIncapacitatedTurnEndProof)
-    if incapable:
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof,pending_beast_departure
+    beast=type(proof) is PcBeastTurnEndProof
+    if beast:
+        intent=pending_beast_departure(state,turn.actor_id)
+        if intent is None or turn.action_slots or proof.source!=state or proof.intent!=intent:
+            raise ValueError('voluntary actionless end requires its actual beast departure source')
+        rules=('RULE-COMBAT-001:rounds-sides-turns','RULE-FAITH-003:command-departure-turn')
+    elif incapable:
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         from towr.domain.pc_actor_models import pc_actor_injury
         defenceless=pc_actor_injury(state,turn.actor_id).conditions.has(Condition.DEFENCELESS)
@@ -66,15 +76,18 @@ def project_heavy_turn_end(state,proof,finish):
         raise ValueError('end phase changed its actor, source, actual action or clock')
     validate_pc_melee_source_types(actual,expected)
     if not is_pc:
-        if getattr(proof,'fate_decline',None) is not None or proof.critical is not None:
-            raise ValueError('NPC end cannot invent PC Fate or Critical Endurance')
-        return finish(round_state=expected_clock)
+        if getattr(proof,'fate_decline',None) is not None:
+            raise ValueError('NPC end cannot invent PC Fate')
+        from towr.domain.pc_profile_critical_models import project_pc_profile_critical
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        injury=project_pc_profile_critical(state,proof.critical)
+        return finish(round_state=expected_clock,**pc_actor_npc_update(state,turn.actor_id,injury=injury))
     member = state.participant(turn.actor_id)
     if member.injury.dead:
         if proof.critical is not None or getattr(proof,'fate_decline',None) is not None:
             raise ValueError('dead PC cannot initiate another action or Test window')
         return finish(round_state=expected_clock)
-    if not incapable:
+    if not incapable and not beast:
         _decline(state,proof.fate_decline,turn.actor_id,proof.result.request_id,'action')
     injury = member.injury
     fate = member.fate
@@ -106,7 +119,7 @@ def project_heavy_turn_end(state,proof,finish):
     from towr.domain.wound_expiry_models import (
         WoundEffectExpiryRequest,resolve_wound_effect_expiry,expired_wound_body,
     )
-    if expired and not incapable:
+    if expired and not incapable and not beast:
         from towr.domain.turn_models import CombatTurnEndRequest
         expiry=resolve_wound_effect_expiry(WoundEffectExpiryRequest(
             proof.result.request_id+':wound-expiry',turn.actor_id,injury,member.timed_wounds,

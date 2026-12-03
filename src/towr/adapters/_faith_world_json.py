@@ -6,10 +6,12 @@ from importlib.resources import files
 import json
 
 from jsonschema import Draft202012Validator
+from referencing import Registry,Resource
 from towr.adapters._json_common import build_value
 from towr.adapters.ranged_json_errors import RangedInputError,RangedInputErrorCode as Code
 from towr.domain.faith_world_context_models import FaithWorldContext,BeastCommandOffer,WORLD_COLLECTION_TYPES,SwordJusticeJudgementFact
 from towr.domain.faith_weapon_prayer_models import SwordJusticeOutcome
+from towr.domain.faith_beast_goal_models import BeastCombatGoal,BeastGoalKind,BeastCommandExit
 from towr.domain.faith_world_models import (
     world_source,NaturalShelterOffer,NaturalShelterKind,HarvestOffer,HarvestFood,HarvestFoodKind,
     LivingCensus,LivingIndividual,ShipFacts,EagleViewFact,WorldSessionStart,RanaldGameFact,RanaldGameOutcome,
@@ -25,7 +27,7 @@ from towr.domain.faith_object_prayer_models import FaithFastenerState,FaithFaste
 _ENUM_FIELDS={NaturalShelterOffer:{'kind':NaturalShelterKind},HarvestFood:{'kind':HarvestFoodKind},
     RanaldGameFact:{'outcome':RanaldGameOutcome},WorldPenaltyFact:{'cause':WorldPenaltyCause},
     FaithFastenerState:{'kind':FaithFastenerKind},FaithDeceptionFact:{'kind':FaithDeceptionKind},
-    SwordJusticeJudgementFact:{'outcome':SwordJusticeOutcome}}
+    SwordJusticeJudgementFact:{'outcome':SwordJusticeOutcome},BeastCombatGoal:{'kind':BeastGoalKind}}
 _ARRAY_FIELDS={BeastCommandOffer:('accessible_actor_ids',),NaturalShelterOffer:('fire_material_ids',),
     HarvestOffer:('fed_actor_ids',),LivingCensus:('complete_zone_ids',),ShipFacts:('blessing_access_actor_ids',),
     EagleViewFact:('viewed_object_ids',),WorldSessionStart:('pc_actor_ids',),RhyaWelcomeFact:('companion_ids',),
@@ -71,6 +73,15 @@ def _row(raw,kind,path,error_type):
             for i,item in enumerate(_array(values['individuals'],path+'/individuals',error_type)))
     elif kind is MorrCorpseAgeFact:
         values['corpse']=_row(values['corpse'],FaithCorpseFact,path+'/corpse',error_type)
+    elif kind is BeastCommandOffer:
+        for name in ('combat_goal','misunderstood_goal'):
+            if name in values and values[name] is not None:
+                values[name]=_row(values[name],BeastCombatGoal,path+'/'+name,error_type)
+    elif kind is BeastCombatGoal and values.get('exit') is not None:
+        values['exit']=_row(values['exit'],BeastCommandExit,path+'/exit',error_type)
+    elif kind is ManannWaterFacts and values.get('body_source') is not None:
+        from towr.adapters._faith_miracle_json import _patient_source
+        values['body_source']=build_value(error_type,path+'/body_source',_patient_source,values['body_source'])
     return build_value(error_type,path,kind,**values)
 
 
@@ -90,6 +101,12 @@ def parse_faith_world_context(raw,*,path='/world',error_type=RangedInputError)->
 
 def _document(value):
     if isinstance(value,Enum):return value.value
+    if type(value) is ManannWaterFacts:
+        from towr.adapters._faith_miracle_json import _patient_source_document
+        document={row.name:_document(getattr(value,row.name)) for row in fields(value)
+            if row.init and row.name!='body_source'}
+        if value.body_source is not None:document['body_source']=_patient_source_document(value.body_source)
+        return document
     if is_dataclass(value):return {row.name:_document(getattr(value,row.name)) for row in fields(value) if row.init}
     if type(value) is tuple:return [_document(item) for item in value]
     return value
@@ -104,8 +121,10 @@ def faith_world_context_document(source:FaithWorldContext|None)->dict|None:
 @lru_cache(maxsize=1)
 def _validator():
     schema=json.loads(files('towr.adapters.schemas').joinpath('faith-world-common.schema.json').read_bytes())
+    common=json.loads(files('towr.adapters.schemas').joinpath('pc-melee-common.schema.json').read_bytes())
     Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
+    registry=Registry().with_resources((row['$id'],Resource.from_contents(row)) for row in (schema,common))
+    return Draft202012Validator(schema,registry=registry)
 
 
 def validate_faith_world_document(document)->None:

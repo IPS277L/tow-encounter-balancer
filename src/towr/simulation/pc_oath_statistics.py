@@ -4,6 +4,7 @@ PC and original NPC source order is retained, including zero rows. A confirmed
 pre-battle prayer grants no extra action observation; Fate prices come from
 actual spend receipts, preserving Lucky's free first spend.
 """
+from towr.domain.pc_melee_result_models import pc_melee_proof_event
 from dataclasses import dataclass, replace
 
 from towr.domain.fate_models import FateSpendFunding
@@ -152,7 +153,7 @@ def oath_observations(result):
     totals = {actor:dict.fromkeys(_FIELDS,0) for actor in actors}
     seen = set()
     for step in result.steps:
-        proof = step.proof
+        proof = pc_melee_proof_event(step.proof)
         if type(proof) is PcLadyPrayerProof:
             replace(proof)
             source = proof.result.source_request

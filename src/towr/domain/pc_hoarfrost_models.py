@@ -115,6 +115,10 @@ def apply_pc_hoarfrost_reaction(before,proof,updates):
     _put_conditions(before,updates,proof.actor_id,receipt.state.conditions)
     updates['morr_protections']=tuple(append_morr_mortality(row,receipt)
         if row.target_id==proof.actor_id else row for row in updates['morr_protections'])
-    fate=_test_fate(before,proof)
-    if fate is not None:
-        updates['party']=tuple(replace(row,fate=fate) if row.actor_id==proof.actor_id else row for row in updates['party'])
+    from towr.domain.pc_prayer_test_fate_models import pc_prayer_test_resource_updates
+    resources=pc_prayer_test_resource_updates(before,proof.test_fate)
+    if 'oaths' in resources:updates['oaths']=resources['oaths']
+    if 'party' in resources:
+        paid={row.actor_id:row.fate for row in resources['party']}
+        current=MorrPhysicalView(before,updates)
+        updates['party']=tuple(replace(row,fate=paid[row.actor_id]) for row in current.party)

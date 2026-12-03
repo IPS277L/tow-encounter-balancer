@@ -265,6 +265,12 @@
             "$ref": "#/$defs/identifier"
           },
           "uniqueItems": true
+        },
+        "combat_goal": {
+          "anyOf": [{"$ref": "#/$defs/BeastCombatGoal"}, {"type": "null"}]
+        },
+        "misunderstood_goal": {
+          "anyOf": [{"$ref": "#/$defs/BeastCombatGoal"}, {"type": "null"}]
         }
       },
       "required": [
@@ -277,6 +283,45 @@
         "accessible_actor_ids"
       ],
       "additionalProperties": false
+    },
+    "BeastCommandExit": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "zone_id": {"$ref": "#/$defs/identifier"},
+        "outside_battle_confirmed": {"const": true},
+        "portal_path_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]}
+      },
+      "required": ["gm_confirmation_id", "zone_id"],
+      "additionalProperties": false
+    },
+    "BeastCombatGoal": {
+      "type": "object",
+      "properties": {
+        "kind": {"enum": ["attack", "move", "follow", "hold", "cease", "leave"]},
+        "target_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+        "zone_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+        "exit": {"anyOf": [{"$ref": "#/$defs/BeastCommandExit"}, {"type": "null"}]}
+      },
+      "required": ["kind"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"enum": ["attack", "follow"]}}},
+          "then": {"required": ["target_id"], "properties": {"target_id": {"$ref": "#/$defs/identifier"}}},
+          "else": {"properties": {"target_id": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "move"}}},
+          "then": {"required": ["zone_id"], "properties": {"zone_id": {"$ref": "#/$defs/identifier"}}},
+          "else": {"properties": {"zone_id": {"type": "null"}}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "leave"}}},
+          "then": {"required": ["exit"], "properties": {"exit": {"$ref": "#/$defs/BeastCommandExit"}}},
+          "else": {"properties": {"exit": {"type": "null"}}}
+        }
+      ]
     },
     "NaturalShelterOffer": {
       "type": "object",
@@ -1027,7 +1072,10 @@
           "$ref": "#/$defs/identifier"
         },
         "actor_id": {
-          "$ref": "#/$defs/identifier"
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/identifier"}]
+        },
+        "body_source": {
+          "anyOf": [{"type": "null"}, {"$ref": "urn:towr:pc-melee:common:1#/$defs/faith_miracle_patient_source"}]
         },
         "context_id": {
           "$ref": "#/$defs/identifier"
@@ -1072,7 +1120,12 @@
         "nearest_rescue_destination_id",
         "fishing_without_net_or_rod"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {"properties": {"actor_id": {"$ref": "#/$defs/identifier"}, "body_source": {"type": "null"}}},
+        {"required": ["body_source"], "properties": {"actor_id": {"type": "null"},
+          "body_source": {"$ref": "urn:towr:pc-melee:common:1#/$defs/faith_miracle_patient_source"}}}
+      ]
     },
     "FaithFastenerState": {
       "type": "object",

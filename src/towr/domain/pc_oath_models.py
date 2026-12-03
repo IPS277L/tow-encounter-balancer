@@ -338,6 +338,54 @@ def filter_honour_test(test):
     return test
 
 
+def advance_oath_test_resources(before, actor, request, result):
+    """Consume one actual Test in a pure, ordered resource view.
+
+    No history or combat frame is created. The caller retains the prepared
+    Test/result in its concrete receipt and carries these updates to the next
+    Test; cold history admission independently authenticates the same use.
+    """
+    from towr.domain.faith_prayer_test_models import _same
+    from towr.domain.honour_bound_models import validate_honour_bound_test_source
+    from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
+    if type(actor) is not str or not actor.strip() or type(request) is not TestRequest or type(result) is not TestResult:
+        raise TypeError('Oath Test consumption requires its exact actor, preparation and result')
+    validate_honour_bound_test_source(request,result,actor_id=actor)
+    from towr.domain.honour_bound_models import HONOUR_BOUND_GLORIOUS_RULE_ID
+    markers=tuple(value for value in request.quality_modifiers if value.rule_id==HONOUR_BOUND_GLORIOUS_RULE_ID)
+    grant=result.honour_bound
+    if not markers and grant is None:return {}
+    row=actor_oath(before,actor)
+    if row is None or row.honour is None:
+        raise ValueError('Oath Test cannot borrow another actor\'s acquired resource')
+    if grant is not None:
+        if markers or not pc_can_honour_unmitigated(before,actor):
+            raise ValueError('exceptional Prayer outcome requires the current unused PC Oath and Fate')
+        expected=choose_pc_honour_outcome(before,actor,request,grant.raw_test)
+        if expected.honour_bound is None or not _same(expected,result):
+            raise ValueError('exceptional Oath outcome changed its actual Test, current resource or chosen mode')
+        activation=expected.honour_bound.activation
+    else:
+        expected=honour_quality_modifiers(before,actor)
+        if len(markers)!=1 or not _same(markers,expected):
+            raise ValueError('Oath Glorious changed its actual current actor/prefix or unused resource')
+        if HONOUR_BOUND_GLORIOUS_RULE_ID not in result.trace.applied_rule_ids:
+            raise ValueError('Oath Glorious requires its actual completed prepared Test')
+        from towr.domain.honour_bound_models import HonourBoundGloriousRequest,activate_honour_bound_glorious
+        ordinary=replace(request,quality_modifiers=tuple(value for value in request.quality_modifiers if value not in markers))
+        activation=activate_honour_bound_glorious(HonourBoundGloriousRequest(
+            markers[0].source_id,row.honour,row.context,ordinary))
+        if not _same(replace(activation.test.quality_modifiers[-1],source_id=markers[0].source_id),markers[0]):
+            raise ValueError('Oath Glorious replaced its complete prepared Talent source')
+    validate_pc_melee_source_types(activation.state,replace(activation.state))
+    updates={'oaths':tuple(replace(old,honour=activation.state,honour_uses=(*old.honour_uses,activation))
+        if old.actor_id==actor else old for old in before.oaths)}
+    if grant is not None:
+        updates['party']=tuple(replace(member,fate=activation.fate_state) if member.actor_id==actor else member
+            for member in before.party)
+    return updates
+
+
 _EVIDENCE_PATHS = frozenset(('request', 'source_request', 'kernel_request', 'resolution', 'execution',
     'result', 'attack', 'attacker_test', 'defender_test', 'test', 'test_result', 'test_request',
     'help_test', 'help_test_result', 'leadership_test', 'awareness_test', 'awareness_test_result',
@@ -348,9 +396,10 @@ _EVIDENCE_PATHS = frozenset(('request', 'source_request', 'kernel_request', 'res
 
 def oath_step_evidence(proof):
     """Only actual Test/Wound result paths, never arbitrary source-state graphs."""
-    from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
-    if type(proof) is PcHoarfrostReactionProof:
-        return (proof.request.test,proof.result.willpower.test)
+    from towr.domain.pc_faith_oath_models import faith_oath_tests,faith_oath_wounds
+    actual=faith_oath_tests(proof)
+    if actual is not None:
+        return (*tuple(item for _,request,result in actual for item in (request,result)),*faith_oath_wounds(proof))
     from towr.domain.pc_bound_object_models import (PcBoundWeaponPreparationProof,
         PcBoundWeaponDestructionProof,PcBoundSpellCompletionProof)
     if type(proof) in (PcBoundWeaponPreparationProof,PcBoundSpellCompletionProof):return ()
@@ -387,6 +436,10 @@ def oath_step_evidence(proof):
 
 
 def native_test_actor(state, proof, test_id):
+    from towr.domain.pc_faith_oath_models import faith_oath_tests
+    actual=faith_oath_tests(proof)
+    if actual is not None:
+        return next((actor for actor,request,_ in actual if request.id==test_id),None)
     from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof
     if type(proof) is PcBoundWeaponDestructionProof:
         return proof.actor_id if proof.result.test_result is not None and proof.result.test_result.trace.request_id==test_id else None
@@ -443,9 +496,9 @@ def validate_oath_proof_access(state, proof):
                 raise ValueError('automatic Unmitigated Success cannot fund unbounded area Wounds')
 
 
-def project_oath_aftermath(before, after, proof):
+def project_oath_aftermath_updates(before, after, proof):
     if not before.oaths:
-        return after
+        return {}
     from towr.domain.injury_models import CharacterWoundResult, ProfileWoundResult
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.honour_bound_models import (
@@ -539,8 +592,12 @@ def project_oath_aftermath(before, after, proof):
         from towr.domain.pc_weapon_inventory import replace_pc_member
         party = tuple(replace_pc_member(member, fate=fate_updates[member.actor_id])
             if member.actor_id in fate_updates else member for member in after.party)
-        return replace(after, party=party, oaths=tuple(rows))
-    return replace(after, oaths=tuple(rows))
+        return dict(party=party,oaths=tuple(rows))
+    return dict(oaths=tuple(rows))
+
+
+def project_oath_aftermath(before,after,proof):
+    return replace(after,**project_oath_aftermath_updates(before,after,proof))
 
 
 def honour_fate_after_proof(state, actor, fate, proof):
@@ -584,14 +641,14 @@ def validate_native_oath_resources(state):
     validate_pc_melee_source_types(state.oaths,expected)
 
 
-def project_pc_oath_step(state, proof):
+def project_pc_oath_step_updates(state, proof):
     from towr.domain.pc_melee_result_models import _ready, validate_pc_melee_source_types
     if type(proof) is PcOathNegationAckProof:
         expected = expected_oath_negation_ack(state)
         if expected != proof:
             raise ValueError('Lady acknowledgement changed its actual next consumed Wound source')
         pending = state.pending[1:]
-        return replace(state, pending=pending,
+        return dict(pending=pending,
             pending_actor_id=state.pending_actor_id if pending or state.pending_wound else None,
             history=(*state.history, proof))
     if type(proof) is not PcLadyPrayerProof:
@@ -603,7 +660,19 @@ def project_pc_oath_step(state, proof):
     validate_pc_melee_source_types(proof.result, expected)
     actor = expected.blessing.actor_id
     rows = tuple(replace(row, lady=expected.blessing) if row.actor_id == actor else row for row in state.oaths)
-    return replace(state, oaths=rows, round_state=expected.round_state, history=(*state.history, proof))
+    from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+    injury=pc_injury_after_hand_use(state,actor,CombatActionKind.IMPROVISE,())
+    updates=dict(oaths=rows, round_state=expected.round_state, history=(*state.history, proof))
+    if actor in state.source.pc_activation_order:
+        updates['party']=tuple(replace(member,injury=injury) if member.actor_id==actor else member for member in state.party)
+    else:
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        updates.update(pc_actor_npc_update(state,actor,injury=injury))
+    return updates
+
+
+def project_pc_oath_step(state,proof):
+    return replace(state,**project_pc_oath_step_updates(state,proof))
 
 
 def expected_oath_negation_ack(state):

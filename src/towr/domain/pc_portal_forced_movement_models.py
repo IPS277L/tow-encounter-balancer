@@ -28,10 +28,10 @@ def _candidate(before):
     from towr.domain.pc_mount_models import PcDismountProof
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_companion_landing_models import expected_companion_landing
-    if (not getattr(before,'faith_actors',()) or before.source.battlefield is None
-            or before.source.battlefield.faith_context is None
-            or before.source.battlefield.faith_context.portal_scene is None or before.battlefield is None
-            or before.pending or before.pending_wound is not None):return None
+    spec=before.source.battlefield
+    if (spec is None or before.battlefield is None or before.pending or before.pending_wound is not None
+            or spec.water is None and (spec.faith_context is None or spec.faith_context.portal_scene is None)):
+        return None
     from towr.domain.pc_mount_retention_models import expected_pc_mount_retention
     if expected_pc_mount_retention(before) is not None:return None
     completed={row.producer_index for row in before.history if type(row) is PcPortalForcedMovementProof
@@ -223,8 +223,8 @@ class PcPortalForcedMovementProof:
     def portal_sides(self):return self.segments[-1].sides
     @property
     def fate_spends(self):
-        return tuple(receipt.glorious for segment in self.segments for receipt in segment.test_fates
-            if receipt.glorious is not None)
+        from towr.domain.pc_portal_prayer_models import pc_portal_test_spends
+        return tuple(spend for segment in self.segments for spend in pc_portal_test_spends(segment.ordered_test_fates))
 
 
 def execute_pc_portal_forced_movement(request,rng,decisions=None):

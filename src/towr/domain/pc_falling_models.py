@@ -177,41 +177,85 @@ def validate_pc_falling_scene(source):
 
 
 def prepare_hazard_avoidance(state,actor,exposure,*,environmental=False):
-    """Prepare the actual supplied Hazard context, sharing armour with both sides."""
+    """The concrete Hazard delegates only actual actor/Test preparation."""
+    if type(exposure) is not HazardExposureRequest:
+        raise TypeError('Hazard preparation needs its exact concrete exposure')
+    replace(exposure)
+    return prepare_physical_test(state,actor,exposure.test_id,exposure.avoidance_skill,environmental=environmental)
+
+
+def prepare_physical_test(state,actor,test_id,skill,*,environmental=False):
+    """Prepare one actual physical Test from its own body, Skill and equipment."""
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
     from towr.domain.armour_models import ITHILMAR_ENVIRONMENT_RULE_ID
-    if type(exposure) is not HazardExposureRequest or type(environmental) is not bool:
-        raise TypeError('Hazard preparation needs its exact exposure and environmental fact')
-    replace(exposure)
+    from towr.domain.test_models import Skill
+    if type(test_id) is not str or not test_id.strip() or type(skill) is not Skill or type(environmental) is not bool:
+        raise TypeError('physical Test preparation retains its exact identity, Skill and environmental source')
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        request=_pc_test(state,actor,exposure.test_id,exposure.avoidance_skill)
+        try:request=_pc_test(state,actor,test_id,skill)
+        except KeyError as error:
+            raise ValueError('physical Test needs an explicit supported PC Skill profile: '+skill.value) from error
         # _pc_test already includes ordinary armour penalties. Only the extra
         # environmental benefit is added here, exactly once.
         environmental_bonus=tuple(modifier for modifier in actor_armour_test_modifiers(
-            state,actor,exposure.avoidance_skill,environmental=environmental)
+            state,actor,skill,environmental=environmental)
             if modifier.rule_id==ITHILMAR_ENVIRONMENT_RULE_ID)
         if state.participant(actor).injury.conditions.has(Condition.DRAINED):
             environmental_bonus=()
         return replace(request,dice_modifiers=(*request.dice_modifiers,*environmental_bonus))
-    if actor not in state.source.npc_activation_order:
+    from towr.domain.pc_actor_models import pc_companion
+    if pc_companion(state,actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_test_request
-        return companion_test_request(state,actor,exposure.test_id,exposure.avoidance_skill)
+        return companion_test_request(state,actor,test_id,skill)
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state,actor) is not None:
+        from towr.domain.pc_summon_tactics_models import summon_test_request
+        return summon_test_request(state,actor,test_id,skill)
     enemy=state.enemy(actor)
     profile=next((option.test_profile for option in enemy.definition.protection
-        if option.skill is exposure.avoidance_skill),None)
+        if option.skill is skill),None)
+    if profile is None:
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        from towr.domain.test_models import Skill,TestProfile
+        creature=pc_npc_creature_source(state,actor)
+        if type(creature) is FullCreatureSource:
+            profile=TestProfile(creature.characteristic_for_skill(skill),
+                creature.skill_rating(skill))
+        elif creature is not None:
+            properties={Skill.ENDURANCE:'endurance_profile',Skill.WILLPOWER:'willpower_profile',
+                Skill.RECALL:'recall_profile',Skill.DEXTERITY:'dexterity_profile',
+                Skill.LEADERSHIP:'leadership_profile',Skill.AWARENESS:'awareness_profile'}
+            name=properties.get(skill)
+            if name is not None:profile=getattr(creature,name,None)
+            else:
+                ranged=creature.ranged
+                ratings={Skill.ATHLETICS:(creature.agility,creature.athletics),
+                    Skill.BRAWN:(creature.strength,creature.brawn),
+                    Skill.MELEE:(creature.weapon_skill,creature.melee),
+                    Skill.DEFENCE:(creature.weapon_skill,creature.defence),
+                    Skill.SHOOTING:(None,None) if ranged is None else (ranged.ballistic_skill,ranged.shooting),
+                    Skill.THROWING:(creature.ballistic_skill if creature.ballistic_skill is not None
+                        else None if ranged is None else ranged.ballistic_skill,creature.throwing)}
+                selected=ratings.get(skill)
+                if selected is not None and all(value is not None for value in selected):
+                    profile=TestProfile(*selected)
+        elif skill is Skill.ENDURANCE:
+            from towr.domain.pc_book_npc_test_sources import book_prayer_endurance_profile
+            profile=book_prayer_endurance_profile(enemy.definition)
     if profile is None:
         raise ValueError('Hazard avoidance needs an explicit NPC Skill profile')
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
-    dice,qualities=pc_ongoing_test_modifiers(state,actor,exposure.avoidance_skill)
+    dice,qualities=pc_ongoing_test_modifiers(state,actor,skill)
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
-    wound,wound_qualities=npc_champion_test_modifiers(state,actor,exposure.avoidance_skill)
+    wound,wound_qualities=npc_champion_test_modifiers(state,actor,skill)
     qualities=(*qualities,*wound_qualities)
-    modifiers=(*dice,*wound,*actor_armour_test_modifiers(state,actor,exposure.avoidance_skill,
+    modifiers=(*dice,*wound,*actor_armour_test_modifiers(state,actor,skill,
         environmental=environmental))
     if enemy.state.injury.conditions.has(Condition.DRAINED):
         modifiers=tuple(modifier for modifier in modifiers if modifier.amount<=0)
-    return TestRequest(exposure.test_id,profile,modifiers,qualities)
+    return TestRequest(test_id,profile,modifiers,qualities)
 
 
 @dataclass(frozen=True,slots=True)

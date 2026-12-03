@@ -146,17 +146,14 @@ def _body(state, actor):
 
 def _usable(state,value):
     from towr.domain.pc_melee_result_models import PcMeleeParticipantState
-    if type(value) is not PcMeleeParticipantState:
-        from towr.domain.pc_hand_use_models import pc_actor_usable_hands
-        from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_body
-        from towr.domain.pc_heavy_wound_models import injured_hands
-        actor=value.state.actor_id
-        injured=({WeaponGrip(side.value) for side in injured_hands(npc_champion_body(state,actor))}
-            if is_npc_champion(state,actor) else set())
-        return pc_actor_usable_hands(state,actor),injured
-    from towr.domain.pc_heavy_wound_models import usable_hands, injured_hands
-    return (tuple(WeaponGrip(side.value) for side in usable_hands(value)),
-        {WeaponGrip(side.value) for side in injured_hands(value)})
+    from towr.domain.pc_hand_use_models import pc_actor_usable_hands
+    from towr.domain.pc_medical_models import medical_effective_body
+    from towr.domain.pc_heavy_wound_models import injured_hands
+    from towr.domain.injury_models import CharacterInjuryState
+    body=value if type(value) is PcMeleeParticipantState else value.state
+    injured=({WeaponGrip(side.value) for side in injured_hands(medical_effective_body(state,body.actor_id))}
+        if type(body.injury) is CharacterInjuryState else set())
+    return pc_actor_usable_hands(state,body.actor_id),injured
 
 
 def _tool_sources(state, actor, value):
@@ -270,12 +267,11 @@ def plan_musician_equipment(state, actor_id: str, item_id: str | None, *, pickup
                 PcShieldGroundPosition(state.source.facts.zone_id, _shield_actors(state)))
             shield = PcShieldState(PcShieldLocation.DROPPED, None, ground=ground)
             battlefield = _add_shield_marker(battlefield, actor_id, shield)
-        from towr.domain.pc_heavy_wound_models import critical_for_incidental_hand_use, critical_for_action
-        from towr.domain.pc_weapon_inventory import pc_hand, replace_pc_member
-        hand = pc_hand(WeaponGrip.BOTH if len(touched) == 2 else next(iter(touched))) if touched else None
+        from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+        from towr.domain.pc_weapon_inventory import replace_pc_member
         from towr.domain.turn_models import CombatActionKind
-        injury = (critical_for_action(value, CombatActionKind.RECOVER, used_hand=hand) if pickup
-            else critical_for_incidental_hand_use(value, hand))
+        injury=pc_injury_after_hand_use(state,actor_id,CombatActionKind.RECOVER if pickup else None,
+            tuple(hand for hand in (WeaponGrip.LEFT,WeaponGrip.RIGHT) if hand in touched))
         updated = replace_pc_member(value, tool_inventory=tools, weapon_inventory=weapons, shield=shield, injury=injury)
     else:
         from towr.domain.pc_npc_shield_models import (

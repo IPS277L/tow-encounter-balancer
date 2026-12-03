@@ -1,4 +1,4 @@
-"""Current Faith facts bind to actual owners without opening unfinished Faith."""
+"""Current Faith facts bind to real acquisitions on both actor roles."""
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -54,12 +54,12 @@ class FaithOwnerBindingTests(TestCase):
             with self.subTest(owner=type(owner).__name__),self.assertRaisesRegex(ValueError,'actual acquired Faith'):
                 replace(owner,faith=SOURCE)
 
-    def test_legitimate_faith_stays_closed_until_all_its_owners_are_connected(self):
+    def test_legitimate_faith_has_connected_owners_and_still_requires_its_actual_source(self):
         talents=faith_talents(1)
         access=validate_faith_battle_source(talents,SOURCE,owner_facts=FACTS)
         self.assertTrue(access.has_favour)
         for owner in (player(),npc()):
-            with self.subTest(owner=type(owner).__name__),self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
+            with self.subTest(owner=type(owner).__name__):
                 description=replace(owner,talents=talents,talent_facts=FACTS,faith=SOURCE)
                 self.assertEqual(description.faith,SOURCE)
                 (validate_pc_talent_execution if hasattr(owner,'pc') else validate_generated_talent_execution)(description)

@@ -134,6 +134,11 @@ def battlefield_path_available(state, actor, path, *, battlefield=None, close_to
         if function is not None and (not function.conscious or not function.voluntary_movement_allowed):
             return False
     current = state.battlefield if battlefield is None else battlefield
+    from towr.domain.pc_water_movement_models import water_path_permitted
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    water_view=state if battlefield is None else MorrPhysicalView(state,{'battlefield':current})
+    if not water_path_permitted(water_view,actor,path):
+        return False
     if not aerialmovement_permission(state, actor, path, battlefield=current):
         return False
     if pc_enemy_path_blockers(state,actor,path,battlefield=current) and actor_acrobatic_source(state,actor) is None:
@@ -288,7 +293,11 @@ def pc_battlefield_attack_available(state: PcMeleeState, actor: str, target: str
     if state.battlefield is None:
         raise ValueError('configured battlefield must retain its actual spatial state')
     if target not in _enemies(state, actor):
-        return False
+        from towr.domain.pc_beast_command_models import pc_beast_command
+        from towr.domain.faith_beast_goal_models import BeastGoalKind
+        command=pc_beast_command(state,actor)
+        if command is None or command.goal.kind is not BeastGoalKind.ATTACK or command.goal.target_id!=target:
+            return False
     minimum, _, maximum, allows_close = _ranges(state, actor, weapon)
     actual = battlefield_range(state.battlefield, actor, target)
     from towr.domain.pc_melee_result_models import pc_attack_skill,pc_selected_npc_attack_profile
@@ -377,6 +386,9 @@ class PcBattlefieldMoveProof:
 
 
 def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProof | None:
+    from towr.domain.pc_beast_command_models import pc_beast_command
+    if (state.round_state.active_turn is not None
+            and pc_beast_command(state,state.round_state.active_turn.actor_id) is not None):return None
     from towr.domain.pc_summon_registry_models import pc_summon
     turn = state.round_state.active_turn
     if turn is not None and pc_summon(state, turn.actor_id) is not None:
@@ -524,6 +536,12 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+    from towr.domain.pc_beast_movement_models import PcBeastMovementProof
+    from towr.domain.pc_beast_command_models import PcBeastDepartureProof,PcBeastDepartureIntentProof
+    if type(proof) in (PcBeastMovementProof,PcBeastDepartureProof,PcBeastDepartureIntentProof):
+        replace(proof)
+        if proof.source.battlefield!=current:raise ValueError('beast movement changed its actual spatial prefix')
+        return proof.state if type(proof) is PcBeastMovementProof else proof.battlefield
     from towr.domain.pc_miracle_models import PcMiracleProof
     if type(proof) is PcMiracleProof and proof.reinforcements:
         for arrival in proof.reinforcements:
@@ -545,13 +563,14 @@ def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefie
         return summon_expired_battlefield(current,tuple(row.source.actor_id for row in proof.source.summons))
     from towr.domain.pc_bitter_stagger_models import PcBitterGiveGroundProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+    from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
     from towr.domain.faith_prayer_test_models import _same
     if type(proof) is PcBitterGiveGroundProof:
         replace(proof)
         if not _same(proof.source.battlefield,current):
             raise ValueError('Bitter Give Ground changed its actual frozen spatial prefix')
         return proof.battlefield
-    if type(proof) is PcBitterHandPreparationProof:
+    if type(proof) in (PcBitterHandPreparationProof,PcMorrHandPreparationProof):
         replace(proof)
         if not _same(proof.equipment.previous_battlefield,current):
             raise ValueError('Bitter hand preparation changed its actual item/Shield ground prefix')
@@ -743,6 +762,9 @@ def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:
     if state.round_state.active_turn is None:
         return False
     actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_beast_command_models import pc_beast_selected_action
+    commanded=pc_beast_selected_action(state)
+    if commanded is not None:return commanded is CombatActionKind.RECOVER
     from towr.domain.pc_summoned_attack_models import pc_wolf_current_body
     if pc_wolf_current_body(state, actor) is not None:
         from towr.domain.pc_summon_tactics_models import pc_summon_selected_action

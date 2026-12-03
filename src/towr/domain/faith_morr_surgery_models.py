@@ -51,7 +51,7 @@ class MorrSurgeryRisk:
     @property
     def target_id(self): return self.surgery.source_request.target_id
     @property
-    def previous_state(self): return self.surgery.source_request.injury_state
+    def previous_state(self): return self.result.source_request.injury_state
     @property
     def state(self): return self.result.state
     @property

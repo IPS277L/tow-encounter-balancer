@@ -23,6 +23,43 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True,slots=True)
+class MorrMagicMinionDefeat:
+    """Actual intrinsic Minion defeat; only destruction is a mortal cause."""
+    battle_id:str
+    request:StaggerImpactRequest
+    proof:PcMagicEffectProof
+
+    def __post_init__(self):
+        from towr.domain.pc_magic_models import PcMagicEffectProof
+        if (type(self.battle_id) is not str or not self.battle_id or type(self.proof) is not PcMagicEffectProof
+                or type(self.request) is not StaggerImpactRequest or type(self.proof.result) is not StaggerImpactResult):
+            raise TypeError('Magic Minion mortality retains the actual prepared impact and effect')
+        result=canonical_faith_stagger_impact(self.request,self.proof.result)
+        defeat=result.minion_stagger_defeat
+        if (defeat is None
+                or self.request.id!=self.proof.task.id or self.request.target_id!=self.proof.task.target_id
+                or self.proof.task.kind not in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.STAGGER)
+                or self.proof.previous_injury is not None
+                    and not _same(self.request.target_state,self.proof.previous_injury)):
+            raise ValueError('Magic Minion death lost its actual non-Wound destroyed source')
+
+    @property
+    def target_id(self):return self.request.target_id
+    @property
+    def previous_state(self):return self.request.target_state
+    @property
+    def state(self):return self.proof.result.minion_stagger_defeat.state
+    @property
+    def source_id(self):return self.proof.result.minion_stagger_defeat.cause.source_id
+    @property
+    def cause_key(self):return ('magic-minion',self.source_id)
+    @property
+    def fatal(self):
+        from towr.domain.injury_models import MinionStaggerDefeatOutcome
+        return self.proof.result.minion_stagger_defeat.cause.outcome is MinionStaggerDefeatOutcome.DESTROYED
+
+
+@dataclass(frozen=True,slots=True)
 class MorrMagicProfileWound:
     """An actual magical Profile Wound; environmental GM facts add no attacker."""
     battle_id:str

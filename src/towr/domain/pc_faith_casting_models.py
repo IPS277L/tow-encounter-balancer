@@ -110,7 +110,9 @@ def validate_faith_casting_scope(state,proof):
         from towr.domain.injury_models import ProfileWoundResult
         result=proof.result
         if type(result) is StaggerImpactResult and result.minion_stagger_defeat is not None:
-            raise ValueError('Faith magic non-Wound minion defeat requires its actual equipment/defeat source family')
+            from towr.domain.faith_morr_magic_models import MorrMagicMinionDefeat
+            from towr.domain.pc_magic_models import magic_effect_stagger_request
+            MorrMagicMinionDefeat(state.source.id,magic_effect_stagger_request(state,proof.task),proof)
         profile=(result.profile_wound if type(result) is StaggerImpactResult else
             result if type(result) is ProfileWoundResult else None)
         if profile is not None:
@@ -179,6 +181,9 @@ def project_faith_casting_mortality(state,proof,updates,protection):
         return protection
     elif type(result) is StaggerImpactResult:
         request=magic_effect_stagger_request(state,proof.task)
+        if result.minion_stagger_defeat is not None:
+            from towr.domain.faith_morr_magic_models import MorrMagicMinionDefeat
+            return append_morr_mortality(protection,MorrMagicMinionDefeat(state.source.id,request,proof))
         if result.deferred_character_wound is not None:
             candidate=result.deferred_character_wound.source_request.wound.state
         elif result.pending_character_wound is not None:

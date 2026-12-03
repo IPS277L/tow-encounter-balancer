@@ -196,7 +196,7 @@ def parse_reinforcements(raw,*,path,error_type)->tuple[MiracleReinforcementSpec,
         result=[];seen=set()
         for index,row in enumerate(_array(raw)):
             item_path=path+'/'+str(index)
-            row=_closed(row,{'id','npc','arrival','disposition','nature'},optional={'conscious','undead','undead_mind'})
+            row=_closed(row,{'id','npc','arrival','disposition','nature'},optional={'conscious','undead','undead_mind','shallya_merciful'})
             arrival=_closed(row['arrival'],{'zone_id','close_actor_ids','portal_sides'})
             sides=[]
             for side in _array(arrival['portal_sides']):
@@ -205,7 +205,7 @@ def parse_reinforcements(raw,*,path,error_type)->tuple[MiracleReinforcementSpec,
             spec=MiracleReinforcementSpec(row['id'],_npc(row['npc'],path=item_path+'/npc',error_type=error_type),
                 MiracleArrival(arrival['zone_id'],tuple(_array(arrival['close_actor_ids'])),tuple(sides)),
                 _enum(row['disposition'],MiracleReinforcementDisposition),nature=_enum(row['nature'],CreatureNature),
-                conscious=row.get('conscious'),undead=row.get('undead'),undead_mind=(None
+                conscious=row.get('conscious'),undead=row.get('undead'),shallya_merciful=row.get('shallya_merciful'),undead_mind=(None
                     if row.get('undead_mind') is None else _enum(row['undead_mind'],UndeadMind)))
             if spec.id in seen:raise ValueError('reinforcement sources cannot duplicate their actual IDs')
             seen.add(spec.id);result.append(spec)
@@ -260,6 +260,6 @@ def reinforcements_document(specs)->list:
         result.append(dict(id=spec.id,npc=_npc_document(spec.npc),arrival=dict(zone_id=spec.arrival.zone_id,
             close_actor_ids=list(spec.arrival.close_actor_ids),portal_sides=[dict(boundary_id=row.boundary_id,side=row.side.value)
                 for row in spec.arrival.portal_sides]),disposition=spec.disposition.value,nature=spec.nature.value,
-            conscious=spec.conscious,undead=spec.undead,
+            conscious=spec.conscious,undead=spec.undead,shallya_merciful=spec.shallya_merciful,
             undead_mind=None if spec.undead_mind is None else spec.undead_mind.value))
     return result

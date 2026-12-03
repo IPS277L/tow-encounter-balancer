@@ -65,9 +65,10 @@ class FaithMiracleOffer:
         for effect in self.recoveries:
             if type(effect) is not ShallyaMiracleRecovery or replace(effect)!=effect:
                 raise TypeError('Miracle needs its full canonical typed recovery, not an arbitrary command')
-            if effect.id in ids or effect.target_id in targets:
+            recipient=effect.patient_source if effect.patient_source is not None else effect.target_id
+            if effect.id in ids or recipient in targets:
                 raise ValueError('Miracle cannot alias outcomes or heal a target twice in one invocation')
-            ids.add(effect.id);targets.add(effect.target_id)
+            ids.add(effect.id);targets.add(recipient)
         for effect in self.returns:
             if type(effect) is not MorrMiracleReturn or replace(effect)!=effect:
                 raise TypeError('Miracle needs its exact canonical returned-body outcome')
@@ -86,7 +87,11 @@ class FaithMiracleOffer:
 
     def validate_actors(self,actual:tuple[str,...]):
         if replace(self)!=self:raise ValueError('Miracle offer changed its canonical GM source')
-        if any(actor not in actual for actor in (*self.actor_ids,*(effect.target_id for effect in (*self.recoveries,*self.returns)))):
+        for effect in self.recoveries:
+            if effect.patient_source is not None:effect.patient_source.validate_actors(actual)
+        if any(actor not in actual for actor in (*self.actor_ids,
+                *(effect.target_id for effect in self.recoveries if effect.patient_source is None),
+                *(effect.target_id for effect in self.returns))):
             raise ValueError('Miracle offer references an actor outside the actual encounter')
         if any(actor not in actual for effect in self.reinforcements for actor in effect.arrival.close_actor_ids):
             raise ValueError('Miracle arrival Close references an actor outside its initial encounter')

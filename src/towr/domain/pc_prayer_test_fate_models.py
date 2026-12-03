@@ -17,42 +17,30 @@ if TYPE_CHECKING:
 
 
 def validate_pc_prayer_test_oath_scope(state,base: PrayerTestRequest) -> None:
-    """Stop an unconnected Oath enhancement before its first random die.
+    """Authenticate the actual current Oath mode before its first random die.
 
-    This is a finite native admission boundary, not a restriction on acquiring
-    either Talent. Ordinary Tests by an Oath owner remain legal when neither
-    an actual prepared Glorious marker nor the automatic paid mode applies.
-    ``None`` checks only a saved, nonacting opposition's structural source.
-    The common Oath use-bank consumer must be connected before these modes
-    can become part of a Prayer/Portal multi-Test transition.
+    This is the ordinary acquired Oath owner, including its finite use bank.
+    A structural receipt has no current bank; the native physical owner must
+    additionally validate it against the real post-payment view.
     """
     if type(base) is not PrayerTestRequest:
         raise TypeError('Prayer Oath admission retains its exact prepared actor Test')
     from towr.domain.honour_bound_models import HONOUR_BOUND_GLORIOUS_RULE_ID
-    if any(row.rule_id==HONOUR_BOUND_GLORIOUS_RULE_ID for row in base.test.quality_modifiers):
-        raise ValueError('Honour Bound Prayer Tests require their connected Oath use-bank consumer before RNG')
-    if state is not None and getattr(state,'oaths',()):
-        from towr.domain.pc_oath_models import (pc_can_honour_unmitigated,honour_quality_modifiers,
-            prepare_pc_honour_test,filter_honour_test)
-        # A caller cannot retain a former paid-mode preparation after its
-        # action depleted Fate and thereby hide the now applicable free mode.
-        # Reuse the existing owner; do not make a second mode-selection rule.
-        ordinary=replace(base.test,quality_modifiers=tuple(row for row in base.test.quality_modifiers
-            if row.rule_id!=HONOUR_BOUND_GLORIOUS_RULE_ID))
-        candidate=filter_honour_test(replace(ordinary,quality_modifiers=(
-            *ordinary.quality_modifiers,*honour_quality_modifiers(state,base.actor_id))))
-        current=prepare_pc_honour_test(state,base.actor_id,candidate)
-        if any(row.rule_id==HONOUR_BOUND_GLORIOUS_RULE_ID for row in current.quality_modifiers):
-            raise ValueError('Honour Bound Prayer Tests require their connected Oath use-bank consumer before RNG')
-        if pc_can_honour_unmitigated(state,base.actor_id):
-            from towr.domain.test_models import _expected_initial_roll_parameters
-            prepared=_expected_initial_roll_parameters(base.test)
-            delta=sum(row.amount for row in base.test.success_modifiers)
-            # The existing automatic outcome owner only activates after
-            # zero successes and only when its legal maximum is positive.
-            # Keep Tests where that mode cannot apply, even for this owner.
-            if prepared[6]<10 and delta<=0 and prepared[5]+delta>0:
-                raise ValueError('Honour Bound Prayer Tests require their connected Oath use-bank consumer before RNG')
+    markers=tuple(row for row in base.test.quality_modifiers
+        if row.rule_id==HONOUR_BOUND_GLORIOUS_RULE_ID)
+    if len(markers)>1:
+        raise ValueError('one Prayer Test cannot borrow multiple Honour Bound sources')
+    if state is None:return
+    from towr.domain.pc_oath_models import (
+        honour_quality_modifiers,prepare_pc_honour_test,filter_honour_test,
+    )
+    ordinary=replace(base.test,quality_modifiers=tuple(row for row in base.test.quality_modifiers
+        if row.rule_id!=HONOUR_BOUND_GLORIOUS_RULE_ID))
+    candidate=filter_honour_test(replace(ordinary,quality_modifiers=(
+        *ordinary.quality_modifiers,*honour_quality_modifiers(state,base.actor_id))))
+    current=prepare_pc_honour_test(state,base.actor_id,candidate)
+    if not _same(base.test,current):
+        raise ValueError('Prayer Oath Test changed its actual current prepared mode or resource prefix before RNG')
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,8 +59,6 @@ class PcPrayerTestFate:
             raise TypeError('Prayer Fate retains its exact actual effective Test and dice')
         validate_pc_prayer_test_oath_scope(None,self.base)
         validate_pc_prayer_test_oath_scope(None,self.result.source)
-        if self.result.test.honour_bound is not None:
-            raise ValueError('Honour Bound Prayer outcome requires its actual connected Oath use-bank consumer')
         if self.decline is not None and (type(self.decline) is not PcFateDecline
                 or not _same(self.decline, replace(self.decline))):
             raise TypeError('Prayer Fate decline is an actual typed PC decision')
@@ -85,30 +71,47 @@ class PcPrayerTestFate:
             raise ValueError('Prayer Fate cannot replace its actual actor, Skill or Test identity')
 
 
-def validate_pc_prayer_test_fate(before, receipt: PcPrayerTestFate) -> FateSessionState | None:
-    """Validate against the actual current bank; return only its canonical bank.
+def pc_prayer_test_resource_updates(before, receipt: PcPrayerTestFate) -> dict:
+    """Validate one actual Test and propose its current Fate/Oath banks.
 
-    ``before`` may be the native owner's read-only post-payment view. A later
-    Test uses a view containing every earlier accepted spend, without creating
-    an intermediate combat frame or restoring a payment's old Fate value.
+    The before view includes the real action payment and all earlier Tests.
+    No intermediate native frame or history entry is manufactured here.
     """
     if type(receipt) is not PcPrayerTestFate or not _same(receipt, replace(receipt)):
         raise TypeError('Prayer Fate needs its complete actual prepared/effective receipt')
-    base = receipt.base
+    base=receipt.base
     validate_pc_prayer_test_oath_scope(before,base)
+    changes={}
     if base.actor_id in before.source.pc_activation_order:
         from towr.domain.pc_fate_test_models import validate_pc_test_fate
-        effective, fate = validate_pc_test_fate(before, base.actor_id, base.skill,
-            base.test, receipt.result.test, receipt.decline, receipt.glorious)
+        effective,fate=validate_pc_test_fate(before,base.actor_id,base.skill,
+            base.test,receipt.result.test,receipt.decline,receipt.glorious)
+        if fate!=before.participant(base.actor_id).fate:
+            changes['party']=tuple(replace(row,fate=fate) if row.actor_id==base.actor_id else row
+                for row in before.party)
     else:
         if receipt.decline is not None or receipt.glorious is not None:
             raise ValueError('an NPC Prayer Test cannot borrow a PC Fate decision or spend')
+        if receipt.result.test.honour_bound is not None:
+            raise ValueError('an NPC Prayer Test cannot borrow a PC Honour Bound Fate outcome')
         from towr.domain.talent_test_source import validate_completed_talent_test
-        validate_completed_talent_test(base.test, receipt.result.test)
-        effective, fate = base.test, None
-    if not _same(receipt.result.source, replace(base, test=effective)):
+        validate_completed_talent_test(base.test,receipt.result.test)
+        effective=base.test
+    if not _same(receipt.result.source,replace(base,test=effective)):
         raise ValueError('Prayer Fate changed its actual effective Test profile or modifiers')
-    return fate
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    from towr.domain.pc_oath_models import advance_oath_test_resources
+    changes.update(advance_oath_test_resources(MorrPhysicalView(before,changes),base.actor_id,
+        effective,receipt.result.test))
+    return changes
+
+
+def validate_pc_prayer_test_fate(before, receipt: PcPrayerTestFate) -> FateSessionState | None:
+    """Return the canonical PC Fate bank; multi-Test owners retain all updates."""
+    changes=pc_prayer_test_resource_updates(before,receipt)
+    if receipt.base.actor_id not in before.source.pc_activation_order:return None
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    return MorrPhysicalView(before,changes).participant(receipt.base.actor_id).fate
 
 
 def effective_pc_prayer_test(base: PrayerTestRequest, receipts: tuple[PcPrayerTestFate, ...]):
@@ -154,34 +157,53 @@ def pc_prayer_post_payment_view(action):
     return MorrPhysicalView(before,updates)
 
 
-def validate_pc_prayer_effect_test_fates(action,effect,receipts):
-    """Every actual PC Test owns one choice against its current paid bank."""
+def pc_prayer_effect_resource_updates(action,effect,receipts):
+    """Actual PC/NPC Tests consume their resources in physical order."""
     if type(receipts) is not tuple or any(type(row) is not PcPrayerTestFate for row in receipts):
         raise TypeError('native Prayer Tests retain an immutable tuple of actual Fate choices')
     before=action.source_request.source
-    tests=tuple(row for row in pc_prayer_effect_tests(effect) if row.source.actor_id in before.source.pc_activation_order)
-    if len(receipts)!=len(tests) or len({row.base.test.id for row in receipts})!=len(receipts):
+    tests=pc_prayer_effect_tests(effect)
+    pc_tests=tuple(row for row in tests if row.source.actor_id in before.source.pc_activation_order)
+    if len(receipts)!=len(pc_tests) or len({row.base.test.id for row in receipts})!=len(receipts):
         raise ValueError('each actual PC Prayer Test requires exactly one explicit Fate receipt')
+    ordered=iter(receipts)
     current=pc_prayer_post_payment_view(action)
-    updates=dict(current.changes);changed={}
+    updates=dict(current.changes)
     from towr.domain.pc_morr_body_models import MorrPhysicalView
-    for actual,receipt in zip(tests,receipts):
-        if not _same(actual,receipt.result):
-            raise ValueError('Prayer Fate receipt replaced an actual completed Test or its execution order')
+    for actual in tests:
+        if actual.source.actor_id in before.source.pc_activation_order:
+            receipt=next(ordered)
+            if receipt is None or not _same(actual,receipt.result):
+                raise ValueError('Prayer Fate receipt replaced an actual completed Test or its execution order')
+        else:
+            receipt=PcPrayerTestFate(actual.source,actual)
         current=MorrPhysicalView(before,updates)
-        fate=validate_pc_prayer_test_fate(current,receipt)
-        if fate is not None:
-            actor=receipt.base.actor_id;changed[actor]=fate
-            updates['party']=tuple(replace(row,fate=fate) if row.actor_id==actor else row for row in current.party)
-    return tuple(changed.items())
+        updates.update(pc_prayer_test_resource_updates(current,receipt))
+    return updates
+
+
+def validate_pc_prayer_effect_test_fates(action,effect,receipts):
+    """Retain the existing PC Fate return shape; validate NPC Oath use too."""
+    updates=pc_prayer_effect_resource_updates(action,effect,receipts)
+    before=action.source_request.source
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    current=MorrPhysicalView(before,updates)
+    actors=dict.fromkeys(row.source.actor_id for row in pc_prayer_effect_tests(effect)
+        if row.source.actor_id in before.source.pc_activation_order)
+    return tuple((actor,current.participant(actor).fate) for actor in actors)
 
 
 def apply_pc_prayer_test_fates(before,proof,updates):
-    changes=dict(validate_pc_prayer_effect_test_fates(proof.action,proof.effect,proof.test_fates))
-    if changes:
-        from towr.domain.pc_morr_body_models import MorrPhysicalView
-        current=MorrPhysicalView(before,updates)
-        updates['party']=tuple(replace(row,fate=changes[row.actor_id]) if row.actor_id in changes else row for row in current.party)
+    proposed=pc_prayer_effect_resource_updates(proof.action,proof.effect,proof.test_fates)
+    # Physical injury/clock changes already belong to this transition's owner.
+    # Only the actual resources advance here; do not restore a pre-effect body.
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    current=MorrPhysicalView(before,updates)
+    fate_by_actor={row.actor_id:row.fate for row in proposed.get('party',())}
+    if fate_by_actor:
+        updates['party']=tuple(replace(row,fate=fate_by_actor[row.actor_id])
+            if row.actor_id in fate_by_actor else row for row in current.party)
+    if 'oaths' in proposed:updates['oaths']=proposed['oaths']
 
 
 def pc_prayer_fate_after_proof(actor,fate,proof):
@@ -189,9 +211,17 @@ def pc_prayer_fate_after_proof(actor,fate,proof):
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     if type(proof) is not PcPrayerEffectProof:return fate
     for receipt in proof.test_fates:
+        if receipt.base.actor_id!=actor:continue
         spend=receipt.glorious
-        if spend is None or receipt.base.actor_id!=actor:continue
-        if not _same(spend.previous_state,fate):
-            raise ValueError('Prayer Test Fate must extend the actual preceding resource history')
-        fate=spend.state
+        if spend is not None:
+            if not _same(spend.previous_state,fate):
+                raise ValueError('Prayer Test Fate must extend the actual preceding resource history')
+            fate=spend.state
+        grant=receipt.result.test.honour_bound
+        if grant is not None:
+            activation=grant.activation
+            if activation.spend.id in {row.id for row in fate.spends}:continue
+            if not _same(activation.source_request.fate_state,fate):
+                raise ValueError('Prayer Honour Bound Fate must extend the actual preceding resource history')
+            fate=activation.fate_state
     return fate

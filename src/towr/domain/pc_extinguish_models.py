@@ -91,6 +91,21 @@ def _extinguish_test(state,actor,test_id,skill,*,environmental=False):
     enemy=state.enemy(actor)
     profile=next((option.test_profile for option in enemy.definition.protection if option.skill is skill),None)
     if profile is None:
+        from towr.domain.pc_summon_registry_models import pc_summon
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        from towr.domain.faith_creature_source_models import FullCreatureSource
+        from towr.domain.test_models import TestProfile
+        summoned=pc_summon(state,actor)
+        source=summoned.source.profile if summoned is not None else pc_npc_creature_source(state,actor)
+        if summoned is not None or type(source) is FullCreatureSource:
+            profile=TestProfile(source.characteristic_for_skill(skill),source.skill_rating(skill))
+        elif source is not None:
+            profile={Skill.ENDURANCE:lambda:source.endurance_profile,
+                Skill.ATHLETICS:lambda:source.athletics_profile}[skill]()
+        elif skill is Skill.ENDURANCE:
+            from towr.domain.pc_book_npc_test_sources import book_prayer_endurance_profile
+            profile=book_prayer_endurance_profile(enemy.definition)
+    if profile is None:
         raise ValueError('NPC extinguishing advice requires its actual Athletics/Endurance profiles')
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
@@ -182,7 +197,8 @@ def extinguish_value(state: PcMeleeState,actor: str) -> float:
     Only the immediate Athletics comparison may use current PC Fate policy.
     Future Endurance is valued without reusing that same finite Fate resource.
     """
-    if actor not in (*state.source.pc_activation_order,*state.source.npc_activation_order):
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor not in (*state.source.pc_activation_order,*pc_npc_actor_ids(state)):
         raise ValueError('extinguishing advice requires an actual source actor')
     if not _can_extinguish(state,actor):
         return 0.0

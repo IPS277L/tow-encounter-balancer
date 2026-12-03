@@ -85,10 +85,21 @@ def _project_pc_step_updates(state,proof):
         from towr.domain.pc_magic_models import project_pc_magic_step_updates
         from towr.domain._pc_cleaving_blow_projection import project_cleaving_step,project_cleaving_step_updates
         from towr.domain.pc_companion_turn_models import project_companion_turn,project_companion_turn_updates
+        from towr.domain.pc_aim_models import project_pc_aim_step_updates
+        from towr.domain.pc_npc_aim_models import project_npc_aim_step_updates
+        from towr.domain.pc_ongoing_spell_models import project_ongoing_step,project_ongoing_step_updates
+        from towr.domain.pc_blunderbuss_models import project_pc_blunderbuss_nearby_updates,project_pc_battlefield_nearby_updates
+        from towr.domain._pc_warped_form_projection import project_warped_form_step,project_warped_form_step_updates
         if projector is project_pc_casting_window:return project_pc_casting_window_updates(*args)
         if projector is project_pc_magic_step:return project_pc_magic_step_updates(*args)
         if projector is project_cleaving_step:return project_cleaving_step_updates(*args)
         if projector is project_companion_turn:return project_companion_turn_updates(*args)
+        if projector is project_pc_aim_step:return project_pc_aim_step_updates(*args)
+        if projector is project_npc_aim_step:return project_npc_aim_step_updates(*args)
+        if projector is project_ongoing_step:return project_ongoing_step_updates(*args)
+        if projector is project_pc_blunderbuss_nearby:return project_pc_blunderbuss_nearby_updates(*args)
+        if projector is project_pc_battlefield_nearby:return project_pc_battlefield_nearby_updates(*args)
+        if projector is project_warped_form_step:return project_warped_form_step_updates(*args)
         raise ValueError('this component has no canonical updates for '+projector.__name__)
     updates=_project_pc_step(state,proof,lambda **changes:changes,no_frame_projector)
     from towr.domain.pc_npc_champion_models import npc_champion_aftermath_updates
@@ -99,9 +110,18 @@ def _project_pc_step_updates(state,proof):
 
 
 def _project_pc_step(state,proof,materialize,delegate):
+    from towr.domain.pc_magic_minion_models import project_magic_minion_ack
+    magic_ack=project_magic_minion_ack(state,proof)
+    if magic_ack is not None:return materialize(history=(*state.history,proof),**magic_ack)
     projected=project_pc_priority_step(state,proof,materialize,delegate)
     if projected is not None:
         return projected
+    from towr.domain.pc_profile_critical_models import project_mounted_profile_critical
+    critical=project_mounted_profile_critical(state,proof)
+    if critical is not None:return materialize(history=(*state.history,proof),**critical)
+    from towr.domain.pc_beast_command_models import project_pc_beast_step
+    beast=project_pc_beast_step(state,proof)
+    if beast is not None:return materialize(history=(*state.history,proof),**beast)
     from towr.domain.pc_justice_models import pc_justice_empty_turn
     if type(proof) is PcIncapacitatedTurnEndProof and pc_justice_empty_turn(state):
         # Mandatory physical/area/fire owners above have first refusal. A

@@ -31,6 +31,7 @@ def _id(value):
 
 
 def _source_types():
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
     from towr.domain.pc_miracle_end_models import PcMiracleBattleEndProof
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProfileAck
     from towr.domain.pc_melee_result_models import (PcWoundCompletionProof, PcTurnEndProof,
@@ -46,7 +47,7 @@ def _source_types():
     from towr.domain.pc_hazard_stagger_models import PcHazardProfileAck
     from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof
     from towr.domain.pc_magic_models import PcMagicEffectProof
-    return (PcMiracleBattleEndProof,PcWoundCompletionProof, PcTurnEndProof, PcIncapacitatedTurnEndProof,
+    return (PcBeastTurnEndProof,PcMiracleBattleEndProof,PcWoundCompletionProof, PcTurnEndProof, PcIncapacitatedTurnEndProof,
         PcProfileWoundProof, PcMinionStaggerDefeatProof, PcWarpedFormProfileProof,
         PcBlunderbussProfileProof, PcCleavingProfileProof, PcCleavingMinionDefeatProof,
         PcNpcExitProof, PcFallingProof, PcWeaponHazardProof,PcLastRitesMinionAck,PcLastRitesProfileAck,
@@ -178,6 +179,7 @@ def _confirmation(state,rider):
     from towr.domain.pc_melee_result_models import (PcWoundCompletionProof,PcTurnEndProof,
         PcIncapacitatedTurnEndProof,PcProfileWoundProof,PcMinionStaggerDefeatProof)
     from towr.domain.pc_npc_distraction_models import _confirmed_death_source
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
     from towr.domain.pc_miracle_life_models import current_life_start
     from towr.domain.pc_miracle_end_models import PcMiracleBattleEndProof
     from towr.domain.pc_npc_exit_models import PcNpcExitProof
@@ -275,14 +277,21 @@ def _confirmation(state,rider):
                     or completion.source_request.roll.source_request.target_id != rider or not completion.state.dead):
                 continue
             source_id = completion.request_id
-        elif type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof) and type(injury) is CharacterInjuryState:
+        elif type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,PcBeastTurnEndProof):
             critical = proof.critical
             if critical is None:
                 continue
             replace(critical.result)
-            if critical.result.source_request.actor_id != rider or not critical.result.state.dead:
-                continue
-            source_id = proof.result.request_id
+            if critical.result.source_request.actor_id != rider:continue
+            if type(injury) is CharacterInjuryState:
+                if not critical.result.state.dead:continue
+                source_id=proof.result.request_id
+            else:
+                from towr.domain.profile_critical_injury_models import ProfileCriticalInjuryTestResult
+                if type(critical.result) is not ProfileCriticalInjuryTestResult or not critical.result.fatal:continue
+                from towr.domain.pc_profile_critical_models import profile_critical_death_receipt
+                profile_critical_death_receipt(prefix,rider,critical.result.state.defeat_cause)
+                source_id=critical.result.source_request.id
         elif type(proof) in (PcProfileWoundProof,PcWarpedFormProfileProof) and not pc:
             replace(proof.source)
             if not proof.source.defeated or not _killed(proof.decision,rider):

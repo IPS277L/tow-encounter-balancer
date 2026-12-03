@@ -36,14 +36,15 @@ def initial():
         enemies=(replace(unarmed_npc(),endurance=5).participant('minion1'),)))
 
 
-def drowned(state,actor,target,*,will=1,end=10,choice=StaggerChoice.SUFFER_WOUND,dice=()):
+def drowned(state,actor,target,*,will=1,end=10,choice=StaggerChoice.SUFFER_WOUND,dice=(),decisions=None):
     action=execute_pc_prayer_action(build_pc_prayer_action(state,actor,PrayerId.DROWNED_MANS_FACE,(target,)))
     prepared=prepare_pc_drowned(state,action)
     left=resolve_test(prepared.willpower.test,Constant(will),decisions=KeepAllFailures())
     right=resolve_test(prepared.endurance.test,Constant(end),decisions=KeepAllFailures())
     result=DrownedManPrayerResult(prepared,complete_opposed_test(prepared.opposed,left,right))
     request=pc_drowned_impact_request(state,action,result)
-    impact=None if request is None else resolve_stagger_impact(request,SequenceRandom(dice),decisions=Price(choice))
+    impact=None if request is None else resolve_stagger_impact(request,SequenceRandom(dice),
+        decisions=Price(choice) if decisions is None else decisions)
     return declined_prayer_effect(action,PcDrownedPrayerEffect(result,request,impact))
 
 

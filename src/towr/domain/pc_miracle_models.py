@@ -51,13 +51,15 @@ def _lost_limb_sources(body):
     return tuple(result)
 
 
-def _independent_recovery_conditions(state,target,recovery):
+def _independent_recovery_conditions(state,target,recovery,*,profile_wound_conditions=frozenset()):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.injury_models import ProfileInjuryState
     if type(pc_actor_injury(state,target)) is ProfileInjuryState:
         # Healing a profile point is not a standard Recover action. Its
         # independent Conditions are not erased as an incidental HP change.
-        independent=pc_actor_injury(state,target).conditions.conditions
+        from towr.domain.pc_prayer_effect_models import _independent_conditions
+        independent=(pc_actor_injury(state,target).conditions.conditions-profile_wound_conditions
+            | _independent_conditions(state,target))
     else:
         from towr.domain.pc_prayer_effect_models import _independent_conditions
         independent=_independent_conditions(state,target)
@@ -65,16 +67,43 @@ def _independent_recovery_conditions(state,target,recovery):
     if (recovery.body_function is not None and recovery.body_function.conscious and protection is not None
             and protection.consciousness_fact is not None and not protection.consciousness_fact.conscious):
         from towr.domain.condition_models import Condition
-        from towr.domain.pc_magic_models import external_magic_conditions
-        from towr.domain.pc_armour_models import external_armour_conditions
-        from towr.domain.pc_briarroot_models import external_briarroot_conditions
-        from towr.domain.pc_inventory_conditions import external_inventory_conditions
-        from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
-        external=(external_magic_conditions(state,target)|external_armour_conditions(state,target)
-            |external_briarroot_conditions(state,target)|external_inventory_conditions(state,target)
-            |pc_prayer_ongoing_conditions(state,target))
+        from towr.domain.pc_prayer_effect_models import _independent_nonconscious_conditions
+        external=_independent_nonconscious_conditions(state,target)
         if Condition.DEFENCELESS not in external:independent=independent-frozenset((Condition.DEFENCELESS,))
     return independent
+
+
+def _prepare_recovery(state,actor,permission,identifier):
+    from towr.domain.pc_miracle_patient_models import (
+        miracle_patient_ids,miracle_patient_present,miracle_profile_wound_conditions,
+    )
+    from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_character_body
+    from towr.domain.pc_prayer_rally_models import _confirmed_dead
+    from towr.domain.injury_models import CharacterInjuryState
+    from towr.domain.faith_miracle_healing_models import resolve_shallya_miracle_recovery
+    for target in miracle_patient_ids(state,actor,permission):
+        if not miracle_patient_present(state,target):continue
+        before=pc_actor_injury(state,target)
+        if _confirmed_dead(state,target,before):continue
+        recovery=(permission if permission.patient_source is None else
+            replace(permission,target_id=target,patient_source=None))
+        limbs=(_lost_limb_sources(pc_actor_character_body(state,target))
+            if type(before) is CharacterInjuryState else ())
+        profile_conditions=miracle_profile_wound_conditions(state,target)
+        independent=_independent_recovery_conditions(state,target,recovery,profile_wound_conditions=profile_conditions)
+        try:
+            healing=resolve_shallya_miracle_recovery(recovery,before,
+                independent,tuple(limb for _,limb in limbs),limb_sources=limbs,
+                profile_wound_conditions=profile_conditions)
+            if type(before) is CharacterInjuryState:
+                body=pc_actor_character_body(state,target)
+                _restored_character_body(body,healing,miracle_recovered_injury(healing),body.terminal_body,identifier)
+        except ValueError:
+            # The permission and whole native source are already admitted.
+            # A matching source can exist before the selected injury does.
+            continue
+        return healing
+    raise MiracleUnavailable('this confirmed recovery has no actual present living patient with matching injuries')
 
 
 def _values(state,actor,offer):
@@ -167,23 +196,9 @@ def _values(state,actor,offer):
     view=MorrPhysicalView(state,changes)
     transitions=[]
     for recovery in offer.recoveries:
-        before=pc_actor_injury(view,recovery.target_id)
-        if _confirmed_dead(view,recovery.target_id,before):
-            raise MiracleUnavailable('Shallya cannot resurrect the actual confirmed dead recipient')
-        limbs=()
-        if type(before) is CharacterInjuryState:
-            limbs=_lost_limb_sources(pc_actor_character_body(view,recovery.target_id))
-        try:
-            healing=resolve_shallya_miracle_recovery(recovery,before,
-                _independent_recovery_conditions(view,recovery.target_id,recovery),tuple(limb for _,limb in limbs),limb_sources=limbs)
-            if type(before) is CharacterInjuryState:
-                body=pc_actor_character_body(view,recovery.target_id)
-                _restored_character_body(body,healing,miracle_recovered_injury(healing),body.terminal_body,identifier)
-        except ValueError as error:
-            # Offer and complete before-frame have already been admitted.
-            # A selected injury may not exist yet, be healed, or have a
-            # different actual side: such permission is currently unavailable.
-            raise MiracleUnavailable('this confirmed recovery does not match the actual current patient') from error
+        healing=_prepare_recovery(view,actor,recovery,identifier)
+        if any(row.spec.target_id==healing.spec.target_id for row in transitions):
+            raise MiracleUnavailable('one Miracle cannot recover the same actual body through two permissions')
         transitions.append(healing)
     from towr.domain.faith_miracle_revival_models import resolve_morr_miracle_return
     from towr.domain.pc_miracle_life_models import confirmed_current_death,morr_return_forbidden
@@ -250,7 +265,7 @@ def build_pc_miracle(state,actor_id,offer_id):
     return PcMiracleProof(state,actor_id,offer)
 
 
-def select_pc_miracle(state,actor_id):
+def select_pc_miracle(state,actor_id,*,free_only=False):
     """Choose a useful available whole intervention from actual GM offers.
 
     This is also the finite selection seam for general Faith execution;
@@ -258,6 +273,7 @@ def select_pc_miracle(state,actor_id):
     """
     from towr.domain.pc_faith_models import actor_faith
     from towr.domain.pc_melee_result_models import pc_melee_next_actor
+    if type(free_only) is not bool:raise TypeError('Miracle cost filter requires an exact bool')
     owner=actor_faith(state,actor_id)
     if owner is None or not owner.observance.benefits_active or not owner.observance.miracles.access.available_miracles:
         return None
@@ -265,9 +281,11 @@ def select_pc_miracle(state,actor_id):
     if turn is None and pc_melee_next_actor(state)!=actor_id or turn is not None and turn.actor_id!=actor_id:return None
     if state.pending or state.pending_wound is not None:return None
     if not state.live_party or not state.live_enemies:return None
-    context=state.source.battlefield.faith_context
+    context=None if state.source.battlefield is None else state.source.battlefield.faith_context
+    if context is None:return None
     candidates=[]
     for offer in context.miracle_offers:
+        if free_only and offer.cost is not MiracleCost.FREE:continue
         if offer.deity is not owner.observance.miracles.access.deity or offer.actor_ids and actor_id not in offer.actor_ids:continue
         try:proof=PcMiracleProof(state,actor_id,offer)
         except MiracleUnavailable:continue

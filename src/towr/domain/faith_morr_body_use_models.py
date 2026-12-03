@@ -29,6 +29,10 @@ class MorrBodyUseKind(str,Enum):
     MIRACLE='miracle'
     CASTING='casting'
     RELOAD='reload'
+    IMPROVISE='improvise'
+    MEDICAL_RECOVER='medical_recover'
+    MEDICAL_ACTION='medical_action'
+    MUSIC_ACTION='music_action'
     MANOEUVRE='manoeuvre'
     MOVEMENT='movement'
 
@@ -75,8 +79,10 @@ class MorrBodyUse:
             after=critical_for_action(body,CombatActionKind.HELP,used_hand=hand)
         elif self.kind is MorrBodyUseKind.MOVEMENT:
             after=critical_for_action(body,None,used_hand=hand)
-        elif self.kind in (MorrBodyUseKind.PRAYER,MorrBodyUseKind.MIRACLE,MorrBodyUseKind.CASTING,MorrBodyUseKind.RELOAD):
-            after=critical_for_action(body,CombatActionKind.IMPROVISE)
+        elif self.kind in (MorrBodyUseKind.PRAYER,MorrBodyUseKind.MIRACLE,MorrBodyUseKind.CASTING,MorrBodyUseKind.RELOAD,MorrBodyUseKind.IMPROVISE,
+                MorrBodyUseKind.MEDICAL_RECOVER,MorrBodyUseKind.MEDICAL_ACTION,MorrBodyUseKind.MUSIC_ACTION):
+            after=critical_for_action(body,CombatActionKind.RECOVER
+                if self.kind is MorrBodyUseKind.MEDICAL_RECOVER else CombatActionKind.IMPROVISE)
             for grip in self.used_hands:
                 after=critical_for_hand(replace(body,injury=after),PcWeaponHand(grip.value))
         else:

@@ -22,6 +22,7 @@ from towr.domain.weapon_inventory_models import WeaponGrip,WeaponItemLocation
 from towr.domain.weapon_use_models import WeaponUse,build_weapon_use
 
 if TYPE_CHECKING:
+    from towr.domain.pc_beast_movement_models import PcBeastMovementProof
     from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
     from towr.domain.pc_melee_result_models import PcFateDecline
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
@@ -37,6 +38,26 @@ if TYPE_CHECKING:
 
 
 def _movement_parts(proof):
+    from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof
+    from towr.domain.pc_water_rescue_models import PcWaterRescueProof
+    from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
+    if type(proof) is PcWaterManoeuvreCompletionProof:
+        replace(proof)
+        if proof.segment is None:return None
+        segment=proof.segment
+        return (proof.actor_id,proof.source.round_state,segment.request.plan.previous,
+            segment.battlefield,segment.completed_zone_ids)
+    if type(proof) in (PcWaterRouteContinuationProof,PcWaterRescueProof):
+        replace(proof)
+        if proof.result is None:return None
+        segment=proof.result
+        return (proof.actor_id,proof.source.round_state,segment.request.plan.previous,
+            segment.battlefield,segment.completed_zone_ids)
+    from towr.domain.pc_beast_movement_models import PcBeastMovementProof
+    if type(proof) is PcBeastMovementProof:
+        replace(proof)
+        return (proof.actor_id,proof.result.round_state if proof.intent.run else proof.source_round,
+            proof.previous,proof.state,proof.intent.traversed_zone_ids)
     from towr.domain.pc_portal_prayer_models import pc_portal_movement_proof_types,pc_portal_phase_proof_types
     from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
     if type(proof) is PcPortalManoeuvreProof:
@@ -95,7 +116,7 @@ class PcTerrainTraversalRequest:
     id: str
     actor_id: str
     movement_index: int
-    movement: PcBattlefieldMoveProof | PcBattlefieldChargeProof | PcBattlefieldRunProof | PcBattlefieldCarefulProof | PcShieldApproachProof | PcBriarrootWeaponApproachProof | PcNetApproachProof | PcBrokenMoveProof | PcBrokenRunProof | PcFaithFreeMoveResult | PcPortalMovementProof | PcPortalDismountMovementProof | PcPortalManoeuvreProof
+    movement: PcBattlefieldMoveProof | PcBattlefieldChargeProof | PcBattlefieldRunProof | PcBattlefieldCarefulProof | PcShieldApproachProof | PcBriarrootWeaponApproachProof | PcNetApproachProof | PcBrokenMoveProof | PcBrokenRunProof | PcFaithFreeMoveResult | PcPortalMovementProof | PcPortalDismountMovementProof | PcPortalManoeuvreProof | PcBeastMovementProof
     previous: PcBattlefieldState
     crossed_zone_ids: tuple[str,...]
     staff_use: WeaponUse | None

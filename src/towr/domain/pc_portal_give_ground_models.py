@@ -347,8 +347,9 @@ class PcPortalGiveGroundProof:
     @property
     def portal_sides(self): return self.segment.sides
     @property
-    def fate_spends(self) -> tuple[FateGloriousSpendResult, ...]:
-        return tuple(p.glorious for p in self.segment.test_fates if p.glorious is not None)
+    def fate_spends(self):
+        from towr.domain.pc_portal_prayer_models import pc_portal_test_spends
+        return pc_portal_test_spends(self.segment.ordered_test_fates)
     @property
     def updates(self): return _updates(self)
 

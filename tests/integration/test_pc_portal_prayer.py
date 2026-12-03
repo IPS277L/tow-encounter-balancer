@@ -22,7 +22,7 @@ from towr.domain.pc_portal_prayer_models import (
 )
 
 
-def scene(*,mind=UndeadMind.SENTIENT,ailment=False):
+def scene(*,mind=UndeadMind.SENTIENT,ailment=False,source_transform=None):
     source=description(PrayerId.PORTALS_THRESHOLD);member=source.party[0]
     member=replace(member,pc=replace(member.pc,reason=3,willpower=5),
         fate=replace(member.fate,rating=0,session_spend_limit=0))
@@ -45,20 +45,21 @@ def scene(*,mind=UndeadMind.SENTIENT,ailment=False):
         (FaithUndeadCreatureFact('gm:undead','pc',mind),),
         (PortalActorSideFact('gm:initial-side','gm:side',shape.boundary_id,'pc',zone,PortalSide.FIRST),))
     source=replace(source,battlefield=replace(source.battlefield,faith_context=replace(context,portal_scene=portal)))
+    if source_transform is not None:source=source_transform(source)
     before=prepare_pc_melee_state(source)
     action=execute_pc_prayer_action(build_pc_prayer_action(before,'pc',PrayerId.PORTALS_THRESHOLD,(shape.boundary_id,)))
     proof=PcPrayerEffectProof(action,prepare_pc_portal_effect(before,action))
     return PcMeleeStep(before,proof).state
 
 
-def local(before,*,reverse=False,dice=(1,1,1,10,10,10)):
+def local(before,*,reverse=False,dice=(1,1,1,10,10,10),decisions=None):
     actor='pc';identifier=pc_melee_action_id(before,actor)+':portal-move:'+str(len(before.history))
     zone=before.battlefield.spatial.placement_for(actor).zone_id
     intent=PcPortalLocalMoveIntent(identifier+':local',actor,'actual:circle',zone,
         PortalSide.SECOND if reverse else PortalSide.FIRST,
         PortalSide.FIRST if reverse else PortalSide.SECOND,() if reverse else ('minion1',))
     request=build_pc_portal_movement(before,intent)
-    return execute_pc_portal_movement(request,SequenceRandom(dice))
+    return execute_pc_portal_movement(request,SequenceRandom(dice),decisions)
 
 
 def ordered_scene():

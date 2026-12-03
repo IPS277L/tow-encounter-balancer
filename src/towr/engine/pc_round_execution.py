@@ -35,11 +35,26 @@ def resolve_pc_round_step(
     from towr.domain.pc_reinforcement_end_models import expected_pc_reinforcement_battle_end,pc_reinforcement_battle_outcome
     from towr.domain.pc_summon_models import expected_pc_summon_battle_end
     def finish_battle(outcome):
+        from towr.domain.pc_faith_battle_end_models import expected_pc_faith_battle_end
+        prayer_end=expected_pc_faith_battle_end(state,outcome)
+        if prayer_end is not None:return prayer_end
+        from towr.domain.pc_beast_command_models import PcBeastBattleEndProof
+        from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+        from towr.domain.pc_prayer_world_models import PcWorldPrayerEffect
+        from towr.domain.faith_world_prayer_models import LordOfTheWildResult
+        if (not any(type(row) is PcBeastBattleEndProof for row in state.history)
+                and any(type(row) is PcPrayerEffectProof and type(row.effect) is PcWorldPrayerEffect
+                    and type(row.effect.effect) is LordOfTheWildResult
+                    and row.effect.effect.accepted_order_id is not None for row in state.history)):
+            return PcBeastBattleEndProof(state,outcome)
         for expected in (expected_pc_miracle_battle_end,expected_pc_reinforcement_battle_end,expected_pc_summon_battle_end):
             expiry=expected(state)
             if expiry is not None:return expiry
         return PcEncounterStop(outcome)
-    ended=pc_miracle_battle_outcome(state) or pc_reinforcement_battle_outcome(state)
+    from towr.domain.pc_beast_command_models import PcBeastBattleEndProof
+    from towr.domain.pc_faith_battle_end_models import pc_faith_battle_outcome
+    ended=(pc_faith_battle_outcome(state) or next((row.outcome for row in state.history if type(row) is PcBeastBattleEndProof),None)
+        or pc_miracle_battle_outcome(state) or pc_reinforcement_battle_outcome(state))
     if ended is not None:
         return finish_battle(ended)
     turn=state.round_state.active_turn
@@ -58,13 +73,12 @@ def resolve_pc_round_step(
     if (turn is not None and turn.actor_id in scenario.pc_activation_order
             and state.participant(turn.actor_id).injury.dead):
         return resolve_pc_turn_end(state,rng,decisions)
+    from towr.domain.pc_profile_critical_models import pc_critical_end_required
+    if (not state.live_party or not state.live_enemies) and pc_critical_end_required(state):
+        return resolve_pc_turn_end(state,rng,decisions)
     if not state.live_party:
         return finish_battle(PcMeleeOutcome.PARTY_DEFEATED)
     if not state.live_enemies:
-        turn=state.round_state.active_turn
-        if (turn is not None and turn.actor_id in scenario.pc_activation_order
-                and state.participant(turn.actor_id).injury.conditions.has(Condition.CRITICALLY_INJURED)):
-            return resolve_pc_turn_end(state,rng,decisions)
         return finish_battle(PcMeleeOutcome.OBJECTIVE_ACHIEVED)
     if pc_broken_turn_blocked(state):
         return resolve_pc_turn_end(state,rng,decisions)
@@ -96,14 +110,14 @@ def resolve_pc_round_step(
     from towr.domain.pc_miracle_life_models import returned_body_allows_actions
     if not combat.active_turn.action_slots and not returned_body_allows_actions(state,actor):
         return resolve_pc_turn_end(state,rng,decisions)
-    if (is_npc_champion(state,actor) and not combat.active_turn.action_slots
-            and state.enemy(actor).state.injury.conditions.has(Condition.DEFENCELESS)):
+    if (actor not in state.source.pc_activation_order and not combat.active_turn.action_slots
+            and pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):
         return resolve_pc_turn_end(state,rng,decisions)
     if pc_companion(state,actor) is not None and not pc_broken_run_selected(state):
         from towr.domain.pc_companion_turn_models import expected_companion_wait,build_companion_recover
         waiting=expected_companion_wait(state)
         if waiting is not None:
-            return waiting
+            return resolve_pc_turn_end(state,rng,decisions)
         if not combat.active_turn.action_slots:
             return reserve_combat_action_slot(CombatActionSlotRequest(action_id+':reserve',combat,actor,
                 pc_melee_action_declaration(state),ActionSlotGrant.STANDARD))

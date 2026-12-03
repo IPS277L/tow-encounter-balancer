@@ -1650,6 +1650,9 @@
     "scene": {
       "type": "object",
       "properties": {
+        "water": {
+          "$ref": "urn:towr:water-scene:common:1#/$defs/scene"
+        },
         "music_acoustics": {
           "$ref": "urn:towr:pc-melee:common:1#/$defs/music_acoustics"
         },

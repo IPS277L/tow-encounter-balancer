@@ -118,7 +118,7 @@ def medical_actions(state,actor):
                         pickup or medical_hand_use(state,actor) is None,utility,
                         None if kit is None else kit.id,pickup))
             from towr.rules.wound_table import lookup_wound
-            if (has_talent and kit is not None and not pickup and len(usable)>=2 and facts.surgery_supplies
+            if (wound.treated and has_talent and kit is not None and not pickup and len(usable)>=2 and facts.surgery_supplies
                     and wound.entry_id in facts.recovery_supports and state.source.surgery_risk is not None
                     and lookup_wound(wound.table_total).healing is HealingRequirement.SURGERY_AND_RECOVERY):
                 progress=medical_surgery_progress(state,actor,target,wound.sequence,injury)

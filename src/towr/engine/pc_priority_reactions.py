@@ -54,10 +54,18 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
         # after mandatory work. Its final physical snapshot is immutable.
         return PcEncounterStop(PcMeleeOutcome.PARTY_DEFEATED if not state.live_party
             else PcMeleeOutcome.OBJECTIVE_ACHIEVED)
+    from towr.engine.pc_faith_reactions import resolve_pc_faith_priority
+    faith = resolve_pc_faith_priority(state, rng, decisions)
+    if faith is not None:
+        return faith
     from towr.domain.pc_martyr_models import expected_pc_martyr_step,pc_martyr_decisions
     decisions=pc_martyr_decisions(state,decisions)
     martyr=expected_pc_martyr_step(state,rng,decisions)
     if martyr is not None:return martyr
+    from towr.engine.pc_faith_reactions import resolve_pc_prayer_acknowledgement
+    acknowledgement = resolve_pc_prayer_acknowledgement(state)
+    if acknowledgement is not None:
+        return acknowledgement
     from towr.domain.pc_bitter_stagger_models import (
         expected_pc_bitter_profile_ack,expected_pc_bitter_give_ground,resolve_pc_bitter_stagger,
     )
@@ -66,7 +74,8 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
         if bitter is not None:return bitter
     bitter=resolve_pc_bitter_stagger(state,rng,decisions)
     if bitter is not None:return bitter
-    for resolver in (_settle_previous_effect, _resolve_physical_reaction, _resolve_area_reaction, _resolve_magic_reaction):
+    for resolver in (_settle_previous_effect, _resolve_physical_reaction, _resolve_area_reaction, _resolve_water_reaction,
+            _resolve_mounted_critical_reaction, _resolve_magic_reaction):
         result = resolver(state, rng, decisions)
         if result is not None:
             return result
@@ -78,6 +87,9 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
 
 def _settle_previous_effect(state, rng, decisions):
     """Settle Aim, Oath, medical or finite-charge receipts first."""
+    from towr.domain.pc_magic_minion_models import expected_magic_minion_ack
+    magic_defeat=expected_magic_minion_ack(state)
+    if magic_defeat is not None:return magic_defeat
     scenario = state.source
     from towr.domain.pc_hazard_stagger_models import (
         expected_pc_hazard_profile_ack,expected_pc_hazard_conditions,resolve_pc_hazard_stagger,
@@ -98,6 +110,19 @@ def _settle_previous_effect(state, rng, decisions):
     oath_ack = expected_oath_negation_ack(state) if pc_mechanism_active(state, PcMechanism.OATHS) else None
     if oath_ack is not None:
         return oath_ack
+    medical = resolve_pc_medical_continuation(state, rng, decisions)
+    if medical is not None:
+        return medical
+    from towr.domain.pc_magic_weapon_models import expected_scarab_charge
+    scarab_charge = expected_scarab_charge(state) if pc_mechanism_active(state, PcMechanism.MAGIC_WEAPONS) else None
+    if scarab_charge is not None:
+        return scarab_charge
+    return None
+
+
+def resolve_pc_medical_continuation(state, rng, decisions):
+    """Finish the actual paid treatment or surgery before any new decision."""
+    scenario = state.source
     from towr.domain.pc_medical_models import pending_medical_work, expected_medical_treatment_application, expected_medical_suppression, complete_medical_suppression, expected_medical_risk, PcMedicalTreatmentApplicationProof, PcMedicalSuppressionProof, PcMedicalRiskProof
     medical_work = pending_medical_work(state) if pc_mechanism_active(state, PcMechanism.MEDICAL) else None
     if medical_work is not None:
@@ -120,10 +145,6 @@ def _settle_previous_effect(state, rng, decisions):
                 risk = expected_medical_risk(state)
                 from towr.rules.surgery_failure_resolution import resolve_surgery_failure
                 return PcMedicalRiskProof(risk, resolve_surgery_failure(risk, rng))
-    from towr.domain.pc_magic_weapon_models import expected_scarab_charge
-    scarab_charge = expected_scarab_charge(state) if pc_mechanism_active(state, PcMechanism.MAGIC_WEAPONS) else None
-    if scarab_charge is not None:
-        return scarab_charge
     return None
 
 
@@ -250,6 +271,15 @@ def _resolve_area_reaction(state, rng, decisions):
     return None
 
 
+def _resolve_mounted_critical_reaction(state,rng,decisions):
+    from towr.domain.pc_profile_critical_models import expected_mounted_profile_critical,PcMountedProfileCriticalProof
+    from towr.rules.profile_critical_injury_resolution import resolve_profile_critical_injury_test
+    request=expected_mounted_profile_critical(state)
+    if request is None:return None
+    test=resolve_test(request.endurance_test,rng,decisions=decisions)
+    return PcMountedProfileCriticalProof(state,request,resolve_profile_critical_injury_test(request,test))
+
+
 def _resolve_magic_reaction(state, rng, decisions):
     """Resolve magic consequences or select the existing stop."""
     scenario = state.source
@@ -316,4 +346,18 @@ def _resolve_magic_reaction(state, rng, decisions):
     grudge_encounter = expected_pc_npc_grudge_encounter(state)
     if grudge_encounter is not None:
         return grudge_encounter
+    return None
+
+
+def _resolve_water_reaction(state,rng,decisions):
+    from towr.engine.pc_water_execution import resolve_pc_water_hazard,resolve_pc_water_route,resolve_pc_water_rescue
+    water=resolve_pc_water_hazard(state,rng,decisions)
+    if water is not None:return water
+    water=resolve_pc_water_route(state,rng,decisions)
+    if water is not None:return water
+    from towr.domain.pc_water_manoeuvre_models import execute_pc_water_manoeuvre
+    water=execute_pc_water_manoeuvre(state,rng,decisions)
+    if water is not None:return water
+    water=resolve_pc_water_rescue(state,rng,decisions)
+    if water is not None:return water
     return None

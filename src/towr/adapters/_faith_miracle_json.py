@@ -49,6 +49,32 @@ def _repair_document(value):
         regrown_limbs=[limb.value for limb in value.regrown_limbs])
 
 
+def _patient_source(raw):
+    from towr.adapters._faith_json import _enum
+    from towr.domain.faith_miracle_patient_models import MiraclePatientKind,MiraclePatientSource
+    value=_closed(raw,{'kind','same_side_only'},
+        {'owner_id','offer_id','reinforcement_id'},'Miracle patient source')
+    kind=_enum(value['kind'],MiraclePatientKind,'Miracle patient kind')
+    reinforcement=kind.value=='miracle_reinforcement'
+    _closed(value,{'kind','same_side_only',*({'offer_id','reinforcement_id'} if reinforcement else ())},
+        {'owner_id'},'Miracle patient source')
+    if 'owner_id' in value and value['owner_id'] is None:
+        raise TypeError('Miracle patient owner is omitted or an actual nonnull actor identifier')
+    return MiraclePatientSource(kind,value['same_side_only'],owner_id=value.get('owner_id'),
+        offer_id=value.get('offer_id'),reinforcement_id=value.get('reinforcement_id'))
+
+
+def _patient_source_document(source):
+    from towr.domain.faith_miracle_patient_models import MiraclePatientSource
+    if type(source) is not MiraclePatientSource or not _same(source,replace(source)):
+        raise TypeError('Miracle patient output retains its canonical complete typed source')
+    row=dict(kind=source.kind.value,same_side_only=source.same_side_only)
+    for name in ('owner_id','offer_id','reinforcement_id'):
+        value=getattr(source,name)
+        if value is not None:row[name]=value
+    return row
+
+
 def parse_faith_miracle_offers(raw) -> tuple[FaithMiracleOffer, ...]:
     from towr.adapters._faith_json import _array, _enum
     if raw is None:
@@ -60,7 +86,7 @@ def parse_faith_miracle_offers(raw) -> tuple[FaithMiracleOffer, ...]:
         row = _closed(row, _OFFER_REQUIRED, {'actor_ids', 'returns','reinforcements'}, 'Miracle offer')
         recoveries = []
         for value in _array(row['recoveries'], 'Miracle recoveries'):
-            value = _closed(value, _RECOVERY_REQUIRED, {'body_function'}, 'Shallya Miracle recovery')
+            value = _closed(value, _RECOVERY_REQUIRED, {'body_function','patient_source'}, 'Shallya Miracle recovery')
             body = value.get('body_function')
             if body is not None:
                 body = _body_function(body)
@@ -68,7 +94,8 @@ def parse_faith_miracle_offers(raw) -> tuple[FaithMiracleOffer, ...]:
                 tuple(_array(value['wound_sequences'], 'Miracle Wound sequences')), value['profile_wounds'],
                 tuple(_enum(limb, MorrLimb, 'Miracle regrown limb')
                     for limb in _array(value['regrown_limbs'], 'Miracle regrown limbs')),
-                value['still_breathing_confirmed'], value['body_recoverable_confirmed'], body))
+                value['still_breathing_confirmed'], value['body_recoverable_confirmed'], body,
+                patient_source=_patient_source(value['patient_source']) if 'patient_source' in value else None))
         returns = []
         for value in _array(row.get('returns', []), 'Morr Miracle returns'):
             value = _closed(value, _RETURN_FIELDS, set(), 'Morr Miracle return')
@@ -103,6 +130,8 @@ def faith_miracle_offers_document(offers: tuple[FaithMiracleOffer, ...]) -> list
             body = recovery.body_function
             if body is not None:
                 row['body_function'] = _body_function_document(body)
+            if recovery.patient_source is not None:
+                row['patient_source']=_patient_source_document(recovery.patient_source)
             recoveries.append(row)
         row = dict(id=offer.id, gm_confirmation_id=offer.gm_confirmation_id, deity=offer.deity.value,
             timing=offer.timing.value, cost=offer.cost.value, recoveries=recoveries)

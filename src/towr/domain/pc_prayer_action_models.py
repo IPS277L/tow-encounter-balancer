@@ -113,6 +113,10 @@ class PcPrayerActionRequest:
         if self.prayer_id not in owner.observance.miracles.access.prayers:
             raise ValueError('the actual Faith acquisitions do not grant this Prayer')
         if morr:
+            from towr.domain.pc_morr_hand_models import pc_morr_hand_intent
+            prepared=pc_morr_hand_intent(self.source,self.actor_id)
+            if prepared is not None and self.target_ids!=(prepared.target_id,):
+                raise ValueError('Morr payment must preserve its actual prepared patient')
             if type(self.morr_contact) is not MorrContactSnapshot:
                 raise TypeError('generic Morr payment requires its actual supplied physical contact source')
             contact=self.morr_contact
@@ -232,15 +236,25 @@ def execute_pc_prayer_action(request:PcPrayerActionRequest)->PcPrayerActionResul
 
 def pc_prayer_test_request(state:PcMeleeState,actor_id:str,test_id:str,skill,*,purpose=None)->PrayerTestRequest:
     """Actual PC/NPC/companion preparation; no invented stats, RNG or Casting."""
-    from towr.domain.pc_melee_result_models import PcMeleeState,validate_pc_melee_state_source,_pc_test
-    from towr.domain.test_models import Skill
-    from towr.domain.pc_actor_models import pc_companion
+    from towr.domain.pc_melee_result_models import PcMeleeState,validate_pc_melee_state_source
     if type(state) is not PcMeleeState:raise TypeError('native Prayer Test requires its complete actual before-frame')
     validate_pc_melee_state_source(state)
+    return _pc_prayer_test_request(state,actor_id,test_id,skill,purpose=purpose)
+
+
+def _pc_prayer_test_request(state,actor_id:str,test_id:str,skill,*,purpose=None)->PrayerTestRequest:
+    """Pure preparation for the physical owner's actual post-payment/Test view."""
+    from towr.domain.pc_melee_result_models import _pc_test
+    from towr.domain.test_models import Skill
+    from towr.domain.pc_actor_models import pc_companion
     _id(actor_id);_id(test_id)
     if type(skill) is not Skill or skill not in (Skill.WILLPOWER,Skill.ENDURANCE):
         raise ValueError('this Prayer preparation uses actual Willpower or Endurance')
-    if pc_companion(state,actor_id) is not None:
+    from towr.domain.pc_summon_registry_models import pc_summon
+    if pc_summon(state,actor_id) is not None:
+        from towr.domain.pc_summon_tactics_models import summon_test_request
+        test=summon_test_request(state,actor_id,test_id,skill)
+    elif pc_companion(state,actor_id) is not None:
         from towr.domain.pc_companion_effect_models import companion_test_request
         test=companion_test_request(state,actor_id,test_id,skill)
     elif skill is Skill.WILLPOWER:
@@ -259,10 +273,11 @@ def pc_prayer_test_request(state:PcMeleeState,actor_id:str,test_id:str,skill,*,p
             test=replace(test,dice_modifiers=(*test.dice_modifiers,*body_dice),
                 quality_modifiers=(*test.quality_modifiers,*body_quality))
         test=replace(test,dice_modifiers=(*test.dice_modifiers,*pc_npc_distraction_test_modifiers(state,actor_id,None)))
+    from towr.domain.pc_oath_models import filter_honour_test
     if purpose is not None:
         from towr.domain.faith_favour_models import FaithFavourTestPurpose,faith_favour_test
         if type(purpose) is not FaithFavourTestPurpose:raise TypeError('Prayer Favour Test requires its actual explicit purpose')
         owner=actor_faith(state,actor_id)
         if owner is not None:
             test=faith_favour_test(owner.observance.effective_favour_source,test,purpose,pc_actor_injury(state,actor_id).conditions)
-    return PrayerTestRequest(actor_id,skill,test)
+    return PrayerTestRequest(actor_id,skill,filter_honour_test(test))

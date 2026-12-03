@@ -188,6 +188,8 @@ class ShallyaDeferredHealing:
 @dataclass(frozen=True,slots=True)
 class ShallyaHealingHistory:
     events:tuple[ShallyaTearsAttempt|FaithHealingBoundary|ShallyaDeferredHealing,...]=()
+    _successful:frozenset[tuple[str,str]]=field(init=False,repr=False)
+    _cooldowns:frozenset[tuple[str,str,str]]=field(init=False,repr=False)
 
     def __post_init__(self):
         if type(self.events) is not tuple:raise TypeError('healing history retains an exact ordered event tuple')
@@ -243,3 +245,18 @@ class ShallyaHealingHistory:
             else:
                 successful.add(stable)
                 if event.outcome is not ShallyaTearsOutcome.IMMEDIATE:pending[identity]=event
+        object.__setattr__(self,'_successful',frozenset(successful))
+        object.__setattr__(self,'_cooldowns',frozenset(cooldowns))
+
+    def may_attempt(self,actor_id:str,target_id:str,injury_id:str)->bool:
+        """Existing successes/cooldowns decide eligibility before another roll."""
+        for value,label in ((actor_id,'Tears priest'),(target_id,'Tears patient'),(injury_id,'Tears injury')):
+            _id(value,label)
+        if (type(self._successful) is not frozenset or type(self._cooldowns) is not frozenset
+                or replace(self)!=self):raise ValueError('Tears history changed its canonical eligibility source')
+        return ((target_id,injury_id) not in self._successful
+            and (actor_id,target_id,injury_id) not in self._cooldowns)
+
+    def validate_next_attempt(self,actor_id:str,target_id:str,injury_id:str)->None:
+        if not self.may_attempt(actor_id,target_id,injury_id):
+            raise ValueError('Tears already succeeded for this injury or this priest must wait for dawn')

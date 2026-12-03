@@ -1,7 +1,6 @@
 """Committed musical actions and signals through the shared finalizer."""
 
 from dataclasses import replace
-from towr.domain.pc_heavy_wound_models import critical_for_incidental_hand_use
 from towr.domain.pc_melee_result_models import _party_update, _ready
 
 
@@ -42,11 +41,8 @@ def project_pc_music_step(state,proof,finish):
             raise ValueError('music signal changed its actual instrument, source turn or hearing audience')
         actor=request.source.actor_id
         if actor in state.source.pc_activation_order:
-            member=state.participant(actor)
-            injury=member.injury
-            from towr.domain.pc_weapon_inventory import pc_hand
-            for hand in request.source.tool_use.used_hands:
-                injury=critical_for_incidental_hand_use(replace(member,injury=injury),pc_hand(hand))
+            from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+            injury=pc_injury_after_hand_use(state,actor,None,request.source.tool_use.used_hands)
             return finish(party=_party_update(state,actor,injury=injury))
         from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_updates
         if is_npc_champion(state,actor):

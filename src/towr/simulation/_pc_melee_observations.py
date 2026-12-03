@@ -3,6 +3,7 @@
 This is transient aggregation, not admission or a cache of trusted battle frames.
 Full result replay and request/source/seed binding remain with the trial runner.
 """
+from towr.domain.pc_melee_result_models import pc_melee_proof_event
 from collections import Counter
 from dataclasses import dataclass,field
 
@@ -66,7 +67,7 @@ _NPC_RECOVER_PROOFS=(PcMedicalToolRecoverProof,PcNpcChampionRecoverProof,PcMedic
 
 def observe_pc_journal_step(totals, ranged_actors, step):
     """Accumulate one canonical transition; retain counters rather than frames."""
-    proof=step.proof
+    proof=pc_melee_proof_event(step.proof)
     kind=type(proof)
     if kind is PcAimProof:
         totals.aim[proof.request.actor_id]+=1

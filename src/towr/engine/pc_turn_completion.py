@@ -57,7 +57,23 @@ def resolve_pc_turn_end(state: PcMeleeState, rng: RandomSource, decisions: TestD
         injury = pc_after_test(state, actor) if is_pc else npc_champion_after_test(state, actor)
         request = CriticalInjuryTestRequest(action_id + ':critical', actor, injury, test_request.id)
         critical = PcCriticalProof(test_request, resolve_critical_injury_test(request, test), decline, glorious)
+    from towr.domain.pc_profile_critical_models import pc_profile_critical_due
+    if not is_pc and not champion and pc_profile_critical_due(state,actor):
+        from towr.domain.pc_profile_critical_models import pc_profile_critical_request,PcProfileCriticalProof
+        from towr.rules.profile_critical_injury_resolution import resolve_profile_critical_injury_test
+        source=pc_profile_critical_request(state)
+        test=resolve_test(source.endurance_test,rng,decisions=decisions)
+        critical=PcProfileCriticalProof(source.endurance_test,resolve_profile_critical_injury_test(source,test))
     if not combat.active_turn.action_slots:
+        from towr.domain.pc_companion_turn_models import expected_companion_wait
+        waiting=expected_companion_wait(state)
+        if waiting is not None:return replace(waiting,critical=critical)
+        from towr.domain.pc_beast_command_models import pending_beast_departure,PcBeastTurnEndProof
+        if pending_beast_departure(state,actor) is not None:
+            clock=replace(combat,active_turn=None,completed_turn_entity_ids=(*combat.completed_turn_entity_ids,actor))
+            result=CombatTurnEndResult(action_id+':end',clock,combat.active_turn,clock.next_side,clock.round_complete,
+                ('RULE-COMBAT-001:rounds-sides-turns','RULE-FAITH-003:command-departure-turn'))
+            return PcBeastTurnEndProof(state,result,critical)
         defenceless = pc_actor_injury(state, actor).conditions.has(Condition.DEFENCELESS)
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids

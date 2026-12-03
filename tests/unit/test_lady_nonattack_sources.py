@@ -126,6 +126,12 @@ class LadyNonAttackSourceTests(unittest.TestCase):
                         oath_context=grant_context(actor))
                     source = replace(source, party=(member,))
                 state.source, state.oaths = source, initial_pc_oaths(source)
+                if npc:
+                    # The prepared component view keeps the actual body and
+                    # the newly declared acquired source in agreement.
+                    state.enemies=tuple(replace(row,definition=source.enemy(actor).definition)
+                        if row.state.actor_id==actor else row for row in state.enemies)
+                    state.enemy=lambda identifier:next(row for row in state.enemies if row.state.actor_id==identifier)
                 source = replace(source, battlefield=replace(source.battlefield,
                     airspace=replace(source.battlefield.airspace, fall_hazard_rating=1)))
                 state.source = source

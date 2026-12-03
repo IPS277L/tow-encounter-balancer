@@ -54,8 +54,7 @@ def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
     state = initial_pc_melee_state(scenario)
     steps = []
     def consume(before,proof):
-        proof = complete_pc_equipment_proof(before,proof)
-        step = PcMeleeStep(before,proof)
+        step = complete_pc_melee_step(before,proof)
         steps.append(step)
         return step.state
     def complete(after,stop):
@@ -72,13 +71,24 @@ def complete_pc_equipment_proof(state,proof):
     return complete_npc_champion_equipment_proof(state,proof)
 
 
+def complete_pc_melee_step(before,proof):
+    """One canonical commit seam for diagnostic and full-source Faith trials."""
+    proof=complete_pc_equipment_proof(before,proof)
+    from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
+    if pc_uses_faith_journal(before):
+        from towr.domain.pc_faith_combat_models import PcFaithCombatProof,faith_combat_proof_types
+        if type(proof) in faith_combat_proof_types():proof=PcFaithCombatProof(before,proof)
+    return PcMeleeStep(before,proof)
+
+
 def _run_pc_melee_loop(state,rng,consume,complete):
     """Shared phase order and RNG for both state owners; no alternate rule loop."""
     from towr.domain.pc_oath_models import LadyWoundDecisions
     decisions = LadyWoundDecisions(_Decisions())
     while True:
         control = None
-        for resolver in (resolve_pc_reaction_step, resolve_pending_pc_step, resolve_pc_wave_step, resolve_pc_round_step):
+        from towr.engine.pc_faith_reactions import resolve_pc_beast_completion
+        for resolver in (resolve_pc_reaction_step, resolve_pending_pc_step, resolve_pc_wave_step, resolve_pc_beast_completion, resolve_pc_round_step):
             control = resolver(state, rng, decisions)
             if control is not None:
                 break
@@ -88,6 +98,20 @@ def _run_pc_melee_loop(state,rng,consume,complete):
             state = consume(state,control)
             continue
         turn = state.round_state.active_turn
+        from towr.domain.pc_beast_command_models import pending_beast_departure
+        if not turn.action_slots and pending_beast_departure(state,turn.actor_id) is not None:
+            state = consume(state,resolve_pc_turn_end(state,rng,decisions))
+            continue
+        from towr.engine.pc_beast_execution import resolve_pc_beast_preparation
+        beast = resolve_pc_beast_preparation(state, rng, decisions)
+        if beast is not None:
+            state = consume(state, beast)
+            continue
+        from towr.engine.pc_faith_actions import resolve_pc_faith_action
+        faith = resolve_pc_faith_action(state, rng, decisions, free_only=bool(turn.action_slots))
+        if faith is not None:
+            state = consume(state, faith)
+            continue
         if not turn.action_slots:
             preparation = prepare_pc_action(state)
             if preparation is ActionPreparationOutcome.END_TURN:

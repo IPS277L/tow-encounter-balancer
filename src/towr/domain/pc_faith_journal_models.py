@@ -34,17 +34,26 @@ from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementP
 from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof,PcDrownedMinionDefeatProof
 from towr.domain.pc_prayer_healing_lifecycle_models import PcFaithHealingBoundaryProof,PcDeferredTearsProof
 from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
+from towr.domain.pc_faith_vigil_models import PcFaithVigilProof
+from towr.domain.pc_beast_command_models import PcBeastDepartureCancelledProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcBeastCommandCompletionProof,PcBeastBattleEndProof
+from towr.domain.pc_beast_movement_models import PcBeastMovementProof
 from towr.domain.pc_bitter_stagger_models import PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof
 from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof
 from towr.domain.pc_last_rites_models import PcLastRitesMinionAck,PcLastRitesProfileAck,PcCorpseObservationProof
 from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
 from towr.domain.pc_faith_combat_models import PcFaithCombatProof,faith_combat_proof_types,faith_combat_proof_id
+from towr.domain.pc_water_hazard_models import WATER_HAZARD_PROOFS,PcWaterHazardProof,PcWaterHazardCompletionProof
+from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof
+from towr.domain.pc_water_rescue_models import PcWaterRescueProof
+from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
+from towr.domain.pc_faith_battle_end_models import PcFaithBattleEndProof
 from towr.domain.talent_catalog import TalentId
 
 
-FAITH_NATIVE_PROOFS=(PcInitialMorrPrayerResult,PcMorrPrayerResult,PcPrayerEffectProof,PcRanaldLuckPreludeProof,PcWorldObservationProof,PcDeceptionObservationProof,PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcFaithGmJudgementProof,
+FAITH_NATIVE_PROOFS=(PcFaithBattleEndProof,*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof,PcInitialMorrPrayerResult,PcMorrPrayerResult,PcPrayerEffectProof,PcRanaldLuckPreludeProof,PcWorldObservationProof,PcDeceptionObservationProof,PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcFaithGmJudgementProof,
     PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,PcFaithCombatProof,
-    PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcJusticeDefeatProof,PcSigmarRecoveryProof,PcCorpseObservationProof,
+    PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,PcFaithVigilProof,PcBeastMovementProof,PcBeastDepartureCancelledProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcBeastCommandCompletionProof,PcBeastBattleEndProof,PcJusticeDefeatProof,PcSigmarRecoveryProof,PcCorpseObservationProof,
     PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof,PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,PcHoarfrostReactionProof,PcHoarfrostWildInterruptionProof,PcPortalMovementProof,PcPortalDismountMovementProof,
     PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcPortalGiveGroundProfileAck,PcSummonBattleEndProof,PcMiracleBattleEndProof,PcReinforcementBattleEndProof,PcMiracleProof,*MARTYR_NATIVE_PROOFS)
 
@@ -62,6 +71,10 @@ def _validate_component_scope(source):
 
 
 def _proof_ids(proof):
+    if type(proof) is PcFaithBattleEndProof:return (proof.id,)
+    if type(proof) in (PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof):return (proof.id,)
+    if type(proof) is PcWaterHazardProof:return (proof.request.id,)
+    if type(proof) is PcWaterHazardCompletionProof:return (proof.source_id+':water-ack',)
     if type(proof) is PcMiracleBattleEndProof:
         return (proof.id,*(proof.id+':life-end:'+target for target in proof.targets))
     if type(proof) is PcMiracleProof:
@@ -168,6 +181,43 @@ def _portal_movement_scope(state,proof):
         raise ValueError('actual Portal geometry requires its ordered movement owner before a bare move')
 
 
+def _water_action_scope(state,proof,record=None):
+    """Mandatory actual water consequences precede another action or move."""
+    if state.source.battlefield is None or state.source.battlefield.water is None:return
+    if state.pending or state.pending_wound is not None or state.magic_pending is not None:return
+    if type(proof) in (*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof):return
+    from towr.domain.pc_melee_result_models import pc_proof_executes_action,PcTurnEndProof,PcIncapacitatedTurnEndProof,PcMeleeState
+    from towr.domain.turn_models import CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult
+    from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
+    from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
+    from towr.domain.pc_beast_movement_models import PcBeastMovementProof
+    from towr.domain.pc_portal_prayer_models import PcPortalMovementProof
+    from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+    voluntary=(pc_proof_executes_action(proof) or type(proof) in (CombatTurnStartResult,CombatActionSlotResult,
+        CombatRoundAdvanceResult,PcTurnEndProof,PcIncapacitatedTurnEndProof,PcBeastTurnEndProof,
+        PcBattlefieldMoveProof,PcBeastMovementProof,PcPortalMovementProof,PcPortalManoeuvreProof,
+        PcFaithFreeMoveResult,*BATTLEFIELD_MANOEUVRE_PROOFS))
+    if not voluntary:return
+    # These are actual before-frames retained by concrete native owners.
+    # Predicate queries never manufacture a stand-in frame for cold replay.
+    if record is not None:before=record.source
+    elif type(proof) in (PcMorrPrayerResult,PcPrayerEffectProof):before=proof.source_request.source
+    elif type(proof) is PcFaithFreeMoveResult:before=proof.request.source
+    elif type(proof) in FAITH_NATIVE_PROOFS:before=proof.source
+    else:raise ValueError('ordinary water transition requires its actual complete before-frame binding')
+    if type(before) is not PcMeleeState:raise TypeError('water phase ordering retains its exact native before-frame')
+    _match_values(before,{item.name:getattr(state,item.name) for item in fields(PcMeleeState)})
+    from towr.domain.pc_water_hazard_models import expected_pc_water_hazard,water_hazard_completion
+    from towr.domain.pc_water_route_models import pending_pc_water_route
+    from towr.domain.pc_water_manoeuvre_models import pending_pc_water_manoeuvre
+    from towr.domain.pc_water_rescue_models import expected_pc_water_rescue
+    if (expected_pc_water_rescue(before) is not None or water_hazard_completion(before) is not None
+            or expected_pc_water_hazard(before) is not None or pending_pc_water_route(before) is not None
+            or pending_pc_water_manoeuvre(before) is not None):
+        raise ValueError('actual water Hazard and retained route must settle before another action, movement or turn')
+
+
 def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record=None):
     """Apply one canonical event to values from replay or an admitted before.
 
@@ -180,6 +230,37 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     from towr.domain.pc_morr_observation_models import _observe_morr_contacts
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     preceding_values=dict(values)
+    if any(type(row) is PcFaithBattleEndProof for row in values['history']):
+        from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
+        from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
+        if type(proof) not in (PcBeastBattleEndProof,PcMiracleBattleEndProof,PcReinforcementBattleEndProof,
+                PcSummonBattleEndProof,PcCompanionDepartureProof,PcNpcDistractionExpiredProof):
+            raise ValueError('the accepted end of battle cannot grant another action or divine intervention')
+    if any(type(row) is PcBeastBattleEndProof for row in values['history']):
+        from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
+        from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
+        if type(proof) not in (PcMiracleBattleEndProof,PcReinforcementBattleEndProof,
+                PcSummonBattleEndProof,PcCompanionDepartureProof,PcNpcDistractionExpiredProof):
+            raise ValueError('the accepted end of battle cannot grant another command or action')
+    from towr.domain.pc_medical_models import pending_medical_work,MEDICAL_PROOFS
+    if pending_medical_work(MorrPhysicalView(physical_source,preceding_values)) is not None and type(proof) not in MEDICAL_PROOFS:
+        raise ValueError('actual medical treatment, surgeon Recall or surgery risk must finish before Faith continuation')
+    from towr.domain.pc_oath_models import validate_oath_proof_access,expected_oath_negation_ack,PcOathNegationAckProof
+    oath_before=MorrPhysicalView(physical_source,preceding_values)
+    validate_oath_proof_access(oath_before,proof)
+    acknowledgement=expected_oath_negation_ack(oath_before)
+    from towr.domain.pc_martyr_models import PcMartyrNegationAck
+    martyr_ack=False
+    if acknowledgement is not None and type(proof) is PcMartyrNegationAck:
+        # This separate ACK also authenticates the real transfer/recipient.
+        # It is not replaced by a bare acknowledgement of the same queue head.
+        _match_values(proof.source,values)
+        martyr_ack=replace(proof)==proof
+    from towr.domain.pc_aim_models import PcAimConsumptionProof
+    from towr.domain.pc_npc_aim_models import PcNpcAimConsumptionProof
+    if (acknowledgement is not None and type(proof) not in (PcAimConsumptionProof,PcNpcAimConsumptionProof)
+            and proof!=acknowledgement and not martyr_ack):
+        raise ValueError('actual Wound resource consumption must settle before Faith continuation')
     from towr.domain.pc_miracle_end_models import pc_miracle_battle_outcome
     from towr.domain.pc_reinforcement_end_models import pc_reinforcement_battle_outcome
     preceding=MorrPhysicalView(physical_source,preceding_values)
@@ -191,6 +272,11 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         if not reinforcement_ended:allowed=(*allowed,PcReinforcementBattleEndProof)
         if type(proof) not in allowed:
             raise ValueError('the completed final battle cannot grant another action or divine intervention')
+    from towr.domain.pc_magic_minion_models import expected_magic_minion_ack
+    expected_magic_ack=expected_magic_minion_ack(MorrPhysicalView(physical_source,preceding_values))
+    if expected_magic_ack is not None and proof!=expected_magic_ack:
+        raise ValueError('actual Magic Minion equipment acknowledgement must precede another transition')
+    _water_action_scope(MorrPhysicalView(physical_source,preceding_values),proof,record)
     _portal_movement_scope(MorrPhysicalView(physical_source,preceding_values),proof)
     from towr.domain.pc_hoarfrost_models import validate_pc_hoarfrost_choices
     validate_pc_hoarfrost_choices(MorrPhysicalView(physical_source,preceding_values),proof)
@@ -254,8 +340,16 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         _match_values(record.source,values)
         validate_pc_melee_source_types(record.proof,proof)
         validate_morr_combat_scope(record.source,proof)
-        updates=_project_pc_step_updates(record.source,proof)
+        from towr.domain.pc_oath_models import (
+            PcLadyPrayerProof,project_pc_oath_step_updates,project_oath_aftermath_updates,
+        )
+        if type(proof) in (PcLadyPrayerProof,PcOathNegationAckProof):
+            updates=project_pc_oath_step_updates(record.source,proof)
+        else:
+            updates=_project_pc_step_updates(record.source,proof)
         updates=project_morr_combat_updates(record.source,proof,updates)
+        if type(proof) not in (PcLadyPrayerProof,PcOathNegationAckProof):
+            updates.update(project_oath_aftermath_updates(record.source,MorrPhysicalView(record.source,updates),proof))
         history=(*values['history'],proof)
         values.update(updates)
         from towr.domain.pc_morr_combat_models import settle_morr_contacts
@@ -278,6 +372,56 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
             physical_source=proof.source
             apply_pc_miracle(physical_source,proof,values)
             from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in WATER_HAZARD_PROOFS:
+            actual_source=proof.request.source if type(proof) is PcWaterHazardProof else proof.source
+            _match_values(actual_source,values)
+            physical_source=actual_source
+            from towr.domain.pc_water_hazard_models import project_pc_water_hazard
+            from towr.domain.pc_morr_combat_models import project_morr_combat_updates,settle_morr_contacts
+            changes=project_pc_water_hazard(physical_source,proof)
+            values.update(project_morr_combat_updates(physical_source,proof,changes))
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcFaithBattleEndProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcWaterManoeuvreCompletionProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_water_manoeuvre_models import apply_pc_water_manoeuvre
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            apply_pc_water_manoeuvre(physical_source,proof,values)
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcWaterRescueProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_water_rescue_models import apply_pc_water_rescue
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            apply_pc_water_rescue(physical_source,proof,values)
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcWaterRouteContinuationProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_water_route_models import apply_pc_water_continuation
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            apply_pc_water_continuation(physical_source,proof,values)
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) is PcFaithVigilProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_faith_vigil_models import apply_pc_faith_vigil
+            apply_pc_faith_vigil(physical_source,proof,values)
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in (PcBeastMovementProof,PcBeastDepartureCancelledProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcBeastCommandCompletionProof,PcBeastBattleEndProof):
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            from towr.domain.pc_beast_command_models import project_pc_beast_step
+            from towr.domain.pc_morr_combat_models import project_morr_combat_updates,settle_morr_contacts
+            changes=project_pc_beast_step(physical_source,proof)
+            values.update(project_morr_combat_updates(physical_source,proof,changes))
             settle_morr_contacts(physical_source,proof,values)
         elif type(proof) in MARTYR_NATIVE_PROOFS:
             _match_values(proof.source,values)
@@ -366,11 +510,13 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
             apply_pc_healing_lifecycle(physical_source,proof,values)
             from towr.domain.pc_morr_combat_models import settle_morr_contacts
             settle_morr_contacts(physical_source,proof,values)
-        elif type(proof) is PcBitterHandPreparationProof:
+        elif type(proof) in (PcBitterHandPreparationProof,PcMorrHandPreparationProof):
             _match_values(proof.source,values)
             physical_source=proof.source
             from towr.domain.pc_bitter_hand_models import apply_pc_bitter_hands
-            apply_pc_bitter_hands(physical_source,proof,values)
+            from towr.domain.pc_morr_hand_models import apply_pc_morr_hands
+            apply=(apply_pc_bitter_hands if type(proof) is PcBitterHandPreparationProof else apply_pc_morr_hands)
+            apply(physical_source,proof,values)
             from towr.domain.pc_morr_combat_models import settle_morr_contacts
             settle_morr_contacts(physical_source,proof,values)
         elif type(proof) in (PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof):
@@ -461,6 +607,9 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
             from towr.domain.pc_morr_combat_models import settle_morr_contacts
             settle_morr_contacts(physical_source,proof,values)
     values['history']=history
+    if values['oaths']:
+        from towr.domain.pc_oath_history_models import fold_native_oaths
+        values['oaths']=fold_native_oaths(source,history)
     from towr.domain.pc_prayer_condition_models import refresh_pc_prayer_conditions
     refresh_pc_prayer_conditions(MorrPhysicalView(physical_source,preceding_values),proof,values)
     from towr.domain.pc_ailment_prayer_models import refresh_pc_ailment_conditions

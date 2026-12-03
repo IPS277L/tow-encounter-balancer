@@ -76,7 +76,8 @@ def project_pc_clock_start(state,proof,finish):
 def project_pc_clock_end(state,proof,finish):
     """Validate end/wait/advance only after earlier transition guards."""
     combat,scenario=state.round_state,state.source
-    if isinstance(proof,(PcTurnEndProof,PcIncapacitatedTurnEndProof)):
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
+    if isinstance(proof,(PcTurnEndProof,PcIncapacitatedTurnEndProof,PcBeastTurnEndProof)):
         from towr.domain.pc_duellist_models import build_pc_duellist_second_action
         from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
         if (build_pc_npc_extra_attack_slot(state) is not None or build_pc_duellist_second_action(state) is not None

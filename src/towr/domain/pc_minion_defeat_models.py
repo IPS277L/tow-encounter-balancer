@@ -14,9 +14,13 @@ def _stagger_defeat_spec(state,target):
     snapshot=pc_actor_npc_snapshot(state,target)
     if target in state.source.npc_activation_order:
         spec=pc_npc_stagger_defeat_spec(snapshot.definition)
-        if spec is None or spec.outcome is not MinionStaggerDefeatOutcome.FLED:
-            raise ValueError('fleeing defeat requires the actual original Dirty Coward profile')
-        return spec
+        if spec is not None and spec.outcome is MinionStaggerDefeatOutcome.FLED:return spec
+    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
+    from towr.domain.undead_minion_models import undead_minion_stagger_defeat_spec
+    undead=pc_undead_minion_source(state,target)
+    if undead is not None:return undead_minion_stagger_defeat_spec(undead,target)
+    if target in state.source.npc_activation_order:
+        raise ValueError('Minion defeat requires its actual Dirty Coward or Undead Minion source')
     from towr.domain.pc_companion_effect_models import companion_profile
     from towr.domain.pc_undead_minion_models import pc_undead_minion_source
     from towr.domain.undead_minion_models import undead_minion_stagger_defeat_spec
@@ -35,31 +39,64 @@ def validate_pc_minion_defeat_equipment(state) -> None:
     from towr.domain.pc_demigryph_models import pc_kernel_resolution
     from towr.domain.pc_warped_form_models import PcWarpedFormTargetProof,PcWarpedFormMinionDefeatProof
     from towr.domain.pc_cleaving_blow_models import PcCleavingTargetProof,PcCleavingMinionDefeatProof
+    from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+    from towr.domain.pc_drowned_prayer_models import PcDrownedPrayerEffect,PcDrownedMinionDefeatProof,drowned_minion_receipt
+    from towr.domain.pc_magic_minion_models import magic_minion_effects,PcMagicMinionDefeatAck
+    magic_effects=magic_minion_effects(state.history)
+    magic_routed={}
+    magic_acknowledged=set()
     attack_types=pc_kernel_attack_types()
-    for proof in state.history:
+    for index,proof in enumerate(state.history):
+        if type(proof) is PcMagicMinionDefeatAck:
+            target=proof.target_id
+            if proof.effect_id in magic_acknowledged or proof.effect_id not in magic_routed:
+                raise ValueError('Magic equipment ACK lost its one actual preceding non-Wound effect')
+            if proof.effect.result.minion_stagger_defeat!=magic_routed[proof.effect_id]:
+                raise ValueError('Magic equipment ACK replaced its actual source result')
+            magic_acknowledged.add(proof.effect_id)
+            acknowledged.add(target)
+            continue
+        if any(proof is row for row in magic_effects):
+            defeat=proof.result.minion_stagger_defeat;target=proof.task.target_id
+            spec=_stagger_defeat_spec(state,target)
+            expected=MinionStaggerDefeatCause(proof.task.id+':minion-stagger-defeat',target,spec.rule_id,outcome=spec.outcome)
+            if defeat.cause!=expected or defeat.state!=proof.result.state or proof.task.id in magic_routed:
+                raise ValueError('Magic Minion defeat changed its actual effect/target/package or repeated a defeat')
+            magic_routed[proof.task.id]=defeat
+            routed[target]=defeat;route_kinds[target]='magic'
+            continue
         wave=type(proof) in (PcWarpedFormTargetProof,PcCleavingTargetProof)
         attack=type(proof) in attack_types
-        result=proof.result if wave else pc_kernel_resolution(proof) if attack else None
+        drowned=type(proof) is PcPrayerEffectProof and type(proof.effect) is PcDrownedPrayerEffect
+        result=proof.effect.impact if drowned else proof.result if wave else pc_kernel_resolution(proof) if attack else None
         if result is not None and result.minion_stagger_defeat is not None:
             defeat=result.minion_stagger_defeat
             if type(defeat) is not MinionStaggerDefeatResult:
                 raise TypeError('repeated-Stagger defeat requires its exact typed result')
             replace(defeat)
-            target=proof.request.target_id
+            target=proof.effect.result.source.target_id if drowned else proof.request.target_id
             spec=_stagger_defeat_spec(state,target)
-            actual_spec=proof.request.minion_stagger_defeat if wave else proof.request.kernel_request.minion_stagger_defeat
+            actual_spec=(proof.effect.impact_request.minion_stagger_defeat if drowned else
+                proof.request.minion_stagger_defeat if wave else proof.request.kernel_request.minion_stagger_defeat)
             if type(actual_spec) is not MinionStaggerDefeatSpec:
                 raise TypeError('repeated-Stagger defeat requires its actual typed request source')
             replace(actual_spec)
-            identifier=proof.request.id if wave else proof.request.kernel_request.id
+            identifier=proof.effect.impact_request.id if drowned else proof.request.id if wave else proof.request.kernel_request.id
             expected=MinionStaggerDefeatCause(identifier+':minion-stagger-defeat',target,spec.rule_id,
                 outcome=spec.outcome)
-            actual_state=result.state if wave else result.target_state
+            actual_state=result.state if wave or drowned else result.target_state
             if (defeat.cause!=expected or target in routed or actual_spec!=spec
                     or actual_state!=defeat.state):
                 raise ValueError('repeated-Stagger defeat changed its actual target/source/outcome or repeated a defeat')
             routed[target]=defeat
-            route_kinds[target]=('cleaving' if type(proof) is PcCleavingTargetProof else 'wave') if wave else 'attack'
+            route_kinds[target]='drowned' if drowned else ('cleaving' if type(proof) is PcCleavingTargetProof else 'wave') if wave else 'attack'
+        elif type(proof) is PcDrownedMinionDefeatProof:
+            _,actual=drowned_minion_receipt(state.history[:index],proof)
+            target=proof.target_id
+            if (target in acknowledged or target not in routed or route_kinds[target]!='drowned'
+                    or routed[target]!=actual or routed[target].cause!=proof.cause):
+                raise ValueError('Drowned defeat ACK lacks its one actual paid non-Wound source')
+            acknowledged.add(target)
         elif type(proof) is PcWarpedFormMinionDefeatProof:
             replace(proof)
             target=proof.target_id
@@ -88,19 +125,25 @@ def validate_pc_minion_defeat_equipment(state) -> None:
             acknowledged.add(target)
     for target,defeat in routed.items():
         count=state.pending.count(defeat.cause)
-        if count!=int(target not in acknowledged):
+        expected=0 if route_kinds[target]=='magic' else int(target not in acknowledged)
+        if count!=expected:
             raise ValueError('repeated-Stagger defeat must await or consume exactly one actual acknowledgement')
     from towr.domain.pc_last_rites_models import pc_last_rites_cleared_actor_ids
     acknowledged.update(pc_last_rites_cleared_actor_ids(state))
     for enemy,old in zip(state.enemies,state.source.npc_sources,strict=True):
         target=enemy.state.actor_id
         defeat=routed.get(target)
-        from towr.domain.injury_models import ProfileDecapitationCause,ProfileDirectDeathCause,ProfileInjuryState,LastRitesMinionDestructionCause
+        from towr.domain.injury_models import ProfileDecapitationCause,ProfileDirectDeathCause,ProfileInjuryState,LastRitesMinionDestructionCause,ProfileCriticalDeathCause
         from towr.domain.injury_models import CharacterInjuryState
         cause=None if type(enemy.state.injury) is CharacterInjuryState else enemy.state.injury.defeat_cause
         if type(cause) is LastRitesMinionDestructionCause:
             from towr.domain.pc_last_rites_models import validate_pc_last_rites_minion_equipment
             if validate_pc_last_rites_minion_equipment(state,target,cause):acknowledged.add(target)
+        elif type(cause) is ProfileCriticalDeathCause:
+            from towr.domain.pc_profile_critical_models import profile_critical_death_receipt
+            result=profile_critical_death_receipt(state.history,target,cause)
+            if result.state!=enemy.state.injury:
+                raise ValueError('Critical death changed its actual unchanged profile Wounds or Conditions')
         elif type(cause) is ProfileDirectDeathCause:
             from towr.domain.pc_magic_models import PcMagicEffectProof,PcMiscastRollProof,_ReplayD10
             from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
@@ -132,9 +175,13 @@ def validate_pc_minion_defeat_equipment(state) -> None:
                     or pc_kernel_resolution(actual).profile_wound is None
                     or pc_kernel_resolution(actual).profile_wound.state.defeat_cause!=cause):
                 raise ValueError('NPC decapitation lacks its actual fixed-Wound source Attack')
+        elif route_kinds.get(target)=='magic' and any(row.target_id==target for row in state.morr_protections):
+            ward=next(row for row in state.morr_protections if row.target_id==target)
+            if enemy.state.injury!=ward.state:
+                raise ValueError('protected Magic Minion defeat changed its actual mortality body')
         elif cause!=(defeat.cause if defeat is not None else None):
             raise ValueError('NPC non-Wound defeat lacks its actual source Attack')
-        if defeat is not None and enemy.state.injury!=defeat.state:
+        if defeat is not None and route_kinds[target]!='magic' and enemy.state.injury!=defeat.state:
             raise ValueError('fleeing NPC injury changed after its actual defeat')
         from towr.domain.pc_npc_resilience_models import npc_current_resilience
         expected=replace(old.state,current_resilience=npc_current_resilience(state,target))

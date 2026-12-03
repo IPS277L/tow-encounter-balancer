@@ -1,4 +1,5 @@
 """Fixed NPC ally observations, separate from hostile NPC and PC Fate totals."""
+from towr.domain.pc_melee_result_models import pc_melee_proof_event
 from dataclasses import dataclass,replace
 
 from towr.domain.injury_models import CharacterInjuryState,injury_is_defeated,injury_wound_count
@@ -84,8 +85,8 @@ class PcNpcAllyObserver:
                 row=self._totals[after.actor_id];row['actions']+=1
                 row['attacks']+=int(slot.declaration.kind is CombatActionKind.ATTACK)
                 row['recover_actions']+=int(slot.declaration.kind is CombatActionKind.RECOVER)
-        if type(step.proof) in (PcImmediateStrikeProof,PcDemigryphStrikeProof):
-            request=step.proof.request;actor=request.actor_id
+        if type(pc_melee_proof_event(step.proof)) in (PcImmediateStrikeProof,PcDemigryphStrikeProof):
+            request=pc_melee_proof_event(step.proof).request;actor=request.actor_id
             if actor not in self._totals:return
             key=(actor,request.id)
             if key in self._seen:raise ValueError('NPC ally free strike cannot be counted twice')

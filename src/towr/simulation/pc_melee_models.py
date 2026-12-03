@@ -323,6 +323,12 @@ def validate_npc_recover_counts(counts,scenario,*,trials:int,recover_trials:int|
 
 def validate_npc_exit_counts(counts,scenario,*,trials:int,exit_trials:int|None) -> None:
     from towr.domain.pc_npc_wound_models import OFFICIAL_DEFINITION_IDS
+    from towr.domain.faith_beast_goal_models import BeastGoalKind
+    context=None if scenario.battlefield is None else scenario.battlefield.faith_context
+    world=None if context is None else context.world
+    commanded=set() if world is None else {offer.beast_id for offer in world.beast_orders
+        if any(goal is not None and goal.kind is BeastGoalKind.LEAVE
+            for goal in (offer.combat_goal,offer.misunderstood_goal))}
     if type(counts) is not tuple:
         raise TypeError('NPC exit counts require a source-ordered tuple')
     for item in counts:
@@ -342,6 +348,7 @@ def validate_npc_exit_counts(counts,scenario,*,trials:int,exit_trials:int|None) 
     for enemy,item in zip(scenario.enemies,counts,strict=True):
         allowed=(scenario.npc_broken_exit_policy is not None
             and enemy.definition.id in OFFICIAL_DEFINITION_IDS)
+        allowed=allowed or enemy.state.actor_id in commanded
         eligible+=int(allowed)
         if item.count>exit_trials or (item.count and not allowed):
             raise ValueError('NPC exit count contradicts the selected source/batch')

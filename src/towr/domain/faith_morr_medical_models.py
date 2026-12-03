@@ -5,7 +5,12 @@ This witness does not choose mortality causes to clear. The mortality owner
 must compare its current body and individual causes with this exact transition.
 Native preparation still proves the physician's Lore, supplies and hand use.
 """
-from dataclasses import dataclass,replace
+from dataclasses import dataclass,field,replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from towr.domain.pc_melee_result_models import PcMeleeState
+    from towr.domain.pc_medical_models import PcMedicalSuppressionProof
 
 from towr.domain.condition_models import ConditionState
 from towr.domain.injury_models import (
@@ -88,3 +93,54 @@ class MorrWoundTreatment:
     def source_id(self):return self.recover.request_id
     @property
     def wound_sequence(self):return self.source.wound_sequence
+
+
+@dataclass(frozen=True,slots=True)
+class MorrMedicalSuppression:
+    """One actual temporary suppression; it neither heals nor clears causes.
+
+    Its complete source owns the accepted treatment/suppression prefix. The
+    mortality journal additionally binds that source's actual ward prefix;
+    source admission is scoped by the same native Faith operation.
+    """
+    source: 'PcMeleeState'
+    proof: 'PcMedicalSuppressionProof'
+    previous_state:CharacterInjuryState=field(init=False)
+    state:CharacterInjuryState=field(init=False)
+
+    def __post_init__(self):
+        from towr.domain.pc_melee_result_models import PcMeleeState,validate_pc_melee_state_source
+        from towr.domain.pc_medical_models import PcMedicalSuppressionProof,medical_raw_body
+        from towr.domain._pc_medical_projection import project_medical_step
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        from towr.domain.pc_actor_models import pc_actor_injury
+        from towr.domain.faith_prayer_test_models import _same
+        if type(self.source) is not PcMeleeState or type(self.proof) is not PcMedicalSuppressionProof:
+            raise TypeError('protected suppression retains its actual native before-source and typed proof')
+        validate_pc_melee_state_source(self.source)
+        previous=medical_raw_body(self.source,self.target_id).injury
+        if type(previous) is not CharacterInjuryState:
+            raise TypeError('protected suppression requires its actual table-Wound patient')
+        if self.proof.result.suppression is None:
+            raise ValueError('a failed surgeon Recall has no actual suppression transition')
+        if self.proof.request.surgeon_id==self.target_id:
+            from towr.domain.faith_morr_test_models import MorrTestConsumption
+            from towr.domain.injury_models import WoundRestriction
+            if any(type(effect) is WoundRestrictionEffect and effect.restriction is WoundRestriction.NEXT_TEST_IS_GRIM
+                    for effect in previous.active_wound_effects):
+                test=(self.proof.glorious.test if self.proof.glorious is not None else self.proof.request.recall_test)
+                previous=MorrTestConsumption(self.target_id,previous,test,self.proof.result.recall_test_result).state
+        updates=project_medical_step(self.source,self.proof)
+        following=pc_actor_injury(MorrPhysicalView(self.source,updates),self.target_id)
+        if (type(following) is not CharacterInjuryState or not _same(following.wounds,previous.wounds)
+                or following.dead!=previous.dead):
+            raise ValueError('temporary suppression cannot heal a Wound or change actual death')
+        object.__setattr__(self,'previous_state',previous)
+        object.__setattr__(self,'state',following)
+
+    @property
+    def target_id(self):return self.proof.request.target_id
+    @property
+    def source_id(self):return self.proof.request.id
+    @property
+    def battle_id(self):return self.source.source.id

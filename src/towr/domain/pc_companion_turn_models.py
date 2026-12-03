@@ -4,6 +4,10 @@ Only a source-admitted, retained mount gets these turns. Standard Recover
 changes its own Conditions; waiting changes only the actual combat clock.
 """
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from towr.domain.pc_profile_critical_models import PcProfileCriticalProof
 
 from towr.domain.condition_models import Condition
 from towr.domain.pc_actor_models import pc_companion, pc_companion_turn_eligible, pc_actor_injury, pc_opponent_ids
@@ -54,6 +58,7 @@ def build_companion_recover(state):
 @dataclass(frozen=True, slots=True)
 class PcCompanionWaitProof:
     result: CombatTurnEndResult
+    critical: 'PcProfileCriticalProof|None'=None
 
     def __post_init__(self):
         if type(self.result) is not CombatTurnEndResult:
@@ -99,6 +104,11 @@ def _project_companion_turn(state,proof,materialize):
     updates = {}
     if type(proof) is PcCompanionWaitProof:
         expected = expected_companion_wait(state)
+        if expected is not None:
+            from towr.domain.pc_profile_critical_models import project_pc_profile_critical
+            after=project_pc_profile_critical(state,proof.critical)
+            updates=pc_actor_npc_update(state,actor,injury=after)
+            expected=replace(expected,critical=proof.critical)
         clock = proof.result.state
     elif type(proof) is CombatActionSlotResult:
         if turn.action_slots or not companion_recover_needed(state, actor):
@@ -118,7 +128,10 @@ def _project_companion_turn(state,proof,materialize):
         if not turn.action_slots or any(not slot.executed for slot in turn.action_slots):
             raise ValueError('companion end must finish its one real Recover')
         result = end_combat_turn(CombatTurnEndRequest(pc_melee_action_id(state, actor)+':end', state.round_state, actor))
-        expected = PcTurnEndProof(result, None, None)
+        from towr.domain.pc_profile_critical_models import project_pc_profile_critical
+        after=project_pc_profile_critical(state,proof.critical)
+        updates=pc_actor_npc_update(state,actor,injury=after)
+        expected = PcTurnEndProof(result, None, proof.critical)
         clock = result.state
     else:
         raise ValueError('passive companion may only wait or perform self Recover')

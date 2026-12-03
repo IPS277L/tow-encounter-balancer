@@ -105,8 +105,7 @@ class GeneratedFaithSourceTests(TestCase):
             self.assertIn(member.willpower, permitted.willpower)
             self.assertIn(member.endurance, permitted.endurance)
             self.assertFalse(hasattr(member, 'fate'))
-            with self.assertRaisesRegex(ValueError, 'execution is not connected'):
-                validate_generated_talent_execution(member)
+            validate_generated_talent_execution(member)
 
     def test_mutation_and_numeric_resampling_retain_complete_faith_sources(self):
         source = faith_source()

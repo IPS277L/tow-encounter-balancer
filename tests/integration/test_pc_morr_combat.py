@@ -264,8 +264,8 @@ class PcMorrCombatTests(TestCase):
         with self.assertRaises((ValueError,TypeError)):
             PcMeleeStep(poisoned,judgement(poisoned,FaithObservanceKind.BREACH))
 
-    def test_native_partial_sequence_does_not_open_whole_faith_admission(self):
-        with self.assertRaisesRegex(ValueError,'execution is not connected: faith'):
+    def test_native_patient_sequence_does_not_supply_terminal_facts_for_the_priest(self):
+        with self.assertRaisesRegex(ValueError,'all four actual terminal Wound outcomes for pc'):
             initial_pc_melee_state(self.accepted.source)
 
     def test_protected_wound_never_constructs_an_intermediate_confirmed_dead_frame(self):

@@ -14,12 +14,12 @@ from towr.domain.talent_models import (
 
 # These sets describe connected owners, not a catalog of permitted statblocks.
 # Expand only with real execution, source and once-only consumers.
-PC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY, TalentId.WIZARD,
+PC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY, TalentId.WIZARD,TalentId.FAITH,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.HARDY,
     TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
     TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
-NPC_EXECUTABLE_TALENTS = frozenset((TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,
+NPC_EXECUTABLE_TALENTS = frozenset((TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,TalentId.FAITH,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
     TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))

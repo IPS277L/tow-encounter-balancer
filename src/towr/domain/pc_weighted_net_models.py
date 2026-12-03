@@ -907,8 +907,11 @@ def _expected_net_drops(state,proof):
     from towr.domain._pc_heavy_wound_projection import body_consequence
     from towr.domain.pc_warped_form_models import PcWarpedFormMinionDefeatProof
     from towr.domain.pc_cleaving_blow_models import PcCleavingMinionDefeatProof
+    from towr.domain.pc_magic_minion_models import PcMagicMinionDefeatAck
     actor = None
-    if type(proof) is PcMinionStaggerDefeatProof:
+    if type(proof) is PcMagicMinionDefeatAck:
+        actor=proof.target_id
+    elif type(proof) is PcMinionStaggerDefeatProof:
         actor = proof.source.target_id
     elif type(proof) in (PcWarpedFormMinionDefeatProof,PcCleavingMinionDefeatProof):
         actor = proof.target_id
@@ -928,7 +931,8 @@ def _expected_net_drops(state,proof):
     if item is None or item.location is not PcNetLocation.HELD:
         return ()
     after = replace(item,location=PcNetLocation.FREE,ground=_ground_position(state,actor))
-    source_id = (proof.source.source_id if type(proof) is PcMinionStaggerDefeatProof else
+    source_id = (proof.cause.source_id if type(proof) is PcMagicMinionDefeatAck else
+        proof.source.source_id if type(proof) is PcMinionStaggerDefeatProof else
         proof.wave_id if type(proof) is PcCleavingMinionDefeatProof else
         proof.activation_id if type(proof) is PcWarpedFormMinionDefeatProof else
         'wound:'+str(proof.source.wound_sequence)+':'+proof.source.consequence.value)
@@ -1028,6 +1032,9 @@ def weighted_nets_after_equipment(state,proof,updates):
     arrivals=values.get('reinforcements',getattr(state,'reinforcements',()))
     from towr.domain.pc_last_rites_models import pc_last_rites_cleared_actor_ids
     last_rites_cleared=set(pc_last_rites_cleared_actor_ids(state))
+    from towr.domain.pc_magic_minion_models import magic_minion_cleared_actor_ids,PcMagicMinionDefeatAck
+    magic_cleared=set(magic_minion_cleared_actor_ids(state))
+    if type(proof) is PcMagicMinionDefeatAck:magic_cleared.add(proof.target_id)
     for enemy in (*originals,*(row.snapshot for row in arrivals)):
         physical = next((item for item in bank if item.owner_id == enemy.state.actor_id),None)
         if pc_npc_creature_source(proposed,enemy.state.actor_id) is not None:
@@ -1067,7 +1074,7 @@ def weighted_nets_after_equipment(state,proof,updates):
             elif type(proof) is PcNetPickupProof and physical.location is PcNetLocation.HELD:
                 enemy = replace(enemy,state=replace(enemy.state,wields_weapon=True,
                     available_attack_ids=tuple(profile.id for profile in enemy.definition.attacks)))
-        if enemy.state.actor_id in last_rites_cleared:
+        if enemy.state.actor_id in last_rites_cleared|magic_cleared:
             # Inventory synchronization cannot undo an actual direct-death
             # availability ACK. The original items still have their physical
             # owner; no pickup or re-arming happened during this unrelated step.

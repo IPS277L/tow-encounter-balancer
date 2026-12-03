@@ -484,8 +484,9 @@ def _project_npc_champion_step(state,proof,materialize):
     actor=pending_actor if pending_actor is not None else turn.actor_id if turn is not None else None
     if not is_npc_champion(state,actor): return None
     supported=(PcWoundCompletionProof,PcEnduranceProof,PcWoundChoiceProof,PcHandDropProof,PcBodyConsequenceProof)
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
     own_turn=turn is not None and turn.actor_id==actor
-    if type(proof) not in supported and not (own_turn and type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,PcNpcChampionRecoverProof)):
+    if type(proof) not in supported and not (own_turn and type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,PcBeastTurnEndProof,PcNpcChampionRecoverProof)):
         return None
     body=npc_champion_body(state,actor)
     combat=state.round_state
@@ -595,13 +596,23 @@ def _project_npc_champion_turn_end(state,proof,body,finish,same):
     from towr.domain.pc_weapon_area_models import expected_ablaze_hazard
     if expected_ablaze_hazard(state) is not None:
         raise ValueError('Champion end must settle its actual Ablaze end-phase Hazard')
+    from towr.domain.pc_profile_critical_models import expected_mounted_profile_critical
+    if expected_mounted_profile_critical(state) is not None:
+        raise ValueError('Champion end must settle its attached mount Critical end phase')
     if any(builder(state) is not None for builder in (build_pc_npc_extra_attack_slot,
             build_pc_duellist_second_action,build_pc_rapid_reload_second_action)):
         raise ValueError('Champion must execute its available second action before TurnEnd')
     combat=state.round_state;turn=combat.active_turn;actor=body.actor_id
     if state.pending or state.pending_wound is not None: raise ValueError('Champion end cannot skip mandatory Wound work')
     incapable=type(proof) is PcIncapacitatedTurnEndProof
-    if incapable:
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof,pending_beast_departure
+    beast=type(proof) is PcBeastTurnEndProof
+    if beast:
+        intent=pending_beast_departure(state,actor)
+        if intent is None or turn.action_slots or proof.source!=state or proof.intent!=intent:
+            raise ValueError('actionless Champion departure end needs its actual command intent')
+        rules=('RULE-COMBAT-001:rounds-sides-turns','RULE-FAITH-003:command-departure-turn')
+    elif incapable:
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         defenceless=body.injury.conditions.has(Condition.DEFENCELESS)
         from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids

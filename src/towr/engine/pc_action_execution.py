@@ -129,6 +129,9 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
         raise ValueError('action execution requires an unexecuted reserved slot')
     actor = turn.actor_id
+    from towr.engine.pc_beast_execution import resolve_pc_beast_reserved
+    beast=resolve_pc_beast_reserved(state,rng,decisions)
+    if beast is not None:return beast
     from towr.domain.pc_medical_tactics import committed_medical_intent
     medical_intent = committed_medical_intent(state)
     if medical_intent is not None:
@@ -503,12 +506,17 @@ def _resolve_attack_step(state, rng, decisions):
     pc_actor = actor if actor in scenario.pc_activation_order else request.target_id if request.target_id in scenario.pc_activation_order else None
     pc_test = None if pc_actor is None else request.kernel_request.attack.attacker_test if actor == pc_actor else request.kernel_request.attack.defender_test
     decline, glorious = (None, None)
+    defender_decline=defender_glorious=None
     attack_request = request.kernel_request.attack
     if actor == pc_actor:
         from towr.domain.pc_oath_models import attack_has_area_followups
         attacker, decline, glorious, effective = _resolve_pc_test(state, pc_actor, Skill.MELEE if mount_attack is not None else pc_attack_skill(state, pc_actor), pc_test, rng, decisions, area_attack=attack_has_area_followups(attack_request))
-        defender = None if attack_request.defender_test is None else resolve_test(attack_request.defender_test, rng, decisions=decisions)
         attack_request = replace(attack_request, attacker_test=effective)
+        if request.target_id in scenario.pc_activation_order and attack_request.defender_test is not None:
+            defender,defender_decline,defender_glorious,effective_defender=_resolve_pc_test(state,
+                request.target_id,protection.source_request.selected_skill,attack_request.defender_test,rng,decisions)
+            attack_request=replace(attack_request,defender_test=effective_defender)
+        else:defender = None if attack_request.defender_test is None else resolve_test(attack_request.defender_test, rng, decisions=decisions)
     else:
         npc_glorious_source = pc_bestigor_glorious_source(state, actor)
         attacker = resolve_test(attack_request.attacker_test, rng, decisions=RerollAllFailures() if npc_glorious_source is not None or pending_wild_attack(state) is not None else decisions)
@@ -528,6 +536,7 @@ def _resolve_attack_step(state, rng, decisions):
     ranged_shot = complete_pc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor == pc_actor and (pc_attack_skill(state, actor) is Skill.SHOOTING) else None
     npc_ranged_shot = complete_pc_npc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor != pc_actor and (weapon_intent.attack_skill is Skill.SHOOTING) else None
     proof = PcAttackProof(request, protection, execution, decline, glorious, pc_attack_help_applications(state, request.kernel_request.attack, mount_attack=mount_attack is not None, weapon_intent=weapon_intent), pc_npc_attack_help_applications(state, request.kernel_request.attack), npc_glorious_source=pc_bestigor_glorious_source(state, actor), ranged_shot=ranged_shot, npc_ranged_shot=npc_ranged_shot, mount_attack=mount_attack, weapon_intent=weapon_intent)
+    proof=replace(proof,defender_fate_decline=defender_decline,defender_glorious=defender_glorious)
     proof = replace(proof, weighted_net_landing=complete_weighted_net_throw(state, request, execution))
     from towr.domain.pc_throwing_inventory_models import prepare_throwing_inventory
     from towr.domain.pc_weapon_area_models import weapon_area_snapshot

@@ -24,6 +24,10 @@ from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
 from towr.domain.pc_hoarfrost_wild_models import PcHoarfrostWildInterruptionProof
 from towr.domain.pc_prayer_healing_lifecycle_models import PcFaithHealingBoundaryProof,PcDeferredTearsProof
 from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
+from towr.domain.pc_faith_vigil_models import PcFaithVigilProof
+from towr.domain.pc_beast_command_models import PcBeastDepartureCancelledProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcBeastCommandCompletionProof,PcBeastBattleEndProof
+from towr.domain.pc_beast_movement_models import PcBeastMovementProof
 from towr.domain.pc_bitter_stagger_models import PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof
 from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof
 from towr.domain.pc_sigmar_favour_models import PcSigmarRecoveryProof
@@ -37,7 +41,14 @@ from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof,PcP
 from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
 
 
-_OBSERVATIONS=(PcMiracleProof,PcMiracleBattleEndProof,PcSigmarRecoveryProof,PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,
+from towr.domain.pc_water_hazard_models import WATER_HAZARD_PROOFS
+from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof
+from towr.domain.pc_water_rescue_models import PcWaterRescueProof
+from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
+from towr.domain.pc_faith_battle_end_models import PcFaithBattleEndProof
+
+_OBSERVATIONS=(PcFaithBattleEndProof,*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof,PcMiracleProof,PcMiracleBattleEndProof,PcSigmarRecoveryProof,PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,PcFaithVigilProof,PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,
+    PcBeastMovementProof,PcBeastDepartureCancelledProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcBeastCommandCompletionProof,PcBeastBattleEndProof,
     PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcJusticeDefeatProof,
     PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof,PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,PcHoarfrostReactionProof,PcHoarfrostWildInterruptionProof,PcPortalMovementProof,PcPortalDismountMovementProof,
     PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalGiveGroundProfileAck,PcPortalForcedMovementProof)
@@ -199,16 +210,35 @@ def pc_npc_knockout_source(history,actor):
 
 def morr_proof_hand_actors(physical_state,proof):
     """Hands used during a transition, even if its final inventory is empty."""
+    from towr.domain.faith_morr_inventory_preparation_models import (
+        MorrInventoryPreparation,inventory_preparation_types,inventory_preparation_actor,
+    )
+    if type(proof) in inventory_preparation_types():
+        actor=inventory_preparation_actor(physical_state,proof)
+        return frozenset((actor,)) if MorrInventoryPreparation(physical_state,proof).used_hands else frozenset()
     from towr.domain.pc_melee_result_models import PcRecoverProof,PcAttackProof,PcHelpProof
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types
     from towr.domain.pc_weapon_inventory import PcWeaponSwapProof,pc_weapon_swap_hands
     from towr.domain.pc_npc_ranged_models import PcNpcRangedReloadProof
     from towr.domain.pc_npc_shield_models import PcNpcShieldRecoverProof
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+    from towr.domain.faith_morr_inventory_recover_models import (
+        inventory_recover_types,inventory_recover_execution,MorrInventoryRecover,
+    )
+    if type(proof) in inventory_recover_types():
+        actor=inventory_recover_execution(proof).source_request.actor_id
+        return frozenset((actor,)) if MorrInventoryRecover(physical_state,proof,actor).used_hands else frozenset()
+    from towr.domain.faith_morr_ranged_action_models import MorrRangedAction,ranged_action_types
+    if type(proof) in ranged_action_types():
+        return frozenset((proof.request.actor_id,)) if MorrRangedAction(physical_state,proof).used_hands else frozenset()
+    from towr.domain.pc_faith_ordinary_mortality import ordinary_magic_hand_actors
+    ordinary=ordinary_magic_hand_actors(physical_state,proof)
+    if ordinary:return ordinary
     if type(proof) is PcPrayerEffectProof and proof.action.source_request.touch_hand is not None:
         return frozenset((proof.action.source_request.actor_id,))
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
-    if type(proof) is PcBitterHandPreparationProof:
+    from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
+    if type(proof) in (PcBitterHandPreparationProof,PcMorrHandPreparationProof):
         return frozenset((proof.actor_id,)) if proof.used_hands else frozenset()
     from towr.domain.pc_terrain_models import PcTerrainTraversalProof
     if type(proof) is PcTerrainTraversalProof:

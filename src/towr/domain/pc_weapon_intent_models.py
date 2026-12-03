@@ -92,6 +92,11 @@ def pc_attack_selection(state):
     from towr.domain.pc_battlefield_movement_models import pc_battlefield_attack_available
     turn = state.round_state.active_turn
     actor = turn.actor_id
+    from towr.domain.pc_beast_command_models import pc_beast_command
+    from towr.domain.faith_beast_goal_models import BeastGoalKind
+    command=pc_beast_command(state,actor)
+    if command is not None and command.goal.kind is BeastGoalKind.ATTACK:
+        return actor,command.goal.target_id,pc_uses_mount_attack(state,actor)
     from towr.domain.pc_rapid_reload_models import pending_rapid_reload
     rapid = pending_rapid_reload(state)
     if rapid is not None:
@@ -122,6 +127,14 @@ def pc_attack_selection(state):
         target = grant.target_id if grant is not None else next(iter(candidates))
         if state.battlefield is not None and grant is None and charge is None:
             target = next((a for a in candidates if pc_battlefield_attack_available(state, actor, a)), target)
+    if charge is None:
+        from towr.domain.pc_battlefield_movement_models import _enemies
+        from towr.domain.pc_shallya_target_models import pc_shallya_preferred_targets
+        legal=tuple(candidate for candidate in _enemies(state,actor)
+            if pc_battlefield_attack_available(state,actor,candidate))
+        if target in legal:
+            preferred=pc_shallya_preferred_targets(state,actor,legal)
+            if target not in preferred:target=preferred[0]
     return actor, charge.target_id if charge is not None else target, mounted
 
 

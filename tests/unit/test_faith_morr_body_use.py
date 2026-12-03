@@ -34,7 +34,8 @@ class MorrBodyUseTests(TestCase):
             with self.subTest(kind=kind):
                 receipt=MorrBodyUse('use:'+kind.value,'hero',ledger.state,kind,())
                 after=append_morr_mortality(ledger,receipt)
-                self.assertEqual(after.state.conditions.has(Condition.CRITICALLY_INJURED),kind is not K.PROTECTION)
+                self.assertEqual(after.state.conditions.has(Condition.CRITICALLY_INJURED),
+                    kind not in (K.PROTECTION,K.MEDICAL_RECOVER))
                 self.assertEqual(after.state.wounds,ledger.state.wounds)
                 self.assertEqual(after.daily_wounds,ledger.daily_wounds)
                 self.assertTrue(after.current_contact.active)

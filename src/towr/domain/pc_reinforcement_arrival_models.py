@@ -48,6 +48,42 @@ def _actors(state):
         *(row.source.actor_id for row in getattr(state,'reinforcements',()))}
 
 
+def validate_reinforcement_creature_execution_source(npc)->None:
+    """The actual arrival's finite creature restrictions, before frames or dice."""
+    from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
+    from towr.domain.generated_npc_models import GeneratedNpc
+    from towr.domain.talent_actor_models import NPC_EXECUTABLE_TALENTS,validate_npc_definition_talent_scope
+    from towr.domain.talent_catalog import TalentId
+    validate_creature_source(npc)
+    if type(npc) is FullCreatureSource:
+        validate_npc_definition_talent_scope(npc.definition,NPC_EXECUTABLE_TALENTS|{TalentId.FAITH})
+    elif type(npc) is GeneratedNpc:
+        unsupported={row.id for row in npc.talents}-(NPC_EXECUTABLE_TALENTS|{TalentId.FAITH})
+        if unsupported:
+            raise ValueError('NPC Talent execution is not connected in this owner: '
+                +', '.join(sorted(value.value for value in unsupported)))
+    if type(npc) is FullCreatureSource:
+        # A printed combat loadout alone omits several special actions,
+        # policies and biological facts. It is not a complete creature.
+        if npc.definition.id.startswith('pc-book-npc:'):
+            raise ValueError('printed combat loadout requires its complete creature ability source, not a partial card')
+        dependent={TalentId.FAITH,TalentId.WIZARD,TalentId.COMBAT_SURGEON,
+            TalentId.BATTLEFIELD_MUSICIAN,TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY}
+        if any(row.id in dependent for row in npc.definition.talents):
+            raise ValueError('creature Talent requires its complete acquisition/context component source')
+        from towr.domain.pc_npc_weapon_inventory import npc_equipped_attack_profile
+        from towr.domain.weapon_inventory_models import WeaponGrip
+        from towr.domain.weapon_catalog import weapon_profile
+        from towr.domain.ranged_weapon_profiles import RangedWeaponHands
+        for item in npc.weapons:
+            weapon=weapon_profile(item.kind)
+            grips=tuple(hand for hand in npc.usable_hands) if weapon.hands is RangedWeaponHands.ONE_HANDED else ()
+            if set(npc.usable_hands)=={WeaponGrip.LEFT,WeaponGrip.RIGHT} and (
+                    weapon.variable_grip or weapon.hands is RangedWeaponHands.TWO_HANDED):
+                grips=(*grips,WeaponGrip.BOTH)
+            for grip in grips:npc_equipped_attack_profile(npc,item.id,grip)
+
+
 def validate_pc_reinforcement_arrivals(state,arrivals:tuple[MiracleReinforcementArrival,...])->None:
     from towr.domain.faith_creature_source_models import FullCreatureSource
     from towr.domain.generated_npc_models import GeneratedNpc
@@ -90,26 +126,7 @@ def validate_pc_reinforcement_arrivals(state,arrivals:tuple[MiracleReinforcement
             undeath=npc.undead if type(npc) is FullCreatureSource else arrival.spec.undead
             if undeath is None or undeath and arrival.spec.undead_mind is None:
                 raise ValueError('reinforcement in a Portal scene needs explicit undeath and applicable mind facts before payment')
-        if type(npc) is FullCreatureSource:
-            # A printed combat loadout alone omits several special actions,
-            # policies and biological facts. It is not a complete creature.
-            if npc.definition.id.startswith('pc-book-npc:'):
-                raise ValueError('printed combat loadout requires its complete creature ability source, not a partial card')
-            dependent={TalentId.FAITH,TalentId.WIZARD,TalentId.COMBAT_SURGEON,
-                TalentId.BATTLEFIELD_MUSICIAN,TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY}
-            if any(row.id in dependent for row in npc.definition.talents):
-                raise ValueError('creature Talent requires its complete acquisition/context component source')
-            from towr.domain.pc_npc_weapon_inventory import npc_equipped_attack_profile
-            from towr.domain.weapon_inventory_models import WeaponGrip
-            from towr.domain.weapon_catalog import weapon_profile
-            from towr.domain.ranged_weapon_profiles import RangedWeaponHands
-            for item in npc.weapons:
-                weapon=weapon_profile(item.kind)
-                grips=tuple(hand for hand in npc.usable_hands) if weapon.hands is RangedWeaponHands.ONE_HANDED else ()
-                if set(npc.usable_hands)=={WeaponGrip.LEFT,WeaponGrip.RIGHT} and (
-                        weapon.variable_grip or weapon.hands is RangedWeaponHands.TWO_HANDED):
-                    grips=(*grips,WeaponGrip.BOTH)
-                for grip in grips:npc_equipped_attack_profile(npc,item.id,grip)
+        validate_reinforcement_creature_execution_source(npc)
         if (arrival.battle_id!=state.source.id or arrival.round_number!=state.round_state.round_number
                 or arrival.summoner_id!=first.summoner_id or arrival.invocation_id!=first.invocation_id
                 or arrival.side is not pc_actor_side(state,arrival.summoner_id)

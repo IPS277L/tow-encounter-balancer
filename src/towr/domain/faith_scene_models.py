@@ -58,12 +58,21 @@ class FaithSceneContext:
     portal_scene:FaithPortalScene|None=None
     summon_defeat_disposition:NpcDefeatDisposition|None=field(default=None,kw_only=True)
     martyr_defeat_disposition:NpcDefeatDisposition|None=field(default=None,kw_only=True)
+    nearby_profile_defeat_disposition:NpcDefeatDisposition|None=field(default=None,kw_only=True)
     summon_arrival_same_portal_side_confirmed:bool=field(default=False,kw_only=True)
     miracle_offers:tuple[FaithMiracleOffer,...]=field(default=(),kw_only=True)
+    shallya_merciful_actor_ids:tuple[str,...]|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         from towr.domain.faith_miracle_models import FaithMiracleOffer
         _id(self.gm_confirmation_id,'Faith scene GM confirmation')
+        merciful=self.shallya_merciful_actor_ids
+        if merciful is not None:
+            if type(merciful) is not tuple:
+                raise TypeError('Shallya mercy retains an exact immutable GM-classified actor tuple')
+            for actor in merciful:_id(actor,'Shallya merciful Human attacker')
+            if len(set(merciful))!=len(merciful):
+                raise ValueError('Shallya merciful attackers cannot repeat')
         if type(self.miracle_offers) is not tuple:
             raise TypeError('Miracle offers retain an immutable tuple of actual GM permissions')
         offers=set()
@@ -88,6 +97,11 @@ class FaithSceneContext:
                 raise TypeError('Martyr profile defeat requires its exact typed GM disposition')
             if self.martyr_defeat_disposition not in (NpcDefeatDisposition.KILLED,NpcDefeatDisposition.KNOCKED_OUT):
                 raise ValueError('Martyr profile defeat allows only killed or knocked out')
+        if self.nearby_profile_defeat_disposition is not None:
+            if type(self.nearby_profile_defeat_disposition) is not NpcDefeatDisposition:
+                raise TypeError('nearby profile defeat requires its exact typed GM disposition')
+            if self.nearby_profile_defeat_disposition not in (NpcDefeatDisposition.KILLED,NpcDefeatDisposition.KNOCKED_OUT):
+                raise ValueError('nearby profile defeat allows only killed or knocked out')
         if self.portal_scene is not None:
             from towr.domain.faith_portal_scene_models import FaithPortalScene
             if (type(self.portal_scene) is not FaithPortalScene
@@ -182,7 +196,17 @@ class FaithSceneContext:
         if len(set(actor_ids))!=len(actor_ids):
             raise ValueError('actual participant identifiers cannot repeat')
         actual=set(actor_ids)
-        for offer in self.miracle_offers:offer.validate_actors(actor_ids)
+        if self.shallya_merciful_actor_ids is not None and not set(self.shallya_merciful_actor_ids)<=actual:
+            raise ValueError('Shallya mercy classification references an actor outside the actual participants')
+        for offer in self.miracle_offers:
+            offer.validate_actors(actor_ids)
+            for recovery in offer.recoveries:
+                if recovery.patient_source is not None:recovery.patient_source.validate_offers(self.miracle_offers)
+        if self.world is not None:
+            for fact in self.world.manann_water:
+                if fact.body_source is not None:
+                    fact.body_source.validate_actors(actor_ids)
+                    fact.body_source.validate_offers(self.miracle_offers)
         if (any(fact.actor_id not in actual for fact in self.consciousness)
                 or any(fact.target_id not in actual for fact in self.terminal_wounds)
                 or any(fact.target_id not in actual for fact in self.terminal_restorations)

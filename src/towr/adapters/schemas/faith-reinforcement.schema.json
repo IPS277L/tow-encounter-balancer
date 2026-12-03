@@ -940,6 +940,9 @@
     "reinforcement": {
       "type": "object",
       "properties": {
+        "shallya_merciful": {
+          "type": ["boolean", "null"]
+        },
         "id": {
           "$ref": "#/$defs/identifier"
         },

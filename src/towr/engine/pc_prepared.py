@@ -9,10 +9,11 @@ from dataclasses import dataclass, replace
 from towr.domain._pc_runtime_frame import _PcRuntimeFrame, _PcRuntimeOwner
 from towr.domain.pc_melee_result_models import (
     PcMeleeOutcome, initial_pc_melee_state,
-    validate_pc_melee_terminal, pc_melee_defeated_pc_ids,
+    validate_pc_melee_terminal, validate_pc_melee_state_source, pc_melee_defeated_pc_ids,
+    PcMeleeState, pc_proof_executes_action,
 )
 from towr.domain.pc_runtime_features import PcRuntimeFeatures
-from towr.engine.pc_melee_runner import _run_pc_melee_loop, complete_pc_equipment_proof
+from towr.engine.pc_melee_runner import _run_pc_melee_loop, complete_pc_equipment_proof,complete_pc_melee_step
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -33,17 +34,24 @@ def prepare_pc_melee_scenario(scenario):
 
 @dataclass(frozen=True, slots=True)
 class PcMeleeRunSummary:
-    """Terminal facts; no array of historical before/after frames."""
-    state: _PcRuntimeFrame
+    """Terminal facts from either the private runtime or canonical Faith journal."""
+    state: _PcRuntimeFrame|PcMeleeState
     outcome: PcMeleeOutcome
     unsupported: object
     executed_actions: int
 
     def __post_init__(self):
-        self.state._owner.require_current(self.state)
+        if type(self.state) is _PcRuntimeFrame:
+            self.state._owner.require_current(self.state)
+            actions=self.state._owner.executed_actions
+        elif type(self.state) is PcMeleeState:
+            validate_pc_melee_state_source(self.state)
+            actions=sum(pc_proof_executes_action(proof) for proof in self.state.history)
+        else:
+            raise TypeError('prepared completion requires an exact runtime or canonical public frame')
         if not self.state.history:
             raise ValueError('PC encounter cannot finish without an executed action')
-        if type(self.executed_actions) is not int or self.executed_actions != self.state._owner.executed_actions:
+        if type(self.executed_actions) is not int or self.executed_actions != actions:
             raise ValueError('prepared completion changed its actual action count')
         if type(self.outcome) is not PcMeleeOutcome:
             raise TypeError('prepared completion requires its actual terminal outcome')
@@ -72,7 +80,34 @@ class PcMeleeRunSummary:
         return self.state.exited_npc_ids
 
     def close(self):
-        self.state._owner.close()
+        if type(self.state) is _PcRuntimeFrame:self.state._owner.close()
+
+
+def _run_canonical_faith(template,rng,*,on_transition=None):
+    """Use the same loop and actual public journal for an admitted Faith body.
+
+    This is an internal execution seam, not a way to admit a public scenario.
+    Faith receipts retain their genuine PcMeleeState sources; no runtime frame
+    is promoted into public evidence or accepted through a trusted flag.
+    """
+    if type(template) is not PcMeleeState:
+        raise TypeError('canonical Faith execution requires its exact public initial frame')
+    validate_pc_melee_state_source(template)
+    PcRuntimeFeatures.from_initial(template)  # The same fresh encounter boundary.
+    from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
+    if not pc_uses_faith_journal(template):
+        raise ValueError('canonical Faith execution requires its actual owner or mechanical scene source')
+    if on_transition is not None and not callable(on_transition):
+        raise TypeError('internal transition observer must be callable')
+    def consume(before,proof):
+        after=complete_pc_melee_step(before,proof).state
+        if on_transition is not None:
+            on_transition(before,after.history[-1],after)
+        return after
+    def complete(after,stop):
+        actions=sum(pc_proof_executes_action(proof) for proof in after.history)
+        return PcMeleeRunSummary(after,stop.outcome,stop.unsupported,actions)
+    return _run_pc_melee_loop(template,rng,consume,complete)
 
 
 def run_prepared_pc_melee(prepared,rng,*,on_transition=None):
@@ -81,6 +116,11 @@ def run_prepared_pc_melee(prepared,rng,*,on_transition=None):
         raise TypeError('prepared execution requires the actual compiled scenario')
     if on_transition is not None and not callable(on_transition):
         raise TypeError('internal transition observer must be callable')
+    from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
+    if pc_uses_faith_journal(prepared._template):
+        from towr.domain.pc_melee_models import validate_pc_melee_scenario_admission
+        validate_pc_melee_scenario_admission(prepared._template.source)
+        return _run_canonical_faith(prepared._template,rng,on_transition=on_transition)
     owner = _PcRuntimeOwner(prepared._template,prepared.features)
     def consume(before,proof):
         owner.require_current(before)

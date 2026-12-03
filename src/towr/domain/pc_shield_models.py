@@ -535,6 +535,7 @@ def validate_pc_shields(state):
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
+    from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
     expected = {actor: None for actor in state.source.pc_activation_order}
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
@@ -547,7 +548,7 @@ def validate_pc_shields(state):
                     raise ValueError('terminal Shield loss cannot duplicate a grounded Shield')
                 expected[actor]=shield.ground
         if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
-                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof):
+                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof):
             replace(proof)
             proof=proof.equipment
         if type(proof) is PcMusicianEquipmentProof and proof.actor_id in expected:

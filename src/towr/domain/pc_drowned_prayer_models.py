@@ -31,10 +31,10 @@ def _put_injury(before,updates,actor,injury):
 
 
 def _paid_body_view(before,action):
-    from towr.domain.pc_morr_body_models import MorrPhysicalView
-    updates={}
-    _put_injury(before,updates,action.source_request.actor_id,action.actor_injury)
-    return MorrPhysicalView(before,updates)
+    from towr.domain.pc_prayer_test_fate_models import pc_prayer_post_payment_view
+    if not _same(before,action.source_request.source):
+        raise ValueError('Drowned Man preparation requires its actual paid before source')
+    return pc_prayer_post_payment_view(action)
 
 
 def prepare_pc_drowned(before,action)->DrownedManPrayerRequest:
@@ -132,18 +132,6 @@ def validate_pc_drowned_effect(before,action,effect,*,test_fates=()):
     impact=pc_drowned_impact_request(before,action,effect.result)
     if not _same(effect.impact_request,impact):
         raise ValueError('native Drowned changed its actual after-Test body, wound policy or Stagger source')
-    if effect.impact is not None:
-        target=effect.result.source.target_id
-        profile=effect.impact.profile_wound
-        if profile is not None:
-            from towr.domain.pc_npc_wound_models import _first_wound
-            from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-            definition=pc_actor_npc_snapshot(before,target).definition
-            if _first_wound(profile.state_change) and definition.id in (
-                    'pc-book-npc:dwarf_brewguard_warhammer','pc-book-npc:bestigor_massive_axe'):
-                raise ValueError('Drowned W1 requires its non-Attack Brewguard focus or Bestigor Glorious source owner')
-        if effect.impact.minion_stagger_defeat is not None:
-            raise ValueError('Drowned non-Wound minion defeat requires its actual equipment/defeat source family')
 
 
 def pc_drowned_wound_source(state,pending_roll):
@@ -257,6 +245,28 @@ def expected_pc_drowned_ack(state):
     return None
 
 
+def _drowned_ack_receipt(history,ack,kind):
+    from towr.domain.pc_melee_result_models import validate_pc_melee_state_source
+    if type(history) is not tuple or type(ack) is not kind:
+        raise TypeError('Drowned source retains its exact preceding history and typed actual ACK')
+    if not _same(ack.source.history,history) or not _same(ack,replace(ack)):
+        raise ValueError('Drowned source changed its actual preceding prefix or acknowledgement')
+    validate_pc_melee_state_source(ack.source)
+    return _pending_effect(ack.source,ack.effect_id,ack.target_id)
+
+
+def drowned_profile_receipt(history,ack):
+    """Bind a W1 consequence to its real paid Prayer and accepted health ACK."""
+    paid=_drowned_ack_receipt(history,ack,PcDrownedProfileProof)
+    return paid,paid.effect.impact.profile_wound
+
+
+def drowned_minion_receipt(history,ack):
+    """The printed non-Wound defeat keeps its own paid cause, not an Attack."""
+    paid=_drowned_ack_receipt(history,ack,PcDrownedMinionDefeatProof)
+    return paid,paid.effect.impact.minion_stagger_defeat
+
+
 def validate_pc_drowned_ack(before,proof):
     if type(proof) not in (PcDrownedProfileProof,PcDrownedMinionDefeatProof) or not _same(proof,replace(proof)):
         raise TypeError('Drowned continuation requires its canonical typed actual acknowledgement')
@@ -290,6 +300,12 @@ def apply_pc_drowned_ack(before,proof,updates):
             for apply in (official_profile_wound_state,elf_merchant_profile_wound_state,
                     pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state):
                 injury=apply(enemy.definition,injury,proof.change)
+            from towr.domain.pc_npc_distraction_models import drowned_distraction_from_ack,ordered_npc_distractions
+            cause=drowned_distraction_from_ack(before.source,paid,proof,state=before)
+            if cause is not None:
+                injury=replace(injury,conditions=injury.conditions.with_condition(Condition.DISTRACTED))
+                updates['npc_distractions']=ordered_npc_distractions(before.source,
+                    (*before.npc_distractions,cause),state=before)
             updates.update(pc_actor_npc_update(view,target,injury=injury))
     clock=updates.get('round_state',before.round_state)
     if (defeated and target in tuple(row.entity_id for row in clock.participants)
@@ -326,7 +342,8 @@ def apply_pc_drowned_effect(before,proof,updates):
     for index,ledger in enumerate(protections):
         if ledger.target_id!=target:continue
         phase=(MorrDrownedPhase.BEFORE_WOUND if effect.impact.character_wound is not None
-            or effect.impact.profile_wound is not None else MorrDrownedPhase.WITHOUT_WOUND)
+            or effect.impact.profile_wound is not None else MorrDrownedPhase.BEFORE_DEFEAT
+            if effect.impact.minion_stagger_defeat is not None else MorrDrownedPhase.WITHOUT_WOUND)
         protections[index]=append_morr_mortality(ledger,MorrDrownedConditions(effect,ledger.state,phase))
         if effect.impact.profile_wound is not None:
             from towr.domain.faith_morr_death_models import MorrProfileWound
@@ -335,6 +352,10 @@ def apply_pc_drowned_effect(before,proof,updates):
                 replace(effect.impact_request.target_state,conditions=effect.impact.stagger.state))
             protections[index]=append_morr_mortality(protections[index],MorrProfileWound(
                 target,request,effect.impact.profile_wound,_profile_decision(before,proof,effect.impact.profile_wound.state_change)))
+        elif effect.impact.minion_stagger_defeat is not None:
+            from towr.domain.faith_morr_prayer_conditions_models import MorrDrownedMinionDefeat
+            protections[index]=append_morr_mortality(protections[index],MorrDrownedMinionDefeat(
+                effect,protections[index].state))
     updates['morr_protections']=tuple(protections)
     # The original K1 roll remains pending until the ordinary Wound/Fate
     # lifecycle accepts/negates it. No Attack or extra action is constructed.

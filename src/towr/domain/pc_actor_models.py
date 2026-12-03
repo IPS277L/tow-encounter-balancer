@@ -223,8 +223,10 @@ def _detached_alive(state, row: PcMountCompanionState) -> bool:
         raise ValueError('companion activity requires its one actual rider mount state')
     mounted, = matches
     replace(mounted)
+    from towr.domain.pc_profile_critical_models import pc_critical_kept_alive
     return (row.retained_since_round is not None and not mounted.mounted
-        and not injury_is_defeated(row.snapshot.state.injury))
+        and (not injury_is_defeated(row.snapshot.state.injury)
+            or pc_critical_kept_alive(state,row.snapshot.state.actor_id)))
 
 
 def pc_companion_turn_eligible(state, actor: str) -> bool:
@@ -262,7 +264,9 @@ def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...
         for index,row in enumerate(summons):
             if row.source.summoner_id!=actor or row.snapshot.state.side is not current_side:
                 continue
-            if row.vanished or injury_is_defeated(row.snapshot.state.injury):
+            from towr.domain.pc_profile_critical_models import pc_critical_kept_alive
+            if row.vanished or (injury_is_defeated(row.snapshot.state.injury)
+                    and not pc_critical_kept_alive(state,row.source.actor_id)):
                 continue
             position=next((position for position,proof in enumerate(history)
                 if type(proof) is PcPrayerEffectProof and type(proof.effect) is PcSummonPrayerEffect
@@ -281,7 +285,10 @@ def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...
         arrival=next((row for row in reinforcements if row.source.actor_id==actor),None)
         if pc_actor_side(state, actor) is current_side:
             injury = pc_actor_injury(state, actor)
-            alive = (not injury_is_defeated(injury) and actor not in state.exited_npc_ids
+            from towr.domain.pc_beast_command_models import pc_beast_departed_actor_ids
+            from towr.domain.pc_profile_critical_models import pc_critical_kept_alive
+            alive = ((not injury_is_defeated(injury) or pc_critical_kept_alive(state,actor)) and actor not in state.exited_npc_ids
+                and actor not in pc_beast_departed_actor_ids(state)
                 and (arrival is None or not arrival.departed))
             if alive:
                 ordered.append(actor)
@@ -319,8 +326,10 @@ def pc_combatant_actor_ids(state, side: CombatSide | None = None) -> tuple[str,.
     existing fire and wound end phases continue while this battle continues.
     """
     from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
+    from towr.domain.pc_profile_critical_models import pc_critical_kept_alive
     defeated=frozenset(pc_justice_defeated_actor_ids(state))
-    return tuple(actor for actor in pc_active_actor_ids(state,side) if actor not in defeated)
+    return tuple(actor for actor in pc_active_actor_ids(state,side)
+        if actor not in defeated and not pc_critical_kept_alive(state,actor))
 
 
 def pc_actor_npc_update(state, actor: str, *, injury=None, snapshot=None) -> dict:

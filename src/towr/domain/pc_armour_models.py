@@ -110,7 +110,16 @@ def external_armour_conditions(state,actor):
         from towr.domain.pc_potion_models import pc_effective_definition
         strength=pc_effective_definition(state,actor).strength
     else:
-        strength=state.enemy(actor).definition.generated_components.strength
+        from towr.domain.pc_actor_models import pc_companion
+        companion=pc_companion(state,actor)
+        if companion is not None:
+            from towr.domain.pc_companion_effect_models import companion_profile
+            strength=companion_profile(state,actor).characteristics.strength
+        else:
+            from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+            from towr.domain.faith_creature_source_models import FullCreatureSource
+            source=pc_npc_creature_source(state,actor)
+            strength=source.characteristics.strength if type(source) is FullCreatureSource else source.strength
     return frozenset((Condition.BURDENED,)) if armour_burden_sources(equipment,strength) else frozenset()
 
 

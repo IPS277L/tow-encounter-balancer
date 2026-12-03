@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from towr.domain.pc_weighted_net_models import PcNetDrop
+    from towr.domain.nearby_profile_defeat_models import NearbyProfileDefeatSource
 
 from towr.domain.condition_models import Condition, StaggerChoice
 from towr.domain.injury_models import ProfileInjuryState, ProfileStateChangeRequest
@@ -64,12 +65,19 @@ class PcWarpedFormProfileProof:
     target_id: str
     source: ProfileStateChangeRequest
     decision: MinionDefeatDecision | None
+    defeat_source:NearbyProfileDefeatSource|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         _ids(self.activation_id, self.target_id)
         if type(self.source) is not ProfileStateChangeRequest:
             raise TypeError('wave Wound ACK requires its exact profile change')
         replace(self.source)
+        if self.defeat_source is not None:
+            from towr.domain.nearby_profile_defeat_models import NearbyProfileDefeatSource
+            if type(self.defeat_source) is not NearbyProfileDefeatSource or replace(self.defeat_source)!=self.defeat_source:
+                raise TypeError('wave defeat retains its actual typed nearby GM source')
+            if self.decision is not None or not self.source.defeated or self.defeat_source.target_id!=self.target_id:
+                raise ValueError('nearby scene outcome is only a fallback for actual target defeat')
         if self.decision is not None:
             if type(self.decision) is not MinionDefeatDecision:
                 raise TypeError('wave defeat requires its exact GM disposition')
@@ -183,8 +191,30 @@ def next_warped_form_target(state):
     return StaggerImpactRequest(activation.activation_id+':target:'+actor, actor, policy, injury,
         state.source.facts.can_leave_zone, False, minion_stagger_defeat=coward, first_stagger_wound=first,
         wound_negation_options=pc_oath_wound_options(state,actor),
+        living_profile_harm=_nearby_living_permission(state,actor,activation.activation_id+':target:'+actor,injury),
         wound_dice_modifiers=(hardy_wound_dice_modifiers(actor_acquired_talents(state,actor))
             if policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION) else ()))
+
+
+def _nearby_living_permission(state,actor,identifier,injury):
+    if type(injury) is not ProfileInjuryState or not injury.defeated:return None
+    from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
+    ledger=next((row for row in state.morr_protections if row.target_id==actor),None)
+    if ledger is None:return None
+    return MorrProfileHarmPermission(ledger,identifier+':wound')
+
+
+def warped_form_profile_decision(state,activation,target):
+    if not target.result.profile_wound.state_change.defeated:return None
+    policy=next(row for row in state.source.npc_warped_form_policies if row.actor_id==activation.actor_id)
+    return next((row for row in policy.npc_defeat_decisions if row.target_id==target.request.target_id),None)
+
+
+def warped_form_profile_source(state,activation,target,decision):
+    from towr.domain.nearby_profile_defeat_models import nearby_profile_defeat_source
+    wound=target.result.profile_wound
+    return nearby_profile_defeat_source(state,activation.activation_id,activation.actor_id,target.request.target_id,
+        defeated=wound.state.defeated and wound.wounds_inflicted>0,exact_decision=decision)
 
 
 class WarpedFormDecisions:

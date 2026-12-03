@@ -88,7 +88,8 @@ def _clock_boundary(proof):
     from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
     from towr.domain.turn_models import CombatRoundAdvanceResult, CombatTurnStartResult
     from towr.domain.pc_npc_exit_models import PcNpcExitProof
-    if type(proof) in (PcTurnEndProof, PcIncapacitatedTurnEndProof, PcCompanionWaitProof):
+    from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
+    if type(proof) in (PcTurnEndProof, PcIncapacitatedTurnEndProof, PcCompanionWaitProof,PcBeastTurnEndProof):
         return proof.result.state, proof.result.completed_turn.actor_id
     if type(proof) is CombatRoundAdvanceResult:
         return proof.state, None

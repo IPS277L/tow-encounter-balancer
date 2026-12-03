@@ -206,6 +206,7 @@ def _drowned_deadline(effect,deadline):
 
 class MorrDrownedPhase(str,Enum):
     BEFORE_WOUND='before_wound'
+    BEFORE_DEFEAT='before_defeat'
     WITHOUT_WOUND='without_wound'
 
 
@@ -228,6 +229,10 @@ class MorrDrownedConditions:
                 after=profile_wound_request_for_impact(request,
                     replace(request.target_state,conditions=impact.stagger.state)).state
             else:raise ValueError('Drowned pre-Wound phase requires its real pending health source')
+        elif self.phase is MorrDrownedPhase.BEFORE_DEFEAT:
+            if impact.minion_stagger_defeat is None:
+                raise ValueError('Drowned pre-defeat phase requires its actual printed Minion cause')
+            after=before if impact.stagger is None else replace(before,conditions=impact.stagger.state)
         else:
             if impact.character_wound is not None or impact.profile_wound is not None or impact.minion_stagger_defeat is not None:
                 raise ValueError('Drowned condition-only phase cannot consume a health/defeat source')
@@ -282,6 +287,12 @@ class MorrDrownedProfileAftermath:
             for apply in (official_profile_wound_state,elf_merchant_profile_wound_state,
                     pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state):
                 after=apply(self.definition,after,impact.profile_wound.state_change)
+            from towr.domain.pc_npc_distraction_models import BREWGUARD_DEFINITION_ID
+            from towr.domain.pc_npc_wound_models import _first_wound
+            if self.definition.id==BREWGUARD_DEFINITION_ID and _first_wound(impact.profile_wound.state_change):
+                from towr.domain.pc_npc_catalog import validate_pc_book_npc_definition
+                validate_pc_book_npc_definition(self.definition)
+                after=replace(after,conditions=after.conditions.with_condition(Condition.DISTRACTED))
         if not _same(replace(after,conditions=self.previous_state.conditions),self.previous_state):
             raise ValueError('Drowned profile aftermath cannot change its actual Wounds or death')
         object.__setattr__(self,'state',after)
@@ -292,6 +303,73 @@ class MorrDrownedProfileAftermath:
     def battle_id(self):return self.effect.source.activation.battle_id
     @property
     def source_id(self):return self.effect.source.activation.instance_id+':profile-aftermath:'+self.target_id
+
+
+@dataclass(frozen=True,slots=True)
+class MorrDrownedDistractionExpiry:
+    """The real confirmed focus death removes only its owned Distracted cause."""
+    source: 'PcMeleeState'
+    proof: 'PcNpcDistractionExpiredProof'
+
+    def __post_init__(self):
+        from towr.domain.pc_melee_result_models import PcMeleeState,validate_pc_melee_state_source
+        from towr.domain.pc_npc_distraction_models import (
+            PcNpcDistractionExpiredProof,PcNpcDrownedDistractionSource,expected_pc_npc_distraction_expiry,
+        )
+        if type(self.source) is not PcMeleeState or type(self.proof) is not PcNpcDistractionExpiredProof:
+            raise TypeError('Drowned distraction expiry retains its actual before-frame and typed proof')
+        validate_pc_melee_state_source(self.source)
+        if (type(self.proof.source) is not PcNpcDrownedDistractionSource
+                or not _same(self.proof,expected_pc_npc_distraction_expiry(self.source))):
+            raise ValueError('Drowned distraction expiry lost its actual paid source or confirmed focus death')
+
+    @property
+    def target_id(self):return self.proof.source.actor_id
+    @property
+    def battle_id(self):return self.source.source.id
+    @property
+    def previous_state(self):
+        from towr.domain.pc_actor_models import pc_actor_injury
+        return pc_actor_injury(self.source,self.target_id)
+    @property
+    def state(self):
+        return replace(self.previous_state,
+            conditions=self.previous_state.conditions.without_condition(Condition.DISTRACTED))
+    @property
+    def source_id(self):
+        return self.proof.source.source_id+':distraction-expiry:'+self.proof.death_source_id
+
+
+@dataclass(frozen=True,slots=True)
+class MorrDrownedMinionDefeat:
+    effect:PcDrownedPrayerEffect
+    previous_state:ProfileInjuryState
+
+    def __post_init__(self):
+        from towr.domain.injury_models import ProfileInjuryState
+        _drowned(self.effect,self.previous_state)
+        if self.effect.impact.minion_stagger_defeat is None or type(self.previous_state) is not ProfileInjuryState:
+            raise ValueError('Drowned non-Wound defeat requires its actual printed Profile cause')
+        expected=self.effect.impact_request.target_state
+        if self.effect.impact.stagger is not None:
+            expected=replace(expected,conditions=self.effect.impact.stagger.state)
+        if not _same(expected,self.previous_state):
+            raise ValueError('Drowned non-Wound defeat changed its actual preceding Conditions/health')
+
+    @property
+    def target_id(self):return self.effect.result.source.target_id
+    @property
+    def battle_id(self):return self.effect.source.activation.battle_id
+    @property
+    def state(self):return self.effect.impact.minion_stagger_defeat.state
+    @property
+    def source_id(self):return self.effect.impact.minion_stagger_defeat.request_id
+    @property
+    def cause_key(self):return ('drowned-minion',self.source_id)
+    @property
+    def fatal(self):
+        from towr.domain.injury_models import MinionStaggerDefeatOutcome
+        return self.effect.impact.minion_stagger_defeat.cause.outcome is MinionStaggerDefeatOutcome.DESTROYED
 
 
 @dataclass(frozen=True,slots=True)

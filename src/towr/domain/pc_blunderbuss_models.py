@@ -1,5 +1,9 @@
 """Complete ordered nearby impacts for the admitted initial NPC cluster."""
-from dataclasses import dataclass, replace
+from __future__ import annotations
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from towr.domain.nearby_profile_defeat_models import NearbyProfileDefeatSource
 
 from towr.domain.pc_melee_models import PcBlunderbussNearby
 from towr.domain.attack_models import AttackOutcome
@@ -124,6 +128,7 @@ def pc_blunderbuss_snapshot(state, attack):
         )
         from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
         from towr.domain.talent_actor_models import actor_acquired_talents
+        from towr.domain.pc_warped_form_models import _nearby_living_permission
         for actor in targets:
             pc = actor in state.source.pc_activation_order
             injury = pc_actor_injury(state,actor)
@@ -136,6 +141,7 @@ def pc_blunderbuss_snapshot(state, attack):
                 source.resolution_id+':nearby:'+actor,actor,policy,injury,
                 ground.can_leave,ground.given_this_round,wound_dice_modifiers=wound_modifiers,
                 wound_negation_options=pc_oath_wound_options(state,actor),
+                living_profile_harm=_nearby_living_permission(state,actor,source.resolution_id+':nearby:'+actor,injury),
                 minion_stagger_defeat=undead_minion_stagger_defeat_spec(undead,actor),
                 target_effect_immunities=undead_minion_effect_immunities(undead,actor))))
         return PcBlunderbussSnapshot(PcBattlefieldNearbySource(attack.request.actor_id,
@@ -317,6 +323,10 @@ def validate_pc_blunderbuss_history(state):
 
 
 def project_pc_blunderbuss_nearby(state, proof):
+    return replace(state,**project_pc_blunderbuss_nearby_updates(state,proof))
+
+
+def project_pc_blunderbuss_nearby_updates(state, proof):
     from towr.domain.pc_melee_result_models import PcAttackProof, validate_pc_melee_source_types
     request = build_pc_blunderbuss_nearby(state)
     attack = next(p for p in reversed(state.history) if type(p) is PcAttackProof
@@ -333,7 +343,7 @@ def project_pc_blunderbuss_nearby(state, proof):
     for target in proof.result.targets:
         if target.impact.state.defeated and target.target_id not in (*combat.completed_turn_entity_ids,*excluded):
             excluded.append(target.target_id)
-    return replace(state, history=(*state.history,proof), enemies=enemies,
+    return dict(history=(*state.history,proof), enemies=enemies,
         round_state=replace(combat,excluded_turn_entity_ids=tuple(excluded)),
         pending=state.pending[1:], pending_actor_id=state.pending_actor_id if state.pending[1:] else None)
 
@@ -358,6 +368,7 @@ class PcBlunderbussProfileProof:
     target_id: str
     source: ProfileStateChangeRequest
     decision: MinionDefeatDecision | None
+    defeat_source:NearbyProfileDefeatSource|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip() for value in (self.resolution_id,self.target_id)):
@@ -365,6 +376,12 @@ class PcBlunderbussProfileProof:
         if type(self.source) is not ProfileStateChangeRequest:
             raise TypeError('nearby NPC acknowledgement requires its actual profile change')
         replace(self.source)
+        if self.defeat_source is not None:
+            from towr.domain.nearby_profile_defeat_models import NearbyProfileDefeatSource
+            if type(self.defeat_source) is not NearbyProfileDefeatSource or replace(self.defeat_source)!=self.defeat_source:
+                raise TypeError('nearby defeat retains its actual typed GM scene source')
+            if self.decision is not None or not self.source.defeated or self.defeat_source.target_id!=self.target_id:
+                raise ValueError('nearby scene outcome is only a fallback for actual target defeat')
         if self.decision is not None:
             if type(self.decision) is not MinionDefeatDecision:
                 raise TypeError('nearby NPC disposition must be a typed GM source')
@@ -465,14 +482,27 @@ def pc_blunderbuss_profile_decision(state,target):
     change = target.result.profile_wound.state_change
     if pc_companion(state,target.request.target_id) is not None:
         return None  # A detached animal has profile defeat, not the rider's PC disposition.
-    if change.defeated and attack.request.actor_id in state.source.pc_activation_order:
-        return state.source.participant(attack.request.actor_id).defeat_decision(target.request.target_id)
+    if change.defeated:
+        decisions=(*(row for member in state.source.party for row in member.defeat_decisions),*state.source.npc_defeat_decisions)
+        return next((row for row in decisions if row.attacker_id==attack.request.actor_id
+            and row.target_id==target.request.target_id),None)
     # An NPC's friendly-fire profile defeat does not invent killed/knocked_out
     # or a GM disposition. K1 defeat/exclusion is sufficient in this scene.
     return None
 
 
+def pc_blunderbuss_profile_source(state,target,decision):
+    from towr.domain.nearby_profile_defeat_models import nearby_profile_defeat_source
+    attack=current_pc_blunderbuss_wave(state);wound=target.result.profile_wound
+    return nearby_profile_defeat_source(state,attack.request.kernel_request.id,attack.request.actor_id,
+        target.request.target_id,defeated=wound.state.defeated and wound.wounds_inflicted>0,exact_decision=decision)
+
+
 def project_pc_battlefield_nearby(state,proof):
+    return replace(state,**project_pc_battlefield_nearby_updates(state,proof))
+
+
+def project_pc_battlefield_nearby_updates(state,proof):
     from towr.domain.pc_melee_result_models import _party_update,validate_pc_melee_source_types
     from towr.domain.pc_warped_form_models import canonical_warped_form_impact
     replace(proof)
@@ -488,7 +518,7 @@ def project_pc_battlefield_nearby(state,proof):
         wound=changes.get('pending_wound',state.pending_wound)
         if not pending and wound is None:
             changes['pending_actor_id']=None
-        return replace(state,history=(*state.history,proof),**changes)
+        return dict(history=(*state.history,proof),**changes)
     if type(proof) is PcBlunderbussTargetProof:
         request=next_pc_blunderbuss_target(state)
         if request is None:
@@ -525,8 +555,9 @@ def project_pc_battlefield_nearby(state,proof):
         return finish(pending=(),round_state=combat)
     if type(proof) is not PcBlunderbussProfileProof or target is None or target.result.profile_wound is None:
         raise ValueError('nearby NPC acknowledgement requires its actual profile Wound')
+    decision=pc_blunderbuss_profile_decision(state,target)
     expected=PcBlunderbussProfileProof(proof.resolution_id,target.request.target_id,
-        target.result.profile_wound.state_change,pc_blunderbuss_profile_decision(state,target))
+        target.result.profile_wound.state_change,decision,defeat_source=pc_blunderbuss_profile_source(state,target,decision))
     same(proof,expected)
     same(state.pending,(proof.source,))
     combat=state.round_state

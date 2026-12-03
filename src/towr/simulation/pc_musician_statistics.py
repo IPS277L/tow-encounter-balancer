@@ -3,6 +3,7 @@
 The native caller admits complete replay before extraction. These counters do
 not create a Test, inspiration, action, Fate spend or additional participant.
 """
+from towr.domain.pc_melee_result_models import pc_melee_proof_event
 from dataclasses import dataclass, replace
 
 from towr.domain.talent_catalog import TalentId
@@ -132,7 +133,7 @@ class PcMusicianObserver:
         from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
         from towr.domain.pc_demigryph_models import pc_kernel_attack_types,pc_kernel_resolution
         from towr.domain.attack_models import defender_won_attack_opposition
-        proof=step.proof
+        proof=pc_melee_proof_event(step.proof)
         if type(proof) is PcMusicianActionProof:
             replace(proof)
             source=proof.result.source_request

@@ -274,8 +274,8 @@ class _NpcInventoryView:
     def enemy(self,actor):
         original=next((enemy for enemy in self.enemies if enemy.state.actor_id==actor),None)
         if original is not None:return original
-        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-        return pc_actor_npc_snapshot(self,actor)
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        return MorrPhysicalView(self.previous,self.updates).enemy(actor)
     @property
     def live_enemies(self):
         from towr.domain.pc_actor_models import pc_combatant_actor_ids
