@@ -87,12 +87,19 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
             if signal is not None:
                 return PcMusicianSignalProof(issue_battlefield_musician_signal(signal))
         return _reserve_standard_action(state,actor,action_id)
-    cleanup=plan_musician_equipment(state,actor,None)
+    from towr.domain.pc_grimoire_models import grimoire_cast_selected,grimoire_pickup_selected,expected_grimoire_preparation
+    grimoire_casting=grimoire_cast_selected(state,actor)
+    if grimoire_pickup_selected(state,actor):
+        return _reserve_standard_action(state,actor,action_id)
+    if grimoire_casting:
+        preparation=expected_grimoire_preparation(state,actor)
+        if preparation is not None:return preparation
+    cleanup=None if grimoire_casting else plan_musician_equipment(state,actor,None)
     if cleanup is not None:
         return cleanup
 
     from towr.domain.pc_npc_weapon_inventory import expected_npc_weapon_equip
-    npc_equip=expected_npc_weapon_equip(state)
+    npc_equip=None if grimoire_casting else expected_npc_weapon_equip(state)
     if npc_equip is not None:
         return npc_equip
     exit_request=build_pc_npc_exit(state,actor)

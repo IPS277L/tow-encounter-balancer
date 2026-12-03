@@ -272,7 +272,7 @@ def _willpower_request(state,actor,identifier,purpose):
     from towr.domain.pc_magic_actor_models import actor_wizard,actor_magic_state,actor_willpower_test
     wizard=actor_wizard(state,actor)
     return MagicWillpowerTestRequest(identifier,actor,purpose,
-        actor_willpower_test(state,actor,identifier+':willpower',magical_reaction=True),
+        actor_willpower_test(state,actor,identifier+':willpower',magical_reaction=True,magical_purpose=purpose),
         actor_magic_state(state,actor),0 if wizard is None else wizard.wizard_level)
 
 

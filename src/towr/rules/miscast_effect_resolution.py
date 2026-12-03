@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Protocol
 
+from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
+from towr.domain.familiar_wound_interception_models import FAMILIAR_COMBATANT_RULE_ID
 from towr.domain.condition_models import (
     Condition,
     ConditionApplicationRequest,
@@ -345,6 +347,10 @@ def resolve_internal_damage(
             rng,
             decisions=decisions,
         )
+        if type(pending) is FamiliarDestructionResult:
+            return MiscastInternalDamageResult(request.id,request.caster.target_id,_clear_pool(request.magic_state),
+                request.caster.state,None,None,None,None,
+                (request.source.rule_id,FAMILIAR_COMBATANT_RULE_ID),familiar_destruction=pending)
         wound = pending.wound_result
         return MiscastInternalDamageResult(
             request_id=request.id,
@@ -377,6 +383,7 @@ def resolve_internal_damage(
             state=request.caster.state,
             additional_wounds=request.additional_profile_wounds,
             negation_options=request.wound_negation_options,
+            target_id=request.caster.target_id,
         ), decisions=decisions,
     )
     return MiscastInternalDamageResult(
@@ -387,6 +394,7 @@ def resolve_internal_damage(
         character_wound=None,
         wound_effect=None,
         profile_wound=wound,
+        familiar_destruction=wound.familiar_destruction,
         consume_wound_negation=(ConsumeWoundNegationRequest(request.id, wound.negated_by_rule_id)
             if wound.negated_by_rule_id is not None else None),
         applied_rule_ids=_unique_rule_ids(
@@ -866,8 +874,11 @@ def _resolve_ears_ringing_target(
                     source_rule_id=request.source.rule_id,
                     subject_type=_character_type(target.policy),
                 ),
-            )
+            ),decisions=decisions
         )
+        if type(pending) is FamiliarDestructionResult:
+            return MiscastEarsRingingTargetResult(target.target_id,target.state,None,None,None,
+                (request.source.rule_id,FAMILIAR_COMBATANT_RULE_ID),familiar_destruction=pending)
         wound = pending.wound_result
         return MiscastEarsRingingTargetResult(
             target_id=target.target_id,
@@ -888,6 +899,7 @@ def _resolve_ears_ringing_target(
             npc_type=_profile_type(target.policy),
             state=target.state,
             negation_options=target.wound_negation_options,
+            target_id=target.target_id,
         ), decisions=decisions,
     )
     return MiscastEarsRingingTargetResult(
@@ -896,6 +908,7 @@ def _resolve_ears_ringing_target(
         fixed_character_wound=None,
         wound_effect=None,
         profile_wound=wound,
+        familiar_destruction=wound.familiar_destruction,
         consume_wound_negation=(ConsumeWoundNegationRequest(request.id, wound.negated_by_rule_id)
             if wound.negated_by_rule_id is not None else None),
         applied_rule_ids=_unique_rule_ids(

@@ -121,5 +121,6 @@ def npc_current_resilience(state, actor_id, *, shield_held=None, mounted=None):
     from towr.domain.pc_armour_bane_models import armour_bane_resilience
     physical=npc_base_equipment_resilience(state,actor_id,shield_held=shield_held,mounted=mounted)
     from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
+    from towr.domain.pc_familiar_resilience_models import pc_familiar_resilience
     return armour_bane_resilience(state,actor_id,pc_prayer_resilience(state,actor_id,
-        ongoing_armour_resilience(state,actor_id,physical)))
+        ongoing_armour_resilience(state,actor_id,pc_familiar_resilience(state,actor_id,physical))))

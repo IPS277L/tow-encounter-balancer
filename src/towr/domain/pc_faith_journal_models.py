@@ -49,9 +49,10 @@ from towr.domain.pc_water_rescue_models import PcWaterRescueProof
 from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
 from towr.domain.pc_faith_battle_end_models import PcFaithBattleEndProof
 from towr.domain.talent_catalog import TalentId
+from towr.domain.pc_familiar_lifecycle_models import FAMILIAR_NATIVE_PROOFS,project_familiar_lifecycle,pending_familiar_return_owner
 
 
-FAITH_NATIVE_PROOFS=(PcFaithBattleEndProof,*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof,PcInitialMorrPrayerResult,PcMorrPrayerResult,PcPrayerEffectProof,PcRanaldLuckPreludeProof,PcWorldObservationProof,PcDeceptionObservationProof,PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcFaithGmJudgementProof,
+FAITH_NATIVE_PROOFS=(*FAMILIAR_NATIVE_PROOFS,PcFaithBattleEndProof,*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof,PcInitialMorrPrayerResult,PcMorrPrayerResult,PcPrayerEffectProof,PcRanaldLuckPreludeProof,PcWorldObservationProof,PcDeceptionObservationProof,PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcFaithGmJudgementProof,
     PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,PcFaithCombatProof,
     PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,PcFaithVigilProof,PcBeastMovementProof,PcBeastDepartureCancelledProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcBeastCommandCompletionProof,PcBeastBattleEndProof,PcJusticeDefeatProof,PcSigmarRecoveryProof,PcCorpseObservationProof,
     PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof,PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,PcHoarfrostReactionProof,PcHoarfrostWildInterruptionProof,PcPortalMovementProof,PcPortalDismountMovementProof,
@@ -65,9 +66,9 @@ def _validate_component_scope(source):
         PC_EXECUTABLE_TALENTS,NPC_EXECUTABLE_TALENTS,_execution_scope,
     )
     for member in source.party:
-        _execution_scope(member.talents,PC_EXECUTABLE_TALENTS|{TalentId.FAITH},'Faith component PC')
+        _execution_scope(member.talents,PC_EXECUTABLE_TALENTS|{TalentId.FAITH,TalentId.FAMILIAR},'Faith component PC')
     for row in source.npc_sources:
-        _execution_scope(row.definition.talents,NPC_EXECUTABLE_TALENTS|{TalentId.FAITH},'Faith component NPC')
+        _execution_scope(row.definition.talents,NPC_EXECUTABLE_TALENTS|{TalentId.FAITH,TalentId.FAMILIAR},'Faith component NPC')
 
 
 def _proof_ids(proof):
@@ -230,6 +231,22 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     from towr.domain.pc_morr_observation_models import _observe_morr_contacts
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     preceding_values=dict(values)
+    from towr.domain.pc_familiar_lifecycle_models import PcFamiliarReturnProof
+    if type(proof) is PcFamiliarReturnProof:
+        # PG75 return is immediate component placement, not another actor
+        # action. Preserve every pending Hazard/terrain/medical obligation.
+        endings=(PcFaithBattleEndProof,PcBeastBattleEndProof,PcMiracleBattleEndProof,
+            PcReinforcementBattleEndProof,PcSummonBattleEndProof)
+        if any(type(row) in endings for row in values['history']):
+            raise ValueError('the accepted end of battle cannot grant a new Familiar transition')
+        if record is not None:raise ValueError('Familiar return is its own actual source-bound event')
+        _match_values(proof.source,values)
+        _record_event_ids(proof,None,seen)
+        values.update(project_familiar_lifecycle(proof.source,proof))
+        values['history']=(*values['history'],proof)
+        from towr.domain.pc_familiar_resilience_models import refresh_pc_familiar_resilience
+        refresh_pc_familiar_resilience(proof.source,values)
+        return proof.source
     if any(type(row) is PcFaithBattleEndProof for row in values['history']):
         from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
         from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
@@ -276,6 +293,10 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     expected_magic_ack=expected_magic_minion_ack(MorrPhysicalView(physical_source,preceding_values))
     if expected_magic_ack is not None and proof!=expected_magic_ack:
         raise ValueError('actual Magic Minion equipment acknowledgement must precede another transition')
+    familiar_return=pending_familiar_return_owner(MorrPhysicalView(physical_source,preceding_values))
+    from towr.domain.pc_familiar_lifecycle_models import PcFamiliarReturnProof
+    if familiar_return is not None and (type(proof) is not PcFamiliarReturnProof or proof.owner_id!=familiar_return):
+        raise ValueError('the actual Familiar beyond Long must return before ordinary continuation')
     _water_action_scope(MorrPhysicalView(physical_source,preceding_values),proof,record)
     _portal_movement_scope(MorrPhysicalView(physical_source,preceding_values),proof)
     from towr.domain.pc_hoarfrost_models import validate_pc_hoarfrost_choices
@@ -362,7 +383,11 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         if replace(proof)!=proof:
             raise ValueError('native Faith proof differs from its complete canonical source')
         history=(*values['history'],proof)
-        if type(proof) is PcRanaldLuckPreludeProof:
+        if type(proof) in FAMILIAR_NATIVE_PROOFS:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            values.update(project_familiar_lifecycle(physical_source,proof))
+        elif type(proof) is PcRanaldLuckPreludeProof:
             _match_values(proof.source,values)
             from towr.domain.pc_ranald_luck_models import apply_pc_ranald_prelude
             apply_pc_ranald_prelude(proof.source,proof,values)
@@ -606,6 +631,9 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
             values['faith_actors']=actors
             from towr.domain.pc_morr_combat_models import settle_morr_contacts
             settle_morr_contacts(physical_source,proof,values)
+    from towr.domain.pc_familiar_wound_models import apply_familiar_wound_receipts
+    if type(proof) not in FAMILIAR_NATIVE_PROOFS:
+        apply_familiar_wound_receipts(physical_source,proof,values)
     values['history']=history
     if values['oaths']:
         from towr.domain.pc_oath_history_models import fold_native_oaths
@@ -615,6 +643,8 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     from towr.domain.pc_ailment_prayer_models import refresh_pc_ailment_conditions
     refresh_pc_ailment_conditions(MorrPhysicalView(physical_source,preceding_values),proof,values)
     _refresh_prayer_resilience(source,physical_source,values)
+    from towr.domain.pc_familiar_resilience_models import refresh_pc_familiar_resilience
+    refresh_pc_familiar_resilience(MorrPhysicalView(physical_source,preceding_values),values)
     from towr.domain.pc_summon_models import refresh_pc_summon_positions
     refresh_pc_summon_positions(values)
     from towr.domain.pc_reinforcement_models import refresh_pc_reinforcement_positions
@@ -805,6 +835,7 @@ def validate_native_faith_journal(state):
     if type(state.morr_protections) is not tuple:
         raise TypeError('native Morr protections retain an exact immutable tuple')
     if (not state.morr_protections and not state.faith_combat_steps
+            and not (state.history and state.familiars)
             and not any(type(proof) in FAITH_NATIVE_PROOFS for proof in state.history)):
         return
     _match_values(state,_prefix_values(state.source,state.history,state.faith_combat_steps))

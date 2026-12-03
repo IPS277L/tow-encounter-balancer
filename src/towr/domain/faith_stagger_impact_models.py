@@ -22,6 +22,11 @@ def canonical_faith_stagger_impact(request,recorded):
             if type(value) is not int or not lower<=value<=upper:raise ValueError('recorded Stagger impact changed its actual Wound dice')
             return value
     class Decisions:
+        def intercept_familiar_wound(self,*,request):
+            from towr.domain.familiar_wound_interception_models import validate_familiar_wound_interception
+            receipt=recorded.familiar_destruction
+            if receipt is not None:validate_familiar_wound_interception(request,receipt)
+            return receipt
         def defer_character_wound(self,*,request):
             marker=recorded.deferred_character_wound
             if marker is None:return False

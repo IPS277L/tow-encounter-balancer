@@ -96,6 +96,17 @@ class _SufferWoundDecision:
 
 
 def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
+    from towr.domain.pc_familiar_wound_models import familiar_wound_receipts
+    if familiar_wound_receipts(result):
+        from towr.rules.kernel import _resolve_kernel_attack_after_test,_RecordedProfileImpactChoices
+        from towr.domain.pc_martyr_models import _NoNewDice
+        decisions=_RecordedProfileImpactChoices(result)
+        if state is not None:
+            from towr.domain.pc_give_ground_models import pc_attack_decisions
+            decisions=pc_attack_decisions(state,action_request,decisions)
+        canonical=_resolve_kernel_attack_after_test(kernel,result.attack,_NoNewDice(),decisions=decisions)
+        _same(result,canonical,'Combatant Attack changed its real impact or remaining effects')
+        return
     if result.deferred_character_wound is not None:
         from towr.domain.pc_martyr_models import canonical_pc_deferred_kernel
         canonical_pc_deferred_kernel(kernel,result,state=state,action_request=action_request)
@@ -230,6 +241,15 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
             else:updates.update(pc_actor_npc_update(state, expected.target_id, injury=result.target_state))
         return updates
     before,_ = pc_pre_stagger_target(expected.kernel_request,result.attack.outcome)
+    from towr.domain.pc_familiar_wound_models import familiar_wound_receipts
+    if familiar_wound_receipts(result):
+        _ordinary_resolution(expected.kernel_request,result,state=state,action_request=expected)
+        hit_sources=((*member.hit_condition_sources,*hit_condition_sources_from_attack(expected,result))
+            if member is not None and expected.target_id==pc_actor else None)
+        net_sources=((*member.net_condition_sources,*net_condition_sources_from_attack(expected,result))
+            if member is not None and expected.target_id==pc_actor else None)
+        return dict(**target_updates(hit_sources=hit_sources,net_sources=net_sources),pending=result.follow_ups,
+            pending_wound=None,pending_actor_id=pending_owner if result.follow_ups else None)
     if result.deferred_character_wound is not None:
         from towr.domain.pc_martyr_models import canonical_pc_deferred_kernel
         canonical_pc_deferred_kernel(expected.kernel_request,result,state=state,action_request=expected)

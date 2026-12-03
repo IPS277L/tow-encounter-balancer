@@ -5,8 +5,9 @@ an already trained Wizard; they do not simulate character creation or downtime.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass,field,replace
 from enum import Enum
+from towr.domain.grimoire_models import GrimoireSource
 
 from towr.domain.magic_models import (
     FormalSpellDefinition, SpellDuration, SpellRange, SpellTargetKind,
@@ -42,6 +43,7 @@ class PcWizardProfile:
     lores: tuple[str, ...]
     memorised_spells: tuple[PcSpellId, ...]
     arcane_paraphernalia: bool
+    grimoire: GrimoireSource|None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         origins = ('human', 'dwarf', 'halfling', 'high_elf', 'wood_elf', 'ogre')
@@ -64,6 +66,13 @@ class PcWizardProfile:
             raise ValueError('memorised spells must not repeat')
         if type(self.arcane_paraphernalia) is not bool:
             raise TypeError('Arcane Paraphernalia requires an explicit bool fact')
+        if self.grimoire is not None:
+            from towr.domain.grimoire_models import GrimoireSource
+            from towr.domain.faith_prayer_test_models import _same
+            if type(self.grimoire) is not GrimoireSource or not _same(self.grimoire,replace(self.grimoire)):
+                raise TypeError('Wizard grimoire requires its complete actual knowledge source')
+            if any(pc_spell_definition(spell).lore_id not in self.lores for spell in self.grimoire.spells):
+                raise ValueError('reading a formal spell still requires its actual known Magic Lore')
 
 
 def pc_spell_definition(spell: PcSpellId) -> FormalSpellDefinition:

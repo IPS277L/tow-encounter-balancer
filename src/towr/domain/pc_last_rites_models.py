@@ -5,6 +5,7 @@ Fate window; Profile Wounds and direct Minion destruction retain explicit
 once-only acknowledgements before equipment/turn availability is settled.
 """
 from __future__ import annotations
+from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
 
 from dataclasses import dataclass,replace
 from typing import TYPE_CHECKING
@@ -263,12 +264,17 @@ def prepare_pc_last_rites(before,action):
 @dataclass(frozen=True,slots=True)
 class PcLastRitesWoundImpact:
     preparation:LastRitesWoundPreparation
-    result:CharacterWoundLifecycleRollResult|ProfileWoundResult
+    result:CharacterWoundLifecycleRollResult|ProfileWoundResult|FamiliarDestructionResult
 
     def __post_init__(self):
         _canonical(self.preparation,LastRitesWoundPreparation)
         wound=self.preparation.wound
         if type(wound) is CharacterWoundRequest:
+            if type(self.result) is FamiliarDestructionResult:
+                expected=CharacterWoundLifecycleRollRequest(wound.id+':lifecycle',self.preparation.creature.actor_id,wound)
+                from towr.domain.familiar_wound_interception_models import validate_familiar_wound_interception
+                validate_familiar_wound_interception(expected,self.result)
+                return
             _canonical(self.result,CharacterWoundLifecycleRollResult)
             expected=CharacterWoundLifecycleRollRequest(wound.id+':lifecycle',
                 self.preparation.creature.actor_id,wound)
@@ -495,6 +501,7 @@ def apply_pc_last_rites_effect(before,proof,updates):
         updates.update(pending=(effect.state.defeat_cause,),pending_actor_id=target)
         return
     target=effect.preparation.creature.actor_id;result=effect.result
+    if type(result) is FamiliarDestructionResult:return
     if type(result) is CharacterWoundLifecycleRollResult:
         _put_injury(before,updates,target,result.wound_result.state)
         updates.update(pending=(),pending_wound=result,pending_actor_id=target)

@@ -217,15 +217,20 @@ def project_medical_tool_recover(state,proof):
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
     if proof!=expected:raise ValueError('medical pickup changed its physical source, patient commitment or paid result')
     validate_pc_melee_source_types(proof,expected)
-    equipment=proof.equipment;actor=equipment.actor_id;updates=_equipment_updates(state,equipment)
+    return project_standard_tool_recover(state,proof.result,proof.equipment)
+
+
+def project_standard_tool_recover(state,result,equipment):
+    """Apply a caller-authenticated paid tool pickup and real standard benefits."""
+    actor=equipment.actor_id;updates=_equipment_updates(state,equipment)
     body=_participant(equipment.state);injury=body.injury
-    for change in proof.result.resolution.condition_changes:
+    for change in result.resolution.condition_changes:
         effects=(tuple(effect for effect in injury.active_wound_effects if not (type(effect) is WoundConditionEffect
             and effect.condition in change.removed_conditions and effect.duration is WoundEffectDuration.UNTIL_REMOVED))
             if type(injury) is CharacterInjuryState else None)
         injury=replace(injury,conditions=change.conditions,**({} if effects is None else dict(active_wound_effects=effects)))
     if type(injury) is CharacterInjuryState and any(Condition.PRONE in change.removed_conditions
-            for change in proof.result.resolution.condition_changes):
+            for change in result.resolution.condition_changes):
         from towr.domain.pc_medical_models import medical_effective_body
         from towr.domain.pc_heavy_wound_models import critical_for_action
         from towr.domain.turn_models import CombatActionKind
@@ -239,12 +244,12 @@ def project_medical_tool_recover(state,proof):
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_weapon_inventory import replace_pc_member
         member=replace_pc_member(equipment.state,injury=injury,
-            **({} if equipment.state.magic is None else dict(magic=proof.result.resolution.magic_state)))
+            **({} if equipment.state.magic is None else dict(magic=result.resolution.magic_state)))
         updates['party']=tuple(member if row.actor_id==actor else row for row in state.party)
     else:
         enemy=replace(equipment.state,state=replace(equipment.state.state,injury=injury))
         from towr.domain.pc_actor_models import pc_actor_npc_update
         from towr.domain.pc_morr_body_models import MorrPhysicalView
         updates.update(pc_actor_npc_update(MorrPhysicalView(state,updates),actor,snapshot=enemy))
-    updates['round_state']=proof.result.round_state
+    updates['round_state']=result.round_state
     return updates

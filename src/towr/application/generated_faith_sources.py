@@ -55,9 +55,12 @@ def matches_faith_source(npc, source: GeneratedFaithSource) -> bool:
 
 def faith_rider_choices(source: GeneratedFaithSource | None, choices):
     """A known Realm/Origin cannot silently become another rider ancestry."""
-    if source is None or source.talent_facts.origin is None:
-        return choices
-    origin = source.talent_facts.origin
+    return origin_rider_choices(None if source is None else source.talent_facts.origin,choices)
+
+
+def origin_rider_choices(origin,choices):
+    """Apply an already established Origin to a physical mount's rider set."""
+    if origin is None:return choices
     wanted = (RiderKind.HUMAN if origin in (TalentOrigin.HUMAN, TalentOrigin.EMPIRE_HUMAN,
         TalentOrigin.BRETONNIAN_HUMAN) else RiderKind.ELF if origin in (
         TalentOrigin.HIGH_ELF, TalentOrigin.WOOD_ELF) else RiderKind.OTHER)

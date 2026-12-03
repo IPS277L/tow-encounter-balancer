@@ -239,6 +239,16 @@
               "$ref": "urn:towr:pc-melee:common:1#/$defs/faith_battle_source"
             }
           ]
+        },
+        "familiar": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/familiar_source"
+            }
+          ]
         }
       },
       "required": [
@@ -1146,6 +1156,13 @@
           "items": {
             "$ref": "#/$defs/generated_faith_source"
           }
+        },
+        "allowed_familiar_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/generated_familiar_source"
+          },
+          "uniqueItems": true
         }
       },
       "required": [
@@ -2135,6 +2152,16 @@
         },
         "arcane_paraphernalia": {
           "type": "boolean"
+        },
+        "grimoire": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/grimoire_source"
+            }
+          ]
         }
       },
       "required": [
@@ -2653,6 +2680,42 @@
         },
         "talent_facts": {
           "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
+        }
+      }
+    },
+    "generated_familiar_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "talent",
+        "talent_facts",
+        "familiar"
+      ],
+      "properties": {
+        "talent": {
+          "$ref": "urn:towr:talent:common:1#/$defs/acquired_talent"
+        },
+        "talent_facts": {
+          "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
+        },
+        "familiar": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/familiar_source"
+        },
+        "wizard": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/generated_magic_source"
+            }
+          ]
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:towr:pc-melee:common:1#/$defs/tool_item"
+          }
         }
       }
     }

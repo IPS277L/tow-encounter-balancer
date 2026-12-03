@@ -310,7 +310,8 @@ def pc_weapon_target_modifiers(use,target_conditions,*,target_mounted=False):
 
 def pc_weapon_swap_used(state,actor_id):
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof
-    return any(type(proof) in (PcWeaponSwapProof,PcMedicalEquipmentProof) and proof.actor_id==actor_id
+    from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
+    return any(type(proof) in (PcWeaponSwapProof,PcMedicalEquipmentProof,PcGrimoireEquipmentProof,PcGrimoireRecoverProof) and proof.actor_id==actor_id
         and proof.round_number==state.round_state.round_number and proof.changes_equipment
         for proof in state.history)
 

@@ -2,6 +2,8 @@
 from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
+from towr.adapters._generated_familiar_json import parse_generated_familiar_sources,generated_familiar_sources_document
+from towr.adapters._familiar_json import parse_familiar_source,familiar_source_document
 from towr.adapters._oath_json import parse_oath_context, oath_context_document, parse_generated_oath_sources, generated_oath_sources_document
 from towr.adapters._faith_json import parse_faith_battle_source
 from towr.adapters._generated_faith_json import parse_generated_faith_sources,generated_faith_sources_document
@@ -253,6 +255,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 talent_facts=talent_facts,
                 oath_context=parse_oath_context(raw.get('oath_context'),path=path+'/oath_context',error_type=DynamicEncounterInputError),
                 faith=build_value(DynamicEncounterInputError,path+'/faith',parse_faith_battle_source,raw.get('faith')),
+                familiar=parse_familiar_source(raw.get('familiar'),path_prefix=path+'/familiar',error_type=DynamicEncounterInputError),
                 mount=None if raw.get('mount') is None else CombatMount(raw['mount']),
                 rider_kind=None if raw.get('rider_kind') is None else RiderKind(raw['rider_kind']),
                 agilulf_code_confirmed=raw.get('agilulf_code_confirmed'),
@@ -281,6 +284,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 tuple(TalentId(v) for v in values) if name == 'allowed_talents' else
                 tuple(TargetInjuryPolicy(v) for v in values) if name == 'injury_policy' else
                 parse_generated_magic_sources(values,path='/search_space/allowed_magic_sources',error_type=DynamicEncounterInputError) if name == 'allowed_magic_sources' else
+                parse_generated_familiar_sources(values,path='/search_space/allowed_familiar_sources',error_type=DynamicEncounterInputError) if name == 'allowed_familiar_sources' else
                 parse_generated_faith_sources(values,path='/search_space/allowed_faith_sources',error_type=DynamicEncounterInputError) if name == 'allowed_faith_sources' else
                 parse_generated_oath_sources(values,path='/search_space/allowed_oath_sources',error_type=DynamicEncounterInputError) if name == 'allowed_oath_sources' else
                 parse_generated_medical_sources(values,path='/search_space/allowed_medical_sources',error_type=DynamicEncounterInputError) if name == 'allowed_medical_sources' else
@@ -379,6 +383,7 @@ def encode_dynamic_encounter_result(command, result):
         source_request=json.loads(command.source_json), resolved_search_space=dict(asdict(command.request.space),
             allowed_magic_sources=generated_magic_sources_document(command.request.space.allowed_magic_sources),
             allowed_faith_sources=generated_faith_sources_document(command.request.space.allowed_faith_sources),
+            allowed_familiar_sources=generated_familiar_sources_document(command.request.space.allowed_familiar_sources),
             allowed_medical_sources=generated_medical_sources_document(command.request.space.allowed_medical_sources),
             allowed_oath_sources=generated_oath_sources_document(command.request.space.allowed_oath_sources)),
         target_criteria=dict(basis='point_estimates',win_rate_tolerance=WIN_RATE_TOLERANCE,

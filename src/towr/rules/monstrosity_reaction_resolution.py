@@ -274,6 +274,7 @@ def _resolve_reaction_wound(
             state=request.state,
             additional_wounds=request.source.additional_profile_wounds,
             negation_options=request.source.wound_negation_options,
+            target_id=request.source.target_id,
         ), decisions=decisions,
     )
     state = wound.state

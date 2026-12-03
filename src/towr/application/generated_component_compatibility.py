@@ -9,6 +9,7 @@ from towr.application.generated_magic_sources import matches_magic_source
 from towr.application.generated_oath_sources import OATH_TALENT_IDS, merge_oath_facts, matches_oath_source
 from towr.application.generated_medical_sources import matches_medical_source
 from towr.application.generated_faith_sources import matches_faith_source
+from towr.application.generated_familiar_sources import matches_familiar_source
 from towr.domain.generated_npc_models import GeneratedNpc, GeneratedWeapon, TalentId, generated_weapon_grips, GENERATED_VARIABLE_GRIP_WEAPONS, GENERATED_TWO_HANDED_RANGED_WEAPONS
 from towr.domain.armour_models import ArmourLoadout, BodyArmour
 from towr.domain.talent_models import TalentOwnerFacts, TalentLoreFact
@@ -20,20 +21,24 @@ from towr.domain.ranged_weapon_profiles import RangedWeaponHands
 from towr.domain.pc_mount_models import CombatMount, RiderKind
 
 
-def compatible_preparation_sources(magic,medical,oath,faith=None) -> bool:
+def compatible_preparation_sources(magic,medical,oath,faith=None,familiar=None) -> bool:
     """Select compatible declared sources before constructing an actor.
 
     Facts inferred by the shared Wizard owner are used only for admission;
     neither the selected bundles nor their acquisition provenance are edited.
     """
     from towr.domain.talent_actor_models import wizard_talent_facts
-    for source in (magic,medical,oath,faith):
+    for source in (magic,medical,oath,faith,familiar):
         if source is not None:
             replace(source)
     try:
+        if familiar is not None and familiar.wizard is not None:
+            if magic is not None and magic!=familiar.wizard:return False
+            magic=familiar.wizard
         if magic is not None and faith is not None:
             return False
         facts=TalentOwnerFacts() if magic is None else magic.talent_facts
+        if familiar is not None:facts=merge_oath_facts(facts,familiar.talent_facts)
         if oath is not None:
             facts=merge_oath_facts(facts,oath.talent_facts)
         if magic is not None:
@@ -46,6 +51,11 @@ def compatible_preparation_sources(magic,medical,oath,faith=None) -> bool:
             anatomy=next((lore for lore in facts.lores if lore.id=='anatomy'),None)
             if anatomy is not None and (anatomy.magic or not medical.medical.anatomy_lore):
                 return False
+        tools=tuple(tool for source in (medical,familiar) if source is not None for tool in source.tools)
+        by_id={}
+        for tool in tools:
+            if tool.id in by_id and tool!=by_id[tool.id]:return False
+            by_id[tool.id]=tool
     except ValueError:
         return False
     return True
@@ -222,7 +232,11 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
         and (npc.reason is None or npc.reason in space.reason)
         and (npc.recall is None or npc.recall in space.recall)
         and (npc.willpower is None or npc.willpower in space.willpower)
-        and (npc.wizard is None or any(matches_magic_source(npc,source) for source in space.allowed_magic_sources))
+        and (npc.wizard is None or any(matches_magic_source(npc,source) for source in (
+            *space.allowed_magic_sources,*(source.wizard for source in space.allowed_familiar_sources
+                if source.wizard is not None and matches_familiar_source(npc,source)))))
+        and ((npc.familiar is None and not any(entry.id is TalentId.FAMILIAR for entry in npc.talents))
+            or any(matches_familiar_source(npc,source) for source in space.allowed_familiar_sources))
         and ((npc.faith is None and not any(entry.id is TalentId.FAITH for entry in npc.talents))
             or npc.reason in space.reason and npc.willpower in space.willpower and npc.endurance in space.endurance
             and any(matches_faith_source(npc,source) for source in space.allowed_faith_sources))
@@ -235,7 +249,9 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
         and (npc.leadership is None or npc.leadership in space.leadership)
         and all(item.kind is ToolKind.MUSICIANS_GEAR
             and item.hands_required in space.musician_instrument_hands
-            or any(item in source.tools for source in space.allowed_medical_sources) for item in npc.tools)
+            or any(item in source.tools for source in space.allowed_medical_sources)
+            or any(item in source.tools and matches_familiar_source(npc,source)
+                for source in space.allowed_familiar_sources) for item in npc.tools)
         and (npc.medical is None and not any(item.kind.value=='physickers_kit' for item in npc.tools)
             or any(matches_medical_source(npc,source) for source in space.allowed_medical_sources))
         and (TalentId.BATTLEFIELD_MUSICIAN not in {entry.id for entry in npc.talents}
@@ -243,6 +259,6 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
             and npc.talent_facts is not None
             and TalentLoreFact('music',False) in npc.talent_facts.lores)
         and {entry.id for entry in npc.talents if entry.id not in OATH_TALENT_IDS
-            and entry.id not in (TalentId.WIZARD,TalentId.FAITH)}<=set(space.allowed_talents)
+            and entry.id not in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR)}<=set(space.allowed_talents)
         and ((npc.oath_context is None and not any(entry.id in OATH_TALENT_IDS for entry in npc.talents))
             or any(matches_oath_source(npc,source) for source in space.allowed_oath_sources)))

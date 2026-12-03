@@ -275,6 +275,9 @@ def _resolve_magic_step(state, rng, decisions):
     """Resolve the selected casting, bound-object or ongoing-dispel step."""
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_grimoire_models import grimoire_pickup_selected,build_grimoire_recover,complete_grimoire_recover
+    if grimoire_pickup_selected(state,actor):
+        return complete_grimoire_recover(state,execute_recover_action(build_grimoire_recover(state),rng))
     if pc_is_casting_action(state):
         request = build_pc_casting_request(state)
         if actor in scenario.pc_activation_order:

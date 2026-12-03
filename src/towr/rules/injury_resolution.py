@@ -182,7 +182,9 @@ def resolve_profile_wound(request: ProfileWoundRequest, *,
         if selected is not None and (type(selected) is not str
                 or selected not in {option.rule_id for option in request.negation_options}):
             raise InvalidWoundDecisionError('profile Wound negation selected an unavailable Rule ID')
-    return _expected_profile_wound_result(request, selected)
+    from towr.domain.familiar_wound_interception_models import intercept_familiar_wound
+    intercepted=None if selected is not None else intercept_familiar_wound(request,decisions)
+    return _expected_profile_wound_result(request, selected,intercepted)
 
 
 def profile_wound_request_for_impact(source, state=None) -> ProfileWoundRequest:

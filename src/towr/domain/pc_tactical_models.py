@@ -891,15 +891,16 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             from towr.domain.pc_magic_models import magic_hand,casting_lore_choice
             from towr.domain.pc_casting_intent_models import prepare_casting_intent,casting_choice_value
             from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
-            if (wizard.arcane_paraphernalia and wizard.memorised_spells
+            from towr.domain.pc_grimoire_models import grimoire_available_spells
+            if (wizard.arcane_paraphernalia and grimoire_available_spells(state,actor,preparable=True)
                     and magic_hand(state,actor) is not None and not actor_bound_to_chivalric_combat(state,actor)):
                 request = _pc_test(state,actor,pc_melee_action_id(state,actor)+':willpower',Skill.WILLPOWER,casting=True)
                 lore=casting_lore_choice(state,actor)
-                intent,request=prepare_casting_intent(state,actor,lore,request)
+                intent,request=prepare_casting_intent(state,actor,lore,request,preparable=True)
                 from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
                 request = replace(request,reroll_locks=(*request.reroll_locks,rule_of_nine_reroll_lock()))
                 distribution = _distribution(request)
-                value=casting_choice_value(state,actor,distribution,lore,intent=intent)
+                value=casting_choice_value(state,actor,distribution,lore,intent=intent,preparable=True)
                 value *= 1-min(0.4,member.magic.miscast_dice/(wizard.wizard_level+1)*0.2)
                 consider(CombatActionKind.IMPROVISE, actor, value, 'cast_best_available_elemental_spell')
             if member.magic.casting_lore_id is None and member.magic.miscast_dice:

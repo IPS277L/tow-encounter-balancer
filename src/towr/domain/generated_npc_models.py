@@ -8,6 +8,7 @@ from towr.domain.pc_magic_source_models import PcWizardProfile
 from towr.domain.medical_preparation_models import MedicalPreparationFacts
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
+from towr.domain.familiar_battle_source_models import FamiliarBattleSource
 from enum import Enum
 
 from towr.domain.attack_models import ConditionImpactSpec, ConditionOnHitSpec, DamageProfile, HazardImpactSpec, ResilienceProfile
@@ -255,6 +256,7 @@ class GeneratedNpc:
     tools: tuple[ToolItemSource, ...] = field(default=(),kw_only=True)
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
     faith: FaithBattleSource | None = field(default=None,kw_only=True)
+    familiar: FamiliarBattleSource | None = field(default=None,kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
@@ -428,6 +430,9 @@ class GeneratedNpc:
         """Build fresh state; identity never selects a mechanic."""
         if type(side) is not CombatSide:
             raise TypeError('generated NPC side requires its exact CombatSide')
+        from towr.domain.generated_familiar_models import bound_generated_familiar
+        bound=bound_generated_familiar(self,actor_id)
+        if bound is not self:return bound.participant(actor_id,side=side)
         definition_id = 'generated:' + actor_id
         resilience, attacks, protection = generated_npc_profiles(self)
         champion = self.injury_policy is TargetInjuryPolicy.CHAMPION

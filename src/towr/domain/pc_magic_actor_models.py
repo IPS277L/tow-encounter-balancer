@@ -114,17 +114,21 @@ def actor_magic_hand(state,actor):
     from towr.domain.injury_models import CharacterInjuryState
     from towr.domain.pc_actor_models import pc_actor_injury
     if type(pc_actor_injury(state,actor)) is not CharacterInjuryState:
-        from towr.domain.pc_hand_use_models import pc_actor_free_hands
+        from towr.domain.pc_hand_use_models import pc_actor_usable_hands
         from towr.domain.pc_melee_models import PcWeaponHand
-        return next((PcWeaponHand(hand.value) for hand in pc_actor_free_hands(state,actor)),None)
+        # C120 asks for one usable hand, as for a Character, not an extra
+        # empty hand beyond the one actually holding an open grimoire.
+        return next((PcWeaponHand(hand.value) for hand in pc_actor_usable_hands(state,actor)),None)
     body=medical_effective_body(state,actor)
     return pc_potion_hand(body)
 
 
-def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction=False):
+def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction=False,magical_purpose=None):
+    from towr.domain.pc_familiar_magic_models import pc_familiar_dispel_modifiers
+    familiar_dice=pc_familiar_dispel_modifiers(state,actor,magical_purpose)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        return _pc_test(state,actor,identifier,Skill.WILLPOWER,casting=casting,
+        return _pc_test(state,actor,identifier,Skill.WILLPOWER,familiar_dice,casting=casting,
             magical_reaction=magical_reaction)
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
@@ -144,7 +148,7 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     from towr.domain.pc_oath_models import filter_honour_test
     dice,qualities=pc_ongoing_test_modifiers(state,actor,Skill.WILLPOWER)
     body_dice,body_quality=npc_champion_test_modifiers(state,actor,Skill.WILLPOWER)
-    dice=(*dice,*body_dice,*actor_armour_test_modifiers(state,actor,Skill.WILLPOWER),
+    dice=(*dice,*body_dice,*familiar_dice,*actor_armour_test_modifiers(state,actor,Skill.WILLPOWER),
         *pc_npc_distraction_test_modifiers(state,actor,None))
     qualities=(*qualities,*body_quality)
     if casting:
@@ -180,7 +184,8 @@ def npc_magic_tactic(state,actor,*,with_utility=False):
     help_choice=npc_normal_help_choice(state,actor)
     if help_choice is not None:ordinary=max(ordinary,help_choice.utility)
     best=None;value=ordinary
-    if (wizard.memorised_spells and wizard.arcane_paraphernalia and actor_magic_hand(state,actor) is not None):
+    from towr.domain.pc_grimoire_models import grimoire_available_spells
+    if (grimoire_available_spells(state,actor,preparable=True) and wizard.arcane_paraphernalia and actor_magic_hand(state,actor) is not None):
         from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
         if not actor_bound_to_chivalric_combat(state,actor):
             from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
@@ -189,9 +194,9 @@ def npc_magic_tactic(state,actor,*,with_utility=False):
             from towr.domain.pc_casting_intent_models import prepare_casting_intent,casting_choice_value
             request=actor_willpower_test(state,actor,'tactics:npc:casting',casting=True)
             lore=casting_lore_choice(state,actor)
-            intent,request=prepare_casting_intent(state,actor,lore,request)
+            intent,request=prepare_casting_intent(state,actor,lore,request,preparable=True)
             distribution=_distribution(replace(request,reroll_locks=(*request.reroll_locks,rule_of_nine_reroll_lock())))
-            score=casting_choice_value(state,actor,distribution,lore,intent=intent)
+            score=casting_choice_value(state,actor,distribution,lore,intent=intent,preparable=True)
             score*=1-min(.4,magic.miscast_dice/(wizard.wizard_level+1)*.2)
             if score>value+1e-12:best=CombatActionKind.IMPROVISE;value=score
     if magic.casting_lore_id is None and magic.miscast_dice:

@@ -21,6 +21,7 @@ from towr.domain.pc_battlefield_models import PcBattlefieldState, battlefield_ra
 from towr.domain.pc_mount_models import PcMountedState
 from towr.domain.pc_npc_resilience_models import npc_equipment_resilience, npc_mount_resilience_source
 from towr.domain.talent_armour_bane_models import ArmourBaneApplication
+from towr.domain.pc_familiar_resilience_models import PcFamiliarResilienceWitness,pc_familiar_resilience_witness
 from towr.domain.pc_npc_ranged_models import (
     pc_npc_ranged_weapon, initial_pc_npc_weapon_inventories, npc_ranged_weapon_from_unit,
 )
@@ -195,7 +196,7 @@ class NpcShieldPrayerResilienceWitness:
 
 
 def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,champion_body=None,
-        ongoing_armour_sources=(),prayer_resilience=None,creature_source=None):
+        ongoing_armour_sources=(),prayer_resilience=None,creature_source=None,familiar_resilience=None):
     if type(enemy) is not NpcParticipantSnapshot or type(held) is not bool:
         raise TypeError('NPC Shield equipment projection requires its exact participant and bool')
     replace(enemy)
@@ -219,6 +220,10 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
             or any(type(source) is not PcInitialOngoingSpell for source in ongoing_armour_sources)):
         raise TypeError('NPC Shield spell armour requires its exact full ongoing source tuple')
     actor=enemy.state.actor_id
+    if familiar_resilience is not None:
+        if type(familiar_resilience) is not PcFamiliarResilienceWitness or familiar_resilience.actor_id!=actor:
+            raise TypeError('NPC Shield Familiar protection requires this owner complete actual witness')
+        replace(familiar_resilience)
     if prayer_resilience is not None:
         if type(prayer_resilience) is not NpcShieldPrayerResilienceWitness or prayer_resilience.actor_id!=actor:
             raise TypeError('NPC Shield aura requires this target complete paid/current witness')
@@ -230,6 +235,15 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
         if not any(effect.target_id==actor for effect in source.instance.execution.follow_ups):
             raise ValueError('NPC Shield spell armour retained another actor ongoing effect')
     components=enemy.definition.generated_components
+    familiar_source=None if components is None else components.familiar
+    if (familiar_source is None)!=(familiar_resilience is None):
+        raise ValueError('NPC Shield protection must retain its actual optional Familiar source')
+    if familiar_resilience is not None:
+        from towr.domain.familiar_models import FamiliarAccess
+        _same(familiar_resilience.familiar.source,familiar_source,
+            'NPC Shield Familiar protection changed its actual immutable source')
+        _same(familiar_resilience.familiar.access,FamiliarAccess(components.talents),
+            'NPC Shield Familiar protection changed its actual acquired effects')
     if creature_source is not None:
         from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
         if type(creature_source) is not FullCreatureSource:
@@ -247,6 +261,7 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     before_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
         shield_held=working, mount_source=mount_source,creature_source=creature_source)
     before_base=ongoing_armour_resilience_from_sources(before_base,ongoing_armour_sources,worn=worn)
+    if familiar_resilience is not None:before_base=familiar_resilience.apply(before_base)
     if prayer_resilience is not None:before_base=prayer_resilience.apply(before_base)
     before = armour_bane_resilience_from_sources(before_base, armour_bane_sources)
     for application in armour_bane_sources:
@@ -257,6 +272,7 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     after_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
         shield_held=held, mount_source=mount_source,creature_source=creature_source)
     after_base=ongoing_armour_resilience_from_sources(after_base,ongoing_armour_sources,worn=worn)
+    if familiar_resilience is not None:after_base=familiar_resilience.apply(after_base)
     if prayer_resilience is not None:after_base=prayer_resilience.apply(after_base)
     resilience = armour_bane_resilience_from_sources(after_base, armour_bane_sources)
     inventory = enemy.state.weapon_inventory
@@ -303,6 +319,7 @@ class PcNpcShieldDropProof:
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
     ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
+    familiar_resilience: PcFamiliarResilienceWitness | None = field(default=None,kw_only=True)
     creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
 
     @property
@@ -336,7 +353,7 @@ class PcNpcShieldDropProof:
         _same(self.enemy, _with_shield(self.previous_enemy, False,
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
             ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience,
-            creature_source=self.creature_source),
+            creature_source=self.creature_source,familiar_resilience=self.familiar_resilience),
             'NPC Shield drop changed something besides held Shield and its Resilience source')
 
 
@@ -376,6 +393,7 @@ class PcNpcShieldRecoverProof:
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
     ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
+    familiar_resilience: PcFamiliarResilienceWitness | None = field(default=None,kw_only=True)
     creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
 
     @property
@@ -428,7 +446,7 @@ class PcNpcShieldRecoverProof:
             injury=_standard_injury(self.previous_injury,self.result,self.champion_body,creature_source=self.creature_source),
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
             ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience,
-            creature_source=self.creature_source),
+            creature_source=self.creature_source,familiar_resilience=self.familiar_resilience),
             'NPC Shield pickup changed unrelated equipment, Resilience or injuries')
 
 
@@ -444,6 +462,8 @@ def initial_npc_shield_for_source(snapshot, *, creature_source=None):
     if creature_source is not None:
         validate_creature_source(creature_source)
         if type(creature_source) is GeneratedNpc:
+            from towr.domain.generated_familiar_models import bound_generated_familiar
+            creature_source=bound_generated_familiar(creature_source,snapshot.state.actor_id)
             _same(creature_source,components,'NPC Shield changed its actual generated source')
         elif type(creature_source) is FullCreatureSource:
             _same(creature_source.definition,snapshot.definition,'NPC Shield changed its complete creature definition')
@@ -545,6 +565,7 @@ def _resilience_witness(state,actor):
     return dict(mount_source=npc_mount_resilience_source(state,actor),
         armour_bane_sources=armour_bane_applications(state,actor),champion_body=_champion_body(state,actor),
         ongoing_armour_sources=ongoing_armour_sources(state,actor),
+        familiar_resilience=pc_familiar_resilience_witness(state,actor),
         prayer_resilience=_prayer_resilience_witness(state,actor),creature_source=_full_creature_source(state,actor))
 
 
@@ -753,6 +774,7 @@ def validate_npc_shields(state):
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
     from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
+    from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index, proof in enumerate(state.history):
@@ -786,7 +808,8 @@ def validate_npc_shields(state):
             _same(loss.previous,bank[actor],'Champion Shield loss detached from its physical prefix')
             bank[actor]=loss.state
         if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
-                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof):
+                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,
+                PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
             replace(proof)
             proof=proof.equipment
         if type(proof) is PcMusicianEquipmentProof and proof.actor_id in bank:

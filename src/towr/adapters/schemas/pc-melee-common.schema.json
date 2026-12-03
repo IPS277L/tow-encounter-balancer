@@ -52,7 +52,8 @@
         "kind": {
           "enum": [
             "musicians_gear",
-            "physickers_kit"
+            "physickers_kit",
+            "grimoire"
           ]
         },
         "hands_required": {
@@ -67,11 +68,16 @@
             "left_hand",
             "right_hand",
             "both_hands",
-            "carried"
+            "carried",
+            "familiar_held"
           ]
         },
         "instrument_name": {
           "$ref": "#/$defs/identifier"
+        },
+        "initial_familiar_holder_id": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "required": [
@@ -96,7 +102,8 @@
                 "enum": [
                   "left_hand",
                   "right_hand",
-                  "carried"
+                  "carried",
+                  "familiar_held"
                 ]
               }
             }
@@ -109,6 +116,48 @@
                   "carried"
                 ]
               }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "grimoire"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "hands_required": {
+                "const": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "location": {
+                "const": "familiar_held"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "initial_familiar_holder_id"
+            ],
+            "properties": {
+              "kind": {
+                "const": "grimoire"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "initial_familiar_holder_id"
+              ]
             }
           }
         }
@@ -3216,6 +3265,16 @@
               "$ref": "#/$defs/faith_battle_source"
             }
           ]
+        },
+        "familiar": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/familiar_source"
+            }
+          ]
         }
       },
       "required": [
@@ -5449,6 +5508,16 @@
         },
         "arcane_paraphernalia": {
           "type": "boolean"
+        },
+        "grimoire": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/grimoire_source"
+            }
+          ]
         }
       },
       "required": [
@@ -5681,6 +5750,16 @@
             },
             {
               "$ref": "#/$defs/faith_battle_source"
+            }
+          ]
+        },
+        "familiar": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/familiar_source"
             }
           ]
         }
@@ -9910,8 +9989,13 @@
       "type": "object",
       "properties": {
         "shallya_merciful_actor_ids": {
-          "type": ["array", "null"],
-          "items": {"$ref": "#/$defs/identifier"},
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true
         },
         "miracle_offers": {
@@ -9939,7 +10023,11 @@
           ]
         },
         "nearby_profile_defeat_disposition": {
-          "enum": [null, "killed", "knocked_out"]
+          "enum": [
+            null,
+            "killed",
+            "knocked_out"
+          ]
         },
         "summon_defeat_disposition": {
           "enum": [
@@ -10765,6 +10853,182 @@
         "phase",
         "resolution_zone_ids",
         "resolution_path_ids"
+      ],
+      "additionalProperties": false
+    },
+    "familiar_source": {
+      "type": "object",
+      "properties": {
+        "facts": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "gm_confirmation_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "alive": {
+              "type": "boolean"
+            },
+            "presence": {
+              "enum": [
+                "manifested",
+                "linked_away",
+                "hidden"
+              ]
+            },
+            "nearby_confirmed": {
+              "type": "boolean"
+            },
+            "participation_confirmed": {
+              "type": "boolean"
+            },
+            "holding_grimoire_id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id",
+            "gm_confirmation_id",
+            "alive",
+            "presence",
+            "nearby_confirmed",
+            "participation_confirmed"
+          ],
+          "additionalProperties": false
+        },
+        "location": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "beside_owner",
+                    "zone",
+                    "external"
+                  ]
+                },
+                "zone_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1
+                },
+                "reference_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "minLength": 1
+                },
+                "within_long_confirmed": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "several_miles_confirmed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "readable_grimoire_confirmed": {
+          "type": "boolean"
+        },
+        "grimoire_transfer_reachable_confirmed": {
+          "type": "boolean"
+        },
+        "speech_confirmed": {
+          "type": "boolean"
+        },
+        "focus_confirmed": {
+          "type": "boolean"
+        },
+        "sensory_facts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "subject_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "seen": {
+                "type": "boolean"
+              },
+              "heard": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "subject_id",
+              "seen",
+              "heard"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "facts",
+        "location"
+      ],
+      "additionalProperties": false
+    },
+    "grimoire_source": {
+      "type": "object",
+      "properties": {
+        "tool_source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "spells": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "lightning_blast",
+              "fire_breath",
+              "hammerhand"
+            ]
+          }
+        },
+        "own": {
+          "type": "boolean"
+        },
+        "literacy_confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tool_source_id",
+        "spells",
+        "own",
+        "literacy_confirmed"
       ],
       "additionalProperties": false
     }

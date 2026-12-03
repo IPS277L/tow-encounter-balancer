@@ -41,6 +41,8 @@ def validate_native_tools(state):
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
     from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
+    from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
+    from towr.domain.pc_familiar_lifecycle_models import PcFamiliarObservationProof,PcFamiliarDestructionProof
     if any(row.snapshot.state.tool_inventory != ToolInventoryState() for row in state.companions):
         raise ValueError('passive mount bodies cannot acquire tool items outside their actual source')
     initial={member.actor_id:initial_tool_inventory(member.actor_id,
@@ -60,7 +62,8 @@ def validate_native_tools(state):
                 initial[actor]=arrival.initial_snapshot.state.tool_inventory
                 bank[actor]=initial[actor]
         equipment=(proof.equipment if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
-                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof) else
+                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,
+                PcGrimoireEquipmentProof,PcGrimoireRecoverProof) else
             proof if type(proof) is PcMusicianEquipmentProof else None)
         if equipment is not None:
             replace(proof)
@@ -71,11 +74,37 @@ def validate_native_tools(state):
                 raise ValueError('tool equipment lost its actual source-owned journal prefix')
             _tool_origins(equipment.tools,initial[actor])
             bank[actor]=equipment.tools
+            if type(proof) in (PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
+                _tool_origins(proof.tools,initial[actor])
+                bank[actor]=proof.tools
         if type(proof) in (PcHandDropProof,PcBodyConsequenceProof):
             for drop in _readmit_tool_drops(proof.tool_drops):
                 actor=drop.actor_id
                 if actor not in bank or drop.before!=bank[actor]:
                     raise ValueError('tool drop changed its actual owner or previous physical inventory')
+                _tool_origins(drop.after,initial[actor])
+                bank[actor]=drop.after
+        if type(proof) in (PcFamiliarObservationProof,PcFamiliarDestructionProof) and proof.grimoire_drop is not None:
+            replace(proof)
+            drop=proof.grimoire_drop
+            replace(drop)
+            actor=drop.actor_id
+            if drop.kind is not ToolInventoryTransitionKind.FAMILIAR_DROP or actor not in bank or drop.before!=bank[actor]:
+                raise ValueError('Familiar grimoire loss changed its actual source-owned physical prefix')
+            _tool_origins(drop.after,initial[actor])
+            bank[actor]=drop.after
+        if type(proof) is not PcFamiliarDestructionProof:
+            for destruction in getattr(state,'familiar_destructions',()):
+                if len(destruction.source.history)!=index:continue
+                if type(destruction) is not PcFamiliarDestructionProof or destruction.source.history!=state.history[:index]:
+                    raise ValueError('Combatant book loss detached from its actual parent prefix')
+                replace(destruction)
+                drop=destruction.grimoire_drop
+                if drop is None:continue
+                replace(drop)
+                actor=drop.actor_id
+                if drop.kind is not ToolInventoryTransitionKind.FAMILIAR_DROP or actor not in bank or drop.before!=bank[actor]:
+                    raise ValueError('Combatant book loss changed its actual physical inventory prefix')
                 _tool_origins(drop.after,initial[actor])
                 bank[actor]=drop.after
         if index in terminal:

@@ -189,7 +189,11 @@ def pc_battlefield_allows_outnumbering(state: PcMeleeState, actor: str, *,target
                 and not state.source.battlefield.dismounted_mounts_are_combatants):
             continue
         if not pc_actor_injury(state, candidate).conditions.has(Condition.DEFENCELESS) and same_zone(candidate):
-            counts[pc_actor_side(state, candidate)] += 1
+            from towr.domain.pc_familiar_models import pc_familiar
+            from towr.domain.familiar_models import familiar_outnumbering_weight
+            familiar=pc_familiar(state,candidate)
+            weight=1 if familiar is None else familiar_outnumbering_weight(familiar.access,familiar.facts)
+            counts[pc_actor_side(state, candidate)] += weight
     side = pc_actor_side(state, actor)
     return counts[side] > counts[CombatSide.OPPOSITION if side is CombatSide.PLAYERS_AND_ALLIES
         else CombatSide.PLAYERS_AND_ALLIES]
@@ -564,13 +568,15 @@ def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefie
     from towr.domain.pc_bitter_stagger_models import PcBitterGiveGroundProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
     from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
+    from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
     from towr.domain.faith_prayer_test_models import _same
     if type(proof) is PcBitterGiveGroundProof:
         replace(proof)
         if not _same(proof.source.battlefield,current):
             raise ValueError('Bitter Give Ground changed its actual frozen spatial prefix')
         return proof.battlefield
-    if type(proof) in (PcBitterHandPreparationProof,PcMorrHandPreparationProof):
+    if type(proof) in (PcBitterHandPreparationProof,PcMorrHandPreparationProof,
+            PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
         replace(proof)
         if not _same(proof.equipment.previous_battlefield,current):
             raise ValueError('Bitter hand preparation changed its actual item/Shield ground prefix')

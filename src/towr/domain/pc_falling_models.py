@@ -467,6 +467,12 @@ def _canonical_hazard(request,test,result):
     from towr.domain.injury_models import CharacterWoundType
     from towr.rules.hazard_resolution import _apply_failure_conditions
     if type(result) is not HazardResolutionResult:raise TypeError('falling keeps its actual typed Hazard result')
+    if result.familiar_destruction is not None:
+        if request.wound_negation_options:
+            raise ValueError('selected automatic Wound cancellation precedes Familiar sacrifice')
+        from towr.domain.familiar_wound_interception_models import canonical_familiar_hazard
+        canonical_familiar_hazard(falling_hazard_request(request,test),result)
+        return
     rating=request.exposure.rating;shortfall=max(0,rating-test.effective_successes)
     injury=request.target_injury;rule=request.exposure.rule_id
     selected=request.wound_negation_options[0].rule_id if request.wound_negation_options else None

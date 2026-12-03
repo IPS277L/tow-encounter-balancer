@@ -2,6 +2,7 @@
 from dataclasses import asdict, replace
 from enum import Enum
 from functools import partial
+from towr.adapters._familiar_json import parse_familiar_source,familiar_source_document
 from towr.adapters._oath_json import parse_oath_context, oath_context_document
 from towr.adapters._faith_json import (parse_faith_battle_source,faith_battle_source_document,
     parse_faith_scene_context,faith_scene_context_document)
@@ -155,12 +156,20 @@ def parse_wizard_profile(raw, *, path, error_type):
     if raw is None:
         return None
     required={'origin','wizard_level','lores','memorised_spells','arcane_paraphernalia'}
-    if type(raw) is not dict or set(raw)!=required:
+    if type(raw) is not dict or not required<=raw.keys() or raw.keys()-required-{'grimoire'}:
         raise error_type(Code.INVALID_INPUT,'Wizard requires its closed knowledge/preparation source.',path=path)
     if type(raw['lores']) is not list or type(raw['memorised_spells']) is not list:
         raise error_type(Code.INVALID_INPUT,'Wizard knowledge requires explicit ordered arrays.',path=path)
+    from towr.domain.grimoire_models import GrimoireSource
+    grimoire=raw.get('grimoire')
+    if grimoire is not None:
+        from towr.adapters._talent_json import _object
+        grimoire=_object(grimoire,allowed=('tool_source_id','spells','own','literacy_confirmed'),required=('tool_source_id','spells','own','literacy_confirmed'),path=path+'/grimoire',error_type=error_type)
+        if type(grimoire['spells']) is not list:
+            raise error_type(Code.INVALID_INPUT,'Grimoire spells require an exact array.',path=path+'/grimoire/spells')
+        grimoire=build_value(error_type,path+'/grimoire',GrimoireSource,**dict(grimoire,spells=tuple(build_value(error_type,path+'/grimoire/spells/'+str(i),PcSpellId,item) for i,item in enumerate(grimoire['spells']))))
     return build_value(error_type,path,PcWizardProfile,
-        **dict(raw,lores=tuple(raw['lores']),
+        **dict(raw,grimoire=grimoire,lores=tuple(raw['lores']),
             memorised_spells=tuple(build_value(error_type,path+'/memorised_spells/'+str(index),PcSpellId,value)
                 for index,value in enumerate(raw['memorised_spells']))))
 
@@ -212,6 +221,7 @@ def parse_generated_components(raw, *, path_prefix, error_type):
             abilities=tuple(GeneratedAbility(value) for value in raw['abilities']),
             oath_context=parse_oath_context(raw.get('oath_context'), path=path_prefix+'/oath_context',error_type=error_type),
             faith=build_value(error_type,path_prefix+'/faith',parse_faith_battle_source,raw.get('faith')),
+            familiar=parse_familiar_source(raw.get('familiar'),path_prefix=path_prefix+'/familiar',error_type=error_type),
             talents=parse_acquired_talents(raw['talents'],path=path_prefix+'/talents',error_type=error_type),
             talent_facts=None if raw.get('talent_facts') is None else parse_talent_owner_facts(
                 raw['talent_facts'],path=path_prefix+'/talent_facts',error_type=error_type)))
@@ -252,6 +262,8 @@ def generated_components_document(npc):
     else:
         del document['tools']
     document['talents']=acquired_talents_document(npc.talents)
+    if npc.familiar is None:document.pop('familiar',None)
+    else:document['familiar']=familiar_source_document(npc.familiar)
     if npc.faith is None:
         del document['faith']
     else:
@@ -524,6 +536,7 @@ def _parse_participant(data, *, path_prefix, error_type):
         talents=parse_acquired_talents(data.get('talents',[]),path=path_prefix+'/talents',error_type=error_type),
         oath_context=parse_oath_context(data.get('oath_context'),path=path_prefix+'/oath_context',error_type=error_type),
         faith=build_value(error_type,path_prefix+'/faith',parse_faith_battle_source,data.get('faith')),
+        familiar=parse_familiar_source(data.get('familiar'),path_prefix=path_prefix+'/familiar',error_type=error_type),
         talent_facts=None if data.get('talent_facts') is None else parse_talent_owner_facts(
             data['talent_facts'],path=path_prefix+'/talent_facts',error_type=error_type),
         consumables=tuple(build(f'{path_prefix}/consumables/{index}', ConsumableItem,

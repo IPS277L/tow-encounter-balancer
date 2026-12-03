@@ -45,6 +45,7 @@ def armour_bane_attack_updates(state,application,updates):
     from towr.domain.pc_npc_resilience_models import npc_base_equipment_resilience
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
+    from towr.domain.pc_familiar_resilience_models import pc_familiar_resilience
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     actor=application.target_id
     from towr.domain.pc_summon_registry_models import pc_summon
@@ -56,7 +57,7 @@ def armour_bane_attack_updates(state,application,updates):
         view=MorrPhysicalView(state,updates)
         current=pc_actor_npc_snapshot(view,actor)
         base=pc_prayer_resilience(view,actor,
-            ongoing_armour_resilience(view,actor,npc_base_equipment_resilience(view,actor)))
+            ongoing_armour_resilience(view,actor,pc_familiar_resilience(view,actor,npc_base_equipment_resilience(view,actor))))
         resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
         snapshot=replace(current,state=replace(current.state,current_resilience=resilience))
         return dict(updates,**pc_actor_npc_update(view,actor,snapshot=snapshot))
@@ -71,7 +72,7 @@ def armour_bane_attack_updates(state,application,updates):
                 or current.snapshot.state.side is not actual.state.side):
             raise ValueError('Armour Bane cannot replace the actual mount body, identity or side')
         base=pc_prayer_resilience(state,actor,
-            ongoing_armour_resilience(state,actor,npc_base_equipment_resilience(state,actor)))
+            ongoing_armour_resilience(state,actor,pc_familiar_resilience(state,actor,npc_base_equipment_resilience(state,actor))))
         resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
         body=replace(current,snapshot=replace(current.snapshot,
             state=replace(current.snapshot.state,current_resilience=resilience)))
@@ -80,7 +81,8 @@ def armour_bane_attack_updates(state,application,updates):
     target=next(enemy for enemy in enemies if enemy.state.actor_id==actor)
     shield=(target.state.holds_shield if target.definition.generated_components is not None else None)
     base=pc_prayer_resilience(state,actor,
-        ongoing_armour_resilience(state,actor,npc_base_equipment_resilience(state,actor,shield_held=shield)))
+        ongoing_armour_resilience(state,actor,pc_familiar_resilience(state,actor,
+            npc_base_equipment_resilience(state,actor,shield_held=shield))))
     resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
     return dict(updates,enemies=tuple(replace(enemy,state=replace(enemy.state,current_resilience=resilience))
         if enemy.state.actor_id==actor else enemy for enemy in enemies))

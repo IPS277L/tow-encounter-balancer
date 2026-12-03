@@ -21,7 +21,6 @@ from towr.domain.pc_falling_models import (
 )
 from towr.domain.pc_magic_models import (
     PcMagicCleanupProof,
-    PcMiscastRollProof,
     build_magic_effect,
     expected_magic_interruption,
     pc_magic_unsupported,
@@ -41,7 +40,6 @@ from towr.domain.test_models import Skill
 from towr.engine.pc_test_execution import resolve_pc_test as _resolve_pc_test
 from towr.rules.dice import RandomSource
 from towr.rules.hazard_resolution import resolve_hazard
-from towr.rules.miscast_resolution import resolve_miscast_roll
 from towr.rules.test_resolution import resolve_test
 from towr.engine.pc_phase_results import PcEncounterStop
 from towr.domain.pc_runtime_features import PcMechanism, pc_mechanism_active
@@ -54,6 +52,9 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
         # after mandatory work. Its final physical snapshot is immutable.
         return PcEncounterStop(PcMeleeOutcome.PARTY_DEFEATED if not state.live_party
             else PcMeleeOutcome.OBJECTIVE_ACHIEVED)
+    from towr.domain.pc_familiar_lifecycle_models import expected_familiar_return
+    familiar_return=expected_familiar_return(state)
+    if familiar_return is not None:return familiar_return
     from towr.engine.pc_faith_reactions import resolve_pc_faith_priority
     faith = resolve_pc_faith_priority(state, rng, decisions)
     if faith is not None:
@@ -297,8 +298,8 @@ def _resolve_magic_reaction(state, rng, decisions):
         if phase.tasks:
             return build_magic_effect(state, rng)
         elif phase.miscast_request is not None:
-            from towr.domain.pc_magic_actor_models import actor_magic_state
-            return PcMiscastRollProof(phase.miscast_request, resolve_miscast_roll(phase.miscast_request, actor_magic_state(state, phase.caster_id), rng))
+            from towr.domain.pc_familiar_magic_models import build_pc_miscast_roll
+            return build_pc_miscast_roll(state,rng)
         else:
             return PcMagicCleanupProof(phase.source_id)
     from towr.domain.pc_countercasting_models import build_pc_casting_commit, next_pc_countercasting_request, complete_pc_countercasting, expected_countercasting_miscast

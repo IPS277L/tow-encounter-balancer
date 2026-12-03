@@ -62,6 +62,7 @@ from towr.domain.test_models import Skill, TestQuality, TestRequest, TestResult
 from towr.domain.wound_interception_models import DeferredCharacterWound
 
 if TYPE_CHECKING:
+    from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
     from towr.domain.faith_ranald_fall_models import RanaldFallReduction
     from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
     from towr.domain.wound_lifecycle_models import (
@@ -501,8 +502,11 @@ class MonstrosityReactionRequest:
     )
     wound_negation_options: tuple[WoundNegationOption, ...] = field(default=(), kw_only=True)
 
+    target_id: str | None = field(default=None,kw_only=True)
+
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.resolution_id, "resolution_id")
+        if self.target_id is not None:_validate_non_empty_string(self.target_id,"actual Monstrosity target")
         options = tuple(self.wound_negation_options)
         if any(type(option) is not WoundNegationOption for option in options):
             raise TypeError('Monstrosity Wound negation requires exact typed options')
@@ -1335,6 +1339,7 @@ class StaggerImpactResult:
     ) = None
     minion_stagger_defeat: MinionStaggerDefeatResult | None = None
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
+    familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1661,6 +1666,7 @@ class HazardResolutionResult:
         CharacterWoundLifecycleCompletionResult | None
     ) = None
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
+    familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1847,6 +1853,7 @@ class ResolutionResult:
     ) = None
     minion_stagger_defeat: MinionStaggerDefeatResult | None = None
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
+    familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
 
 
 def _validate_fixed_character_wound(spec, policy, state) -> None:

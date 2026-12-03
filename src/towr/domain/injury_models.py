@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from towr.domain.condition_models import Condition, ConditionState
 
 if TYPE_CHECKING:
+    from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
     from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
 
 
@@ -978,6 +979,7 @@ class ProfileWoundResult:
     applied_rule_ids: tuple[str, ...]
     negated_by_rule_id: str | None = field(default=None, kw_only=True)
     wounds_negated: int = field(default=0, kw_only=True)
+    familiar_destruction: FamiliarDestructionResult | None = field(default=None,kw_only=True)
 
 
 def _validate_profile_wound_source(request):
@@ -997,15 +999,20 @@ def _validate_profile_wound_source(request):
         raise ValueError('a defeated NPC cannot suffer another Wound')
 
 
-def _expected_profile_wound_result(request, negated_by_rule_id=None):
-    """One optional negation acts before HP clamping and Wound consequences."""
+def _expected_profile_wound_result(request, negated_by_rule_id=None, familiar_destruction=None):
+    """One chosen cancellation or Familiar replacement precedes HP clamping."""
     _validate_profile_wound_source(request)
     if negated_by_rule_id is not None and (type(negated_by_rule_id) is not str
             or negated_by_rule_id not in {option.rule_id for option in request.negation_options}):
         raise ValueError('profile Wound negation must select an actually offered Rule ID')
     requested = request.base_wounds + sum(item.count for item in request.additional_wounds)
     negated = int(negated_by_rule_id is not None)
-    remaining = requested - negated
+    if familiar_destruction is not None:
+        from towr.domain.familiar_wound_interception_models import validate_familiar_wound_interception
+        validate_familiar_wound_interception(request,familiar_destruction)
+        if negated_by_rule_id is not None:
+            raise ValueError('an already selected Wound negation precedes Familiar sacrifice')
+    remaining = requested - negated - int(familiar_destruction is not None)
     if remaining:
         wounds = min(request.state.wound_limit, request.state.wounds + remaining)
         injury = ProfileInjuryState(wounds, request.state.wound_limit,
@@ -1019,8 +1026,10 @@ def _expected_profile_wound_result(request, negated_by_rule_id=None):
         ProfileStateChangeRequest(request.npc_type, request.state.wounds, injury.wounds, injury.defeated),
         (*tuple(item.rule_id for item in request.additional_wounds),
             *((request.decapitation_cause.rule_id,) if request.decapitation_cause is not None else ()),
-            *((negated_by_rule_id,) if negated_by_rule_id is not None else ())),
-        negated_by_rule_id=negated_by_rule_id, wounds_negated=negated)
+            *((negated_by_rule_id,) if negated_by_rule_id is not None else ()),
+            *(('RULE-TALENT-002:familiar-combatant',) if familiar_destruction is not None else ())),
+        negated_by_rule_id=negated_by_rule_id, wounds_negated=negated,
+        familiar_destruction=familiar_destruction)
 
 
 def validate_profile_wound_result_provenance(request, result):
@@ -1040,7 +1049,7 @@ def validate_profile_wound_result_provenance(request, result):
     if (type(change.npc_type) is not ProfileNpcType or type(change.previous_wounds) is not int
             or type(change.current_wounds) is not int or type(change.defeated) is not bool):
         raise TypeError('profile Wound state change requires exact counters and policy')
-    expected = _expected_profile_wound_result(request, result.negated_by_rule_id)
+    expected = _expected_profile_wound_result(request, result.negated_by_rule_id,result.familiar_destruction)
     if result != expected:
         raise ValueError('profile Wound result differs from its actual source and early negation')
 

@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field, replace
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
+from towr.domain.familiar_battle_source_models import FamiliarBattleSource
 from enum import Enum
 from towr.domain.pc_combat_equipment_models import PcWeaponItem
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
@@ -519,6 +520,7 @@ class PcMeleeParticipant:
     talent_facts: TalentOwnerFacts | None = field(default=None,kw_only=True)
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
     faith: FaithBattleSource | None = field(default=None,kw_only=True)
+    familiar: FamiliarBattleSource | None = field(default=None,kw_only=True)
     combat_equipment: tuple[PcWeaponItem,...] | None = field(default=None,kw_only=True)
     mount: CombatMount | None = field(default=None,kw_only=True)
     armour: ArmourLoadout | None = field(default=None,kw_only=True)

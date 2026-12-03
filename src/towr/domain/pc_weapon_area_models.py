@@ -350,6 +350,12 @@ def weapon_hazard_completion(state):
 def _canonical_hazard(request, test, result):
     if type(result) is not HazardResolutionResult:
         raise TypeError('weapon Hazard needs its actual typed result')
+    if result.familiar_destruction is not None:
+        if request.wound_negation_options:
+            raise ValueError('selected automatic Wound cancellation precedes Familiar sacrifice')
+        from towr.domain.familiar_wound_interception_models import canonical_familiar_hazard
+        canonical_familiar_hazard(weapon_hazard_resolution_request(request,test),result)
+        return
     rating = request.exposure.rating
     shortfall = max(0, rating - test.effective_successes)
     injury = request.target_injury

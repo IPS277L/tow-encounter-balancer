@@ -1,0 +1,498 @@
+{
+  "schema_version": "1",
+  "kind": "dynamic_encounter_search",
+  "request_id": "example:familiar",
+  "ruleset": "towr-pg1.4-gmg1.1",
+  "party": [
+    {
+      "actor_id": "pc",
+      "characteristics": {
+        "weapon_skill": 3,
+        "strength": 3,
+        "toughness": 3,
+        "agility": 3,
+        "reason": 3
+      },
+      "skills": {
+        "melee": 5,
+        "defence": 5,
+        "athletics": 4,
+        "endurance": 4,
+        "willpower": 4
+      },
+      "equipment": {
+        "weapons": [
+          {
+            "id": "weapon:1",
+            "weapon": "sword",
+            "location": "left_hand"
+          }
+        ],
+        "armour": [],
+        "tools": [
+          {
+            "id": "book",
+            "kind": "grimoire",
+            "hands_required": 1,
+            "location": "familiar_held",
+            "initial_familiar_holder_id": "local:familiar"
+          }
+        ]
+      },
+      "talents": [
+        {
+          "id": "wizard",
+          "acquisitions": [
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            },
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            }
+          ]
+        },
+        {
+          "id": "familiar",
+          "acquisitions": [
+            {
+              "phase": "creation",
+              "funding": "free",
+              "choice": {
+                "effect": "bookrest"
+              },
+              "devotion_confirmed": null
+            }
+          ]
+        }
+      ],
+      "resources": {
+        "fate": 3
+      },
+      "consumables": [],
+      "talent_facts": {
+        "weapon_skill": null,
+        "ballistic_skill": null,
+        "strength": null,
+        "toughness": null,
+        "initiative": null,
+        "agility": null,
+        "reason": null,
+        "fellowship": null,
+        "origin": null,
+        "lores": [],
+        "status": null,
+        "equipment": [],
+        "grail_quest_completed": false,
+        "can_cast_spells": false
+      },
+      "familiar": {
+        "facts": {
+          "id": "local:familiar",
+          "gm_confirmation_id": "gm:familiar",
+          "alive": true,
+          "presence": "manifested",
+          "nearby_confirmed": true,
+          "participation_confirmed": false,
+          "holding_grimoire_id": "book"
+        },
+        "location": {
+          "kind": "beside_owner",
+          "zone_id": null,
+          "reference_id": null,
+          "within_long_confirmed": null,
+          "several_miles_confirmed": false
+        },
+        "readable_grimoire_confirmed": true,
+        "grimoire_transfer_reachable_confirmed": true,
+        "speech_confirmed": false,
+        "focus_confirmed": false,
+        "sensory_facts": []
+      },
+      "magic": {
+        "origin": "human",
+        "wizard_level": 4,
+        "lores": [
+          "elementalism"
+        ],
+        "memorised_spells": [],
+        "arcane_paraphernalia": true,
+        "grimoire": {
+          "tool_source_id": "book",
+          "spells": [
+            "lightning_blast"
+          ],
+          "own": true,
+          "literacy_confirmed": true
+        }
+      }
+    }
+  ],
+  "search_space": {
+    "weapon_skill": [
+      2,
+      3,
+      4
+    ],
+    "strength": [
+      2,
+      3,
+      4
+    ],
+    "toughness": [
+      10
+    ],
+    "agility": [
+      2,
+      3,
+      4
+    ],
+    "melee": [
+      3,
+      4,
+      5
+    ],
+    "athletics": [
+      3,
+      4,
+      5
+    ],
+    "defence": [
+      3,
+      4,
+      5
+    ],
+    "weapon": [
+      "sword"
+    ],
+    "weapon_count": [
+      1
+    ],
+    "initial_loaded": [
+      true
+    ],
+    "scarab_initial_charges": [
+      0
+    ],
+    "ogre_fit_confirmed": null,
+    "armour": [
+      null
+    ],
+    "secondary_armour": [
+      null
+    ],
+    "helmet": [
+      null
+    ],
+    "shield": [
+      null
+    ],
+    "barding": [
+      false
+    ],
+    "abilities": [
+      []
+    ],
+    "allowed_talents": [],
+    "allowed_oath_sources": [],
+    "allowed_medical_sources": [],
+    "allowed_magic_sources": [],
+    "allowed_faith_sources": [],
+    "allowed_familiar_sources": [
+      {
+        "talent": {
+          "id": "familiar",
+          "acquisitions": [
+            {
+              "phase": "creation",
+              "funding": "free",
+              "choice": {
+                "effect": "combatant"
+              },
+              "devotion_confirmed": null
+            }
+          ]
+        },
+        "talent_facts": {
+          "weapon_skill": null,
+          "ballistic_skill": null,
+          "strength": null,
+          "toughness": null,
+          "initiative": null,
+          "agility": null,
+          "reason": null,
+          "fellowship": null,
+          "origin": null,
+          "lores": [],
+          "status": null,
+          "equipment": [],
+          "grail_quest_completed": false,
+          "can_cast_spells": false
+        },
+        "familiar": {
+          "facts": {
+            "id": "local:familiar",
+            "gm_confirmation_id": "gm:familiar",
+            "alive": true,
+            "presence": "manifested",
+            "nearby_confirmed": true,
+            "participation_confirmed": true,
+            "holding_grimoire_id": null
+          },
+          "location": {
+            "kind": "beside_owner",
+            "zone_id": null,
+            "reference_id": null,
+            "within_long_confirmed": null,
+            "several_miles_confirmed": false
+          },
+          "readable_grimoire_confirmed": false,
+          "grimoire_transfer_reachable_confirmed": false,
+          "speech_confirmed": false,
+          "focus_confirmed": false,
+          "sensory_facts": []
+        },
+        "wizard": null,
+        "tools": []
+      }
+    ],
+    "willpower": [
+      3,
+      4,
+      5
+    ],
+    "ballistic_skill": [
+      2,
+      3,
+      4
+    ],
+    "shooting": [
+      3,
+      4,
+      5
+    ],
+    "initiative": [
+      2,
+      3,
+      4
+    ],
+    "reason": [
+      3,
+      4,
+      5
+    ],
+    "recall": [
+      3,
+      4,
+      5
+    ],
+    "injury_policy": [
+      "minion"
+    ],
+    "fellowship": [
+      2,
+      3,
+      4
+    ],
+    "leadership": [
+      3,
+      4,
+      5
+    ],
+    "musician_instrument_hands": [
+      1,
+      2
+    ],
+    "dexterity": [
+      3,
+      4,
+      5
+    ],
+    "awareness": [
+      3,
+      4,
+      5
+    ],
+    "weapon_grip": [
+      "1h",
+      "2h"
+    ],
+    "mount": [
+      null
+    ],
+    "throwing": [
+      3,
+      4,
+      5
+    ],
+    "brawn": [
+      3,
+      4,
+      5
+    ],
+    "endurance": [
+      3,
+      4,
+      5
+    ],
+    "rider_kind": [
+      "human",
+      "elf",
+      "other"
+    ],
+    "agilulf_code_confirmed": null
+  },
+  "npc_count": {
+    "minimum": 2,
+    "maximum": 2
+  },
+  "targets": {
+    "win_rate": {
+      "numerator": 3,
+      "denominator": 5
+    },
+    "started_rounds": {
+      "numerator": 1,
+      "denominator": 1
+    }
+  },
+  "search": {
+    "master_seed": "4",
+    "max_candidates": 1,
+    "exploration_trials": 1,
+    "finalist_trials": 1,
+    "top_k": 1,
+    "max_total_trials": 2
+  },
+  "max_rounds": 1,
+  "defeat_disposition": "killed",
+  "execution": {
+    "mode": "sequential"
+  },
+  "scene": {
+    "range": "close",
+    "ambush": "none",
+    "terrain": "open",
+    "session_start": "fresh",
+    "two_handed_max_range": "long"
+  },
+  "npc_allies": [
+    {
+      "actor_id": "ally",
+      "npc": {
+        "weapon_skill": 2,
+        "strength": 4,
+        "toughness": 10,
+        "agility": 3,
+        "melee": 3,
+        "athletics": 4,
+        "weapons": [
+          {
+            "id": "item:1",
+            "weapon": "sword",
+            "location": "held",
+            "hand": "left"
+          }
+        ],
+        "armour": {
+          "body": [],
+          "benefit": null,
+          "helmet": null,
+          "shield": null,
+          "barding": false
+        },
+        "abilities": [],
+        "defence": 4,
+        "talents": [
+          {
+            "id": "familiar",
+            "acquisitions": [
+              {
+                "phase": "creation",
+                "funding": "free",
+                "choice": {
+                  "effect": "combatant"
+                },
+                "devotion_confirmed": null
+              }
+            ]
+          }
+        ],
+        "talent_facts": {
+          "weapon_skill": null,
+          "ballistic_skill": null,
+          "strength": null,
+          "toughness": null,
+          "initiative": null,
+          "agility": null,
+          "reason": null,
+          "fellowship": null,
+          "origin": null,
+          "lores": [],
+          "status": null,
+          "equipment": [],
+          "grail_quest_completed": false,
+          "can_cast_spells": false
+        },
+        "ranged": null,
+        "initiative": null,
+        "awareness": null,
+        "reason": null,
+        "recall": null,
+        "willpower": null,
+        "dexterity": null,
+        "injury_policy": "minion",
+        "mount": null,
+        "rider_kind": null,
+        "agilulf_code_confirmed": null,
+        "throwing": null,
+        "brawn": 5,
+        "endurance": 4,
+        "ballistic_skill": null,
+        "fellowship": null,
+        "leadership": null,
+        "familiar": {
+          "facts": {
+            "id": "generated-familiar:4:ally:local:familiar",
+            "gm_confirmation_id": "gm:familiar",
+            "alive": true,
+            "presence": "manifested",
+            "nearby_confirmed": true,
+            "participation_confirmed": true,
+            "holding_grimoire_id": null
+          },
+          "location": {
+            "kind": "beside_owner",
+            "zone_id": null,
+            "reference_id": null,
+            "within_long_confirmed": null,
+            "several_miles_confirmed": false
+          },
+          "readable_grimoire_confirmed": false,
+          "grimoire_transfer_reachable_confirmed": false,
+          "speech_confirmed": false,
+          "focus_confirmed": false,
+          "sensory_facts": []
+        },
+        "medical": null
+      }
+    }
+  ]
+}

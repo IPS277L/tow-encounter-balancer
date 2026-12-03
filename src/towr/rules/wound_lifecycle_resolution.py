@@ -32,6 +32,8 @@ from towr.domain.wound_lifecycle_models import (
     _state_after_near_miss,
 )
 from towr.domain.wound_interception_models import DeferredCharacterWound
+from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
+from towr.domain.familiar_wound_interception_models import intercept_familiar_wound
 from towr.rules.dice import RandomSource
 from towr.rules.fate_near_miss_resolution import apply_fate_near_miss
 from towr.rules.fate_resolution import burn_fate
@@ -50,10 +52,12 @@ def roll_character_wound_lifecycle(
     rng: RandomSource,
     *,
     decisions: WoundDecisionProvider | None = None,
-) -> CharacterWoundLifecycleRollResult | DeferredCharacterWound:
-    """Defer an actual future table roll, or roll before effects/tracking."""
+) -> CharacterWoundLifecycleRollResult | DeferredCharacterWound | FamiliarDestructionResult:
+    """Replace the actual Wound, defer its table for Martyr, or roll it."""
     if request.rule_id != CHARACTER_WOUND_LIFECYCLE_RULE_ID:
         raise ValueError("Wound lifecycle roll uses an unknown rule")
+    intercepted=intercept_familiar_wound(request,decisions)
+    if intercepted is not None:return intercepted
     defer = getattr(decisions, "defer_character_wound", None)
     if request.wound.fixed_entry is None and defer is not None:
         deferred = defer(request=request)
@@ -84,10 +88,13 @@ def roll_character_wound_lifecycle(
 
 def begin_fixed_character_wound_lifecycle(
     request: FixedCharacterWoundLifecycleRequest,
-) -> FixedCharacterWoundLifecyclePendingResult:
+    *,decisions: WoundDecisionProvider | None = None,
+) -> FixedCharacterWoundLifecyclePendingResult | FamiliarDestructionResult:
     """Create a pending named Wound without inventing a Wounds Table roll."""
     if request.rule_id != FIXED_CHARACTER_WOUND_LIFECYCLE_RULE_ID:
         raise ValueError("fixed Wound lifecycle uses an unknown rule")
+    intercepted=intercept_familiar_wound(request,decisions)
+    if intercepted is not None:return intercepted
     wound_result = resolve_fixed_character_wound(request.wound)
     return FixedCharacterWoundLifecyclePendingResult(
         request_id=request.id,

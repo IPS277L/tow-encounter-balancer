@@ -57,6 +57,8 @@ from towr.domain.wound_lifecycle_models import (
     CharacterWoundLifecycleRollRequest,
 )
 from towr.domain.wound_interception_models import DeferredCharacterWound
+from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
+from towr.domain.familiar_wound_interception_models import FAMILIAR_COMBATANT_RULE_ID
 from towr.rules.attack_resolution import resolve_attack
 from towr.rules.condition_effect_resolution import (
     resolve_condition_application,
@@ -233,6 +235,12 @@ def _apply_pre_stagger_secondary(
 class _RecordedProfileImpactChoices:
     """Re-admit stored choices; never make a new tactical decision."""
     def __init__(self,result):self.result=result
+
+    def intercept_familiar_wound(self,*,request):
+        from towr.domain.familiar_wound_interception_models import validate_familiar_wound_interception
+        receipt=self.result.familiar_destruction
+        if receipt is not None:validate_familiar_wound_interception(request,receipt)
+        return receipt
 
     def choose_profile_wound_negation(self,**_):
         if self.result.profile_wound is None:raise ValueError('profile impact lost its actual Wound result')
@@ -414,6 +422,7 @@ def _resolve_stagger_impact(
         condition_applications=impact.condition_applications,
         pending_character_wound=impact.pending_character_wound,
         deferred_character_wound=impact.deferred_character_wound,
+        familiar_destruction=impact.familiar_destruction,
         deferred_wound_conditions=impact.deferred_wound_conditions,
         deferred_wound_condition_immunities=(
             impact.deferred_wound_condition_immunities
@@ -549,6 +558,9 @@ def _resolve_wound(
             rng,
             decisions=decisions,
         )
+        if type(pending) is FamiliarDestructionResult:
+            return ResolutionResult(request.id,attack,None,state,None,None,None,None,None,(),
+                familiar_destruction=pending,applied_secondary_rule_ids=(FAMILIAR_COMBATANT_RULE_ID,))
         if isinstance(pending, DeferredCharacterWound):
             return ResolutionResult(
                 request_id=request.id,
@@ -617,6 +629,7 @@ def _resolve_wound(
         profile_wound=wound,
         monstrosity_impact=None,
         follow_ups=tuple(follow_ups),
+        familiar_destruction=wound.familiar_destruction,
     )
 
 
@@ -669,6 +682,7 @@ def _resolve_monstrosity(
                         request.target_effect_immunities
                     ),
                     wound_negation_options=request.wound_negation_options,
+                    target_id=request.target_id,
                 ),
             ),
         )
@@ -680,18 +694,8 @@ def _resolve_monstrosity(
             rng,
             decisions,
         )
-        return ResolutionResult(
-            request_id=result.request_id,
-            attack=result.attack,
-            replacement_impact=result.replacement_impact,
-            target_state=result.target_state,
-            stagger=result.stagger,
-            character_wound=result.character_wound,
-            wound_effect=result.wound_effect,
-            profile_wound=result.profile_wound,
-            monstrosity_impact=impact,
-            follow_ups=result.follow_ups,
-        )
+        return replace(result,monstrosity_impact=impact)
+
     return ResolutionResult(
         request_id=request.id,
         attack=attack,

@@ -20,6 +20,7 @@ from towr.domain.injury_models import (
 from towr.domain.minion_defeat_models import NpcDefeatDisposition
 from towr.domain.pc_martyr_prayer_models import pc_active_martyr_sources
 from towr.domain.wound_interception_models import DeferredCharacterWound
+from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
 from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleRollRequest,CharacterWoundLifecycleRollResult
 
 if TYPE_CHECKING:
@@ -36,6 +37,8 @@ class PcMartyrDecisions:
 
 
 def pc_martyr_decisions(state,base):
+    from towr.domain.pc_familiar_wound_models import pc_familiar_wound_decisions
+    base=pc_familiar_wound_decisions(state,base)
     if not getattr(state,'faith_actors',()):return base
     if type(base) is PcMartyrDecisions and base.state is state:return base
     return PcMartyrDecisions(state,base)
@@ -43,6 +46,8 @@ def pc_martyr_decisions(state,base):
 
 def validate_pc_martyr_interception(state,result):
     """Admit only an actually paid interception at a native producer boundary."""
+    from towr.domain.pc_familiar_wound_models import familiar_wound_receipts
+    if familiar_wound_receipts(result):return
     marker=result.deferred_character_wound
     pending=result.pending_character_wound
     preparation=(marker.source_request if marker is not None else
@@ -113,7 +118,7 @@ class PcMartyrWoundProof:
     source:PcMeleeState
     obligation:DeferredCharacterWound
     route:MartyrTransferResult
-    result:CharacterWoundLifecycleRollResult|ProfileWoundResult
+    result:CharacterWoundLifecycleRollResult|ProfileWoundResult|FamiliarDestructionResult
 
     def __post_init__(self):
         from towr.domain.pc_melee_result_models import PcMeleeState
@@ -126,6 +131,10 @@ class PcMartyrWoundProof:
             if type(self.result) is not ProfileWoundResult:raise TypeError('profile Martyr requires its own profile Wound')
             validate_profile_wound_result_provenance(expected.preparation.wound,self.result)
         else:
+            if type(self.result) is FamiliarDestructionResult:
+                if not _same(self.result.source.wound,expected.preparation):
+                    raise ValueError('Combatant changed the actual Martyr recipient preparation')
+                return
             if type(self.result) is not CharacterWoundLifecycleRollResult:
                 raise TypeError('Character Martyr requires its own actual table roll')
             if not _same(self.result.source_request,expected.preparation) or not _same(self.result,replace(self.result)):
@@ -150,6 +159,8 @@ def execute_pc_martyr_wound(state,rng,decisions):
     from towr.domain.pc_oath_models import LadyWoundDecisions
     base=decisions.base if type(decisions) is PcMartyrDecisions else decisions
     base=LadyWoundDecisions(base)
+    from towr.domain.pc_familiar_wound_models import pc_familiar_wound_decisions
+    base=pc_familiar_wound_decisions(state,base)
     if type(route.preparation) is MartyrProfileRecipient:
         from towr.rules.injury_resolution import resolve_profile_wound
         result=resolve_profile_wound(route.preparation.wound,decisions=base)
@@ -251,7 +262,9 @@ def apply_pc_martyr_wound(before,proof,updates):
         raise ValueError('Martyr receipt changed its actual complete preceding source')
     if type(proof) is PcMartyrWoundProof:
         result=proof.result
-        if type(result) is CharacterWoundLifecycleRollResult:
+        if type(result) is FamiliarDestructionResult:
+            negated=None
+        elif type(result) is CharacterWoundLifecycleRollResult:
             old=pc_actor_injury(before,proof.target_id)
             source=proof.route.preparation.wound.state
             extra=old.conditions.conditions-source.conditions.conditions
@@ -330,6 +343,7 @@ def pc_martyr_wound_evidence(state,obligation):
     transfer=next((row for row in state.history if type(row) is PcMartyrWoundProof
         and _same(row.obligation,obligation)),None)
     if transfer is None:return None
+    if type(transfer.result) is FamiliarDestructionResult:return transfer.result,None
     if type(transfer.result) is ProfileWoundResult:
         if transfer.result.wounds_inflicted and not any(type(row) is PcMartyrProfileAck
                 and row.transfer_id==transfer.id for row in state.history):return None

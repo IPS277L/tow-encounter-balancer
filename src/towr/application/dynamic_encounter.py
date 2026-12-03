@@ -14,6 +14,7 @@ from towr.application.generated_component_compatibility import (
     ranged_rating_names, common_rating_names, ordinary_component_names, secondary_armour_choices, body_armour_choices, rider_choices, component_values, weapon_grip_choices, initial_weapon_grips, has_throwing_weapons, initial_inventory_pose, contains_generated_components,
 )
 from towr.application.generated_magic_sources import GeneratedMagicSource, matches_magic_source
+from towr.application.generated_familiar_sources import GeneratedFamiliarSource,matches_familiar_source,familiar_rider_choices
 from towr.application.generated_oath_sources import GeneratedOathSource, OATH_TALENT_IDS, merge_oath_facts, matches_oath_source
 from towr.application.generated_medical_sources import GeneratedMedicalSource, matches_medical_source
 from towr.application.generated_faith_sources import GeneratedFaithSource, faith_rider_choices
@@ -99,6 +100,7 @@ class NpcSearchSpace:
     allowed_medical_sources: tuple[GeneratedMedicalSource,...] = ()
     allowed_magic_sources: tuple[GeneratedMagicSource,...] = ()
     allowed_faith_sources: tuple[GeneratedFaithSource,...] = ()
+    allowed_familiar_sources: tuple[GeneratedFamiliarSource,...] = ()
     willpower: tuple[int, ...] = (3, 4, 5)
     ballistic_skill: tuple[int, ...] = (2, 3, 4)
     shooting: tuple[int, ...] = (3, 4, 5)
@@ -121,6 +123,14 @@ class NpcSearchSpace:
     agilulf_code_confirmed: bool | None = None
 
     def __post_init__(self):
+        if (type(self.allowed_familiar_sources) is not tuple
+                or any(type(source) is not GeneratedFamiliarSource for source in self.allowed_familiar_sources)
+                or len(set(self.allowed_familiar_sources))!=len(self.allowed_familiar_sources)):
+            raise TypeError('allowed Familiar requires distinct complete acquisition/physical sources')
+        for source in self.allowed_familiar_sources:
+            replace(source)
+            if not any(familiar_rider_choices(source,self._rider_choices(mount)) for mount in self.mount):
+                raise ValueError('allowed Familiar Origin has no compatible declared mount/rider choice')
         if (type(self.allowed_faith_sources) is not tuple
                 or any(type(source) is not GeneratedFaithSource for source in self.allowed_faith_sources)
                 or len(set(self.allowed_faith_sources)) != len(self.allowed_faith_sources)):
@@ -203,6 +213,8 @@ class NpcSearchSpace:
             raise ValueError('Wizard requires allowed_magic_sources, not a bare allowed_talents identity')
         if TalentId.FAITH in self.allowed_talents:
             raise ValueError('Faith requires allowed_faith_sources, not a bare allowed_talents identity')
+        if TalentId.FAMILIAR in self.allowed_talents:
+            raise ValueError('Familiar requires allowed_familiar_sources, not a bare allowed_talents identity')
         from towr.domain.talent_actor_models import NPC_EXECUTABLE_TALENTS
         if not set(self.allowed_talents) <= NPC_EXECUTABLE_TALENTS:
             raise ValueError('allowed_talents includes a Talent without its connected NPC execution owner')
@@ -318,7 +330,7 @@ class NpcSearchSpace:
 
     def _build(self,facts,weapons,talents=(),ranged_values=None,*,throwing=None,ballistic_skill=None,rider_kind=None,
                talent_facts=None,tools=(),fellowship=None,leadership=None,oath_context=None,initiative=None,awareness=None,
-               reason=None,recall=None,dexterity=None,willpower=None,wizard=None,injury_policy=TargetInjuryPolicy.MINION,medical=None,faith=None):
+               reason=None,recall=None,dexterity=None,willpower=None,wizard=None,injury_policy=TargetInjuryPolicy.MINION,medical=None,faith=None,familiar=None):
         requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
         names=self._ranged_names(weapons)
         values={name:(ranged_values[name] if ranged_values is not None and name in ranged_values
@@ -343,12 +355,17 @@ class NpcSearchSpace:
         ordinary={name:value for name,value in facts.items()
             if name not in ('armour','secondary_armour','helmet','shield','barding')}
         rider_choices=self._rider_choices(facts['mount'])
+        if familiar is not None:
+            from towr.application.generated_faith_sources import origin_rider_choices
+            from towr.domain.talent_actor_models import wizard_talent_facts
+            rider_choices=origin_rider_choices(wizard_talent_facts(talent_facts,wizard).origin,rider_choices)
+            if not rider_choices:raise ValueError('Familiar Origin has no compatible actual mount/rider choice')
         rider_kind=rider_kind if rider_kind in rider_choices else rider_choices[0]
         return GeneratedNpc(**ordinary,weapons=weapons,armour=armour,talents=talents,ranged=ranged,
             throwing=throwing,ballistic_skill=ballistic_skill,rider_kind=rider_kind,
             initiative=initiative,awareness=awareness,
             reason=reason,recall=recall,dexterity=dexterity,willpower=willpower,wizard=wizard,injury_policy=injury_policy,
-            medical=medical,faith=faith,
+            medical=medical,faith=faith,familiar=familiar,
             talent_facts=talent_facts,tools=tools,fellowship=fellowship,leadership=leadership,oath_context=oath_context,
             agilulf_code_confirmed=self.agilulf_code_confirmed if BodyArmour.AGILULF in armour.body else None)
 
@@ -382,22 +399,38 @@ class NpcSearchSpace:
                 else (*facts.equipment,TalentEquipmentRequirement.MUSICIANS_GEAR))
         return dict(tools=tools,talent_facts=facts,fellowship=fellowship,leadership=leadership)
 
-    def sample(self,rng:Random,*,required_faith:GeneratedFaithSource|None=None)->GeneratedNpc:
+    def sample(self,rng:Random,*,required_faith:GeneratedFaithSource|None=None,
+            required_familiar:GeneratedFamiliarSource|None=None)->GeneratedNpc:
         if required_faith is not None and (type(required_faith) is not GeneratedFaithSource
                 or required_faith not in self.allowed_faith_sources):
             raise ValueError('required Faith sample must retain an actual allowed acquisition source')
+        if required_familiar is not None and (type(required_familiar) is not GeneratedFamiliarSource
+                or required_familiar not in self.allowed_familiar_sources):
+            raise ValueError('required Familiar sample must retain an actual allowed acquisition source')
+        permitted_familiars=tuple(source for source in self.allowed_familiar_sources
+            if _compatible_preparation_sources(None,None,None,required_faith,source))
+        if required_familiar is not None and required_familiar not in permitted_familiars:
+            raise ValueError('required Familiar and Faith sources are incompatible')
+        familiar_source=(required_familiar if required_familiar is not None else
+            rng.choice((None,*permitted_familiars)) if self.allowed_familiar_sources else None)
         magic_sources=(self.allowed_magic_sources if required_faith is None else tuple(source
             for source in self.allowed_magic_sources if _compatible_preparation_sources(source,None,None,required_faith)))
-        magic_source=(rng.choice((None,*magic_sources)) if self.allowed_magic_sources else None)
+        if familiar_source is not None:
+            magic_sources=tuple(source for source in magic_sources
+                if _compatible_preparation_sources(source,None,None,required_faith,familiar_source))
+        magic_source=(familiar_source.wizard if familiar_source is not None and familiar_source.wizard is not None
+            else rng.choice((None,*magic_sources)) if self.allowed_magic_sources else None)
         faith_source=(required_faith if required_faith is not None else
             (rng.choice((None,*tuple(source for source in self.allowed_faith_sources
-                if _compatible_preparation_sources(magic_source,None,None,source)))) if self.allowed_faith_sources else None))
+                if _compatible_preparation_sources(magic_source,None,None,source,familiar_source)))) if self.allowed_faith_sources else None))
         medical_source=(rng.choice((None,*tuple(source for source in self.allowed_medical_sources
-            if _compatible_preparation_sources(magic_source,source,None,faith_source)))) if self.allowed_medical_sources else None)
+            if _compatible_preparation_sources(magic_source,source,None,faith_source,familiar_source)))) if self.allowed_medical_sources else None)
         medical=None if medical_source is None else medical_source.medical
         medical_tools=() if medical_source is None else medical_source.tools
+        if familiar_source is not None:
+            medical_tools=tuple(dict.fromkeys((*medical_tools,*familiar_source.tools)))
         oath=(rng.choice((None,*tuple(source for source in self.allowed_oath_sources
-            if _compatible_preparation_sources(magic_source,medical_source,source,faith_source)))) if self.allowed_oath_sources else None)
+            if _compatible_preparation_sources(magic_source,medical_source,source,faith_source,familiar_source)))) if self.allowed_oath_sources else None)
         facts={name:rng.choice(getattr(self,name)) for name in self._ordinary_names()
             if name not in ('shield','mount','abilities','armour','secondary_armour','barding')}
         for source in (oath,faith_source):
@@ -409,6 +442,15 @@ class NpcSearchSpace:
                     facts[name]=declared
         mounts=(self.mount if faith_source is None else tuple(mount for mount in self.mount
             if faith_rider_choices(faith_source,self._rider_choices(mount))))
+        rider_facts=None
+        if familiar_source is not None:
+            rider_facts=familiar_source.talent_facts
+            for source in (magic_source,faith_source,oath):
+                if source is not None:rider_facts=merge_oath_facts(rider_facts,source.talent_facts)
+            mounts=tuple(mount for mount in mounts if familiar_rider_choices(familiar_source,
+                self._rider_choices(mount),facts=rider_facts,
+                wizard=None if magic_source is None else magic_source.wizard))
+            if not mounts:raise ValueError('selected Familiar sources have no compatible actual mount/rider choice')
         facts['mount']=mounts[0] if len(mounts)==1 else rng.choice(mounts)
         bodies=self._body_choices()
         facts['armour']=rng.choice(bodies)
@@ -463,6 +505,9 @@ class NpcSearchSpace:
         facts['abilities']=rng.choice(((),) if all(weapon_printed_damage(WeaponKind(kind.value),strength=1) is None for kind in kinds) else self.abilities)
         facts['barding']=rng.choice(tuple(value for value in self.barding if not value or facts['mount'] is not None))
         riders=faith_rider_choices(faith_source,self._rider_choices(facts['mount']))
+        if familiar_source is not None:
+            riders=familiar_rider_choices(familiar_source,riders,facts=rider_facts,
+                wizard=None if magic_source is None else magic_source.wizard)
         ranged_values={name:rng.choice(getattr(self,name)) for name in self._ranged_names(weapons)}
         for source in (oath,faith_source):
             if source is None:
@@ -486,6 +531,8 @@ class NpcSearchSpace:
             talent_facts=merge_oath_facts(talent_facts,oath.talent_facts)
             if oath.talent_facts.reason is not None:
                 initial_reason=oath.talent_facts.reason
+        if familiar_source is not None:
+            talent_facts=merge_oath_facts(talent_facts,familiar_source.talent_facts)
         if magic_source is not None:
             talent_facts=merge_oath_facts(talent_facts,magic_source.talent_facts)
             if initial_reason is None:
@@ -526,6 +573,7 @@ class NpcSearchSpace:
             if selected_music else dict(talent_facts=talent_facts,tools=medical_tools))
         talents=(*talents,*(oath.talents if oath is not None else ()),
             *((magic_source.talent,) if magic_source is not None else ()),
+            *((familiar_source.talent,) if familiar_source is not None else ()),
             *(faith_source.talents if faith_source is not None else ()))
         common_names=tuple(dict.fromkeys((*self._common_test_names(weapons,talents),
             *(('initiative','reason','recall','dexterity') if medical is not None else ()))))
@@ -542,6 +590,7 @@ class NpcSearchSpace:
             **common,
             injury_policy=role,
             medical=medical,faith=None if faith_source is None else faith_source.faith,
+            familiar=None if familiar_source is None else familiar_source.familiar,
             wizard=None if magic_source is None else magic_source.wizard,
             willpower=None if magic_source is None and faith_source is None else rng.choice(self.willpower),
             oath_context=None if oath is None else oath.context,
@@ -569,7 +618,7 @@ class NpcSearchSpace:
                     throwing=npc.throwing,ballistic_skill=npc.ballistic_skill,rider_kind=npc.rider_kind,
                     initiative=npc.initiative,awareness=npc.awareness,
                     reason=npc.reason,recall=npc.recall,dexterity=npc.dexterity,injury_policy=npc.injury_policy,
-                    medical=npc.medical,willpower=npc.willpower,wizard=npc.wizard,faith=npc.faith,
+                    medical=npc.medical,willpower=npc.willpower,wizard=npc.wizard,faith=npc.faith,familiar=npc.familiar,
                     talent_facts=npc.talent_facts,tools=npc.tools,fellowship=npc.fellowship,
                     leadership=npc.leadership,oath_context=npc.oath_context,**kwargs)
                 if candidate!=npc and self.contains(candidate):
@@ -685,7 +734,7 @@ class NpcSearchSpace:
                     variable.append(replace(npc,leadership=value))
         for index,item in enumerate(npc.tools):
             if (item.kind is not ToolKind.MUSICIANS_GEAR
-                    or any(item in source.tools for source in self.allowed_medical_sources)):
+                    or any(item in source.tools for source in (*self.allowed_medical_sources,*self.allowed_familiar_sources))):
                 continue
             for hands in self.musician_instrument_hands:
                 if hands!=item.hands_required:
@@ -731,7 +780,7 @@ class NpcSearchSpace:
             selected=(*tuple(owned.get(t) or generated_talent_acquisition(t)
                 for t in self.allowed_talents if (t in owned)!=(t is talent)),
                 *(entry for entry in npc.talents if entry.id in OATH_TALENT_IDS
-                    or entry.id in (TalentId.WIZARD,TalentId.FAITH)))
+                    or entry.id in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR)))
             # Readmit the full acquisitions, including explicit creation-free
             # waivers, rather than reinterpreting an existing source as paid.
             try:
@@ -800,6 +849,41 @@ class NpcSearchSpace:
                         variable.append(candidate)
                 except (ValueError,TypeError):
                     pass
+            variable=[candidate for candidate in variable if self.contains(candidate)]
+        if self.allowed_familiar_sources or npc.familiar is not None:
+            previous=next((source for source in self.allowed_familiar_sources if matches_familiar_source(npc,source)),None)
+            owned=() if previous is None else previous.tools
+            retained=tuple(item for item in npc.tools if item not in owned or any(
+                item in medical.tools and matches_medical_source(npc,medical) for medical in self.allowed_medical_sources))
+            ordinary=tuple(entry for entry in npc.talents if entry.id is not TalentId.FAMILIAR)
+            for source in (None,*self.allowed_familiar_sources):
+                if source==previous:continue
+                try:
+                    wizard=npc.wizard
+                    selected=ordinary
+                    bundled=None if source is None else source.wizard
+                    if bundled is not None:
+                        wizard=bundled.wizard
+                        selected=tuple(entry for entry in selected if entry.id is not TalentId.WIZARD)+(bundled.talent,)
+                    elif previous is not None and previous.wizard is not None and not any(
+                            matches_magic_source(npc,magic) for magic in self.allowed_magic_sources):
+                        wizard=None
+                        selected=tuple(entry for entry in selected if entry.id is not TalentId.WIZARD)
+                    facts=npc.talent_facts
+                    if source is not None:facts=merge_oath_facts(facts,source.talent_facts)
+                    if bundled is not None:facts=merge_oath_facts(facts,bundled.talent_facts)
+                    tools=tuple(dict.fromkeys((*retained,*(() if source is None else source.tools))))
+                    riders=familiar_rider_choices(source,self._rider_choices(npc.mount),facts=facts,wizard=wizard)
+                    if not riders:continue
+                    candidate=replace(npc,talents=(*selected,*(() if source is None else (source.talent,))),
+                        familiar=None if source is None else source.familiar,wizard=wizard,tools=tools,talent_facts=facts,
+                        rider_kind=npc.rider_kind if npc.rider_kind in riders else riders[0],
+                        reason=npc.reason if npc.reason is not None or wizard is None else self.reason[0],
+                        willpower=npc.willpower if npc.willpower is not None or wizard is None else self.willpower[0],
+                        weapons=self._pose(npc.weapons,npc.shield,
+                            chivalric=BodyArmour.AGILULF in npc.armour.body,tools=tools))
+                    if candidate!=npc and self.contains(candidate):variable.append(candidate)
+                except (TypeError,ValueError):pass
             variable=[candidate for candidate in variable if self.contains(candidate)]
         return rng.choice(variable) if variable else npc
 
@@ -1088,6 +1172,13 @@ class DynamicEncounterRequest:
                 composition=tuple(self._prepare_generated_test_profiles(
                     space.sample(rng,required_faith=faith),rng) for _ in range(self.maximum_npcs))
                 self.scenario(composition,'preflight:faith:'+faith.talents[0].acquisitions[0].choice.deity.value+':'+policy.value)
+        for index,familiar in enumerate(self.space.allowed_familiar_sources):
+            for policy in self.space.injury_policy:
+                space=replace(self.space,injury_policy=(policy,))
+                rng=Random(0)
+                composition=tuple(self._prepare_generated_test_profiles(
+                    space.sample(rng,required_familiar=familiar),rng) for _ in range(self.maximum_npcs))
+                self.scenario(composition,'preflight:familiar:'+str(index)+':'+policy.value)
 
     def _prayer_test_profiles_needed(self):
         """Potential real Prayer reactions need generated resistance sources."""
@@ -1170,6 +1261,14 @@ class DynamicEncounterRequest:
             single_combat_pairs=self.single_combat_pairs)
         bound=(replace(scenario,ongoing_spells=tuple(seed.bind(scenario) for seed in self.ongoing_spells))
             if self.ongoing_spells else scenario)
+        if (any(member.familiar is not None for member in bound.party)
+                or any(row.definition.generated_components is not None
+                    and row.definition.generated_components.familiar is not None for row in bound.npc_sources)):
+            from towr.domain.pc_familiar_models import initial_pc_familiars
+            from towr.domain.pc_battlefield_models import build_pc_battlefield
+            field=(None if bound.battlefield is None else build_pc_battlefield(bound.battlefield,
+                bound.player_activation_order,bound.enemy_activation_order,bound.facts.zone_id))
+            initial_pc_familiars(bound,field)
         from towr.domain.pc_melee_models import validate_pc_melee_scenario_admission
         validate_pc_melee_scenario_admission(bound)
         return bound

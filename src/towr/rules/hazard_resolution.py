@@ -35,6 +35,8 @@ from towr.domain.wound_lifecycle_models import (
     CharacterWoundLifecycleRollRequest,
 )
 from towr.domain.wound_interception_models import DeferredCharacterWound
+from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
+from towr.domain.familiar_wound_interception_models import FAMILIAR_COMBATANT_RULE_ID
 from towr.rules.condition_effect_resolution import (
     resolve_condition_application,
 )
@@ -96,6 +98,7 @@ def resolve_hazard(
     wound_effect = None
     pending_character_wound = None
     deferred_character_wound = None
+    familiar_destruction = None
     profile_wound = None
     follow_ups: list[FollowUpRequest] = []
     if request.exposure.inflicts_wound:
@@ -125,7 +128,9 @@ def resolve_hazard(
                 rng,
                 decisions=decisions,
             )
-            if isinstance(rolled, DeferredCharacterWound):
+            if type(rolled) is FamiliarDestructionResult:
+                familiar_destruction=rolled
+            elif isinstance(rolled, DeferredCharacterWound):
                 deferred_character_wound = rolled
                 follow_ups.append(rolled)
             else:
@@ -159,6 +164,7 @@ def resolve_hazard(
                 ), decisions=decisions,
             )
             state = profile_wound.state
+            familiar_destruction=profile_wound.familiar_destruction
             if profile_wound.negated_by_rule_id is not None:
                 follow_ups.append(ConsumeWoundNegationRequest(request.id, profile_wound.negated_by_rule_id))
             if profile_wound.wounds_inflicted > 0:
@@ -186,6 +192,7 @@ def resolve_hazard(
         dict.fromkeys(
             (
                 request.exposure.rule_id,
+                *((FAMILIAR_COMBATANT_RULE_ID,) if familiar_destruction is not None else ()),
                 *(
                     rule_id
                     for application in condition_applications
@@ -210,6 +217,7 @@ def resolve_hazard(
         condition_applications=condition_applications,
         pending_character_wound=pending_character_wound,
         deferred_character_wound=deferred_character_wound,
+        familiar_destruction=familiar_destruction,
         deferred_failure_exposure=deferred_failure_exposure,
     )
 

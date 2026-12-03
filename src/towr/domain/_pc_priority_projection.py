@@ -51,6 +51,17 @@ def _project_completed_receipts(state,proof,materialize,delegate):
         return delegate(project_pc_aim_step,state,proof)
     if type(proof) is PcNpcAimConsumptionProof:
         return delegate(project_npc_aim_step,state,proof)
+    from towr.domain.pc_grimoire_models import (PcGrimoireEquipmentProof,PcGrimoireRecoverProof,
+        project_grimoire_equipment,project_grimoire_recover,grimoire_cast_selected,expected_grimoire_preparation)
+    if type(proof) in (PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
+        _ready(state)
+        updates=(project_grimoire_equipment(state,proof) if type(proof) is PcGrimoireEquipmentProof
+            else project_grimoire_recover(state,proof))
+        return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
+    from towr.domain.turn_models import CombatActionSlotResult
+    if (type(proof) is CombatActionSlotResult and grimoire_cast_selected(state)
+            and expected_grimoire_preparation(state) is not None):
+        raise ValueError('Casting must prepare its actual physical grimoire before reserving the ordinary action')
     from towr.domain.pc_medical_models import (MEDICAL_PROOFS,pending_medical_work,
         PcMedicalTreatmentProof,PcMedicalSurgeryProof)
     medical=pending_medical_work(state)

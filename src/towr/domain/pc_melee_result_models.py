@@ -52,6 +52,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_familiar_models import PcFamiliarState
     from towr.domain.pc_faith_models import PcFaithActor
     from towr.domain.pc_reinforcement_models import PcReinforcementState
     from towr.domain.faith_morr_death_models import MorrMortalityLedger,MorrTerminalWoundApplication
@@ -422,6 +423,8 @@ class _PcMeleeFrame:
     briarroot_dropped_weapons: tuple[PcBriarrootDroppedWeapon, ...] = field(default=(),kw_only=True)
     npc_champions: tuple[NpcChampionMetadata,...] = field(default=(),kw_only=True)
     faith_actors: tuple[PcFaithActor,...] = field(default=(),kw_only=True)
+    familiars: tuple[PcFamiliarState,...] = field(default=(),kw_only=True)
+    familiar_destructions: tuple[PcFamiliarDestructionProof,...] = field(default=(),kw_only=True)
     morr_protections: tuple[MorrMortalityLedger,...] = field(default=(),kw_only=True)
     faith_combat_steps: tuple[PcFaithCombatProof,...] = field(default=(),kw_only=True,repr=False)
 
@@ -458,6 +461,8 @@ class _PcMeleeFrame:
         from towr.domain.pc_faith_models import validate_native_faith
         from towr.domain.pc_faith_journal_models import validate_native_faith_journal
         validate_native_faith(self)
+        from towr.domain.pc_familiar_models import validate_pc_familiars
+        validate_pc_familiars(self)
         validate_native_faith_journal(self)
         validate_pc_approaches(self)
         validate_pc_battlefield_history(self)
@@ -734,6 +739,10 @@ def _prepared_pc_melee_state(source: PcMeleeScenario) -> PcMeleeState:
     from towr.domain.pc_ailment_prayer_models import apply_initial_pc_ailments,validate_pc_initial_ailments
     validate_pc_initial_ailments(source)
     apply_initial_pc_ailments(source,values)
+    from towr.domain.pc_familiar_models import initial_pc_familiars
+    values['familiars']=initial_pc_familiars(source,values['battlefield'])
+    from towr.domain.pc_familiar_resilience_models import initial_familiar_resilience_snapshots
+    values['enemies']=initial_familiar_resilience_snapshots(source,values['enemies'],values['familiars'])
     return PcMeleeState(**values)
 
 
@@ -891,6 +900,7 @@ from towr.domain.pc_medical_models import (PcMedicalTreatmentProof,PcMedicalTrea
     PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMedicalRiskProof,pending_medical_work)
 from towr.domain.pc_medical_tactics import PcMedicalIntentProof
 from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
+from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
 from towr.domain.pc_bound_object_models import (PcBoundWeaponPreparationProof,
     PcBoundWeaponDestructionProof,PcBoundSpellCompletionProof)
 from towr.domain.pc_initial_morr_prayer_models import PcInitialMorrPrayerResult
@@ -938,7 +948,11 @@ from towr.domain.pc_faith_battle_end_models import PcFaithBattleEndProof
 
 from towr.domain.pc_magic_minion_models import PcMagicMinionDefeatAck
 
+from towr.domain.pc_familiar_lifecycle_models import PcFamiliarObservationProof,PcFamiliarDestructionProof,PcFamiliarReturnProof
+from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
+
 PcMeleeProof = (
+    PcFamiliarObservationProof | PcFamiliarDestructionProof | PcFamiliarReturnProof | PcGrimoireEquipmentProof | PcGrimoireRecoverProof |
     PcMagicMinionDefeatAck |
     PcFaithBattleEndProof |
     PcMountedProfileCriticalProof |
@@ -951,7 +965,7 @@ PcMeleeProof = (
     PcHazardStaggerProof | PcHazardProfileAck | PcHazardConditionsProof |
     PcInitialMorrPrayerResult | PcMorrPrayerResult | PcPrayerEffectProof | PcRanaldLuckPreludeProof | PcWorldObservationProof | PcDeceptionObservationProof | PcDrownedProfileProof | PcDrownedMinionDefeatProof | PcLastRitesMinionAck | PcLastRitesProfileAck | PcCorpseObservationProof | PcJusticeDefeatProof | PcSigmarRecoveryProof | PcFaithGmJudgementProof | PcFaithGmConsciousnessProof | PcMorrReleaseProof | PcFaithFreeMoveResult | PcFaithCombatProof |
     PcBoundWeaponPreparationProof | PcBoundWeaponDestructionProof | PcBoundSpellCompletionProof |
-    PcMedicalIntentProof | PcMedicalEquipmentProof | PcMedicalToolRecoverProof |
+    PcMedicalIntentProof | PcMedicalEquipmentProof | PcMedicalToolRecoverProof | PcGrimoireEquipmentProof | PcGrimoireRecoverProof |
     PcMedicalTreatmentProof | PcMedicalTreatmentApplicationProof | PcMedicalSuppressionProof | PcMedicalSurgeryProof | PcMedicalRiskProof |
     PcScarabChargeProof | PcScarabHealingProof | PcTerrainTraversalProof | PcHammerRetrievalProof | PcGiveGroundProof | PcAfterGiveGroundProof | PcBrokenMoveProof | PcBrokenRunProof | PcBrokenBlockedProof | PcBrawnShoveProof |
     PcWeaponAreaConditionProof | PcWeaponAreaEndProof | PcWeaponHazardProof | PcWeaponHazardCompletionProof | PcExtinguishProof |
@@ -1091,6 +1105,7 @@ def pc_proof_executes_action(proof):
     from towr.domain.pc_miracle_models import PcMiracleProof
     from towr.domain.faith_miracle_models import MiracleCost
     if type(proof) is PcFaithCombatProof:return pc_proof_executes_action(proof.proof)
+    if type(proof) is PcGrimoireRecoverProof:return True
     if type(proof) is PcFaithVigilProof:return True
     if type(proof) is PcBeastMovementProof:return proof.intent.run
     if type(proof) in (PcPrayerEffectProof,PcInitialMorrPrayerResult,PcMorrPrayerResult):return True
@@ -1471,6 +1486,8 @@ def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
         from towr.domain.pc_melee_models import PcMeleePolicy
         if state.source.participant(actor_id).policy is PcMeleePolicy.AUTOMATIC_COMBAT:
             from towr.domain.pc_tactical_models import select_pc_tactic
+            from towr.domain.pc_grimoire_models import grimoire_pickup_selected
+            if grimoire_pickup_selected(state,actor_id):return CombatActionKind.RECOVER
             return select_pc_tactic(state).action
         if _pc_recover_needed(member,unarmed_available=state.source.participant(actor_id).pc.weapon is PcMeleeWeapon.UNARMED):
             return CombatActionKind.RECOVER
@@ -1520,6 +1537,8 @@ def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
             return CombatActionKind.RECOVER
         from towr.domain.pc_ongoing_spell_models import selected_ongoing_dispel
         if selected_ongoing_dispel(state) is not None:return CombatActionKind.IMPROVISE
+        from towr.domain.pc_grimoire_models import grimoire_pickup_selected
+        if grimoire_pickup_selected(state,actor_id):return CombatActionKind.RECOVER
         if magic_choice is not None:return magic_choice
         from towr.domain.pc_npc_help_models import pc_npc_help_beneficiary
         if pc_npc_help_beneficiary(state) is not None:
@@ -1627,7 +1646,8 @@ def pc_is_casting_action(state):
         from towr.domain.pc_magic_actor_models import npc_magic_tactic
         return npc_magic_tactic(state,turn.actor_id) is CombatActionKind.IMPROVISE
     source=state.source.participant(turn.actor_id)
-    if (source.wizard is None or not source.wizard.arcane_paraphernalia or not source.wizard.memorised_spells
+    from towr.domain.pc_grimoire_models import grimoire_available_spells
+    if (source.wizard is None or not source.wizard.arcane_paraphernalia or not grimoire_available_spells(state,turn.actor_id,preparable=True)
             or pc_melee_selected_action(state) is not CombatActionKind.IMPROVISE):
         return False
     if source.policy is PcMeleePolicy.AUTOMATIC_COMBAT:

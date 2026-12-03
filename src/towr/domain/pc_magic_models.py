@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from towr.domain.fate_models import FateGloriousSpendResult
     from towr.domain.npc_roster_models import NpcParticipantSnapshot
     from towr.domain.recover_models import RecoverActionExecutionRequest,RecoverActionExecutionResult
+    from towr.domain.pc_familiar_magic_models import PcFamiliarMiscastReroll
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +112,7 @@ class PcMagicInterruptionProof:
 class PcMiscastRollProof:
     request: MiscastRollRequest
     result: MiscastRollResult
+    familiar_reroll:PcFamiliarMiscastReroll|None=field(default=None,kw_only=True)
 
     @property
     def actor_id(self):
@@ -284,9 +286,11 @@ def casting_lore_choice(state, actor):
     from towr.domain.pc_magic_actor_models import actor_wizard, actor_magic_state
     wizard=actor_wizard(state,actor)
     magic=actor_magic_state(state,actor)
-    if wizard is None or not wizard.memorised_spells:
+    from towr.domain.pc_grimoire_models import grimoire_available_spells
+    spells=grimoire_available_spells(state,actor,preparable=True)
+    if wizard is None or not spells:
         raise ValueError('Casting Lore choice needs actual learned spells')
-    lores=tuple(dict.fromkeys(pc_spell_definition(spell).lore_id for spell in wizard.memorised_spells))
+    lores=tuple(dict.fromkeys(pc_spell_definition(spell).lore_id for spell in spells))
     turn=state.round_state.active_turn
     from towr.domain.turn_models import ImproviseKind
     if turn is not None and turn.actor_id==actor and turn.action_slots and not turn.action_slots[-1].closed:
@@ -300,7 +304,7 @@ def casting_lore_choice(state, actor):
             raise ValueError('current Casting Lore has no implemented formal spell in this consumer')
         return magic.casting_lore_id
     advised,_,_=spell_choice(state,actor,max(1,wizard.wizard_level),
-        available_successes=magic.casting_successes+max(1,wizard.wizard_level))
+        available_successes=magic.casting_successes+max(1,wizard.wizard_level),preparable=True)
     return pc_spell_definition(advised).lore_id if advised is not None else lores[0]
 
 
@@ -314,7 +318,8 @@ def build_pc_casting_request(state):
     from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
     if actor_bound_to_chivalric_combat(state,actor):
         raise ValueError('Agilulf chivalric combat cannot replace hand-to-hand combat with an offensive spell')
-    if (wizard is None or not wizard.arcane_paraphernalia or not wizard.memorised_spells
+    from towr.domain.pc_grimoire_models import grimoire_available_spells
+    if (wizard is None or not wizard.arcane_paraphernalia or not grimoire_available_spells(state,actor)
             or injury_is_defeated(injury)
             or injury.conditions.has(Condition.DEFENCELESS) or magic_hand(state,actor) is None):
         raise ValueError('Casting requires actual learned spells, Arcane Paraphernalia, a living able Wizard and a usable hand')
@@ -358,7 +363,7 @@ def _magic_potency_modifiers(state,actor):
 
 
 def spell_choice(state, actor, potency, *, maximum_targets=None, lore_id=None, available_successes=None,
-        only_spell=None,target_priority=None):
+        only_spell=None,target_priority=None,preparable=False):
     """Choose spell and distinct current targets using printed direct Damage."""
     if potency < 1:
         return None, (), 0.0
@@ -373,7 +378,8 @@ def spell_choice(state, actor, potency, *, maximum_targets=None, lore_id=None, a
     if target_priority is not None:
         live=tuple(target for target in target_priority if target in live)
     best = (None, (), 0.0)
-    for spell in wizard.memorised_spells:
+    from towr.domain.pc_grimoire_models import grimoire_available_spells
+    for spell in grimoire_available_spells(state,actor,preparable=preparable):
         if only_spell is not None and spell is not only_spell:continue
         definition = pc_spell_definition(spell)
         if (lore_id is not None and definition.lore_id!=lore_id
@@ -695,7 +701,7 @@ def magic_effect_profile_wound_request(state, task=None):
         permission=MorrProfileHarmPermission(ledger,task.id+':wound')
     return ProfileWoundRequest(task.id+':wound',
         ProfileNpcType(pc_actor_npc_snapshot(state,task.target_id).definition.injury_policy.value),
-        injury,negation_options=pc_oath_wound_options(state,task.target_id),living_profile_harm=permission)
+        injury,negation_options=pc_oath_wound_options(state,task.target_id),living_profile_harm=permission,target_id=task.target_id)
 
 
 def magic_effect_stagger_request(state, task=None):
@@ -791,11 +797,12 @@ def build_magic_effect(state, rng):
         else:
             pending=begin_fixed_character_wound_lifecycle(FixedCharacterWoundLifecycleRequest(task.id,task.target_id,
                 FixedCharacterWoundRequest(task.id+':wound',injury,WoundEntryId.EARS_RINGING,11,
-                    'RULE-MISCAST-TABLE:ear_damage',subject)))
+                    'RULE-MISCAST-TABLE:ear_damage',subject)),decisions=decisions)
             consumed=tuple(p.result.source_request.pending.request_id for p in state.history
                 if type(p) is PcMagicEffectProof and p.task.kind is PcMagicTaskKind.FIXED_EARS
                     and type(p.result) is FixedCharacterWoundLifecycleCompletionResult)
-            result=complete_fixed_character_wound_lifecycle(FixedCharacterWoundLifecycleCompletionRequest(
+            from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
+            result=pending if type(pending) is FamiliarDestructionResult else complete_fixed_character_wound_lifecycle(FixedCharacterWoundLifecycleCompletionRequest(
                 task.id+':complete',pending,pending.wound_result.state,
                 pc_actor_character_body(state,task.target_id).daily_wounds,task.id+':daily',consumed))
     elif task.kind is PcMagicTaskKind.STAGGER:
@@ -835,20 +842,19 @@ def effect_replay_dice(proof):
     return _ReplayD10(())
 
 
-def casting_test_actor_updates(state,actor,magic,fate):
+def casting_test_actor_updates(state,actor,magic,fate,*,intent=None):
     """Pay the actual Casting Test/body/Fate costs once, before reactions."""
     from towr.domain.pc_magic_actor_models import actor_magic_update
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_melee_result_models import _party_update,pc_after_test
-    from towr.domain.pc_heavy_wound_models import critical_for_action,merge_effective_critical_consequences
     updates=actor_magic_update(state,actor,magic)
     injury=pc_actor_injury(state,actor)
     is_pc=actor in state.source.pc_activation_order
     if type(injury) is CharacterInjuryState:
-        from towr.domain.pc_medical_models import medical_effective_body
-        critical=critical_for_action(medical_effective_body(state,actor),
-            CombatActionKind.IMPROVISE,used_hand=magic_hand(state,actor))
-        injury=merge_effective_critical_consequences(injury,critical)
+        from towr.domain.pc_grimoire_models import casting_used_hands
+        from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
+        injury=pc_injury_after_hand_use(state,actor,CombatActionKind.IMPROVISE,
+            casting_used_hands(state,actor,intent))
         if is_pc:
             injury=pc_after_test(state,actor,injury)
         else:
@@ -923,7 +929,7 @@ def _project_pc_magic_step(state, proof, materialize):
         same(proof,canonical)
         actor = proof.actor_id
         magic = proof.preparation.preparation.state if proof.preparation is not None else proof.post_test.state
-        updates=casting_test_actor_updates(state,actor,magic,fate if is_pc else None)
+        updates=casting_test_actor_updates(state,actor,magic,fate if is_pc else None,intent=proof.intent)
         return finish(round_state=proof.execution.state,magic_pending=casting_pending(proof,state),**updates)
     if type(proof) is PcMagicInterruptionProof:
         expected = expected_magic_interruption(state)
@@ -941,10 +947,10 @@ def _project_pc_magic_step(state, proof, materialize):
         if pending.tasks or pending.miscast_request is None:
             raise ValueError('spell targets must finish before the actual Miscast roll')
         same(proof.request,pending.miscast_request)
-        dice = _ReplayD10(proof.result.roll_values)
-        result = resolve_miscast_roll(pending.miscast_request,actor_magic_state(state,pending.caster_id),dice)
-        dice.exhausted()
-        same(proof.result,result)
+        from towr.domain.pc_familiar_magic_models import pc_familiar_magic_source,validate_familiar_miscast
+        validate_familiar_miscast(pc_familiar_magic_source(state,pending.caster_id),pending.miscast_request,
+            actor_magic_state(state,pending.caster_id),proof.result,proof.familiar_reroll)
+        result=proof.result
         tasks = _miscast_tasks_for_state(state,result.entry.id,result.request_id+':effect',pending.caster_id)
         return finish(magic_pending=replace(pending,tasks=tasks or (),miscast_request=None,miscast_roll=result))
     if type(proof) is PcMagicEffectProof:

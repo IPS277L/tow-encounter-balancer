@@ -6,6 +6,7 @@ Choices below are simulator tactics, not additional tabletop rules.
 from dataclasses import dataclass, field, replace
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
+from towr.domain.familiar_battle_source_models import FamiliarBattleSource
 
 from towr.domain.fate_models import FateSessionState
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
@@ -72,6 +73,7 @@ class EncounterCharacter:
     shield_hand: PcWeaponHand | None = field(default=None,kw_only=True)
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
     faith: FaithBattleSource | None = field(default=None,kw_only=True)
+    familiar: FamiliarBattleSource | None = field(default=None,kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
@@ -160,4 +162,4 @@ class EncounterCharacter:
             wizard=self.wizard,armour_worn=self.armour_worn,talents=self.talents,talent_facts=self.talent_facts,
             combat_equipment=self.combat_equipment,mount=self.mount,armour=self.armour,
             rider_kind=self.rider_kind,agilulf_code_confirmed=self.agilulf_code_confirmed,
-            oath_context=self.oath_context,faith=self.faith)
+            oath_context=self.oath_context,faith=self.faith,familiar=self.familiar)

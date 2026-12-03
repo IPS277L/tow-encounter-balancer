@@ -216,7 +216,8 @@ def next_pc_countercasting_request(state):
         magic=actor_magic_state(state,actor)
         if magic.miscast_dice>level: continue
         identifier=window.start.request.id+':counter:'+str(len(actor))+':'+actor
-        test=actor_willpower_test(state,actor,identifier+':willpower',magical_reaction=True)
+        test=actor_willpower_test(state,actor,identifier+':willpower',magical_reaction=True,
+            magical_purpose=MagicWillpowerPurpose.COUNTERCASTING)
         request=MagicWillpowerTestRequest(identifier,actor,MagicWillpowerPurpose.COUNTERCASTING,test,magic,level)
         if _countercasting_has_value(state,request): return request
     return None
@@ -395,7 +396,7 @@ def _project_pc_casting_window(state, proof, materialize):
         same(proof,complete_pc_casting_test(state,test,proof.fate_decline,proof.glorious))
         raw = proof.execution.casting
         magic = replace(raw.state,miscast_dice=raw.state.miscast_dice+raw.miscast_dice_added)
-        updates = casting_test_actor_updates(state,proof.actor_id,magic,fate)
+        updates = casting_test_actor_updates(state,proof.actor_id,magic,fate,intent=proof.intent)
         return materialize(history=(*state.history,proof),round_state=proof.execution.state,
             casting_window=PcCastingWindow(proof),
             magic_modifiers=consume_magic_modifiers(state.magic_modifiers,proof),**updates)

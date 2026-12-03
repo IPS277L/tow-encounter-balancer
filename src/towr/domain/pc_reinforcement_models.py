@@ -169,6 +169,15 @@ def apply_pc_reinforcements(before,proof,updates):
     updates['npc_magic']=tuple(magicians)
     updates['oaths']=tuple(oaths)
     updates['weighted_nets']=tuple(nets)
+    from towr.domain.pc_familiar_models import arriving_npc_familiar
+    familiars=list(updates.get('familiars',before.familiars))
+    for arrival in proof.reinforcements:
+        component=arriving_npc_familiar(arrival.initial_snapshot,updates['battlefield'])
+        if component is not None:
+            if any(row.owner_id==component.owner_id or row.facts.id==component.facts.id for row in familiars):
+                raise ValueError('arriving Familiar cannot duplicate another actual owner or component')
+            familiars.append(component)
+    updates['familiars']=tuple(familiars)
 
 
 def refresh_pc_reinforcement_positions(values):

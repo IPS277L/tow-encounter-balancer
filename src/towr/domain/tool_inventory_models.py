@@ -6,7 +6,7 @@ Lore, hearing, action costs, Wounds and cross-equipment hands have other owners.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from towr.domain.weapon_inventory_models import WeaponGrip, WeaponInventoryState, WeaponItemLocation
@@ -18,6 +18,24 @@ _BOTH_HANDS = (WeaponGrip.LEFT, WeaponGrip.RIGHT)
 class ToolKind(str, Enum):
     MUSICIANS_GEAR = 'musicians_gear'
     PHYSICKERS_KIT = 'physickers_kit'
+    GRIMOIRE = 'grimoire'
+
+
+def _grimoire_holder(kind,hands_required,location,holder_id,external_location_id):
+    if kind is ToolKind.GRIMOIRE and hands_required!=1:
+        raise ValueError('an open grimoire occupies exactly one actual hand')
+    if location is WeaponItemLocation.FAMILIAR_HELD:
+        if kind is not ToolKind.GRIMOIRE:
+            raise ValueError('Bookrest holds an actual grimoire, not arbitrary tools')
+        _identifier(holder_id,'actual Familiar holder')
+    elif holder_id is not None:
+        raise ValueError('only a Familiar-held grimoire retains a Familiar holder')
+    if location is WeaponItemLocation.UNAVAILABLE:
+        if kind is not ToolKind.GRIMOIRE:
+            raise ValueError('external Familiar loss applies only to its actual grimoire')
+        _identifier(external_location_id,'actual external grimoire location')
+    elif external_location_id is not None:
+        raise ValueError('only an unavailable grimoire retains an external location')
 
 
 def _identifier(value, label):
@@ -29,8 +47,8 @@ def _grip(hands_required, location, grip):
     if type(location) is not WeaponItemLocation:
         raise TypeError('tool location requires its exact typed value')
     if location not in (WeaponItemLocation.HELD, WeaponItemLocation.CARRIED,
-            WeaponItemLocation.DROPPED):
-        raise ValueError('a physical tool can only be held, carried or dropped')
+            WeaponItemLocation.DROPPED,WeaponItemLocation.FAMILIAR_HELD,WeaponItemLocation.UNAVAILABLE):
+        raise ValueError('a physical tool requires its actual supported location')
     if grip is not None and type(grip) is not WeaponGrip:
         raise TypeError('tool grip requires its exact typed value or None')
     if location is not WeaponItemLocation.HELD:
@@ -64,6 +82,7 @@ class ToolItemSource:
     initial_location: WeaponItemLocation
     initial_grip: WeaponGrip | None
     instrument_name: str | None = None
+    initial_familiar_holder_id: str | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         _identifier(self.id, 'tool source')
@@ -74,8 +93,11 @@ class ToolItemSource:
         if self.hands_required not in (1, 2):
             raise ValueError('tool hands_required must be one or two')
         _grip(self.hands_required, self.initial_location, self.initial_grip)
-        if self.initial_location not in (WeaponItemLocation.HELD, WeaponItemLocation.CARRIED):
-            raise ValueError('a tool source begins held or carried')
+        if self.initial_location not in (WeaponItemLocation.HELD, WeaponItemLocation.CARRIED,
+                WeaponItemLocation.FAMILIAR_HELD):
+            raise ValueError('a tool source begins held, carried or explicitly Familiar-held')
+        _grimoire_holder(self.kind,self.hands_required,self.initial_location,
+            self.initial_familiar_holder_id,None)
         if self.instrument_name is not None:
             _identifier(self.instrument_name, 'instrument name')
 
@@ -97,6 +119,8 @@ class ToolItemState:
     location: WeaponItemLocation
     grip: WeaponGrip | None
     dropped_zone_id: str | None = None
+    familiar_holder_id: str | None = field(default=None,kw_only=True)
+    external_location_id: str | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if type(self.source) is not ToolItemSource:
@@ -109,6 +133,8 @@ class ToolItemState:
                 or self.id != tool_item_id(self.initial_actor_id, self.source.id)):
             raise ValueError('tool ID and source must retain their initial origin')
         _grip(self.source.hands_required, self.location, self.grip)
+        _grimoire_holder(self.kind,self.hands_required,self.location,
+            self.familiar_holder_id,self.external_location_id)
         if self.location is WeaponItemLocation.DROPPED:
             _identifier(self.dropped_zone_id, 'dropped tool Zone')
         elif self.dropped_zone_id is not None:
@@ -182,7 +208,8 @@ def initial_tool_inventory(initial_actor_id: str,
         raise ValueError('initial tool source IDs must be distinct')
     return ToolInventoryState(tuple(ToolItemState(source,
         tool_item_id(initial_actor_id, source.id), initial_actor_id, source.id,
-        source.initial_location, source.initial_grip) for source in sources))
+        source.initial_location, source.initial_grip,
+        familiar_holder_id=source.initial_familiar_holder_id) for source in sources))
 
 
 def validate_tool_equipment_hands(tools: ToolInventoryState, weapons: WeaponInventoryState) -> None:
@@ -256,6 +283,9 @@ class ToolInventoryTransitionKind(str, Enum):
     STOW = 'stow'
     EQUIP = 'equip'
     PICKUP = 'pickup'
+    GIVE_FAMILIAR = 'give_familiar'
+    TAKE_FAMILIAR = 'take_familiar'
+    FAMILIAR_DROP = 'familiar_drop'
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,6 +298,8 @@ class ToolInventoryTransition:
     after: ToolInventoryState
     zone_id: str | None = None
     usable_hands: tuple[WeaponGrip, ...] = _BOTH_HANDS
+    familiar_holder_id:str|None=field(default=None,kw_only=True)
+    external_location_id:str|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         if type(self.kind) is not ToolInventoryTransitionKind:
@@ -278,6 +310,42 @@ class ToolInventoryTransition:
         following = _item(self.after, self.item_id)
         if self.before == self.after or self.after != self.before.with_item(following):
             raise ValueError('a tool transition changes exactly one existing item in source order')
+        if self.kind in (ToolInventoryTransitionKind.GIVE_FAMILIAR,ToolInventoryTransitionKind.TAKE_FAMILIAR,
+                ToolInventoryTransitionKind.FAMILIAR_DROP):
+            _identifier(self.familiar_holder_id,'actual Familiar transition holder')
+            if previous.kind is not ToolKind.GRIMOIRE:
+                raise ValueError('Bookrest transitions retain an actual grimoire item')
+            if self.kind is ToolInventoryTransitionKind.GIVE_FAMILIAR:
+                expected=replace(previous,location=WeaponItemLocation.FAMILIAR_HELD,grip=None,
+                    dropped_zone_id=None,familiar_holder_id=self.familiar_holder_id,external_location_id=None)
+                if previous.location not in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED) or following!=expected:
+                    raise ValueError('Bookrest handoff retains one actual owner-held/carried book')
+                if not self.usable_hands:raise ValueError('handing a grimoire requires an actual usable hand')
+                _require_usable(previous,self.usable_hands)
+            elif self.kind is ToolInventoryTransitionKind.TAKE_FAMILIAR:
+                expected=replace(previous,location=WeaponItemLocation.HELD,grip=following.grip,
+                    dropped_zone_id=None,familiar_holder_id=None,external_location_id=None)
+                if (previous.location is not WeaponItemLocation.FAMILIAR_HELD
+                        or previous.familiar_holder_id!=self.familiar_holder_id or following!=expected):
+                    raise ValueError('taking a grimoire retains its actual Familiar holder')
+                _require_usable(following,self.usable_hands)
+            else:
+                if (previous.location is not WeaponItemLocation.FAMILIAR_HELD
+                        or previous.familiar_holder_id!=self.familiar_holder_id):
+                    raise ValueError('a Familiar loss drops only its actually held grimoire')
+                if (self.zone_id is None)==(self.external_location_id is None):
+                    raise ValueError('Familiar book loss retains exactly one actual ground/external location')
+                if self.zone_id is not None:_identifier(self.zone_id,'actual Familiar ground Zone')
+                expected=replace(previous,location=(WeaponItemLocation.DROPPED if self.zone_id is not None else
+                    WeaponItemLocation.UNAVAILABLE),grip=None,dropped_zone_id=self.zone_id,
+                    familiar_holder_id=None,external_location_id=self.external_location_id)
+                if following!=expected:raise ValueError('Familiar book loss cannot relocate or return its physical item')
+                return
+            if self.zone_id is not None or self.external_location_id is not None:
+                raise ValueError('a real book handoff has no invented ground location')
+            return
+        if self.familiar_holder_id is not None or self.external_location_id is not None:
+            raise ValueError('ordinary tool transitions cannot invent Familiar/external locations')
         if self.kind in (ToolInventoryTransitionKind.DROP, ToolInventoryTransitionKind.PICKUP):
             _identifier(self.zone_id, 'tool transition actor Zone')
         elif self.zone_id is not None:
@@ -341,3 +409,28 @@ def pickup_tool(actor_id: str, inventory: ToolInventoryState, item_id: str, grip
     following = replace(item, location=WeaponItemLocation.HELD, grip=grip, dropped_zone_id=None)
     return ToolInventoryTransition(ToolInventoryTransitionKind.PICKUP, actor_id, item_id,
         inventory, inventory.with_item(following), actor_zone_id, usable_hands)
+
+
+def give_grimoire_to_familiar(actor_id,inventory,item_id,familiar_id,*,usable_hands=_BOTH_HANDS):
+    item=_item(inventory,item_id)
+    following=replace(item,location=WeaponItemLocation.FAMILIAR_HELD,grip=None,dropped_zone_id=None,
+        familiar_holder_id=familiar_id,external_location_id=None)
+    return ToolInventoryTransition(ToolInventoryTransitionKind.GIVE_FAMILIAR,actor_id,item_id,
+        inventory,inventory.with_item(following),usable_hands=usable_hands,familiar_holder_id=familiar_id)
+
+
+def take_grimoire_from_familiar(actor_id,inventory,item_id,familiar_id,grip,*,usable_hands=_BOTH_HANDS):
+    item=_item(inventory,item_id)
+    following=replace(item,location=WeaponItemLocation.HELD,grip=grip,dropped_zone_id=None,
+        familiar_holder_id=None,external_location_id=None)
+    return ToolInventoryTransition(ToolInventoryTransitionKind.TAKE_FAMILIAR,actor_id,item_id,
+        inventory,inventory.with_item(following),usable_hands=usable_hands,familiar_holder_id=familiar_id)
+
+
+def drop_familiar_tool(actor_id,inventory,item_id,familiar_id,*,zone_id=None,external_location_id=None):
+    item=_item(inventory,item_id)
+    following=replace(item,location=WeaponItemLocation.DROPPED if zone_id is not None else WeaponItemLocation.UNAVAILABLE,
+        grip=None,dropped_zone_id=zone_id,familiar_holder_id=None,external_location_id=external_location_id)
+    return ToolInventoryTransition(ToolInventoryTransitionKind.FAMILIAR_DROP,actor_id,item_id,
+        inventory,inventory.with_item(following),zone_id=zone_id,familiar_holder_id=familiar_id,
+        external_location_id=external_location_id)

@@ -14,12 +14,12 @@ from towr.domain.talent_models import (
 
 # These sets describe connected owners, not a catalog of permitted statblocks.
 # Expand only with real execution, source and once-only consumers.
-PC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY, TalentId.WIZARD,TalentId.FAITH,
+PC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY, TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.HARDY,
     TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
     TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
-NPC_EXECUTABLE_TALENTS = frozenset((TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,TalentId.FAITH,
+NPC_EXECUTABLE_TALENTS = frozenset((TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,TalentId.FAITH,TalentId.FAMILIAR,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
     TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
@@ -100,6 +100,13 @@ def validate_pc_talent_source(member) -> None:
     """Validate descriptive acquisitions/current facts, independently of effects."""
     wizard=member.wizard
     facts=pc_talent_owner_facts(member)
+    from towr.domain.familiar_battle_source_models import validate_familiar_battle_source
+    validate_familiar_battle_source(member.talents,facts,member.familiar)
+    from towr.domain.pc_familiar_models import validate_initial_familiar_tools
+    validate_initial_familiar_tools(member.familiar,member.pc.tools)
+    if wizard is not None and wizard.grimoire is not None:
+        from towr.domain.grimoire_models import validate_grimoire_tool
+        validate_grimoire_tool(wizard.grimoire,member.pc.tools)
     if member.faith is not None or any(type(entry) is AcquiredTalent and entry.id is TalentId.FAITH
             for entry in member.talents):
         from towr.domain.faith_battle_source_models import validate_faith_battle_source
@@ -129,6 +136,13 @@ def generated_talent_owner_facts(npc) -> TalentOwnerFacts:
 def validate_generated_talent_source(npc) -> None:
     """Validate a generated description; this does not admit its battle effects."""
     facts=generated_talent_owner_facts(npc)
+    from towr.domain.familiar_battle_source_models import validate_familiar_battle_source
+    validate_familiar_battle_source(npc.talents,facts,npc.familiar)
+    from towr.domain.pc_familiar_models import validate_initial_familiar_tools
+    validate_initial_familiar_tools(npc.familiar,npc.tools)
+    if npc.wizard is not None and npc.wizard.grimoire is not None:
+        from towr.domain.grimoire_models import validate_grimoire_tool
+        validate_grimoire_tool(npc.wizard.grimoire,npc.tools)
     if npc.faith is not None or any(type(entry) is AcquiredTalent and entry.id is TalentId.FAITH
             for entry in npc.talents):
         from towr.domain.faith_battle_source_models import validate_faith_battle_source
@@ -174,9 +188,9 @@ def npc_definition_acquired_talents(definition) -> tuple[AcquiredTalent, ...]:
 
 def validate_npc_definition_talent_scope(definition, allowed: frozenset[TalentId]) -> None:
     if (definition.generated_components is None and any(talent.id in (
-            TalentId.HONOUR_BOUND, TalentId.BLESSINGS_OF_THE_LADY)
+            TalentId.HONOUR_BOUND, TalentId.BLESSINGS_OF_THE_LADY,TalentId.FAMILIAR)
             for talent in npc_definition_acquired_talents(definition))):
-        raise ValueError('NPC oath Talents require their complete generated source and explicit GM context')
+        raise ValueError('NPC contextual Talents require their complete generated source and explicit GM context')
     """Admit a concrete execution owner's effects, not descriptive ownership."""
     if type(allowed) is not frozenset or any(type(value) is not TalentId for value in allowed):
         raise TypeError('NPC Talent execution scope requires an exact frozenset of typed IDs')

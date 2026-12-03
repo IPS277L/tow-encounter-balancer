@@ -1164,6 +1164,7 @@ def _weighted_net_history_bank(state,source):
     from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
     from towr.domain.pc_battlefield_musician_models import PcMusicianRecoverProof
     from towr.domain.pc_medical_equipment_models import PcMedicalEquipmentProof,PcMedicalToolRecoverProof
+    from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
     from towr.domain.pc_combat_equipment_models import PcItemLocation
     from towr.domain.pc_melee_models import PcMeleeWeapon
     from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof,PcBoundWeaponPreparationProof
@@ -1248,9 +1249,11 @@ def _weighted_net_history_bank(state,source):
             elif item.location is PcNetLocation.HELD:
                 bank = _replace_item(bank,replace(item,location=PcNetLocation.CARRIED))
         elif type(proof) in (PcWeaponSwapProof,PcNpcWeaponEquipProof,PcMusicianEquipmentProof,PcMusicianRecoverProof,
-                PcMedicalEquipmentProof,PcMedicalToolRecoverProof,PcBoundWeaponPreparationProof):
+                PcMedicalEquipmentProof,PcMedicalToolRecoverProof,PcBoundWeaponPreparationProof,
+                PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
             if type(proof) in (PcMusicianEquipmentProof,PcMusicianRecoverProof,
-                    PcMedicalEquipmentProof,PcMedicalToolRecoverProof,PcBoundWeaponPreparationProof):
+                    PcMedicalEquipmentProof,PcMedicalToolRecoverProof,PcBoundWeaponPreparationProof,
+                    PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
                 wrapped=type(proof) is not PcMusicianEquipmentProof
                 if wrapped:
                     replace(proof)

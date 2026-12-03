@@ -45,6 +45,7 @@ from towr.domain.test_models import (
 )
 
 if TYPE_CHECKING:
+    from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
     from towr.domain.wound_lifecycle_models import (
         CharacterWoundLifecycleCompletionResult,
         CharacterWoundLifecycleRollResult,
@@ -674,6 +675,7 @@ class MiscastInternalDamageResult:
     character_wound_completion: (
         CharacterWoundLifecycleCompletionResult | None
     ) = None
+    familiar_destruction: FamiliarDestructionResult | None = field(default=None,kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -718,6 +720,7 @@ class MiscastEarsRingingTargetResult:
         FixedCharacterWoundLifecycleCompletionResult | None
     ) = None
     consume_wound_negation: ConsumeWoundNegationRequest | None = field(default=None, kw_only=True)
+    familiar_destruction: FamiliarDestructionResult | None = field(default=None,kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)

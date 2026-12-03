@@ -147,8 +147,9 @@ def pc_shield_resilience(state: PcMeleeState, actor: str) -> ResilienceProfile:
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_armour_bane_models import armour_bane_resilience
     from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
+    from towr.domain.pc_familiar_resilience_models import pc_familiar_resilience
     return armour_bane_resilience(state,actor,pc_prayer_resilience(state,actor,
-        ongoing_armour_resilience(state,actor,base)))
+        ongoing_armour_resilience(state,actor,pc_familiar_resilience(state,actor,base))))
 
 
 def pc_defence_hand(member: PcMeleeParticipantState, attack_skill: Skill) -> PcWeaponHand | PcTwoHandedGrip | None:
@@ -536,6 +537,7 @@ def validate_pc_shields(state):
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
     from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
+    from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
     expected = {actor: None for actor in state.source.pc_activation_order}
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
@@ -548,7 +550,8 @@ def validate_pc_shields(state):
                     raise ValueError('terminal Shield loss cannot duplicate a grounded Shield')
                 expected[actor]=shield.ground
         if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
-                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof):
+                PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,
+                PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
             replace(proof)
             proof=proof.equipment
         if type(proof) is PcMusicianEquipmentProof and proof.actor_id in expected:

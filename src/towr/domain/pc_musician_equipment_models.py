@@ -215,7 +215,7 @@ def plan_musician_equipment(state, actor_id: str, item_id: str | None, *, pickup
             if (selected.location is not WeaponItemLocation.DROPPED
                     or selected.dropped_zone_id != actor_tool_zone(state, actor_id)):
                 return None
-        elif selected.location is WeaponItemLocation.DROPPED:
+        elif selected.location in (WeaponItemLocation.DROPPED,WeaponItemLocation.UNAVAILABLE):
             return None
         if selected.location is WeaponItemLocation.HELD and all(hand in usable for hand in selected.occupied_hands):
             return None
@@ -241,7 +241,8 @@ def plan_musician_equipment(state, actor_id: str, item_id: str | None, *, pickup
             if item.location is WeaponItemLocation.HELD and occupied.intersection(_hands(item.grip)) else item
             for item in weapons.items)
         tools = replace(tools, items=tuple(
-            replace(item, location=WeaponItemLocation.HELD, grip=grip, dropped_zone_id=None)
+            replace(item, location=WeaponItemLocation.HELD, grip=grip, dropped_zone_id=None,
+                familiar_holder_id=None,external_location_id=None)
             if item.id == selected.id else replace(item, location=WeaponItemLocation.CARRIED, grip=None)
             if item.location is WeaponItemLocation.HELD and occupied.intersection(item.occupied_hands)
             else item for item in tools.items))

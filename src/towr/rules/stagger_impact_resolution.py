@@ -40,6 +40,8 @@ from towr.domain.wound_lifecycle_models import (
     CharacterWoundLifecycleRollRequest,
 )
 from towr.domain.wound_interception_models import DeferredCharacterWound
+from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
+from towr.domain.familiar_wound_interception_models import FAMILIAR_COMBATANT_RULE_ID
 from towr.rules.condition_effect_resolution import (
     resolve_condition_application,
 )
@@ -186,6 +188,9 @@ def _resolve_stagger_wound(
             rng,
             decisions=decisions,
         )
+        if type(pending) is FamiliarDestructionResult:
+            return StaggerImpactResult(request.id,state,stagger,None,None,None,(),
+                (FAMILIAR_COMBATANT_RULE_ID,),familiar_destruction=pending)
         if isinstance(pending, DeferredCharacterWound):
             return StaggerImpactResult(
                 request_id=request.id,
@@ -242,7 +247,8 @@ def _resolve_stagger_wound(
         follow_ups=(*((ConsumeWoundNegationRequest(request.id, wound.negated_by_rule_id),)
                 if wound.negated_by_rule_id is not None else ()),
             *((wound.state_change,) if wound.wounds_inflicted > 0 else ())),
-        applied_rule_ids=(),
+        applied_rule_ids=((FAMILIAR_COMBATANT_RULE_ID,) if wound.familiar_destruction is not None else ()),
+        familiar_destruction=wound.familiar_destruction,
     )
 
 
