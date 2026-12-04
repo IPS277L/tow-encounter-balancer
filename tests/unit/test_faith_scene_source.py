@@ -44,7 +44,11 @@ class FaithSceneSourceTests(TestCase):
             wrong=deepcopy(wire);wrong['ailment_treatments'][0]['complication_on_success_counts']=counts
             with self.subTest(counts=counts),self.assertRaises(TypeError):parse_faith_scene_context(wrong)
         wrong=deepcopy(wire);wrong['ailment_treatments'][0]['available_ailment_ids']=['absent']
-        with self.assertRaises(ValueError):parse_faith_scene_context(wrong)
+        from towr.domain.pc_battlefield_models import PcBattlefieldSpec
+        from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+        with self.assertRaises(ValueError):
+            PcBattlefieldSpec(RangedWeaponRange.CLOSE,RangedWeaponRange.LONG,
+                faith_context=parse_faith_scene_context(wrong))
 
     def test_world_context_remains_explicit_gm_world_without_inventing_native_combatants(self):
         from towr.domain.faith_world_context_models import FaithWorldContext,BeastCommandOffer

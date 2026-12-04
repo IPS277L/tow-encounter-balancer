@@ -103,8 +103,18 @@ class PcBattlefieldSpec:
     dismounted_mounts_are_combatants: bool = field(default=False,kw_only=True)
     faith_context: FaithSceneContext|None = field(default=None,kw_only=True)
     water: WaterScene|None = field(default=None,kw_only=True)
+    toxin_exposures: tuple[ToxinExposure,...] = field(default=(),kw_only=True)
 
     def __post_init__(self) -> None:
+        if type(self.toxin_exposures) is not tuple:
+            raise TypeError('toxin exposures retain their exact immutable GM source bank')
+        if self.toxin_exposures:
+            from towr.domain.ingestion_models import ToxinExposure
+            if any(type(row) is not ToxinExposure for row in self.toxin_exposures):
+                raise TypeError('toxin exposures retain complete typed GM sources')
+            for row in self.toxin_exposures:replace(row)
+            if len({row.id for row in self.toxin_exposures})!=len(self.toxin_exposures):
+                raise ValueError('one exposure ID cannot trigger twice in a scene')
         if self.water is not None:
             from towr.domain.water_scene_models import WaterScene
             if type(self.water) is not WaterScene or replace(self.water)!=self.water:
@@ -114,6 +124,9 @@ class PcBattlefieldSpec:
                 raise TypeError('Faith scene requires its explicit typed GM context')
             if replace(self.faith_context)!=self.faith_context:
                 raise ValueError('Faith scene facts differ from their canonical source')
+        if self.faith_context is not None:
+            from towr.domain.ingestion_models import validate_scene_ailment_sources
+            validate_scene_ailment_sources(self.faith_context,self.toxin_exposures)
         if type(self.enemy_zone_blocking) is not bool:
             raise TypeError('enemy_zone_blocking requires an exact GM boolean')
         if type(self.dismounted_mount_policy) is not DismountedMountPolicy:

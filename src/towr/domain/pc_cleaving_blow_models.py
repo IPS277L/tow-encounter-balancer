@@ -230,9 +230,11 @@ def cleaving_wound_triggers(state):
 
 
 def current_cleaving_wave(state):
+    from towr.domain.pc_interceptor_models import interceptor_suspends_phase
+    closed={proof.wave_id for proof in state.history if type(proof) is PcCleavingEndProof}
     for proof in reversed(state.history):
-        if type(proof) is PcCleavingEndProof: return None
-        if type(proof) is PcCleavingStartProof: return proof
+        if (type(proof) is PcCleavingStartProof and proof.wave_id not in closed
+                and not interceptor_suspends_phase(state,proof)):return proof
     return None
 
 
@@ -259,8 +261,12 @@ def cleaving_target_ids(state,trigger):
 def expected_cleaving_start(state):
     # Source was admitted once. The absent-talent fast path must not rebuild
     # every NPC definition on every ordinary engine/projection transition.
+    sources=state.source.npc_sources
+    if getattr(state,'reinforcements',()):
+        from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+        sources=pc_npc_source_snapshots(state)
     if not (any(t.id is TalentId.CLEAVING_BLOW for member in state.source.party for t in member.talents)
-            or any(t.id is TalentId.CLEAVING_BLOW for enemy in state.source.npc_sources
+            or any(t.id is TalentId.CLEAVING_BLOW for enemy in sources
                 for t in enemy.definition.talents)):
         return None
     if state.pending or state.pending_wound is not None or current_cleaving_wave(state) is not None:
@@ -272,7 +278,9 @@ def expected_cleaving_start(state):
             or current_weapon_area(state) is not None or state.magic_pending is not None):
         return None
     spent={p.wave_id for p in state.history if type(p) is PcCleavingStartProof}
-    trigger=next((t for t in cleaving_wound_triggers(state) if t.wave_id not in spent),None)
+    from towr.domain.pc_interceptor_models import interceptor_suspends_index
+    trigger=next((t for t in cleaving_wound_triggers(state) if t.wave_id not in spent
+        and not interceptor_suspends_index(state,t.source_index)),None)
     return None if trigger is None else PcCleavingStartProof(trigger,cleaving_target_ids(state,trigger))
 
 

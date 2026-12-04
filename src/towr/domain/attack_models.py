@@ -115,6 +115,7 @@ class DamageImpactSpec:
     )
     magical_source: bool = field(default=False, kw_only=True)
     armour_ignoring_magical_source: bool = field(default=False, kw_only=True)
+    magical_attack_talent: object | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.damage, DamageProfile):
@@ -124,6 +125,14 @@ class DamageImpactSpec:
         _validate_bool(self.ignores_armour, "ignores_armour")
         _validate_bool(self.magical_source, "magical_source")
         _validate_bool(self.armour_ignoring_magical_source, "armour_ignoring_magical_source")
+        if self.magical_attack_talent is not None:
+            from towr.domain.talent_catalog import TalentId
+            from towr.domain.talent_models import AcquiredTalent
+            from dataclasses import replace
+            if (type(self.magical_attack_talent) is not AcquiredTalent
+                    or self.magical_attack_talent.id is not TalentId.GRAIL_VOW or not self.magical_source):
+                raise ValueError('magical attack grant retains its actual acquired Grail Vow')
+            replace(self.magical_attack_talent)
         if self.armour_ignoring_magical_source and not self.ignores_armour:
             raise ValueError('a magical armour-ignoring source requires its actual active effect')
         object.__setattr__(self, "damage_modifiers", tuple(self.damage_modifiers))
@@ -380,8 +389,16 @@ class AttackRequest:
     # The encounter owner derives this source from actual participants/effects.
     # None preserves the ordinary positive Attack tie won by the attacker.
     tie_break: TieBreak | None = field(default=None, kw_only=True)
+    magical_attack_talent: object | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.magical_attack_talent is not None:
+            from towr.domain.talent_catalog import TalentId
+            from towr.domain.talent_models import AcquiredTalent
+            from dataclasses import replace
+            if type(self.magical_attack_talent) is not AcquiredTalent or self.magical_attack_talent.id is not TalentId.GRAIL_VOW:
+                raise TypeError('magical Attack retains its actual acquired Grail Vow')
+            replace(self.magical_attack_talent)
         if not isinstance(self.id, str):
             raise TypeError("attack request id must be a string")
         if not self.id.strip():

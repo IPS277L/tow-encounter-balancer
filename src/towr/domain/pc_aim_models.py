@@ -210,7 +210,7 @@ def build_pc_aim(state):
         raise ValueError('Aim requires a living target inside the scene maximum')
     action = pc_melee_action_id(state,actor)+':aim'
     return AimActionExecutionRequest(action,state.round_state,actor,target,len(turn.action_slots) or 1,
-        _pc_test(state,actor,action+':awareness',Skill.AWARENESS))
+        _pc_test(state,actor,action+':awareness',Skill.AWARENESS,focus_actor_id=target))
 
 
 def pc_aim_attack_modifiers(state, actor, target):

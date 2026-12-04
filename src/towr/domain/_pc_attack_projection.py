@@ -45,7 +45,8 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
         if immediate:
             _same(proof.help_applications,pc_attack_help_applications(state,expected.kernel_request.attack,
                 weapon_intent=intent),'free strike Help changed its exact Test/item source')
-            _same(proof.npc_help_applications,pc_npc_attack_help_applications(state,expected.kernel_request.attack),
+            _same(proof.npc_help_applications,pc_npc_attack_help_applications(state,expected.kernel_request.attack,
+                actor_id=expected.actor_id),
                 'immediate strike NPC Help changed its intended Test source')
         _same(proof.request,expected,'Demigryph strike changed its committed primary source or current target')
         replace(proof)

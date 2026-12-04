@@ -120,6 +120,22 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 10
+            },
+            "charm": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 10
+            },
+            "stealth": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 10
             }
           },
           "required": [
@@ -197,7 +213,8 @@
             "elven_steed",
             "skeletal_steed",
             "demigryph",
-            "pegasus"
+            "pegasus",
+            "great_stag"
           ]
         },
         "rider_kind": {
@@ -247,6 +264,42 @@
             },
             {
               "$ref": "urn:towr:pc-melee:common:1#/$defs/familiar_source"
+            }
+          ]
+        },
+        "voice": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/golden_voice_source"
+            }
+          ]
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:towr:pc-melee:common:1#/$defs/group_membership"
+          }
+        },
+        "scrutiny": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/scrutiny_source"
+            }
+          ]
+        },
+        "perception": {
+          "anyOf": [
+            {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/perception_source"
+            },
+            {
+              "type": "null"
             }
           ]
         }
@@ -376,7 +429,10 @@
             ],
             "properties": {
               "mount": {
-                "const": "pegasus"
+                "enum": [
+                  "pegasus",
+                  "great_stag"
+                ]
               }
             }
           },
@@ -404,7 +460,8 @@
                 "mount": {
                   "enum": [
                     "demigryph",
-                    "pegasus"
+                    "pegasus",
+                    "great_stag"
                   ]
                 }
               }
@@ -961,7 +1018,8 @@
               "elven_steed",
               "skeletal_steed",
               "demigryph",
-              "pegasus"
+              "pegasus",
+              "great_stag"
             ]
           },
           "minItems": 1,
@@ -1162,6 +1220,77 @@
           "items": {
             "$ref": "#/$defs/generated_familiar_source"
           },
+          "uniqueItems": true
+        },
+        "allowed_voice_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/generated_voice_source"
+          }
+        },
+        "charm": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 6
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "allowed_scrutiny_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/generated_scrutiny_source"
+          }
+        },
+        "allowed_group_sources": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "urn:towr:pc-melee:common:1#/$defs/group_membership"
+            }
+          }
+        },
+        "allowed_hatred_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:towr:talent:common:1#/$defs/acquired_talent"
+          }
+        },
+        "stealth": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 6
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "allowed_perception_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/generated_perception_source"
+          }
+        },
+        "allowed_origins": {
+          "type": "array",
+          "items": {
+            "enum": [
+              null,
+              "human",
+              "ogre",
+              "empire_human",
+              "bretonnian_human",
+              "dwarf",
+              "high_elf",
+              "wood_elf",
+              "halfling"
+            ]
+          },
+          "minItems": 1,
           "uniqueItems": true
         }
       },
@@ -1402,7 +1531,7 @@
                                     ],
                                     "properties": {
                                       "id": {
-                                        "const": "bash_attack"
+                                        "enum": ["bash_attack", "interceptor"]
                                       }
                                     }
                                   }
@@ -1435,7 +1564,7 @@
                                         ],
                                         "properties": {
                                           "id": {
-                                            "const": "bash_attack"
+                                            "enum": ["bash_attack", "interceptor"]
                                           }
                                         }
                                       }
@@ -1756,6 +1885,12 @@
               "$ref": "urn:towr:pc-melee:common:1#/$defs/faith_scene_context"
             }
           ]
+        },
+        "toxin_exposures": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:towr:pc-melee:common:1#/$defs/toxin_exposure"
+          }
         }
       },
       "required": [
@@ -2718,6 +2853,99 @@
           }
         }
       }
+    },
+    "generated_voice_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "talents": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "urn:towr:talent:common:1#/$defs/acquired_talent"
+          }
+        },
+        "voice": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/golden_voice_source"
+        },
+        "talent_facts": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
+            }
+          ]
+        }
+      },
+      "required": [
+        "talents",
+        "voice"
+      ]
+    },
+    "generated_scrutiny_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "talents": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "urn:towr:talent:common:1#/$defs/acquired_talent"
+          }
+        },
+        "scrutiny": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/scrutiny_source"
+        },
+        "talent_facts": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
+            }
+          ]
+        }
+      },
+      "required": [
+        "talents",
+        "scrutiny"
+      ]
+    },
+    "generated_perception_source": {
+      "type": "object",
+      "properties": {
+        "talents": {
+          "type": "array",
+          "items": {
+            "$ref": "urn:towr:talent:common:1#/$defs/acquired_talent"
+          },
+          "minItems": 1,
+          "maxItems": 1
+        },
+        "perception": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/perception_source"
+        },
+        "talent_facts": {
+          "anyOf": [
+            {
+              "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "talents",
+        "perception"
+      ],
+      "additionalProperties": false
     }
   }
 }

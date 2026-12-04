@@ -12,7 +12,7 @@ from towr.domain.armour_models import (
     ArmourLoadout, BodyArmour, BARDING_AGILITY_RULE_ID,
     FULL_PLATE_ARMOUR_AGILITY_RULE_ID, armour_test_modifiers,
 )
-from towr.domain.condition_models import Condition, ConditionState, StaggerChoice
+from towr.domain.condition_models import Condition, ConditionState, StaggerChoice, EffectClassification
 from towr.domain.attack_models import (
     AttackRequest, ConditionAfterGiveGroundSpec, DamageImpactSpec, DamageProfile,
     ProneBeforeGiveGroundSpec, ResilienceProfile,
@@ -52,16 +52,22 @@ def mounted_view(mount=CombatMount.HORSE, *, rider_kind=None,
         armour=ArmourLoadout())
     party = (facts,) if actor == 'rider' else (other,)
     components = facts if actor == 'enemy' else other
-    enemy = SimpleNamespace(definition=SimpleNamespace(generated_components=components,
-        injury_policy=target_policy), state=SimpleNamespace(actor_id='enemy',
-        injury=ProfileInjuryState(0, 1, conditions=ConditionState(
-            frozenset((Condition.PRONE,)) if prone and actor == 'enemy' else frozenset()))))
+    enemy = GeneratedNpc(3,3,3,3,4,4,initial_generated_weapons(GeneratedWeapon.STAFF),
+        components.armour,defence=4,mount=components.mount,rider_kind=components.rider_kind).participant('enemy')
+    if target_policy is not TargetInjuryPolicy.MINION:
+        definition=replace(enemy.definition,generated_components=None,injury_policy=target_policy,
+            id='authored:target',source_rule_id='authored:target')
+        enemy=replace(enemy,definition=definition,state=replace(enemy.state,definition_id=definition.id))
+    if prone and actor=='enemy':
+        enemy=replace(enemy,state=replace(enemy.state,injury=replace(enemy.state.injury,
+            conditions=enemy.state.injury.conditions.with_condition(Condition.PRONE))))
     source = SimpleNamespace(id='mount-armour', party=party, enemies=(enemy,),
-        pc_activation_order=('rider',), enemy_activation_order=('enemy',), battlefield=object(),
+        npc_sources=(enemy,),npc_allies=(),pc_activation_order=('rider',),npc_activation_order=('enemy',),
+        enemy_activation_order=('enemy',), battlefield=object(),
         participant=lambda queried: party[0])
     injury = CharacterInjuryState(conditions=ConditionState(
         frozenset((Condition.PRONE,)) if prone and actor == 'rider' else frozenset()))
-    return SimpleNamespace(source=source, enemy=lambda queried: enemy,
+    return SimpleNamespace(source=source, enemy=lambda queried: source.npc_sources[0],
         participant=lambda queried: SimpleNamespace(injury=injury),
         mounts=(() if mount is None else (PcMountedState(actor, mount, mounted),)),
         companions=(), pending=(), pending_wound=None, history=())
@@ -73,7 +79,7 @@ class ArmourMountTests(unittest.TestCase):
         for mount in CombatMount:
             with self.subTest(mount=mount):
                 self.assertEqual(mount_source_resilience_bonus(mount),
-                    2 if mount is CombatMount.DEMIGRYPH else 1)
+                    2 if mount in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG) else 1)
         for malformed in ('horse', 1, False):
             with self.subTest(malformed=malformed), self.assertRaises(TypeError):
                 mount_source_resilience_bonus(malformed)
@@ -98,13 +104,13 @@ class ArmourMountTests(unittest.TestCase):
     def test_actual_barding_and_mount_bonus_drop_together_for_both_sides(self):
         for actor in ('rider', 'enemy'):
             for mount in CombatMount:
-                kind = RiderKind.HUMAN if mount in (CombatMount.DEMIGRYPH, CombatMount.PEGASUS) else None
+                kind = RiderKind.HUMAN if mount in (CombatMount.DEMIGRYPH, CombatMount.PEGASUS, CombatMount.GREAT_STAG) else None
                 for barding in (False, True):
                     state = mounted_view(mount, rider_kind=kind, actor=actor,
                         armour=ArmourLoadout(barding=barding))
                     with self.subTest(actor=actor, mount=mount, barding=barding):
                         self.assertEqual(mount_resilience_bonus(state, actor),
-                            (2 if mount is CombatMount.DEMIGRYPH else 1) + int(barding))
+                            (2 if mount in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG) else 1) + int(barding))
                         state.mounts = (replace(state.mounts[0], mounted=False),)
                         self.assertEqual(mount_resilience_bonus(state, actor), 0)
 
@@ -248,11 +254,12 @@ class ArmourMountTests(unittest.TestCase):
         for skill in (Skill.MELEE, Skill.BRAWN):
             effects = pc_mounted_attack_effects(state, 'rider', 'enemy', is_charge=False, attack_skill=skill)
             self.assertEqual(effects, (ConditionAfterGiveGroundSpec(Condition.BROKEN,
-                SKELETAL_STEED_FRIGHTENING_RULE_ID),))
+                SKELETAL_STEED_FRIGHTENING_RULE_ID,EffectClassification.PSYCHOLOGICAL),))
         self.assertEqual(pc_mounted_attack_effects(state, 'rider', 'enemy',
             is_charge=False, attack_skill=Skill.SHOOTING), ())
         enemy_source = state.enemy('enemy').definition.generated_components
-        enemy_source.mount, enemy_source.rider_kind = CombatMount.DEMIGRYPH, RiderKind.HUMAN
+        enemy_source = replace(enemy_source,mount=CombatMount.DEMIGRYPH,rider_kind=RiderKind.HUMAN)
+        state.source.npc_sources=(enemy_source.participant('enemy'),)
         state.mounts = (*state.mounts, PcMountedState('enemy', CombatMount.DEMIGRYPH, True))
         self.assertEqual(pc_mounted_attack_effects(state, 'rider', 'enemy',
             is_charge=False, attack_skill=Skill.MELEE), ())

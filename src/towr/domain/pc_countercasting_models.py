@@ -217,7 +217,7 @@ def next_pc_countercasting_request(state):
         if magic.miscast_dice>level: continue
         identifier=window.start.request.id+':counter:'+str(len(actor))+':'+actor
         test=actor_willpower_test(state,actor,identifier+':willpower',magical_reaction=True,
-            magical_purpose=MagicWillpowerPurpose.COUNTERCASTING)
+            magical_purpose=MagicWillpowerPurpose.COUNTERCASTING,focus_actor_id=caster)
         request=MagicWillpowerTestRequest(identifier,actor,MagicWillpowerPurpose.COUNTERCASTING,test,magic,level)
         if _countercasting_has_value(state,request): return request
     return None

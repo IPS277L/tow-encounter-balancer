@@ -110,6 +110,68 @@ def _project_pc_step_updates(state,proof):
 
 
 def _project_pc_step(state,proof,materialize,delegate):
+    from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
+    spec=state.source.battlefield
+    if spec is not None and spec.toxin_exposures and not pc_uses_faith_journal(state):
+        plain_materialize=materialize
+        def materialize(**updates):
+            from towr.domain.pc_ailment_prayer_models import refresh_pc_ailment_conditions
+            refresh_pc_ailment_conditions(state,proof,updates)
+            return plain_materialize(**updates)
+    from towr.domain.pc_interceptor_models import project_pc_interceptor,validate_interceptor_clock_order,project_interceptor_strike
+    intercepted=project_pc_interceptor(state,proof)
+    if intercepted is not None:return materialize(history=(*state.history,proof),**intercepted)
+    intercepted=project_interceptor_strike(state,proof)
+    if intercepted is not None:return materialize(history=(*state.history,proof),**intercepted)
+    validate_interceptor_clock_order(state,proof)
+    from towr.domain.pc_ingestion_models import INGESTION_PROOFS,project_pc_ingestion,ingestion_ordinary_preparation
+    if type(proof) in INGESTION_PROOFS:
+        return materialize(history=(*state.history,proof),**project_pc_ingestion(state,proof))
+    from towr.domain.pc_hazard_stagger_models import (
+        PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,
+        apply_pc_hazard_stagger,apply_pc_hazard_profile_ack,apply_pc_hazard_conditions,
+    )
+    if type(proof) in (PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof):
+        updates={}
+        {PcHazardStaggerProof:apply_pc_hazard_stagger,PcHazardProfileAck:apply_pc_hazard_profile_ack,
+            PcHazardConditionsProof:apply_pc_hazard_conditions}[type(proof)](state,proof,updates)
+        return materialize(history=(*state.history,proof),**updates)
+    from towr.domain.pc_portal_give_ground_models import (
+        PcPortalGiveGroundProof,PcPortalGiveGroundProfileAck,
+        apply_pc_portal_give_ground,apply_pc_portal_give_ground_profile_ack,
+    )
+    if type(proof) in (PcPortalGiveGroundProof,PcPortalGiveGroundProfileAck):
+        updates={}
+        {PcPortalGiveGroundProof:apply_pc_portal_give_ground,
+            PcPortalGiveGroundProfileAck:apply_pc_portal_give_ground_profile_ack}[type(proof)](state,proof,updates)
+        return materialize(history=(*state.history,proof),**updates)
+    from towr.domain.pc_perception_models import PcPerceptionProof,project_pc_perception
+    if type(proof) is PcPerceptionProof:
+        from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
+        validate_pc_ingestion_order(state,proof)
+        return materialize(history=(*state.history,proof),**project_pc_perception(state,proof))
+    from towr.domain.pc_hatred_models import PcHatredProof, project_pc_hatred
+    if type(proof) is PcHatredProof:
+        return materialize(history=(*state.history,proof),**project_pc_hatred(state,proof))
+    from towr.domain.turn_models import CombatTurnStartResult,CombatActionSlotResult
+    from towr.domain.pc_melee_result_models import pc_proof_executes_action
+    from towr.domain.turn_models import CombatRoundAdvanceResult
+    from towr.domain.pc_golden_voice_models import PcGoldenVoiceProof
+    if type(proof) in (CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult,
+            PcTurnEndProof,PcIncapacitatedTurnEndProof,PcGoldenVoiceProof,
+            PcBattlefieldMoveProof,PcBriarrootWeaponApproachProof,PcNetApproachProof) or pc_proof_executes_action(proof) or (
+                spec is not None and spec.toxin_exposures and ingestion_ordinary_preparation(proof)):
+        from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
+        validate_pc_ingestion_order(state,proof)
+    if type(proof) in (CombatTurnStartResult,CombatActionSlotResult) or pc_proof_executes_action(proof):
+        from towr.domain.pc_hatred_models import require_settled_hatred
+        require_settled_hatred(state)
+    from towr.domain.pc_feigned_flight_models import (
+        PcFeignedFlightProof,project_pc_feigned_flight,validate_feigned_flight_order,
+    )
+    validate_feigned_flight_order(state,proof)
+    if type(proof) is PcFeignedFlightProof:
+        return materialize(history=(*state.history,proof),**project_pc_feigned_flight(state,proof))
     from towr.domain.pc_magic_minion_models import project_magic_minion_ack
     magic_ack=project_magic_minion_ack(state,proof)
     if magic_ack is not None:return materialize(history=(*state.history,proof),**magic_ack)
@@ -215,6 +277,16 @@ def _project_pc_step(state,proof,materialize,delegate):
             current_cleaving_wave(state) is not None or expected_cleaving_start(state) is not None):
         raise ValueError('the actual Cleaving Blow wave must precede ordinary continuation')
     from towr.domain.pc_npc_champion_models import project_npc_champion_step
+    from towr.domain.pc_golden_voice_models import PcGoldenVoiceProof,project_pc_golden_voice
+    if type(proof) is PcGoldenVoiceProof:
+        return materialize(history=(*state.history,proof),**project_pc_golden_voice(state,proof))
+    from towr.domain.pc_scrutiny_models import PcScrutinyProof,project_pc_scrutiny
+    if type(proof) is PcScrutinyProof:
+        return materialize(history=(*state.history,proof),**project_pc_scrutiny(state,proof))
+    from towr.domain.pc_hold_line_models import HOLD_LINE_PROOFS,project_pc_hold_line,validate_pc_hold_line_order
+    if type(proof) in HOLD_LINE_PROOFS:
+        return materialize(history=(*state.history,proof),**project_pc_hold_line(state,proof))
+    validate_pc_hold_line_order(state,proof)
     champion_step=project_npc_champion_step(state,proof)
     if champion_step is not None:
         return champion_step
@@ -239,8 +311,10 @@ def _project_pc_step(state,proof,materialize,delegate):
         raise ValueError('the committed same-action Demigryph strike must precede turn end')
     combat, scenario = state.round_state, state.source
     from towr.domain.pc_actor_models import pc_companion
+    from towr.domain.pc_companion_turn_models import companion_uses_recovery_turn
     from towr.domain.pc_broken_battlefield_models import pc_broken_run_selected
     if (combat.active_turn is not None and pc_companion(state, combat.active_turn.actor_id) is not None
+            and companion_uses_recovery_turn(state)
             and not pc_broken_run_selected(state)):
         from towr.domain.pc_companion_turn_models import project_companion_turn
         return delegate(project_companion_turn,state,proof)
@@ -290,10 +364,12 @@ def _project_pc_step(state,proof,materialize,delegate):
                 and not combat.active_turn.action_slots[-1].executed
                 and (combat.active_turn.action_slots[-1].enduring_strength is not None
                     or combat.active_turn.action_slots[-1].crown_of_antlers is not None
-                    or combat.active_turn.action_slots[-1].duellist_blades is not None)):
+                    or combat.active_turn.action_slots[-1].duellist_blades is not None
+                    or combat.active_turn.action_slots[-1].fight_as_one is not None)):
             pc_actor = (combat.active_turn.action_slots[-1].enduring_strength
                 or combat.active_turn.action_slots[-1].crown_of_antlers
-                or combat.active_turn.action_slots[-1].duellist_blades).target_id
+                or combat.active_turn.action_slots[-1].duellist_blades
+                or combat.active_turn.action_slots[-1].fight_as_one).target_id
         elif (combat.active_turn.action_slots and combat.active_turn.action_slots[0].executed
                 and combat.active_turn.action_slots[0].declaration.kind is CombatActionKind.ATTACK):
             # A lethal result can remove this target from live priority before
@@ -345,6 +421,8 @@ def _project_pc_step(state,proof,materialize,delegate):
         return delegate(project_npc_aim_step,state,proof)
 
     def finish(**updates):
+        from towr.domain.pc_hold_line_models import project_hold_line_standard_recipients
+        updates=project_hold_line_standard_recipients(state,proof,updates)
         from towr.domain.pc_tool_models import reconcile_native_tool_losses
         updates=reconcile_native_tool_losses(state,proof,updates)
         updates=weighted_nets_after_equipment(state,proof,updates)

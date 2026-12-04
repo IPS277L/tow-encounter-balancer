@@ -18,6 +18,10 @@ def resolve_condition_application(
     request: ConditionApplicationRequest,
 ) -> ConditionApplicationResult:
     was_already_present = request.state.has(request.condition)
+    immunity = request.state.immunity(request.condition)
+    if immunity is not None:
+        return ConditionApplicationResult(request.id, request.state, request.condition,
+            was_already_present, True, request.source_rule_id, immunity.rule_id, (immunity.rule_id,))
     effect = resolve_effect_application(
         EffectApplicationRequest(
             id=request.id,

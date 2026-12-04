@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from towr.domain.weapon_use_models import WeaponUse
     from towr.domain.talent_action_grant_models import RapidReloadGrant
+    from towr.domain.talent_fight_as_one_models import FightAsOneGrant,FightAsOneThirdActionGrant,MountedCrownGrant
     from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
 
 
@@ -88,8 +89,8 @@ class ActionExecutionReceipt:
             bool,
         ):
             raise TypeError("action execution slot_index must be an integer")
-        if self.slot_index not in (1, 2):
-            raise ValueError("action execution slot_index must be 1 or 2")
+        if self.slot_index not in (1, 2, 3):
+            raise ValueError("action execution slot_index must be 1, 2 or the typed third slot")
         if not isinstance(self.declaration, CombatActionDeclaration):
             raise TypeError(
                 "action execution declaration must be a "
@@ -170,7 +171,7 @@ class CombatActionAbandonment:
         for value in (self.id,self.source_id,self.actor_id):
             if type(value) is not str or not value.strip():
                 raise TypeError('abandoned action retains exact nonempty source and actor IDs')
-        if type(self.round_number) is not int or self.round_number<1 or type(self.slot_index) is not int or self.slot_index not in (1,2):
+        if type(self.round_number) is not int or self.round_number<1 or type(self.slot_index) is not int or self.slot_index not in (1,2,3):
             raise ValueError('abandoned action retains its actual positive round and slot')
         if type(self.declaration) is not CombatActionDeclaration:
             raise TypeError('abandoned action retains its exact original declaration')
@@ -321,16 +322,18 @@ class CombatActionSlot:
     execution: ActionExecutionReceipt | None = None
     abandonment:CombatActionAbandonment|None=field(default=None,kw_only=True)
     enduring_strength: EnduringStrengthGrant | None = None
-    crown_of_antlers: CrownOfAntlersGrant | None = field(default=None, kw_only=True)
+    crown_of_antlers: CrownOfAntlersGrant | MountedCrownGrant | None = field(default=None, kw_only=True)
     duellist_blades: DuellistBladesGrant | None = field(default=None, kw_only=True)
     rapid_reload: RapidReloadGrant | None = field(default=None, kw_only=True)
     pin_and_tear: SummonedPinAndTearGrant | None = field(default=None, kw_only=True)
+    fight_as_one: FightAsOneGrant | FightAsOneThirdActionGrant | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.index, int) or isinstance(self.index, bool):
             raise TypeError("action slot index must be an integer")
-        if self.index not in (1, 2):
-            raise ValueError("action slot index must be 1 or 2")
+        from towr.domain.talent_fight_as_one_models import FightAsOneThirdActionGrant
+        if self.index not in (1,2) and not (self.index==3 and type(self.fight_as_one) is FightAsOneThirdActionGrant):
+            raise ValueError('ordinary action slots stop at two; only the full Fight/Crown source permits slot3')
         if not isinstance(self.declaration, CombatActionDeclaration):
             raise TypeError("declaration must be a CombatActionDeclaration")
         if not isinstance(self.grant, ActionSlotGrant):
@@ -348,6 +351,21 @@ class CombatActionSlot:
             _validate_non_empty_string(self.grant_rule_id, "grant_rule_id")
         elif self.grant_rule_id is not None:
             raise ValueError("only an Ability action grant may name a Rule ID")
+        from towr.domain.talent_fight_as_one_models import FightAsOneGrant,FightAsOneThirdActionGrant,MountedCrownGrant,FIGHT_AS_ONE_RULE_ID,FIGHT_AS_ONE_THIRD_RULE_ID
+        if self.fight_as_one is not None:
+            if type(self.fight_as_one) not in (FightAsOneGrant,FightAsOneThirdActionGrant):
+                raise TypeError('Fight As One retains its exact complete actual grant')
+            grant=replace(self.fight_as_one)
+            if any(value is not None for value in (self.enduring_strength,self.crown_of_antlers,
+                    self.duellist_blades,self.rapid_reload,self.pin_and_tear)):
+                raise ValueError('Fight As One cannot combine unrelated action permissions')
+            third=type(grant) is FightAsOneThirdActionGrant
+            if (self.index!=(3 if third else 2) or self.grant is not ActionSlotGrant.ABILITY
+                    or self.grant_rule_id!=(FIGHT_AS_ONE_THIRD_RULE_ID if third else FIGHT_AS_ONE_RULE_ID)
+                    or self.declaration!=CombatActionDeclaration(CombatActionKind.ATTACK)):
+                raise ValueError('Fight As One grants one actual different-weapon Attack action2')
+        elif self.grant_rule_id in (FIGHT_AS_ONE_RULE_ID,FIGHT_AS_ONE_THIRD_RULE_ID):
+            raise ValueError('Fight As One Rule ID alone cannot grant an action')
         if self.pin_and_tear is not None:
             from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
             if type(self.pin_and_tear) is not SummonedPinAndTearGrant:
@@ -392,10 +410,11 @@ class CombatActionSlot:
                 raise ValueError('Duellist only grants an Ability Attack slot2')
         elif self.grant_rule_id == DUELLIST_BLADES_RULE_ID:
             raise ValueError('Duellist Rule ID alone cannot authorize an action')
+        from towr.domain.talent_fight_as_one_models import MountedCrownGrant
         if self.crown_of_antlers is not None:
             if self.enduring_strength is not None:
                 raise ValueError('an action cannot combine Bear and Crown grants')
-            if type(self.crown_of_antlers) is not CrownOfAntlersGrant:
+            if type(self.crown_of_antlers) not in (CrownOfAntlersGrant,MountedCrownGrant):
                 raise TypeError('Crown requires its exact typed grant')
             replace(self.crown_of_antlers)
             if (type(self.index) is not int or type(self.grant) is not ActionSlotGrant
@@ -454,8 +473,9 @@ class CombatTurnState:
         slots = tuple(self.action_slots)
         if not all(isinstance(item, CombatActionSlot) for item in slots):
             raise TypeError("action_slots must contain CombatActionSlot values")
-        if len(slots) > 2:
-            raise ValueError("a turn cannot contain more than two actions")
+        from towr.domain.talent_fight_as_one_models import FightAsOneThirdActionGrant
+        if len(slots)>3 or len(slots)==3 and type(slots[2].fight_as_one) is not FightAsOneThirdActionGrant:
+            raise ValueError('a turn stops at two ordinary actions; third requires the complete Fight/Crown grant')
         if any(slot.abandonment is not None and slot.abandonment.actor_id!=self.actor_id for slot in slots):
             raise ValueError('abandoned slot belongs to another actual turn actor')
         if tuple(item.index for item in slots) != tuple(
@@ -469,6 +489,14 @@ class CombatTurnState:
         repeated_attack = False
         for slot in slots:
             replace(slot)
+            if slot.fight_as_one is not None:
+                grant=slot.fight_as_one
+                third=type(grant) is FightAsOneThirdActionGrant
+                if (slot.index!=(3 if third else 2) or grant.actor_id!=self.actor_id
+                        or slots[0].execution!=grant.first_execution
+                        or third and slots[1].execution!=grant.second_execution):
+                    raise ValueError('Fight As One belongs to another actual first Attack')
+                repeated_attack=True
             if slot.pin_and_tear is not None:
                 grant = slot.pin_and_tear
                 if (slot.index != 2 or grant.actor_id != self.actor_id
@@ -587,7 +615,7 @@ class CombatRoundState:
             if any(slot.abandonment is not None and slot.abandonment.round_number!=self.round_number
                     for slot in self.active_turn.action_slots):
                 raise ValueError('abandoned slot belongs to another actual combat round')
-            if any(slot.crown_of_antlers is not None or slot.duellist_blades is not None or slot.pin_and_tear is not None
+            if any(slot.crown_of_antlers is not None or slot.duellist_blades is not None or slot.pin_and_tear is not None or slot.fight_as_one is not None
                     for slot in self.active_turn.action_slots):
                 replace(self.active_turn)
             participant = _participant_for(
@@ -625,6 +653,9 @@ class CombatRoundState:
                         or slot.duellist_blades.round_number != self.round_number)
                     for slot in self.active_turn.action_slots):
                 raise ValueError('Duellist grant belongs to another round')
+            if any(slot.fight_as_one is not None and slot.fight_as_one.round_number!=self.round_number
+                    for slot in self.active_turn.action_slots):
+                raise ValueError('Fight As One belongs to another actual round')
             if any(slot.pin_and_tear is not None
                     and slot.pin_and_tear.round_number != self.round_number
                     for slot in self.active_turn.action_slots):
@@ -687,10 +718,11 @@ class CombatActionSlotRequest:
     grant_rule_id: str | None = None
     allows_second_improvise: bool = False
     enduring_strength: EnduringStrengthGrant | None = None
-    crown_of_antlers: CrownOfAntlersGrant | None = field(default=None, kw_only=True)
+    crown_of_antlers: CrownOfAntlersGrant | MountedCrownGrant | None = field(default=None, kw_only=True)
     duellist_blades: DuellistBladesGrant | None = field(default=None, kw_only=True)
     rapid_reload: RapidReloadGrant | None = field(default=None, kw_only=True)
     pin_and_tear: SummonedPinAndTearGrant | None = field(default=None, kw_only=True)
+    fight_as_one: FightAsOneGrant | FightAsOneThirdActionGrant | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "action slot request id")
@@ -709,6 +741,29 @@ class CombatActionSlotRequest:
             raise ValueError("only an Ability action grant may name a Rule ID")
         if not isinstance(self.allows_second_improvise, bool):
             raise TypeError("allows_second_improvise must be a boolean")
+        from towr.domain.talent_fight_as_one_models import FightAsOneGrant,FightAsOneThirdActionGrant,MountedCrownGrant,FIGHT_AS_ONE_RULE_ID,FIGHT_AS_ONE_THIRD_RULE_ID
+        if self.fight_as_one is not None:
+            if type(self.fight_as_one) not in (FightAsOneGrant,FightAsOneThirdActionGrant):
+                raise TypeError('Fight As One reservation retains its exact grant')
+            grant=replace(self.fight_as_one)
+            turn=self.state.active_turn
+            if (grant.actor_id!=self.actor_id or grant.round_number!=self.state.round_number
+                    or grant.slot_request_id!=self.id or turn is None or turn.actor_id!=self.actor_id
+                    or len(turn.action_slots)!=(2 if type(grant) is FightAsOneThirdActionGrant else 1)
+                    or turn.action_slots[0].execution!=grant.first_execution
+                    or type(grant) is FightAsOneThirdActionGrant and turn.action_slots[1].execution!=grant.second_execution):
+                raise ValueError('Fight As One reservation changed its actual first Attack source')
+            if grant.target_side is turn.side:
+                raise ValueError('Fight As One target must belong to the opposing side')
+            known=next((row for row in self.state.participants if row.entity_id==grant.target_id),None)
+            if known is not None and known.side is not grant.target_side:
+                raise ValueError('Fight As One cannot relabel a known target side')
+            CombatActionSlot(3 if type(grant) is FightAsOneThirdActionGrant else 2,self.declaration,self.grant,self.grant_rule_id,
+                enduring_strength=self.enduring_strength,crown_of_antlers=self.crown_of_antlers,
+                duellist_blades=self.duellist_blades,rapid_reload=self.rapid_reload,
+                pin_and_tear=self.pin_and_tear,fight_as_one=grant)
+        elif self.grant_rule_id in (FIGHT_AS_ONE_RULE_ID,FIGHT_AS_ONE_THIRD_RULE_ID):
+            raise ValueError('Fight As One Rule ID alone cannot reserve an action')
         if self.pin_and_tear is not None:
             from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
             if type(self.pin_and_tear) is not SummonedPinAndTearGrant:
@@ -769,10 +824,11 @@ class CombatActionSlotRequest:
                 duellist_blades=grant)
         elif self.grant_rule_id == DUELLIST_BLADES_RULE_ID:
             raise ValueError('Duellist Rule ID alone cannot reserve an action')
+        from towr.domain.talent_fight_as_one_models import MountedCrownGrant
         if self.crown_of_antlers is not None:
             if self.enduring_strength is not None:
                 raise ValueError('a reservation cannot combine Bear and Crown grants')
-            if type(self.crown_of_antlers) is not CrownOfAntlersGrant:
+            if type(self.crown_of_antlers) not in (CrownOfAntlersGrant,MountedCrownGrant):
                 raise TypeError('Crown requires its exact typed grant')
             grant = replace(self.crown_of_antlers)
             if type(self.id) is not str or type(self.actor_id) is not str or type(self.state.round_number) is not int:

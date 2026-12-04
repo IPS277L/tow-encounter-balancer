@@ -86,6 +86,7 @@ def _run_pc_melee_loop(state,rng,consume,complete):
     from towr.domain.pc_oath_models import LadyWoundDecisions
     decisions = LadyWoundDecisions(_Decisions())
     while True:
+        decisions.bind_oath_state(state)
         control = None
         from towr.engine.pc_faith_reactions import resolve_pc_beast_completion
         for resolver in (resolve_pc_reaction_step, resolve_pending_pc_step, resolve_pc_wave_step, resolve_pc_beast_completion, resolve_pc_round_step):

@@ -353,6 +353,10 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
     mods=() if use is None else weapon_test_modifiers(use,actor_conditions,
         target_conditions=member.injury.conditions,target_mounted=pc_is_mounted(view,target),
         talents=enemy.definition.talents).modifiers
+    from towr.domain.pc_hatred_models import pc_hatred_melee_modifiers
+    from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
+    mods=(*mods,*pc_hatred_melee_modifiers(view,actor,target,profile.skill),
+        *pc_npc_distraction_test_modifiers(view,actor,target))
     if actor_conditions.has(Condition.DRAINED):mods=tuple(mod for mod in mods if mod.amount<=0)
     if help_successes and not actor_conditions.has(Condition.DRAINED):
         from towr.domain.help_models import HELP_BONUS_RULE_ID
@@ -377,7 +381,7 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
     else:
         skill=pc_protection_skill(member,profile.skill)
         protection=_pc_test(view,target,'tactics:npc-inventory:defence',skill,oppose_attack=True,
-            incoming_attack_skill=profile.skill)
+            incoming_attack_skill=profile.skill,focus_actor_id=actor)
     opposed=(1.0,) if member.injury.conditions.has(Condition.DEFENCELESS) else _distribution(protection)
     from towr.domain.pc_hammerhand_models import selected_hammerhand_effect,hammerhand_impact
     hammerhand=None if use is None else selected_hammerhand_effect(view,actor,use)

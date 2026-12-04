@@ -661,9 +661,10 @@ def build_npc_shield_pickup(state):
         if state.battlefield is None else any(not state.participant(pc).injury.dead
             and state.battlefield.spatial.placement_for(pc).zone_id == state.battlefield.spatial.placement_for(actor).zone_id
             for pc in state.source.pc_activation_order))
+    from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
     return RecoverActionExecutionRequest(action, state.round_state, actor, conditions, in_zone,
         1, RecoverMode.STANDARD, RecoverStandardChoice(WizardMagicState(),
-            staggered_target=target(Condition.STAGGERED), prone_target=target(Condition.PRONE),
+            staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)), prone_target=target(Condition.PRONE),
             object_interaction=RecoverObjectInteractionFollowUp(action+':pickup', actor, item.item_id, True)))
 
 

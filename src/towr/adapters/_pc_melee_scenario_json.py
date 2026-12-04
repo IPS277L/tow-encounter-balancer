@@ -2,6 +2,11 @@
 from dataclasses import asdict, replace
 from enum import Enum
 from functools import partial
+from towr.adapters._hatred_json import parse_groups,groups_document
+from towr.adapters._scrutiny_json import parse_scrutiny,scrutiny_document
+from towr.adapters._perception_json import parse_perception,perception_document
+from towr.adapters._ingestion_json import parse_toxin_exposures,toxin_exposures_document
+from towr.adapters._golden_voice_json import parse_golden_voice,golden_voice_document
 from towr.adapters._familiar_json import parse_familiar_source,familiar_source_document
 from towr.adapters._oath_json import parse_oath_context, oath_context_document
 from towr.adapters._faith_json import (parse_faith_battle_source,faith_battle_source_document,
@@ -222,6 +227,10 @@ def parse_generated_components(raw, *, path_prefix, error_type):
             oath_context=parse_oath_context(raw.get('oath_context'), path=path_prefix+'/oath_context',error_type=error_type),
             faith=build_value(error_type,path_prefix+'/faith',parse_faith_battle_source,raw.get('faith')),
             familiar=parse_familiar_source(raw.get('familiar'),path_prefix=path_prefix+'/familiar',error_type=error_type),
+            voice=parse_golden_voice(raw.get('voice'),path=path_prefix+'/voice',error_type=error_type),
+            groups=parse_groups(raw.get('groups',[]),path=path_prefix+'/groups',error_type=error_type),
+            scrutiny=parse_scrutiny(raw.get('scrutiny'),path=path_prefix+'/scrutiny',error_type=error_type),
+            perception=parse_perception(raw.get('perception'),path=path_prefix+'/perception',error_type=error_type),
             talents=parse_acquired_talents(raw['talents'],path=path_prefix+'/talents',error_type=error_type),
             talent_facts=None if raw.get('talent_facts') is None else parse_talent_owner_facts(
                 raw['talent_facts'],path=path_prefix+'/talent_facts',error_type=error_type)))
@@ -262,6 +271,13 @@ def generated_components_document(npc):
     else:
         del document['tools']
     document['talents']=acquired_talents_document(npc.talents)
+    document['groups']=groups_document(npc.groups)
+    if npc.scrutiny is None:document.pop('scrutiny',None)
+    else:document['scrutiny']=scrutiny_document(npc.scrutiny)
+    if npc.perception is None:document.pop('perception',None)
+    else:document['perception']=perception_document(npc.perception)
+    if npc.voice is None:document.pop('voice',None)
+    else:document['voice']=golden_voice_document(npc.voice)
     if npc.familiar is None:document.pop('familiar',None)
     else:document['familiar']=familiar_source_document(npc.familiar)
     if npc.faith is None:
@@ -352,7 +368,7 @@ def _parse_battlefield(data, *, path_prefix, error_type):
         return None
     path = path_prefix + '/battlefield'
     if (type(raw) is not dict or not {'initial_range','two_handed_max_range'} <= raw.keys()
-            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water'}):
+            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures'}):
         raise error_type(Code.INVALID_INPUT, 'Battlefield requires its complete scene ranges', path=path)
     return build_value(error_type, path, PcBattlefieldSpec,
         RangedWeaponRange(raw['initial_range']), RangedWeaponRange(raw['two_handed_max_range']),
@@ -380,7 +396,8 @@ def parse_scene_features(raw,*,path,error_type):
         dismounted_mount_policy=DismountedMountPolicy(raw.get('dismounted_mount_policy','wait_and_recover')),
         dismounted_mounts_are_combatants=raw.get('dismounted_mounts_are_combatants',False),
         faith_context=build_value(error_type,path+'/faith_context',parse_faith_scene_context,raw.get('faith_context')),
-        water=build_value(error_type,path+'/water',parse_water_scene,raw.get('water')))
+        water=build_value(error_type,path+'/water',parse_water_scene,raw.get('water')),
+        toxin_exposures=parse_toxin_exposures(raw.get('toxin_exposures',[]),path=path+'/toxin_exposures',error_type=error_type))
 
 
 def parse_airspace(raw,*,path,error_type):
@@ -537,6 +554,10 @@ def _parse_participant(data, *, path_prefix, error_type):
         oath_context=parse_oath_context(data.get('oath_context'),path=path_prefix+'/oath_context',error_type=error_type),
         faith=build_value(error_type,path_prefix+'/faith',parse_faith_battle_source,data.get('faith')),
         familiar=parse_familiar_source(data.get('familiar'),path_prefix=path_prefix+'/familiar',error_type=error_type),
+        voice=parse_golden_voice(data.get('voice'),path=path_prefix+'/voice',error_type=error_type),
+        groups=parse_groups(data.get('groups',[]),path=path_prefix+'/groups',error_type=error_type),
+        scrutiny=parse_scrutiny(data.get('scrutiny'),path=path_prefix+'/scrutiny',error_type=error_type),
+        perception=parse_perception(data.get('perception'),path=path_prefix+'/perception',error_type=error_type),
         talent_facts=None if data.get('talent_facts') is None else parse_talent_owner_facts(
             data['talent_facts'],path=path_prefix+'/talent_facts',error_type=error_type),
         consumables=tuple(build(f'{path_prefix}/consumables/{index}', ConsumableItem,
@@ -794,12 +815,17 @@ def _parse_scenario(data, *, path_prefix, error_type):
             resilience, attacks, protection_profiles, generated_components=generated,
             talents=parse_acquired_talents(definition_raw.get('talents', []),
                 path=path+'/definition/talents', error_type=error_type),
+            groups=parse_groups(definition_raw.get('groups',[]),path=path+'/definition/groups',error_type=error_type),
+            scrutiny=parse_scrutiny(definition_raw.get('scrutiny'),path=path+'/definition/scrutiny',error_type=error_type),
+            perception=parse_perception(definition_raw.get('perception'),path=path+'/definition/perception',error_type=error_type),
             talent_facts=(None if definition_raw.get('talent_facts') is None else parse_talent_owner_facts(
                 definition_raw['talent_facts'], path=path+'/definition/talent_facts', error_type=error_type)))
         from towr.domain.armour_models import armour_burden_sources
         initial_conditions=ConditionState(frozenset((Condition.BURDENED,))
             if generated is not None and armour_burden_sources(generated.armour,generated.strength)
             else frozenset())
+        from towr.domain.talent_vow_models import initial_vow_conditions
+        initial_conditions=initial_vow_conditions(initial_conditions,definition.talents)
         from towr.domain.injury_models import CharacterInjuryState
         initial_injury=(CharacterInjuryState(conditions=initial_conditions)
             if definition.injury_policy is TargetInjuryPolicy.CHAMPION else
@@ -879,7 +905,7 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         for name in ('armour','rider_kind','agilulf_code_confirmed'):
             if member[name] is None:
                 del member[name]
-        for name in ('throwing','brawn','ballistic_skill','fellowship','leadership'):
+        for name in ('throwing','brawn','ballistic_skill','fellowship','leadership','charm','stealth'):
             if member['pc'][name] is None:
                 del member['pc'][name]
         if member['mount'] is None:
@@ -890,6 +916,13 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
             del member['talents']
         if member['talent_facts'] is None:
             del member['talent_facts']
+        member['groups']=groups_document(source.groups)
+        if source.scrutiny is None:member.pop('scrutiny',None)
+        else:member['scrutiny']=scrutiny_document(source.scrutiny)
+        if source.perception is None:member.pop('perception',None)
+        else:member['perception']=perception_document(source.perception)
+        if source.voice is None:member.pop('voice',None)
+        else:member['voice']=golden_voice_document(source.voice)
         if source.oath_context is None:
             del member['oath_context']
         else:
@@ -930,6 +963,9 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         owned_talents = acquired_talents_document(definition.talents)
         if owned_talents:
             enemies[-1]['definition']['talents'] = owned_talents
+        enemies[-1]['definition']['groups']=groups_document(definition.groups)
+        if definition.scrutiny is not None:enemies[-1]['definition']['scrutiny']=scrutiny_document(definition.scrutiny)
+        if definition.perception is not None:enemies[-1]['definition']['perception']=perception_document(definition.perception)
         if definition.talent_facts is not None:
             enemies[-1]['definition']['talent_facts'] = talent_owner_facts_document(definition.talent_facts)
         if definition.generated_components is not None:
@@ -993,6 +1029,9 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
             del document['battlefield']['water']
         else:
             document['battlefield']['water']=water_scene_document(scenario.battlefield.water)
+        if scenario.battlefield.toxin_exposures:
+            document['battlefield']['toxin_exposures']=toxin_exposures_document(scenario.battlefield.toxin_exposures)
+        else:document['battlefield'].pop('toxin_exposures',None)
         if scenario.battlefield.faith_context is None:
             del document['battlefield']['faith_context']
         else:

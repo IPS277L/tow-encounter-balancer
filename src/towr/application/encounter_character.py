@@ -6,6 +6,10 @@ Choices below are simulator tactics, not additional tabletop rules.
 from dataclasses import dataclass, field, replace
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
+from towr.domain.hatred_models import GroupMembership, validate_group_memberships
+from towr.domain.scrutiny_models import ScrutinySource
+from towr.domain.perception_models import PerceptionSource
+from towr.domain.golden_voice_models import GoldenVoiceSource
 from towr.domain.familiar_battle_source_models import FamiliarBattleSource
 
 from towr.domain.fate_models import FateSessionState
@@ -69,11 +73,17 @@ class EncounterCharacter:
     dexterity: int | None = field(default=None,kw_only=True)
     fellowship: int | None = field(default=None,kw_only=True)
     leadership: int | None = field(default=None,kw_only=True)
+    charm: int | None = field(default=None,kw_only=True)
+    stealth: int | None = field(default=None,kw_only=True)
     tools: tuple[ToolItemSource, ...] = field(default=(),kw_only=True)
     shield_hand: PcWeaponHand | None = field(default=None,kw_only=True)
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
     faith: FaithBattleSource | None = field(default=None,kw_only=True)
     familiar: FamiliarBattleSource | None = field(default=None,kw_only=True)
+    voice: GoldenVoiceSource | None = field(default=None,kw_only=True)
+    groups: tuple[GroupMembership,...] = field(default=(),kw_only=True)
+    scrutiny: ScrutinySource | None = field(default=None,kw_only=True)
+    perception: PerceptionSource | None = field(default=None,kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
@@ -125,7 +135,9 @@ class EncounterCharacter:
             ranged=self.ranged,throwing=self.throwing,brawn=self.brawn,ballistic_skill=self.ballistic_skill,
             initiative=self.initiative,awareness=self.awareness,
             reason=self.reason,recall=self.recall,willpower=self.willpower,dexterity=self.dexterity,
-            fellowship=self.fellowship,leadership=self.leadership,tools=self.tools,medical=self.medical)
+            fellowship=(self.fellowship if self.fellowship is not None else
+                None if self.talent_facts is None else self.talent_facts.fellowship),
+            leadership=self.leadership,charm=self.charm,stealth=self.stealth,tools=self.tools,medical=self.medical)
         from towr.domain.pc_combat_equipment_models import PcItemLocation
         held=(None if self.combat_equipment is None else
             next((item for item in self.combat_equipment if item.location is PcItemLocation.HELD),None))
@@ -149,8 +161,9 @@ class EncounterCharacter:
             # Decide at the actual Wound/Test window using the current resource.
             PcNearMissPolicy(11, 0),
             PcGloriousPolicy((Skill.MELEE, Skill.DEFENCE, Skill.ATHLETICS, Skill.ENDURANCE,
-                *((Skill.LEADERSHIP,) if has_talent(self.talents,TalentId.BATTLEFIELD_MUSICIAN)
-                    and self.leadership is not None else ()),
+                *((Skill.LEADERSHIP,) if self.leadership is not None else ()),
+                *((Skill.CHARM,) if self.charm is not None else ()),
+                *((Skill.STEALTH,) if self.stealth is not None else ()),
                 *((Skill.SHOOTING,) if self.ranged is not None else ()),
                 *((Skill.DEXTERITY,) if self.dexterity is not None else ()),
                 *((Skill.RECALL,) if self.recall is not None else ()),
@@ -162,4 +175,4 @@ class EncounterCharacter:
             wizard=self.wizard,armour_worn=self.armour_worn,talents=self.talents,talent_facts=self.talent_facts,
             combat_equipment=self.combat_equipment,mount=self.mount,armour=self.armour,
             rider_kind=self.rider_kind,agilulf_code_confirmed=self.agilulf_code_confirmed,
-            oath_context=self.oath_context,faith=self.faith,familiar=self.familiar)
+            oath_context=self.oath_context,faith=self.faith,familiar=self.familiar,voice=self.voice,groups=self.groups,scrutiny=self.scrutiny,perception=self.perception)

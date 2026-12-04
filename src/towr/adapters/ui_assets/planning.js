@@ -4,7 +4,7 @@ const precisionIds=['candidates','exploration','top','finalTrials'];
 const generatedWeaponIds=Object.freeze(['knuckledusters','cavalry_spear','lance','staff','dagger','foot_spear','polearm','axe','sword','warhammer','morning_star','pickaxe','flail','billhook','halberd','glaive','greataxe','greatsword','greathammer','pistol','repeater_pistol','repeater_handbow','sling','shortbow','warbow','longbow','crossbow','handgun','blunderbuss','hochland_long_rifle','repeater_crossbow','repeater_handgun','weighted_net','rock','throwing_spear','throwing_axe','throwing_knives','oil_flask','blasting_charge','dragon_bow','duellist_blades','grotarggs_hammer','headsmans_axe','morning_star_of_fracasse','scarab_knife','trickster_blade','unwavering_spear','sword_of_justice','ogre_pistol']);
 const explicitlyPermittedWeaponIds=new Set(['dragon_bow','duellist_blades','grotarggs_hammer','headsmans_axe','morning_star_of_fracasse','scarab_knife','trickster_blade','unwavering_spear','sword_of_justice','ogre_pistol']);
 function planningParty(data){
- return [...data.party,...(data.npc_allies||[]).map(({npc})=>({characteristics:{...npc,...(npc.ranged||{})},skills:{...npc,...(npc.ranged||{})},talents:npc.talents||[],equipment:{weapons:npc.weapons||[],armour:npc.armour?.shield?[{kind:npc.armour.shield,location:'right_hand'}]:[]}}))];
+ return [...data.party,...(data.npc_allies||[]).map(({npc})=>({characteristics:{...npc,...(npc.ranged||{})},skills:{...npc,...(npc.ranged||{})},talents:npc.talents||[],talent_facts:npc.talent_facts,equipment:{weapons:npc.weapons||[],armour:npc.armour?.shield?[{kind:npc.armour.shield,location:'right_hand'}]:[]}}))];
 }
 function planningSearchSpace(data){
  // Client estimate for planning/manual initialization. Execution derives its
@@ -20,8 +20,8 @@ function planningSearchSpace(data){
   space[key]=Array.from({length:high-low+1},(_,i)=>low+i);
  }
  space.musician_instrument_hands=[1,2];
- for(const key of ['ballistic_skill','initiative','shooting','dexterity','recall','awareness','throwing','brawn','leadership']){
-  const skill=['shooting','dexterity','recall','awareness','throwing','brawn','leadership'].includes(key),floor=skill?2:1,ceiling=skill?6:10;
+ for(const key of ['ballistic_skill','initiative','shooting','dexterity','recall','awareness','throwing','brawn','leadership','charm','stealth']){
+  const skill=['shooting','dexterity','recall','awareness','throwing','brawn','leadership','charm','stealth'].includes(key),floor=skill?2:1,ceiling=skill?6:10;
   const values=planningParty(data).map(m=>(skill?m.skills:m.characteristics)?.[key]).filter(value=>value!=null).map(Number).filter(Number.isSafeInteger);
   if(!values.length){space[key]=skill?[3,4,5]:[2,3,4];continue;}
   const low=Math.max(floor,Math.min(ceiling,Math.min(...values)-1));
@@ -33,7 +33,7 @@ function planningSearchSpace(data){
   const low=Math.max(1,Math.min(10,Math.min(...fellowship)-1)),high=Math.max(low,Math.min(10,Math.max(...fellowship)+1));
   space.fellowship=Array.from({length:high-low+1},(_,i)=>low+i);
  }else space.fellowship=[2,3,4];
- const initialReason=planningParty(data).map(member=>member.characteristics?.reason).filter(value=>value!=null).map(Number).filter(Number.isSafeInteger);
+ const initialReason=planningParty(data).map(member=>member.characteristics?.reason??member.talent_facts?.reason).filter(value=>value!=null).map(Number).filter(Number.isSafeInteger);
  if(initialReason.length){
   const low=Math.max(1,Math.min(10,Math.min(...initialReason)-1)),high=Math.max(low,Math.min(10,Math.max(...initialReason)+1));
   space.reason=Array.from({length:high-low+1},(_,i)=>low+i);
@@ -238,7 +238,8 @@ function automaticSearchPlan(data){
   for(const key of ['throwing',...(shooting?[]:['ballistic_skill'])]){const values=space[key]||(key==='throwing'?[3,4,5]:[2,3,4]);if(!Array.isArray(values)||!values.length)throw Error('Задайте допустимые значения: '+key);profiles=Math.min(1e12,profiles*values.length);bits+=Math.log2(values.length);}
  }
  if(!Array.isArray(space.allowed_talents)||new Set(space.allowed_talents).size!==space.allowed_talents.length||space.allowed_talents.some(t=>!generatedExecutableTalentIds.includes(t)))throw Error('Проверьте разрешённые таланты (Talents) NPC.');
- if(space.allowed_talents.includes('allies_in_arms')||space.allowed_talents.includes('battlefield_musician')){const values=space.fellowship||[2,3,4];if(!Array.isArray(values)||!values.length||values.some(value=>!Number.isSafeInteger(value)||value<1))throw Error('Проверьте Обаяние (Fellowship) NPC.');profiles=Math.min(1e12,profiles*values.length);bits+=Math.log2(values.length);}
+ if(space.allowed_talents.includes('allies_in_arms')||space.allowed_talents.includes('battlefield_musician')||space.allowed_talents.includes('hold_the_line')){const values=space.fellowship||[2,3,4];if(!Array.isArray(values)||!values.length||values.some(value=>!Number.isSafeInteger(value)||value<1))throw Error('Проверьте Обаяние (Fellowship) NPC.');profiles=Math.min(1e12,profiles*values.length);bits+=Math.log2(values.length);}
+ if(space.allowed_talents.includes('hold_the_line')&&!space.allowed_talents.includes('battlefield_musician')){const values=space.leadership||[3,4,5];if(!Array.isArray(values)||!values.length||values.some(value=>!Number.isSafeInteger(value)||value<2||value>6))throw Error('Проверьте Лидерство (Leadership) NPC.');profiles=Math.min(1e12,profiles*values.length);bits+=Math.log2(values.length);}
  if(space.allowed_talents.includes('battlefield_musician')){
   const leadership=space.leadership||[3,4,5],hands=space.musician_instrument_hands||[1,2];
   if(!Array.isArray(leadership)||!leadership.length||leadership.some(value=>!Number.isSafeInteger(value)||value<2||value>6)||!Array.isArray(hands)||!hands.length||hands.some(value=>value!==1&&value!==2))throw Error('Проверьте Лидерство (Leadership) и хват инструментов (Musician’s Gear) NPC.');

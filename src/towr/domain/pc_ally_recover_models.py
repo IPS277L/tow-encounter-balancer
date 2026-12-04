@@ -56,6 +56,8 @@ def pc_recover_targets(state):
             if candidate is not None and pc_recover_removable(candidate,condition,state=state)),None)
         result.append(None if selected is None else RecoverConditionTarget(selected.actor_id,
             selected.injury.conditions,None if selected.actor_id==actor else True))
+    from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
+    result[0]=hold_line_standard_staggered_target(state,result[0])
     return tuple(result)
 
 
@@ -87,6 +89,11 @@ def project_pc_standard_recover(state, request, result):
     actor = request.actor_id
     updated = {}
     for change in result.resolution.condition_changes:
+        if change.entity_id not in state.source.pc_activation_order:
+            from towr.domain.pc_hold_line_models import pending_pc_hold_line_intent
+            if pending_pc_hold_line_intent(state) is None:
+                raise ValueError('non-PC Recover recipient requires its actual cross-body command source')
+            continue  # The shared native finalizer retains this real NPC bank.
         member = state.participant(change.entity_id)
         effects = tuple(effect for effect in member.injury.active_wound_effects
             if not (isinstance(effect,WoundConditionEffect)

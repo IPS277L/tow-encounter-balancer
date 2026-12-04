@@ -54,7 +54,8 @@ def resolve_pc_extra_step(state: PcMeleeState, rng: RandomSource, decisions: Tes
         return PcAimSecondActionProof(spend_fate_for_second_action(second_action))
     from towr.domain.pc_duellist_models import build_pc_duellist_second_action
     from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
-    extra_slot = build_pc_npc_extra_attack_slot(state) or build_pc_duellist_second_action(state) or build_pc_rapid_reload_second_action(state)
+    from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
+    extra_slot = build_pc_npc_extra_attack_slot(state) or build_pc_fight_as_one_slot(state) or build_pc_duellist_second_action(state) or build_pc_rapid_reload_second_action(state)
     if extra_slot is not None:
         return reserve_combat_action_slot(extra_slot)
     return None

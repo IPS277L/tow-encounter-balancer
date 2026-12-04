@@ -122,7 +122,8 @@ def complete_pc_ranged_help(state: PcMeleeState,base_request: HelpActionExecutio
     weapon=_held_pc_ranged(state,actor,loaded=True)
     if base_request.round_state!=state.round_state or base_request.id!=pc_melee_action_id(state,actor)+':help:execute':
         raise ValueError('ranged Help changed its actual actor/slot/action source')
-    prepared=_pc_test(state,actor,pc_melee_action_id(state,actor)+':help:test',Skill.SHOOTING)
+    prepared=_pc_test(state,actor,pc_melee_action_id(state,actor)+':help:test',Skill.SHOOTING,
+        focus_actor_id=base_request.beneficiary_id)
     bonus=pc_repeater_bonus_selected(state,actor)
     if bonus:
         prepared=replace(prepared,dice_modifiers=(*prepared.dice_modifiers,

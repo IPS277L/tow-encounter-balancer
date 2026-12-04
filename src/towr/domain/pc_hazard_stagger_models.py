@@ -21,13 +21,14 @@ if TYPE_CHECKING:
 
 def _uses_hazard_journal(state):
     from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
-    return pc_uses_faith_journal(state)
+    return pc_uses_faith_journal(state) or bool(getattr(state.source.battlefield,'toxin_exposures',()))
 
 
 def hazard_stagger_origin(state, identifier):
     from towr.domain.pc_falling_models import PcFallingProof, PcFallingAcknowledgementProof
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof,PcWaterHazardCompletionProof
-    original = next((p for p in state.history if type(p) in (PcFallingProof,PcWaterHazardProof)
+    from towr.domain.pc_ingestion_models import PcIngestionProof,PcIngestionCompletionProof,ingestion_disposition
+    original = next((p for p in state.history if type(p) in (PcFallingProof,PcWaterHazardProof,PcIngestionProof)
         and p.request.id == identifier), None)
     if original is None or original.result is None:
         raise ValueError('Hazard Stagger price lost its actual source Hazard')
@@ -39,7 +40,7 @@ def hazard_stagger_origin(state, identifier):
             raise ValueError('Hazard Stagger price must wait for actual Martyr recipient and return')
         result = returned.hazard_completion
     elif result.pending_character_wound is not None:
-        ack = next((p for p in state.history if type(p) in (PcFallingAcknowledgementProof,PcWaterHazardCompletionProof)
+        ack = next((p for p in state.history if type(p) in (PcFallingAcknowledgementProof,PcWaterHazardCompletionProof,PcIngestionCompletionProof)
             and p.source_id == identifier), None)
         if ack is None:
             raise ValueError('Hazard Stagger price must wait for its actual Wound completion')
@@ -50,13 +51,16 @@ def hazard_stagger_origin(state, identifier):
 def pending_pc_hazard_stagger(state):
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof,PcWaterHazardCompletionProof
+    from towr.domain.pc_ingestion_models import PcIngestionProof,PcIngestionCompletionProof,ingestion_disposition
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     if not _uses_hazard_journal(state) or state.pending or state.pending_wound is not None:
         return None
     used = {p.hazard_id for p in state.history if type(p) is PcHazardStaggerProof}
-    for row in state.history:
-        if type(row) not in (PcFallingProof,PcWaterHazardProof) or row.result is None or row.request.id in used:
+    from towr.domain.pc_interceptor_models import interceptor_suspends_index
+    for index,row in enumerate(state.history):
+        if interceptor_suspends_index(state,index):continue
+        if type(row) not in (PcFallingProof,PcWaterHazardProof,PcIngestionProof) or row.result is None or row.request.id in used:
             continue
         if row.result.deferred_character_wound is not None:
             from towr.domain.pc_martyr_hazard_models import pc_martyr_hazard_return
@@ -65,7 +69,7 @@ def pending_pc_hazard_stagger(state):
         # A provisional Character Wound is not a completed physical source.
         from towr.domain.pc_falling_models import PcFallingAcknowledgementProof
         if row.result.pending_character_wound is not None and not any(
-                type(p) in (PcFallingAcknowledgementProof,PcWaterHazardCompletionProof) and p.source_id == row.request.id for p in state.history):
+                type(p) in (PcFallingAcknowledgementProof,PcWaterHazardCompletionProof,PcIngestionCompletionProof) and p.source_id == row.request.id for p in state.history):
             continue
         original, phase = hazard_stagger_origin(state, row.request.id)
         if phase.deferred_conditions and not _confirmed_dead(state, original.actor_id,
@@ -122,8 +126,11 @@ def hazard_stagger_disposition(proof, result=None):
     from towr.domain.pc_falling_models import falling_profile_disposition
     original, _ = hazard_stagger_origin(proof.source, proof.hazard_id)
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof,water_hazard_disposition
+    from towr.domain.pc_ingestion_models import PcIngestionProof,PcIngestionCompletionProof,ingestion_disposition
     if type(original) is PcWaterHazardProof:
         return water_hazard_disposition(original.request,proof.result if result is None else result)
+    if type(original) is PcIngestionProof:
+        return ingestion_disposition(original.request,proof.result if result is None else result)
     return falling_profile_disposition(proof.source, proof.request.target_id, proof.result if result is None else result,
         request=original.request)
 
@@ -251,7 +258,9 @@ def pending_pc_hazard_conditions(state):
     if not _uses_hazard_journal(state) or state.pending or state.pending_wound is not None:
         return None
     used = {p.stagger_id for p in state.history if type(p) is PcHazardConditionsProof}
-    impact = next((p for p in state.history if type(p) is PcHazardStaggerProof and p.id not in used), None)
+    from towr.domain.pc_interceptor_models import interceptor_suspends_index
+    impact = next((p for index,p in enumerate(state.history) if type(p) is PcHazardStaggerProof and p.id not in used
+        and not interceptor_suspends_index(state,index)), None)
     return impact
 
 

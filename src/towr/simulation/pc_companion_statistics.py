@@ -117,7 +117,7 @@ def companion_observations(result):
     from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types
-    from towr.domain.pc_melee_result_models import PcHelpProof,PcNpcHelpProof,validate_pc_melee_source_types
+    from towr.domain.pc_melee_result_models import PcAttackProof,PcHelpProof,PcNpcHelpProof,validate_pc_melee_source_types
     sources = companion_count_sources(result.source)
     if not sources:
         return None
@@ -135,6 +135,68 @@ def companion_observations(result):
     started = set()
     finished = set()
     seen = set()
+    attacks = {}
+    bound = {row.after_step_count:row for row in getattr(result.state,'faith_combat_steps',())}
+
+    def arrived_actors():
+        # Membership remains owned by the actual arrival/body registries.
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+        from towr.domain.pc_summon_registry_models import pc_summon_bank
+        from towr.domain.pc_mount_companion_owner import validate_pc_companions
+        validate_pc_companions(result.state)
+        return {*pc_npc_actor_ids(result.state),
+            *(row.source.actor_id for row in pc_summon_bank(result.state)),
+            *(row.snapshot.state.actor_id for row in result.state.companions)}
+
+    def observe_attack(proof,index):
+        from towr.domain.faith_prayer_test_models import _same
+        from towr.domain.pc_beast_command_models import pc_beast_command,_fulfilled
+        from towr.domain.faith_beast_goal_models import BeastGoalKind
+        from towr.domain.pc_actor_models import pc_companion
+        from towr.domain.talent_fight_as_one_models import MountedCrownGrant
+        actor=proof.request.actor_id
+        record=bound.get(index)
+        if (record is None or not _same(record.proof,proof)
+                or not _same(record.source.source,result.source)):
+            raise ValueError('companion Attack lost its actual paid native before-frame')
+        before=record.source
+        body=pc_companion(before,actor)
+        if (body is None or body.retained_since_round is None
+                or body.snapshot.definition!=by_actor[actor].snapshot.definition):
+            raise ValueError('companion Attack changed its actual retained body source')
+        round_number=proof.request.state.round_number
+        key=(round_number,actor)
+        if key not in started:
+            raise ValueError('companion Attack requires its actual started body turn')
+        slot=proof.execution.slot
+        execution=slot.execution
+        if (type(slot) is not CombatActionSlot or type(execution) is not ActionExecutionReceipt
+                or execution.actor_id!=actor or execution.round_number!=round_number
+                or execution.source_request_id!=proof.request.kernel_request.id
+                or not (slot.declaration.kind is CombatActionKind.ATTACK
+                    or slot.declaration.kind is CombatActionKind.MANOEUVRE
+                    and slot.declaration.manoeuvre is ManoeuvreKind.CHARGE)):
+            raise ValueError('companion Attack requires its actual executed action slot')
+        replace(slot)
+        if slot.index==1 and slot.grant is ActionSlotGrant.STANDARD:
+            command=pc_beast_command(before,actor)
+            if (command is None or command.goal.kind is not BeastGoalKind.ATTACK
+                    or command.goal.target_id!=proof.request.target_id or _fulfilled(before,command)):
+                raise ValueError('a passive companion cannot invent an Attack without its actual current command')
+            completed_body_turn(actor,round_number)
+            attacks[key]=execution
+        elif (slot.index==2 and type(slot.crown_of_antlers) is MountedCrownGrant
+                and slot.crown_of_antlers.is_companion):
+            grant=slot.crown_of_antlers
+            if (not _same(grant.source_mount,body)
+                    or attacks.get(key)!=grant.source_attack.slot.execution):
+                raise ValueError('companion Crown must follow its actual own first Attack')
+        else:
+            raise ValueError('companion Attack cannot invent a mount Talent or another action')
+        identity=('own_attack',actor,execution.id)
+        if identity in seen:
+            raise ValueError('companion Attack observation duplicated one actual execution')
+        seen.add(identity)
 
     def actor_row(actor):
         if actor not in totals:
@@ -181,7 +243,7 @@ def companion_observations(result):
         elif type(proof) is CombatTurnStartResult:
             actor = proof.turn.actor_id
             if actor not in totals:
-                if actor not in originals:
+                if actor not in originals and actor not in arrived_actors():
                     raise ValueError('turn observation invented an actor outside the encounter source')
                 continue
             replace(proof.turn); replace(proof.state)
@@ -237,6 +299,8 @@ def companion_observations(result):
             if proof.history_index != index:
                 raise ValueError('companion landing observation changed its actual history position')
             add_once('landings',proof.body_id,(proof.wound_receipt_index,proof.turn_start_index))
+        elif type(proof) is PcAttackProof and proof.request.actor_id in totals:
+            observe_attack(proof,index)
         elif type(proof) in (*pc_kernel_attack_types(),PcHelpProof,PcNpcHelpProof) and proof.request.actor_id in totals:
             raise ValueError('the passive companion policy cannot observe an Attack or Help action')
     if tuple(clocks) != tuple(range(1,result.started_rounds+1)):
@@ -249,8 +313,13 @@ def companion_observations(result):
                     raise ValueError('eligible companion clock changed its source side')
                 totals[actor]['eligible_turns'] += 1
     final = result.state.companions
-    if type(final) is not tuple or len(final) != len(sources):
+    if type(final) is not tuple:
         raise TypeError('companion observations require the complete exact final body bank')
+    if len(final)!=len(sources):
+        arrived_actors()
+        final=tuple(row for row in final if row.snapshot.state.actor_id in by_actor)
+    if len(final)!=len(sources):
+        raise TypeError('companion observations lost an original source body')
     for body,source in zip(final,sources,strict=True):
         if type(body) is not PcMountCompanionState:
             raise TypeError('companion observation requires its exact final body row')

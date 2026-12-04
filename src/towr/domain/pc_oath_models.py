@@ -30,6 +30,8 @@ class PcOathActor:
     lady: LadyBlessingState | None
     honour_uses: tuple = ()
     lady_uses: tuple = ()
+    questing_source: AcquiredTalent | None = None
+    vow_uses: tuple = ()
 
     def __post_init__(self):
         if type(self.actor_id) is not str or not self.actor_id.strip():
@@ -37,8 +39,12 @@ class PcOathActor:
         if type(self.context) is not OathBattleContext:
             raise TypeError('native oath owner needs its exact GM source')
         replace(self.context)
-        if type(self.honour_uses) is not tuple or type(self.lady_uses) is not tuple:
+        if type(self.honour_uses) is not tuple or type(self.lady_uses) is not tuple or type(self.vow_uses) is not tuple:
             raise TypeError('native oath receipts retain their immutable order')
+        if self.questing_source is not None:
+            if type(self.questing_source) is not AcquiredTalent or self.questing_source.id is not TalentId.QUESTING_VOW:
+                raise TypeError('Questing recovery retains its actual acquired Talent')
+            replace(self.questing_source)
         if self.honour is not None:
             from towr.domain.honour_bound_models import HonourBoundState
             if type(self.honour) is not HonourBoundState or self.honour.actor_id != self.actor_id:
@@ -90,19 +96,21 @@ def oath_context_for(source, actor):
 def _initial_oath_actor(actor,talents,context,battle_id,session_id):
     validate_oath_context(talents,context)
     if context is None:return None
-    honour=lady=None
-    for talent in talents:
-        if talent.id is TalentId.HONOUR_BOUND:
-            from towr.domain.honour_bound_models import initial_honour_bound_state
-            honour=initial_honour_bound_state(actor,talent,session_id,context)
-        elif talent.id is TalentId.BLESSINGS_OF_THE_LADY:
-            lady=LadyBlessingState(actor,talent,battle_id)
-            if not context.in_good_standing_confirmed:
-                lady=record_lady_oath_decision(lady,LadyOathDecision(
-                    context.gm_confirmation_id+':initial-breach',actor,OathDecisionKind.BREACH))
-            elif context.lady_prayer_before_battle_confirmed:
-                lady=record_lady_prayer(lady,context.gm_confirmation_id+':pre-battle-prayer')
-    return PcOathActor(actor,context,honour,lady)
+    from towr.domain.talent_vow_models import honour_source_talents,vow_talent
+    from towr.domain.honour_bound_models import initial_honour_bound_state
+    obligations=honour_source_talents(talents)
+    honour=(initial_honour_bound_state(actor,obligations[0],session_id,context,obligations=obligations)
+        if obligations else None)
+    grail=vow_talent(talents,TalentId.GRAIL_VOW)
+    source=vow_talent(talents,TalentId.BLESSINGS_OF_THE_LADY) or grail
+    lady=LadyBlessingState(actor,source,battle_id,grail_source=grail) if source else None
+    if lady is not None:
+        if not context.in_good_standing_confirmed:
+            lady=record_lady_oath_decision(lady,LadyOathDecision(
+                context.gm_confirmation_id+':initial-breach',actor,OathDecisionKind.BREACH))
+        elif context.lady_prayer_before_battle_confirmed and grail is None:
+            lady=record_lady_prayer(lady,context.gm_confirmation_id+':pre-battle-prayer')
+    return PcOathActor(actor,context,honour,lady,questing_source=vow_talent(talents,TalentId.QUESTING_VOW))
 
 
 def initial_npc_oath_for_source(snapshot,battle_id,session_id)->PcOathActor|None:
@@ -143,12 +151,25 @@ def lady_wound_rule(actor):
 def pc_oath_wound_options(state, actor):
     from towr.domain.injury_models import WoundNegationOption
     row = actor_oath(state, actor)
-    return (WoundNegationOption(lady_wound_rule(actor)),) if row and row.lady and row.lady.available else ()
+    if row and row.lady:
+        if row.lady.available:return (WoundNegationOption(lady_wound_rule(actor)),)
+        from towr.domain.pc_vow_models import grail_paid_wound_rule,can_pay_vow_fate
+        if row.lady.permanent_available and can_pay_vow_fate(state,actor):
+            return (WoundNegationOption(grail_paid_wound_rule(actor)),)
+    return ()
 
 
-def oath_allows_attack(state, actor, skill):
+def oath_allows_attack(state, actor, skill, *, weapon_use=None):
     row = actor_oath(state, actor)
-    return row is None or skill not in row.context.forbidden_attack_skills
+    if row is not None and skill in row.context.forbidden_attack_skills:return False
+    if weapon_use is not None:
+        from towr.domain.talent_actor_models import actor_acquired_talents
+        from towr.domain.talent_vow_models import questing_lance_forbidden
+        from towr.domain.weapon_catalog import WeaponKind
+        if questing_lance_forbidden(actor_acquired_talents(state,actor)):
+            if any(item.kind is WeaponKind.LANCE for item in (weapon_use.primary,*weapon_use.contributors)
+                    if item is not None):return False
+    return True
 
 
 def oath_allows_pc_choice(state, actor, choice):
@@ -163,6 +184,11 @@ def oath_allows_pc_choice(state, actor, choice):
     inventory = state.participant(actor).weapon_inventory
     item = inventory.active if choice.weapon_item_id is None else inventory.item(choice.weapon_item_id)
     skill = Skill.BRAWN if choice.unarmed_attack or item is None else weapon_profile(item.kind).skill
+    from towr.domain.talent_actor_models import actor_acquired_talents
+    from towr.domain.talent_vow_models import questing_lance_forbidden
+    from towr.domain.weapon_catalog import WeaponKind
+    if not choice.unarmed_attack and item is not None and item.kind is WeaponKind.LANCE and questing_lance_forbidden(actor_acquired_talents(state,actor)):
+        return False
     return oath_allows_attack(state, actor, skill)
 
 
@@ -174,6 +200,11 @@ def npc_oath_attack_blocked(state, actor):
     from towr.domain.weapon_catalog import weapon_profile
     inventory = state.enemy(actor).state.weapon_inventory
     skill = Skill.BRAWN if inventory is None or inventory.active is None else weapon_profile(inventory.active.kind).skill
+    from towr.domain.talent_actor_models import actor_acquired_talents
+    from towr.domain.talent_vow_models import questing_lance_forbidden
+    from towr.domain.weapon_catalog import WeaponKind
+    if (inventory is not None and inventory.active is not None and inventory.active.kind is WeaponKind.LANCE
+            and questing_lance_forbidden(actor_acquired_talents(state,actor))):return True
     return not oath_allows_attack(state, actor, skill)
 
 
@@ -181,13 +212,36 @@ class LadyWoundDecisions:
     """Select only an option already supplied by the actual native owner."""
     def __init__(self, base):
         self.base = base
+        self._actual_fates = None
 
     def __getattr__(self, name):
         return getattr(self.base, name)
 
+    def bind_oath_state(self, state):
+        """Decision view only: resource mutations remain canonical receipts."""
+        self._actual_fates={member.actor_id:member.fate for member in state.party}
+
+    def record_oath_test_fate(self, actor, fate):
+        if self._actual_fates is None:self._actual_fates={}
+        self._actual_fates[actor]=fate
+
+    def can_pay_lady_rule(self, rule):
+        from towr.domain.talent_vow_models import GRAIL_NEAR_MISS_RULE_ID
+        if not rule.startswith(GRAIL_NEAR_MISS_RULE_ID+':'):return True
+        _,actor=rule[len(GRAIL_NEAR_MISS_RULE_ID)+1:].split(':',1)
+        if self._actual_fates is not None and actor in self._actual_fates:
+            return self._actual_fates[actor].can_spend
+        query=getattr(self.base,'can_pay_lady_rule',None)
+        return query(rule) if query is not None else True
+
+    def _funded(self, options):
+        return tuple(option for option in options if self.can_pay_lady_rule(option.rule_id))
+
     def _choice(self, options):
+        options=self._funded(options)
         choices = tuple(option.rule_id for option in options
-            if option.rule_id.startswith(LADY_NEGATION_RULE_ID + ':'))
+            if option.rule_id.startswith(LADY_NEGATION_RULE_ID + ':')
+            or option.rule_id.startswith('RULE-TALENT-002:grail-paid-near-miss:'))
         if len(choices) > 1:
             raise ValueError('one actual actor cannot supply multiple Lady resources')
         return choices[0] if choices else None
@@ -195,13 +249,13 @@ class LadyWoundDecisions:
     def choose_wound_negation(self, *, request, table_roll, options):
         chosen = self._choice(options)
         return chosen if chosen is not None else self.base.choose_wound_negation(
-            request=request, table_roll=table_roll, options=options)
+            request=request, table_roll=table_roll, options=self._funded(options))
 
     def choose_profile_wound_negation(self, *, request, options):
         chosen = self._choice(options)
         if chosen is not None:
             return chosen
-        return self.base.choose_profile_wound_negation(request=request, options=options)
+        return self.base.choose_profile_wound_negation(request=request, options=self._funded(options))
 
 
 def lady_prayer_selected(state):
@@ -211,7 +265,7 @@ def lady_prayer_selected(state):
     if turn is None or turn.action_slots and turn.action_slots[-1].closed:
         return False
     row = actor_oath(state, turn.actor_id)
-    if row is None or row.lady is None or row.lady.prayers or row.lady.oath_barred:
+    if row is None or row.lady is None or row.lady.grail_source is not None or row.lady.prayers or row.lady.oath_barred:
         return False
     from towr.domain.pc_actor_models import pc_actor_injury
     injury = pc_actor_injury(state, turn.actor_id)
@@ -395,7 +449,16 @@ _EVIDENCE_PATHS = frozenset(('request', 'source_request', 'kernel_request', 'res
 
 
 def oath_step_evidence(proof):
+    from towr.domain.pc_interceptor_movement_models import PcInterceptorTerrainProof
+    if type(proof) is PcInterceptorTerrainProof:return (proof.fate.result.source.test,proof.result)
     """Only actual Test/Wound result paths, never arbitrary source-state graphs."""
+    from towr.domain.pc_scrutiny_models import PcScrutinyProof,scrutiny_test_participants
+    if type(proof) is PcScrutinyProof:
+        return tuple(item for _,request,result in scrutiny_test_participants(proof) for item in (request,result))
+    from towr.domain.pc_hold_line_models import PcHoldLineIntentProof,PcHoldLineProof
+    if type(proof) is PcHoldLineIntentProof:return ()
+    if type(proof) is PcHoldLineProof:
+        return () if proof.result is None else (proof.request.leadership_test,proof.result.leadership)
     from towr.domain.pc_faith_oath_models import faith_oath_tests,faith_oath_wounds
     actual=faith_oath_tests(proof)
     if actual is not None:
@@ -436,6 +499,15 @@ def oath_step_evidence(proof):
 
 
 def native_test_actor(state, proof, test_id):
+    from towr.domain.pc_interceptor_movement_models import PcInterceptorTerrainProof
+    if type(proof) is PcInterceptorTerrainProof:
+        return proof.actor_id if test_id==proof.fate.result.source.test.id else None
+    from towr.domain.pc_scrutiny_models import PcScrutinyProof,scrutiny_test_participants
+    if type(proof) is PcScrutinyProof:
+        return next((actor for actor,request,_ in scrutiny_test_participants(proof) if request.id==test_id),None)
+    from towr.domain.pc_hold_line_models import PcHoldLineProof
+    if type(proof) is PcHoldLineProof:
+        return proof.actor_id if proof.result is not None and proof.request.leadership_test.id==test_id else None
     from towr.domain.pc_faith_oath_models import faith_oath_tests
     actual=faith_oath_tests(proof)
     if actual is not None:
@@ -463,6 +535,9 @@ def native_test_actor(state, proof, test_id):
 
 
 def oath_test_request(proof, request):
+    from towr.domain.pc_interceptor_movement_models import PcInterceptorTerrainProof
+    if type(proof) is PcInterceptorTerrainProof and request.id==proof.fate.result.source.test.id:
+        return proof.fate.result.source.test
     from towr.domain.pc_ongoing_spell_models import PcOngoingDispelTestProof,PcOngoingMaintenanceProof
     if type(proof) in (PcOngoingDispelTestProof,PcOngoingMaintenanceProof) and request.id==proof.request.test.id:
         from towr.domain.magic_willpower_models import guarded_magic_willpower_test
@@ -566,7 +641,7 @@ def project_oath_aftermath_updates(before, after, proof):
                 lady = record_lady_wound_negation(lady, result.request_id)
                 negations = (*negations, result)
             old, new = pc_actor_injury(before, row.actor_id), pc_actor_injury(after, row.actor_id)
-            if not old.conditions.has(Condition.BROKEN) and new.conditions.has(Condition.BROKEN):
+            if row.questing_source is None and not old.conditions.has(Condition.BROKEN) and new.conditions.has(Condition.BROKEN):
                 lady = record_lady_broken_gain(lady, row.actor_id, old.conditions, new.conditions)
         # Actual fleeing, not a mere defensive displacement, is the observed breach.
         if row.context.fleeing_breaks_oath and type(proof).__name__ in ('PcBrokenRunProof', 'PcBrokenMoveProof', 'PcNpcExitProof'):
@@ -608,6 +683,8 @@ def honour_fate_after_proof(state, actor, fate, proof):
     charged; validate_native_oath_resources rejects such a temporary prefix as
     an externally supplied transition source.
     """
+    from towr.domain.pc_vow_models import vow_fate_after_proof
+    fate=vow_fate_after_proof(actor,fate,proof)
     row = actor_oath(state, actor)
     if row is None or not row.honour_uses:
         return fate
@@ -639,10 +716,20 @@ def validate_native_oath_resources(state):
     if state.oaths != expected:
         raise ValueError('native Oath bank must preserve its complete actual source and receipt history')
     validate_pc_melee_source_types(state.oaths,expected)
+    from towr.domain.talent_vow_models import vow_condition_immunities
+    from towr.domain.talent_actor_models import actor_acquired_talents
+    from towr.domain.pc_actor_models import pc_actor_injury
+    for row in state.oaths:
+        actual=pc_actor_injury(state,row.actor_id).conditions.immunities
+        expected_immunities=vow_condition_immunities(actor_acquired_talents(state,row.actor_id))
+        if actual!=expected_immunities:
+            raise ValueError('native Vow immunity must retain its actual actor acquisition source')
 
 
 def project_pc_oath_step_updates(state, proof):
     from towr.domain.pc_melee_result_models import _ready, validate_pc_melee_source_types
+    from towr.domain.pc_vow_models import VOW_NATIVE_PROOFS,project_vow_updates
+    if type(proof) in VOW_NATIVE_PROOFS:return project_vow_updates(state,proof)
     if type(proof) is PcOathNegationAckProof:
         expected = expected_oath_negation_ack(state)
         if expected != proof:
@@ -680,6 +767,9 @@ def expected_oath_negation_ack(state):
     if not state.pending or type(state.pending[0]) is not ConsumeWoundNegationRequest:
         return None
     source = state.pending[0]
+    from towr.domain.pc_vow_models import grail_paid_wound_rule,expected_paid_grail_ack
+    paid=next((row for row in state.oaths if source.rule_id==grail_paid_wound_rule(row.actor_id)),None)
+    if paid is not None:return expected_paid_grail_ack(state,paid.actor_id)
     row = next((row for row in state.oaths if source.rule_id == lady_wound_rule(row.actor_id)), None)
     if (row is None or row.lady is None or row.lady.negated_wound_id is None
             or not row.lady_uses or not row.lady.negated_wound_id.startswith(source.resolution_id)):

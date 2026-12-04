@@ -159,6 +159,12 @@ def pc_prayer_blinded_conditions(state,actor)->frozenset[Condition]:
 
 
 def pc_prayer_ongoing_conditions(state,actor)->frozenset[Condition]:
+    from towr.domain.pc_ailment_prayer_models import pc_ailment_conditions
+    return pc_ailment_conditions(state,actor)|pc_prayer_non_ailment_conditions(state,actor)
+
+
+def pc_prayer_non_ailment_conditions(state,actor)->frozenset[Condition]:
+    """Independent Prayer causes, excluding the symptoms a cure is removing."""
     if not getattr(state,'faith_actors',()):return frozenset()
     from towr.domain.pc_drowned_prayer_models import pc_drowned_staggered_conditions
     from towr.domain.pc_justice_models import pc_justice_conditions

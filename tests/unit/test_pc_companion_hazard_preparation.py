@@ -39,7 +39,7 @@ class Preparation(SimpleNamespace):
 def view(kind=CombatMount.HORSE, *, barding=False):
     original = automatic_source(pc_count=1, enemy_count=1)
     armour = ArmourLoadout((BodyArmour.ITHILMAR,), BodyArmour.ITHILMAR, barding=barding)
-    rider_kind = RiderKind.HUMAN if kind in (CombatMount.PEGASUS, CombatMount.DEMIGRYPH) else None
+    rider_kind = RiderKind.HUMAN if kind in (CombatMount.PEGASUS, CombatMount.DEMIGRYPH, CombatMount.GREAT_STAG) else None
     member = replace(original.party[0], mount=kind, rider_kind=rider_kind,
         armour=armour, armour_worn=True,
         pc=replace(original.party[0].pc, armour_bonus=body_resilience_bonus(armour)),
@@ -69,14 +69,15 @@ def replace_body(state, actor, **changes):
 
 
 class PcCompanionHazardPreparationTests(unittest.TestCase):
-    def test_all_six_mounts_both_sides_use_own_printed_natural_endurance_and_athletics(self):
+    def test_all_mounts_both_sides_use_own_printed_natural_endurance_and_athletics(self):
         # Literal book profiles: GM135 Horse family; GM175 Demigryph; GM176 Pegasus.
         cases = ((CombatMount.HORSE, (3, 3, 6), (4, 4, 8)),
             (CombatMount.BRETONNIAN_WARHORSE, (3, 3, 6), (4, 4, 8)),
             (CombatMount.ELVEN_STEED, (3, 3, 6), (4, 4, 8)),
             (CombatMount.SKELETAL_STEED, (3, 3, 6), (4, 4, 8)),
             (CombatMount.DEMIGRYPH, (4, 3, 8), (4, 3, 8)),
-            (CombatMount.PEGASUS, (3, 3, 6), (4, 4, 8)))
+            (CombatMount.PEGASUS, (3, 3, 6), (4, 4, 8)),
+            (CombatMount.GREAT_STAG, (5, 3, 10), (5, 4, 10)))
         for kind, endurance, athletics in cases:
             state = view(kind)
             for actor in ('pc1:mount', 'minion1:mount'):

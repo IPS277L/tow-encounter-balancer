@@ -5,6 +5,7 @@ facts may supply additional characteristics, but cannot overwrite a printed
 base characteristic already present in the actor definition.
 """
 from dataclasses import replace
+from towr.domain.test_models import Skill
 
 from towr.domain.talent_catalog import TalentId, TalentOrigin
 from towr.domain.talent_models import (
@@ -15,18 +16,27 @@ from towr.domain.talent_models import (
 # These sets describe connected owners, not a catalog of permitted statblocks.
 # Expand only with real execution, source and once-only consumers.
 PC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY, TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,
+    TalentId.FEIGNED_FLIGHT,TalentId.FIGHT_AS_ONE,TalentId.FRIGHTENING,
+    TalentId.GOLDEN_VOICE,TalentId.QUESTING_VOW,TalentId.GRAIL_VOW,
+    TalentId.HATRED,TalentId.HOLD_THE_LINE,TalentId.INTENSE_SCRUTINY,
+    TalentId.INTERCEPTOR,TalentId.IRON_GUT,TalentId.KEEN_EYED,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.HARDY,
     TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
     TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
 NPC_EXECUTABLE_TALENTS = frozenset((TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,TalentId.FAITH,TalentId.FAMILIAR,
-    TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
+    TalentId.FEIGNED_FLIGHT,TalentId.FIGHT_AS_ONE,TalentId.FRIGHTENING,
+    TalentId.GOLDEN_VOICE,TalentId.QUESTING_VOW,TalentId.GRAIL_VOW,
+    TalentId.HATRED,TalentId.HOLD_THE_LINE,TalentId.INTENSE_SCRUTINY,
+    TalentId.INTERCEPTOR,TalentId.IRON_GUT,TalentId.KEEN_EYED,
+    TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.HARDY,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
     TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
 GENERATED_TALENT_POOL = tuple(talent for talent in (
     TalentId.MAGIC_RESISTANCE,TalentId.DEFENSIVE_STANCE,TalentId.WILD_ATTACK,
-    TalentId.MIGHTY_BLOW,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
-    TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING) if talent in NPC_EXECUTABLE_TALENTS)
+    TalentId.MIGHTY_BLOW,TalentId.HARDY,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
+    TalentId.INTERCEPTOR,TalentId.IRON_GUT,TalentId.KEEN_EYED,TalentId.HOLD_THE_LINE,TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING,
+    TalentId.FEIGNED_FLIGHT,TalentId.FIGHT_AS_ONE,TalentId.FRIGHTENING) if talent in NPC_EXECUTABLE_TALENTS)
 
 
 def talent_facts_for_actor(facts: TalentOwnerFacts | None, *, weapon_skill: int,
@@ -100,6 +110,18 @@ def validate_pc_talent_source(member) -> None:
     """Validate descriptive acquisitions/current facts, independently of effects."""
     wizard=member.wizard
     facts=pc_talent_owner_facts(member)
+    from towr.domain.golden_voice_models import validate_golden_voice_source
+    validate_golden_voice_source(member.talents,facts,member.voice)
+    from towr.domain.scrutiny_models import validate_scrutiny_source
+    validate_scrutiny_source(member.talents,facts,member.scrutiny)
+    if member.perception is not None:
+        from towr.domain.perception_models import validate_perception_source
+        validate_perception_source(member.talents,facts,member.perception)
+        if any(row.test_required for row in member.perception.opportunities):member.pc.awareness_profile
+    if member.scrutiny is not None:
+        for opportunity in member.scrutiny.opportunities:
+            member.pc.awareness_profile if opportunity.skill is Skill.AWARENESS else member.pc.charm_profile
+    if has_talent(member.talents,TalentId.HOLD_THE_LINE):member.pc.leadership_profile
     from towr.domain.familiar_battle_source_models import validate_familiar_battle_source
     validate_familiar_battle_source(member.talents,facts,member.familiar)
     from towr.domain.pc_familiar_models import validate_initial_familiar_tools
@@ -136,6 +158,18 @@ def generated_talent_owner_facts(npc) -> TalentOwnerFacts:
 def validate_generated_talent_source(npc) -> None:
     """Validate a generated description; this does not admit its battle effects."""
     facts=generated_talent_owner_facts(npc)
+    from towr.domain.golden_voice_models import validate_golden_voice_source
+    validate_golden_voice_source(npc.talents,facts,npc.voice)
+    from towr.domain.scrutiny_models import validate_scrutiny_source
+    validate_scrutiny_source(npc.talents,facts,npc.scrutiny)
+    if npc.perception is not None:
+        from towr.domain.perception_models import validate_perception_source
+        validate_perception_source(npc.talents,facts,npc.perception)
+        if any(row.test_required for row in npc.perception.opportunities):npc.awareness_profile
+    if npc.scrutiny is not None:
+        for opportunity in npc.scrutiny.opportunities:
+            npc.awareness_profile if opportunity.skill is Skill.AWARENESS else npc.charm_profile
+    if has_talent(npc.talents,TalentId.HOLD_THE_LINE):npc.leadership_profile
     from towr.domain.familiar_battle_source_models import validate_familiar_battle_source
     validate_familiar_battle_source(npc.talents,facts,npc.familiar)
     from towr.domain.pc_familiar_models import validate_initial_familiar_tools
@@ -188,7 +222,8 @@ def npc_definition_acquired_talents(definition) -> tuple[AcquiredTalent, ...]:
 
 def validate_npc_definition_talent_scope(definition, allowed: frozenset[TalentId]) -> None:
     if (definition.generated_components is None and any(talent.id in (
-            TalentId.HONOUR_BOUND, TalentId.BLESSINGS_OF_THE_LADY,TalentId.FAMILIAR)
+            TalentId.HONOUR_BOUND, TalentId.BLESSINGS_OF_THE_LADY,TalentId.FAMILIAR,
+            TalentId.GOLDEN_VOICE,TalentId.QUESTING_VOW,TalentId.GRAIL_VOW)
             for talent in npc_definition_acquired_talents(definition))):
         raise ValueError('NPC contextual Talents require their complete generated source and explicit GM context')
     """Admit a concrete execution owner's effects, not descriptive ownership."""

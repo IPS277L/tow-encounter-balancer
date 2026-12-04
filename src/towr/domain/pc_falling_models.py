@@ -253,6 +253,8 @@ def prepare_physical_test(state,actor,test_id,skill,*,environmental=False):
     qualities=(*qualities,*wound_qualities)
     modifiers=(*dice,*wound,*actor_armour_test_modifiers(state,actor,skill,
         environmental=environmental))
+    from towr.domain.pc_hatred_models import pc_hatred_distraction_modifiers
+    modifiers=(*modifiers,*pc_hatred_distraction_modifiers(state,actor))
     if enemy.state.injury.conditions.has(Condition.DRAINED):
         modifiers=tuple(modifier for modifier in modifiers if modifier.amount<=0)
     return TestRequest(test_id,profile,modifiers,qualities)

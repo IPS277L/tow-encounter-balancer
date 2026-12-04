@@ -717,6 +717,32 @@
                   "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
                 }
               ]
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "$ref": "urn:towr:pc-melee:common:1#/$defs/group_membership"
+              }
+            },
+            "scrutiny": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "urn:towr:pc-melee:common:1#/$defs/scrutiny_source"
+                }
+              ]
+            },
+            "perception": {
+              "anyOf": [
+                {
+                  "$ref": "urn:towr:pc-melee:common:1#/$defs/perception_source"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -941,7 +967,10 @@
       "type": "object",
       "properties": {
         "shallya_merciful": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "id": {
           "$ref": "#/$defs/identifier"

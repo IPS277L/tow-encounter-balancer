@@ -211,7 +211,7 @@ class BitterCarthasisResult:
 @dataclass(frozen=True,slots=True)
 class FaithAilmentHistory:
     initial:tuple[FaithAilmentState,...]
-    events:tuple[BitterCarthasisResult|FaithHealingBoundary,...]=()
+    events:tuple[object,...]=()
     current:tuple[FaithAilmentState,...]=field(init=False)
 
     def __post_init__(self):
@@ -221,9 +221,18 @@ class FaithAilmentHistory:
             if type(state) is not FaithAilmentState or replace(state)!=state:raise TypeError('ailment history retains complete original bodies')
         if len({row.actor_id for row in self.initial})!=len(self.initial):raise ValueError('ailment bodies cannot alias')
         current={row.actor_id:row for row in self.initial};seen=set();slots=set();period=None
+        from towr.domain.ingestion_models import AilmentExposureResult
         for event in self.events:
-            if type(event) not in (BitterCarthasisResult,FaithHealingBoundary) or replace(event)!=event:
+            if type(event) not in (BitterCarthasisResult,FaithHealingBoundary,AilmentExposureResult) or replace(event)!=event:
                 raise TypeError('ailment history retains exact actual cure/calendar receipts')
+            if type(event) is AilmentExposureResult:
+                if event.id in seen or event.exposure_id in seen:
+                    raise ValueError('one exposure cannot acquire symptoms twice')
+                previous=current.get(event.previous.actor_id,FaithAilmentState(event.previous.actor_id))
+                if previous!=event.previous:raise ValueError('new symptoms cannot rewind or borrow another body')
+                seen.update((event.id,event.exposure_id))
+                current[event.previous.actor_id]=event.current
+                continue
             if type(event) is FaithHealingBoundary:
                 if event.id in seen or period is not None and period!=event.before_period_id:
                     raise ValueError('an ailment calendar cannot alias or rewind a boundary')
@@ -243,7 +252,7 @@ class FaithAilmentHistory:
             if current.get(event.patient.actor_id)!=event.patient or current.get(event.priest.actor_id)!=event.priest:
                 raise ValueError('a cure cannot rewind or borrow another body\u2019s ailments')
             current[event.patient.actor_id]=event.after_patient;current[event.priest.actor_id]=event.after_priest
-        object.__setattr__(self,'current',tuple(current[row.actor_id] for row in self.initial))
+        object.__setattr__(self,'current',tuple(current.values()))
 
 
 def ailment_conditions_after(before:FaithAilmentState,after:FaithAilmentState,current:ConditionState,
@@ -257,4 +266,4 @@ def ailment_conditions_after(before:FaithAilmentState,after:FaithAilmentState,cu
     if type(independent) is not frozenset or any(type(row) is not Condition for row in independent):
         raise TypeError('independent Condition causes must be exact typed immutable sources')
     conditions=(current.conditions-(before.conditions-after.conditions-independent))|after.conditions
-    return ConditionState(conditions)
+    return current.replacing(conditions)

@@ -80,7 +80,8 @@ def project_warped_form_step_updates(state, proof):
             raise ValueError('wave fleeing ACK lacks its actual Dirty Coward result')
         same(state.pending, (defeat.cause,))
         enemy = pc_actor_npc_snapshot(state, target)
-        same(enemy.state.injury, target_proof.result.state)
+        from towr.domain.pc_ailment_prayer_models import pc_ailment_retained_injury
+        same(enemy.state.injury, pc_ailment_retained_injury(state,target,target_proof.result.state))
         dropped = replace(enemy, state=replace(enemy.state, wields_weapon=False, available_attack_ids=()))
         return finish(**pc_actor_npc_update(state, target, snapshot=dropped),
             pending=(), round_state=_exclude(combat, target))
@@ -92,7 +93,9 @@ def project_warped_form_step_updates(state, proof):
     same(proof.decision,decision)
     same(proof.defeat_source,warped_form_profile_source(state,activation,target_proof,decision))
     same(state.pending, (proof.source,))
-    same(pc_actor_npc_snapshot(state, target).state.injury, target_proof.result.profile_wound.state)
+    from towr.domain.pc_ailment_prayer_models import pc_ailment_retained_injury
+    same(pc_actor_npc_snapshot(state, target).state.injury,
+        pc_ailment_retained_injury(state,target,target_proof.result.profile_wound.state))
     if pc_companion(state, target) is not None:
         from towr.domain.pc_companion_effect_models import companion_profile_wound_injury
         injury = companion_profile_wound_injury(state, target, proof.source)

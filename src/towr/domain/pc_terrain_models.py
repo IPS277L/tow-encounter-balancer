@@ -48,6 +48,13 @@ def _movement_parts(proof):
         return (proof.actor_id,proof.source.round_state,segment.request.plan.previous,
             segment.battlefield,segment.completed_zone_ids)
     if type(proof) in (PcWaterRouteContinuationProof,PcWaterRescueProof):
+        if type(proof) is PcWaterRouteContinuationProof:
+            from towr.domain.pc_water_route_models import water_route_original_producer
+            from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
+            if type(water_route_original_producer(proof.source,proof.producer_index)) is PcInterceptorMovementProof:
+                # Its actual off-turn Athletics belongs to the enclosing
+                # Interceptor permission, not an ordinary active-turn move.
+                return None
         replace(proof)
         if proof.result is None:return None
         segment=proof.result

@@ -29,6 +29,7 @@ from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
 from towr.domain.pc_ranged_models import PcRangedReloadProof
 from towr.domain.pc_npc_ranged_models import PcNpcRangedReloadProof
 from towr.domain.pc_weapon_inventory import PcWeaponSwapProof
+from towr.domain.talent_fight_as_one_models import FightAsOneGrant,FightAsOneThirdActionGrant,MountedCrownGrant
 from towr.simulation.pc_ranged_statistics import pc_ranged_count_actors
 
 
@@ -98,7 +99,10 @@ def observe_pc_journal_step(totals, ranged_actors, step):
         totals.warped_form[proof.actor_id]+=1
     if isinstance(proof,PcAttackProof):
         actor=proof.request.actor_id
-        if proof.execution.slot_index==2 and proof.execution.slot.rapid_reload is None:
+        slot=proof.execution.slot
+        if (proof.execution.slot_index==2 and slot.rapid_reload is None
+                and type(slot.fight_as_one) not in (FightAsOneGrant,FightAsOneThirdActionGrant)
+                and type(slot.crown_of_antlers) is not MountedCrownGrant):
             totals.npc_extra[actor]+=1
     if kind is PcAttackProof:
         actor=proof.request.actor_id

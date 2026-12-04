@@ -124,6 +124,8 @@ def scene_attack_visibility(state,actor,target,skill):
         if spec.darkness and battlefield_range(battlefield,actor,target) in (
                 RangedWeaponRange.LONG,RangedWeaponRange.EXTREME):
             visible=False
+    from towr.domain.pc_perception_models import pc_perception_target_hidden
+    visible=visible and not pc_perception_target_hidden(state,actor,target)
     modifiers=(DiceModifier(SCENE_COVER_RULE_ID,-1),) if ranged and (cover or concealment) else ()
     return PcSceneAttackVisibility(actor,target,zone,visible,cover,concealment,modifiers)
 

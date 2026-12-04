@@ -1,9 +1,8 @@
 """Source-bound free strikes, separate from ordinary action observations.
 
-The current producer is Bash Attack (PG1.4 III73). Each such strike requires
-its own ordinary Brawn action, and at most one is currently available per
-actor and started round. These aggregate bounds are Bash-specific; they do
-not define a budget for future reactive Talents such as Stand and Shoot.
+The finite producers are Bash Attack and Interceptor. Bash requires a real
+ordinary Brawn action; Interceptor owns its separate once-per-round reaction.
+These bounds do not define a budget for other reactive Talents.
 The native replay owner, not these totals, proves and deduplicates each grant.
 """
 from dataclasses import dataclass, replace
@@ -28,11 +27,12 @@ class PcImmediateAttackCount:
 
 
 def immediate_attack_count_actors(scenario) -> tuple[str, ...]:
-    """Actual Bash owners in complete PC then NPC source order, without Fate."""
+    """Actual free-strike owners in complete PC then NPC source order."""
+    def owner(talents):return any(has_talent(talents,id) for id in (TalentId.BASH_ATTACK,TalentId.INTERCEPTOR))
     return (tuple(member.actor_id for member in scenario.party
-        if has_talent(member.talents, TalentId.BASH_ATTACK))
+        if owner(member.talents))
         + tuple(enemy.state.actor_id for enemy in scenario.enemies
-        if has_talent(npc_definition_acquired_talents(enemy.definition), TalentId.BASH_ATTACK)))
+        if owner(npc_definition_acquired_talents(enemy.definition))))
 
 
 def validate_immediate_attack_counts(counts, scenario, *, started_rounds: int, actions: int) -> None:
@@ -50,7 +50,7 @@ def validate_immediate_attack_counts(counts, scenario, *, started_rounds: int, a
     actors = immediate_attack_count_actors(scenario)
     if not actors:
         if counts is not None:
-            raise ValueError('immediate Attack counts require an actual Bash Attack owner')
+            raise ValueError('immediate Attack counts require an actual implemented permission owner')
         return
     if type(counts) is not tuple or any(type(row) is not PcImmediateAttackCount for row in counts):
         raise TypeError('immediate Attack counts require exact immutable typed rows')
@@ -58,7 +58,14 @@ def validate_immediate_attack_counts(counts, scenario, *, started_rounds: int, a
         replace(row)
     if tuple(row.actor_id for row in counts) != actors:
         raise ValueError('immediate Attack counts require every owner in PC then NPC source order, including zeros')
-    if any(row.count > started_rounds for row in counts):
-        raise ValueError('Bash Attack count exceeds the current one-source-action-per-own-round bound')
-    if sum(row.count for row in counts) > actions:
+    talents={member.actor_id:member.talents for member in scenario.party}
+    talents.update((enemy.state.actor_id,npc_definition_acquired_talents(enemy.definition)) for enemy in scenario.enemies)
+    minimum_bash=0
+    for row in counts:
+        bash=has_talent(talents[row.actor_id],TalentId.BASH_ATTACK)
+        interceptor=has_talent(talents[row.actor_id],TalentId.INTERCEPTOR)
+        if row.count>started_rounds*(int(bash)+int(interceptor)):
+            raise ValueError('immediate Attack count exceeds its actual finite once-per-round permissions')
+        minimum_bash+=max(0,row.count-int(interceptor)*started_rounds)
+    if minimum_bash > actions:
         raise ValueError('each Bash Attack requires a distinct actual ordinary Brawn action')

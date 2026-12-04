@@ -223,8 +223,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
     attacks: dict[tuple[str, int, str | None, bool, str | None, bool], tuple[float, str | None]] = {}
     help_continuations={}
 
-    def test(actor: str, skill: Skill) -> TestRequest:
-        return _pc_test(state, actor, pc_melee_action_id(state, actor)+':attack', skill,attack=True)
+    def test(actor: str, skill: Skill, focus=None) -> TestRequest:
+        return _pc_test(state, actor, pc_melee_action_id(state, actor)+':attack', skill,focus_actor_id=focus)
 
     def best_attack(actor: str, extra: int = 0, enhancement: str | None = None,
                     wild: bool = False, weapon_item_id=None, ranged_bonus=False) -> tuple[float, str | None]:
@@ -279,7 +279,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 target_mounted=pc_is_mounted(view,enemy_id)))
             if extra:
                 modifiers.append(DiceModifier('tactics:prospective-help', extra))
-            request = _pc_test(view, actor, pc_melee_action_id(view, actor)+':attack', Skill.MELEE, tuple(modifiers),weapon_use=use,attack=True)
+            request = _pc_test(view, actor, pc_melee_action_id(view, actor)+':attack', Skill.MELEE, tuple(modifiers),weapon_use=use,attack=True,focus_actor_id=enemy_id)
             if enhancement is not None:
                 request = replace(request, profile=pc.melee_profile)
             request, _ = build_pc_test_help(state, actor, Skill.MELEE, request)
@@ -426,6 +426,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             modifiers.extend(generated_attack_modifiers(enemy.definition,attack_conditions,
                 target_conditions,target_mounted=pc_is_mounted(forecast,target),weapon_use=npc_use))
             modifiers.extend(pc_npc_grudge_melee_modifiers(forecast, enemy_id, target))
+            from towr.domain.pc_hatred_models import pc_hatred_melee_modifiers
+            modifiers.extend(pc_hatred_melee_modifiers(forecast,enemy_id,target,attack.skill))
             modifiers.extend(pc_npc_distraction_test_modifiers(forecast, enemy_id, target))
             if enemy.state.injury.conditions.has(Condition.DRAINED):
                 modifiers = [modifier for modifier in modifiers if modifier.amount <= 0]
@@ -443,7 +445,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             bonus = protection_bonus if enemy_id == incoming[0] else 0
             defender = _pc_test(forecast, target, pc_melee_action_id(forecast, enemy_id)+':protection', skill,
                 (DiceModifier('tactics:prospective-help', bonus),) if bonus else (),oppose_attack=True,
-                incoming_attack_skill=attack.skill)
+                incoming_attack_skill=attack.skill,focus_actor_id=enemy_id)
             if enhancement is not None:
                 pc = pc_effective_definition(forecast, target)
                 pc = replace(pc, **{enhancement: getattr(pc, enhancement)+1})
@@ -578,9 +580,12 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 return
             from towr.domain.pc_mount_models import CombatMount
             rider_value=choice.utility
-            if (choice.action is CombatActionKind.ATTACK and not choice.mount_attack
-                    and available_pc_attack_mount(state,actor).mount is CombatMount.DEMIGRYPH):
-                rider_value += pc_best_mount_attack(state,actor,grim=True)[0]
+            if choice.action is CombatActionKind.ATTACK and not choice.mount_attack:
+                from towr.domain.pc_fight_as_one_models import pc_fight_as_one_advice_value
+                followup=pc_fight_as_one_advice_value(state,actor,choice.target_id)
+                if followup is not None:rider_value+=followup
+                elif available_pc_attack_mount(state,actor).mount is CombatMount.DEMIGRYPH:
+                    rider_value += pc_best_mount_attack(state,actor,grim=True)[0]
             unavailable=(usable_weapon_hand(member) is None and pc_preferred_weapon_hand(state,actor) is None)
             if (mount_value > rider_value+1e-12 or unavailable and choice.action is CombatActionKind.RECOVER
                     and choice.potion is None and choice.pickup_item_id is None):
@@ -833,7 +838,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                             if pc_weapon_swap_used(state,actor) and item.id!=inventory.active_item_id:continue
                             view=pc_weapon_inventory_view(eligibility_state,actor,item.id)
                             if view is None or eligible_pc_help_beneficiary(view,policy,actor,planned_choice=intended) is None:continue
-                            help_test=_pc_test(view,actor,pc_melee_action_id(view,actor)+':help:test',skill)
+                            help_test=_pc_test(view,actor,pc_melee_action_id(view,actor)+':help:test',skill,focus_actor_id=ally_id)
                             benefit=lambda successes:max(0.0,best_attack(ally_id,successes,wild=ally_wild,weapon_item_id=ally_item,ranged_bonus=ally_bonus)[0]-before)
                             price=max(0.0,incoming_risk(actor,view=view)-incoming_risk(actor)) if item.id!=inventory.active_item_id else 0.0
                             for bonus,value in pc_help_mode_values(view,actor,skill,help_test,benefit,future_cache=help_continuations):
@@ -848,7 +853,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                                     consider(CombatActionKind.HELP,ally_id,value-price-penalty,'wild_melee_help_after_risk',policy,
                                         wild=True,weapon_item_id=item.id)
                         continue
-                    help_test = test(actor,skill)
+                    help_test = test(actor,skill,ally_id)
                     value = sum(probability*max(0.0, best_attack(ally_id, successes,wild=ally_wild,weapon_item_id=ally_item,ranged_bonus=ally_bonus)[0]-before)
                         for successes, probability in enumerate(pc_test_distribution(state,actor,skill,help_test)))
                     if wild_eligible and skill is Skill.MELEE:
@@ -863,7 +868,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                         continue
                     before = incoming_risk(ally_id)
                     value = sum(probability*max(0.0, before-incoming_risk(ally_id, successes))
-                        for successes, probability in enumerate(pc_test_distribution(state,actor,skill,test(actor,skill))))
+                        for successes, probability in enumerate(pc_test_distribution(state,actor,skill,test(actor,skill,ally_id))))
                 consider(CombatActionKind.HELP, ally_id, value, 'improve_exact_upcoming_test', policy)
         # Fixed allied NPCs use the same finite expected benefit as other Help
         # recipients; their profile role never creates a PC resource owner.
@@ -880,7 +885,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             view,skill,_,_=prepared
             policy=PcHelpPolicy(ally_id,PcHelpTarget.ATTACK,skill)
             if eligible_pc_help_beneficiary(view,policy,actor) is None:continue
-            try:help_test=test(actor,skill)
+            try:help_test=test(actor,skill,ally_id)
             except (KeyError,ValueError):continue
             before=npc_attack_value(view,ally_id)
             value=sum(probability*max(0.0,npc_attack_value(view,ally_id,help_successes=successes)-before)

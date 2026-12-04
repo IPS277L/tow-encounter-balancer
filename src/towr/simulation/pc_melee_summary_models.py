@@ -149,8 +149,10 @@ class PcMeleeSimulationSummary:
         allied_actions=sum(row.actions for row in self.npc_ally_counts or ())
         terminal = counts.objective_achieved+counts.party_defeated
         members = len(self.source_request.scenario.party)
+        from towr.simulation.pc_mounted_action_statistics import mounted_action_budget
+        mounted_actions=mounted_action_budget(self.source_request.scenario,started,self.companion_counts,trials=self.trials)
         if not max(completed, terminal+limited*budget) <= self.total_action_count <= (
-                members+len(self.source_request.scenario.enemies))*started+self.total_npc_extra_attack_count+allied_actions+pc_extras+seconds+rapid+companion_actions:
+                members+len(self.source_request.scenario.enemies))*started+self.total_npc_extra_attack_count+allied_actions+pc_extras+seconds+rapid+companion_actions+mounted_actions:
             raise ValueError('actions contradict outcomes/rounds/actor count')
         if type(self.any_pc_defeated_count) is not int:
             raise TypeError('trials with a confirmed PC death must be an integer')

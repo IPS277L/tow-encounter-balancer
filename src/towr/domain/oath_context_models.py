@@ -42,22 +42,23 @@ class OathBattleContext:
 
 def validate_oath_context(talents: tuple[AcquiredTalent, ...], context: OathBattleContext | None):
     honour = has_talent(talents, TalentId.HONOUR_BOUND)
-    lady = has_talent(talents, TalentId.BLESSINGS_OF_THE_LADY)
+    vows = has_talent(talents, TalentId.QUESTING_VOW) or has_talent(talents, TalentId.GRAIL_VOW)
+    lady = has_talent(talents, TalentId.BLESSINGS_OF_THE_LADY) or has_talent(talents, TalentId.GRAIL_VOW)
     if context is None:
-        if honour or lady:
+        if honour or lady or vows:
             raise ValueError('Honour Bound and Lady require their actual GM scene context')
         return
     if type(context) is not OathBattleContext:
         raise TypeError('Oath context must retain its exact typed source')
     replace(context)
-    if not (honour or lady):
+    if not (honour or lady or vows):
         raise ValueError('Oath context cannot grant a missing Talent')
     if honour:
         owned = next(talent for talent in talents if talent.id is TalentId.HONOUR_BOUND)
         if context.oath_id != owned.acquisitions[0].choice.oath_id:
             raise ValueError('GM oath context must match the actual acquired OathChoice')
-    elif (context.oath_id is not None or context.honour_bound_used_this_session
-            or context.unmitigated_success_scope_confirmed):
+    elif (context.oath_id is not None or not vows and (context.honour_bound_used_this_session
+            or context.unmitigated_success_scope_confirmed)):
         raise ValueError('Lady alone cannot invent Honour Bound ownership, expenditure or Unmitigated scope')
     if context.lady_prayer_before_battle_confirmed and not lady:
         raise ValueError('pre-battle Lady prayer requires its actually acquired Talent')

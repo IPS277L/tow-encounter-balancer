@@ -104,10 +104,11 @@ class PcWarpedFormEndProof:
 
 def current_warped_form(state):
     """The single open activation, retained independently of the action target."""
+    from towr.domain.pc_interceptor_models import interceptor_suspends_phase
+    closed={proof.activation_id for proof in state.history if type(proof) is PcWarpedFormEndProof}
     for proof in reversed(state.history):
-        if type(proof) is PcWarpedFormEndProof:
-            return None
-        if type(proof) is PcWarpedFormActivationProof:
+        if (type(proof) is PcWarpedFormActivationProof and proof.activation_id not in closed
+                and not interceptor_suspends_phase(state,proof)):
             return proof
     return None
 
@@ -129,6 +130,7 @@ def _close_companion_targets(state, actor):
 
 
 def expected_pc_warped_form_activation(state):
+    if getattr(state,'interceptions',()):return None
     turn = state.round_state.active_turn
     if (turn is None or state.pending or state.pending_wound is not None
             or not turn.action_slots or not all(slot.closed for slot in turn.action_slots)):

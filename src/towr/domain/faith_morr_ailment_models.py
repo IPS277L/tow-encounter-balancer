@@ -47,12 +47,12 @@ class MorrAilmentConditions:
             # C45: the newly transferred physical Staggered source has one
             # real K1 application next. Existing Staggered remains in place
             # so that owner must charge its real repeated-condition price.
-            conditions=ConditionState((conditions.conditions-frozenset((Condition.STAGGERED,)))
+            conditions=conditions.replacing((conditions.conditions-frozenset((Condition.STAGGERED,)))
                 |(self.previous_state.conditions.conditions&frozenset((Condition.STAGGERED,))))
         if type(event) is FaithHealingBoundary:
             # A completed Dawn removes its expired cause; it does not add
             # Conditions to a corpse or invent a new illness application.
-            conditions=ConditionState(self.previous_state.conditions.conditions & conditions.conditions)
+            conditions=self.previous_state.conditions.replacing(self.previous_state.conditions.conditions & conditions.conditions)
         object.__setattr__(self,'state',replace(self.previous_state,conditions=conditions))
 
     @property
@@ -82,7 +82,7 @@ class MorrAilmentRetention:
         if current is None or not current.conditions-self.previous_state.conditions.conditions:
             raise ValueError('ailment retention needs an actual ongoing missing symptom cause')
         object.__setattr__(self,'state',replace(self.previous_state,
-            conditions=ConditionState(self.previous_state.conditions.conditions|current.conditions)))
+            conditions=self.previous_state.conditions.replacing(self.previous_state.conditions.conditions|current.conditions)))
 
     @property
     def source_id(self):return self.observation_id+':ailment-retention:'+self.target_id

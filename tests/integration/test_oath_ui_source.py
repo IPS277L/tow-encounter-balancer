@@ -88,6 +88,21 @@ CHECK=r'''
   change('search_space/allowed_oath_sources/0/context/unmitigated_success_scope_confirmed',true);source=read().search_space.allowed_oath_sources[0];
   const hint=oathContextHint(source.context);assert(hint.includes('gm:npc')&&hint.includes('defend-land')&&hint.includes('Исходные GM-факты')&&hint.includes('Shooting'),'result Talent tooltip shows the actual initial GM context');
   const encoded=JSON.stringify(read());byId('request-json-tab').click();byId('request-visual-tab').click();assert(JSON.stringify(read())===encoded,'complete NPC source survives representation changes');
+  const grail=copy(original);grail.party=grail.party.slice(0,1);
+  grail.party[0].talents=[{id:'grail_vow',acquisitions:[{phase:'creation',funding:'free',choice:null,devotion_confirmed:null}]}];
+  grail.party[0].talent_facts={grail_quest_completed:true};
+  grail.party[0].oath_context={...blankOathContext(),gm_confirmation_id:'gm:grail',in_good_standing_confirmed:true,honour_bound_used_this_session:true,unmitigated_success_scope_confirmed:true,combat_tests_fulfil_oath_confirmed:true};
+  load(grail);assert(field('party/0/oath_context/honour_bound_used_this_session').checked,'implied-only Vow displays its real shared expenditure');
+  change('party/0/oath_context/gm_confirmation_id','gm:grail-edited');
+  let knight=read().party[0];assert(knight.oath_context.honour_bound_used_this_session&&knight.oath_context.unmitigated_success_scope_confirmed&&knight.oath_context.combat_tests_fulfil_oath_confirmed,'Vow context edit does not reset implied Honour facts');
+  assert(knight.talents.length===1&&knight.talents[0].id==='grail_vow','Vow context never manufactures Honour or Lady acquisitions');
+  const composite=copy(read());composite.search_space=planningSearchSpace({...composite,search_space:null});
+  composite.search_space.allowed_oath_sources=[{talents:copy(knight.talents),context:copy(knight.oath_context),talent_facts:{grail_quest_completed:true}}];load(composite);
+  change('search_space/allowed_oath_sources/0/context/gm_confirmation_id','gm:composite');
+  change('search_space/allowed_oath_sources/0/talents','both');
+  source=read().search_space.allowed_oath_sources[0];assert(source.talents.some(t=>t.id==='grail_vow')&&source.talent_facts.grail_quest_completed,'legacy base-oath editor preserves actual Grail source and completion');
+  change('search_space/allowed_oath_sources/0/talents','vows_only');
+  source=read().search_space.allowed_oath_sources[0];assert(source.talents.length===1&&source.talents[0].id==='grail_vow'&&source.context.honour_bound_used_this_session,'implied-only source retains one real session bank');
   document.body.setAttribute('data-oath-check','passed');
  }catch(error){document.body.setAttribute('data-oath-check','failed:'+error.message);}
 })();

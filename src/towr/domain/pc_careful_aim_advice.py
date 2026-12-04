@@ -26,7 +26,7 @@ def player_careful_aim_value(state, actor):
     target = pc_aim_target(state, actor)
     if target is None:
         return None
-    test = _pc_test(state, actor, 'tactics:careful-aim', Skill.AWARENESS)
+    test = _pc_test(state, actor, 'tactics:careful-aim', Skill.AWARENESS,focus_actor_id=target)
     values = _distribution(test)
     member = state.participant(actor)
     cleared = replace(member, injury=replace(member.injury,

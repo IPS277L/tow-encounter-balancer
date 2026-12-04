@@ -215,10 +215,11 @@ class PcWeaponHazardCompletionProof:
 
 def current_weapon_area(state):
     from towr.domain.pc_melee_result_models import PcAttackProof
+    from towr.domain.pc_interceptor_models import interceptor_suspends_phase
     closed = {proof.action_id for proof in state.history if type(proof) is PcWeaponAreaEndProof}
     for proof in state.history:
         if type(proof) is PcAttackProof and proof.weapon_area is not None:
-            if proof.weapon_area.action_id not in closed:
+            if proof.weapon_area.action_id not in closed and not interceptor_suspends_phase(state,proof):
                 return proof.weapon_area
     return None
 
@@ -278,6 +279,7 @@ def expected_weapon_area_step(state):
 
 
 def expected_ablaze_hazard(state):
+    if getattr(state,'interceptions',()):return None
     if state.pending or state.pending_wound is not None or state.magic_pending is not None or current_weapon_area(state) is not None:
         return None
     turn = state.round_state.active_turn
@@ -297,10 +299,11 @@ def expected_ablaze_hazard(state):
     from towr.domain.pc_npc_extra_attack_models import build_pc_npc_extra_attack_slot
     from towr.domain.pc_duellist_models import build_pc_duellist_second_action
     from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
+    from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
     if pc_companion(state, actor) is None:
         if (build_pc_demigryph_strike(state) is not None or build_pc_aim_second_action(state) is not None
                 or build_pc_npc_extra_attack_slot(state) is not None or build_pc_duellist_second_action(state) is not None
-                or build_pc_rapid_reload_second_action(state) is not None):
+                or build_pc_rapid_reload_second_action(state) is not None or build_pc_fight_as_one_slot(state) is not None):
             return None
     # A mounted body keeps its own HP and ongoing effects. The paid turn is
     # still the rider's; the animal receives no extra action or Fate window.

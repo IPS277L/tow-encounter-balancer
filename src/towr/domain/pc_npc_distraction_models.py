@@ -471,7 +471,10 @@ def pc_npc_distraction_test_modifiers(state,actor_id,target_id):
     if expected_pc_npc_distraction_expiry(state) is not None:
         raise ValueError('confirmed focus death must expire Distracted before Test preparation')
     cause=next((cause for cause in state.npc_distractions if cause.actor_id==actor_id),None)
-    if cause is None or cause.focus_actor_id==target_id:
+    if cause is None:
+        from towr.domain.pc_hatred_models import pc_hatred_distraction_modifiers
+        return pc_hatred_distraction_modifiers(state,actor_id,() if target_id is None else (target_id,))
+    if cause.focus_actor_id==target_id:
         return ()
     return (DiceModifier(DISTRACTED_TEST_RULE_ID,-1),)
 
@@ -554,6 +557,9 @@ def validate_pc_npc_distractions(state):
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
     validate_pc_melee_source_types(state.npc_distractions,expected)
     actors={cause.actor_id for cause in expected}
+    # A canonical printed Wound/Grudge source can coexist with a separately
+    # acquired Hatred. Its passive owner authenticates that bank independently.
+    actors.update(row.actor_id for row in state.hatred if row.owns_condition)
     for enemy in state.enemies:
         if (enemy.definition.id in supported
                 and enemy.state.injury.conditions.has(Condition.DISTRACTED)!=(enemy.state.actor_id in actors)):

@@ -552,6 +552,32 @@
                   "$ref": "urn:towr:talent:common:1#/$defs/owner_facts"
                 }
               ]
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/group_membership"
+              }
+            },
+            "scrutiny": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/scrutiny_source"
+                }
+              ]
+            },
+            "perception": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/perception_source"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
@@ -1251,6 +1277,22 @@
           ],
           "minimum": 1,
           "maximum": 10
+        },
+        "charm": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10
+        },
+        "stealth": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 10
         }
       },
       "required": [
@@ -1603,7 +1645,9 @@
             "glorious_test",
             "second_action",
             "tactical_retreat",
-            "honour_bound_unmitigated_success"
+            "honour_bound_unmitigated_success",
+            "grail_near_miss",
+            "questing_recovery"
           ]
         },
         "subject_id": {
@@ -3227,7 +3271,8 @@
             "elven_steed",
             "skeletal_steed",
             "demigryph",
-            "pegasus"
+            "pegasus",
+            "great_stag"
           ]
         },
         "rider_kind": {
@@ -3273,6 +3318,42 @@
             },
             {
               "$ref": "urn:towr:pc-melee:common:1#/$defs/familiar_source"
+            }
+          ]
+        },
+        "voice": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/golden_voice_source"
+            }
+          ]
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/group_membership"
+          }
+        },
+        "scrutiny": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/scrutiny_source"
+            }
+          ]
+        },
+        "perception": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/perception_source"
+            },
+            {
+              "type": "null"
             }
           ]
         }
@@ -3373,6 +3454,32 @@
                       "const": true
                     }
                   }
+                }
+              }
+            },
+            {
+              "required": [
+                "talents",
+                "oath_context"
+              ],
+              "properties": {
+                "talents": {
+                  "contains": {
+                    "required": [
+                      "id"
+                    ],
+                    "properties": {
+                      "id": {
+                        "enum": [
+                          "questing_vow",
+                          "grail_vow"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "oath_context": {
+                  "type": "object"
                 }
               }
             }
@@ -3928,7 +4035,10 @@
             ],
             "properties": {
               "mount": {
-                "const": "pegasus"
+                "enum": [
+                  "pegasus",
+                  "great_stag"
+                ]
               }
             }
           },
@@ -3956,7 +4066,8 @@
                 "mount": {
                   "enum": [
                     "demigryph",
-                    "pegasus"
+                    "pegasus",
+                    "great_stag"
                   ]
                 }
               }
@@ -3997,7 +4108,8 @@
                   "elven_steed",
                   "skeletal_steed",
                   "demigryph",
-                  "pegasus"
+                  "pegasus",
+                  "great_stag"
                 ]
               }
             }
@@ -4601,7 +4713,9 @@
               "throwing",
               "brawn",
               "awareness",
-              "recall"
+              "recall",
+              "charm",
+              "stealth"
             ]
           },
           "minItems": 1,
@@ -5614,7 +5728,8 @@
             "elven_steed",
             "skeletal_steed",
             "demigryph",
-            "pegasus"
+            "pegasus",
+            "great_stag"
           ]
         },
         "throwing": {
@@ -5762,6 +5877,58 @@
               "$ref": "urn:towr:pc-melee:common:1#/$defs/familiar_source"
             }
           ]
+        },
+        "voice": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/golden_voice_source"
+            }
+          ]
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/group_membership"
+          }
+        },
+        "scrutiny": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/scrutiny_source"
+            }
+          ]
+        },
+        "charm": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 2,
+          "maximum": 6
+        },
+        "perception": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/perception_source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stealth": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 2,
+          "maximum": 6
         }
       },
       "required": [
@@ -5838,7 +6005,10 @@
             ],
             "properties": {
               "mount": {
-                "const": "pegasus"
+                "enum": [
+                  "pegasus",
+                  "great_stag"
+                ]
               }
             }
           },
@@ -5866,7 +6036,8 @@
                 "mount": {
                   "enum": [
                     "demigryph",
-                    "pegasus"
+                    "pegasus",
+                    "great_stag"
                   ]
                 }
               }
@@ -5907,7 +6078,8 @@
                   "elven_steed",
                   "skeletal_steed",
                   "demigryph",
-                  "pegasus"
+                  "pegasus",
+                  "great_stag"
                 ]
               }
             }
@@ -6647,7 +6819,15 @@
         "combat_surgeon",
         "deep_formation",
         "dispeller",
-        "exceptional_hearing"
+        "exceptional_hearing",
+        "feigned_flight",
+        "fight_as_one",
+        "frightening",
+        "hardy",
+        "hold_the_line",
+        "interceptor",
+        "iron_gut",
+        "keen_eyed"
       ]
     },
     "generated_ranged_facts": {
@@ -7078,7 +7258,7 @@
                                 ],
                                 "properties": {
                                   "id": {
-                                    "const": "bash_attack"
+                                    "enum": ["bash_attack", "interceptor"]
                                   }
                                 }
                               }
@@ -7111,7 +7291,7 @@
                                     ],
                                     "properties": {
                                       "id": {
-                                        "const": "bash_attack"
+                                        "enum": ["bash_attack", "interceptor"]
                                       }
                                     }
                                   }
@@ -7316,6 +7496,12 @@
               "$ref": "urn:towr:pc-melee:common:1#/$defs/faith_scene_context"
             }
           ]
+        },
+        "toxin_exposures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/toxin_exposure"
+          }
         }
       },
       "required": [
@@ -8667,7 +8853,11 @@
         "glorious_activations",
         "unmitigated_activations",
         "fate_spends",
-        "fate_session_cost"
+        "fate_session_cost",
+        "questing_recoveries",
+        "questing_honour_activations",
+        "questing_fate_recoveries",
+        "grail_paid_negations"
       ],
       "properties": {
         "actor_id": {
@@ -8695,6 +8885,22 @@
           "minimum": 0
         },
         "fate_session_cost": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "questing_recoveries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "questing_honour_activations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "questing_fate_recoveries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "grail_paid_negations": {
           "type": "integer",
           "minimum": 0
         }
@@ -11029,6 +11235,706 @@
         "spells",
         "own",
         "literacy_confirmed"
+      ],
+      "additionalProperties": false
+    },
+    "heard_sound": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "description"
+      ]
+    },
+    "golden_voice_opportunity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "imitate",
+            "practise_music"
+          ]
+        },
+        "cost": {
+          "enum": [
+            "incidental",
+            "improvise"
+          ]
+        },
+        "sound_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "kind",
+        "cost"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "imitate"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "sound_id"
+            ],
+            "properties": {
+              "sound_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "sound_id": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "golden_voice_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "voice_available_confirmed": {
+          "type": "boolean"
+        },
+        "heard_sounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/heard_sound"
+          }
+        },
+        "opportunities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/golden_voice_opportunity"
+          }
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "voice_available_confirmed"
+      ]
+    },
+    "group_membership": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "group_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "origin",
+            "faction",
+            "region"
+          ]
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "group_id",
+        "kind",
+        "gm_confirmation_id"
+      ]
+    },
+    "scrutiny_answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "question": {
+          "enum": [
+            "expect_next",
+            "persuade_offer",
+            "anger",
+            "calm",
+            "truthful",
+            "emotion",
+            "desire",
+            "fear",
+            "superior",
+            "subordinates"
+          ]
+        },
+        "value": {
+          "type": [
+            "boolean",
+            "string"
+          ]
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "question",
+        "value",
+        "gm_confirmation_id"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "question": {
+                "const": "truthful"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "boolean"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "scrutiny_opportunity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "closely_inspect_confirmed": {
+          "type": "boolean"
+        },
+        "skill": {
+          "enum": [
+            "awareness",
+            "charm"
+          ]
+        },
+        "opposed": {
+          "type": "boolean"
+        },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/scrutiny_answer"
+          }
+        },
+        "question_priority": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "expect_next",
+              "persuade_offer",
+              "anger",
+              "calm",
+              "truthful",
+              "emotion",
+              "desire",
+              "fear",
+              "superior",
+              "subordinates"
+            ]
+          }
+        },
+        "complication_disclosure": {
+          "enum": [
+            null,
+            "notices_interest",
+            "discerns_intent"
+          ]
+        },
+        "round_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target_wounds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "target_condition_snapshot": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ablaze",
+              "blinded",
+              "broken",
+              "burdened",
+              "critically_injured",
+              "deafened",
+              "defenceless",
+              "distracted",
+              "drained",
+              "prone",
+              "staggered"
+            ]
+          }
+        },
+        "hearing_required": {
+          "type": "boolean"
+        },
+        "sight_required": {
+          "type": "boolean"
+        },
+        "target_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/faith_miracle_patient_source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "target_id",
+        "closely_inspect_confirmed",
+        "skill",
+        "opposed",
+        "answers",
+        "question_priority"
+      ]
+    },
+    "scrutiny_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "opportunities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/scrutiny_opportunity"
+          }
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "opportunities"
+      ]
+    },
+    "known_language": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id"
+      ],
+      "additionalProperties": false
+    },
+    "perception_opportunity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "distant_threat",
+            "tiny_detail",
+            "forgery",
+            "lip_reading"
+          ]
+        },
+        "cost": {
+          "enum": [
+            "incidental",
+            "improvise"
+          ]
+        },
+        "target_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observation_available_confirmed": {
+          "type": "boolean"
+        },
+        "information": {
+          "type": "string",
+          "minLength": 1
+        },
+        "test_required": {
+          "type": "boolean"
+        },
+        "round_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/faith_miracle_patient_source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target_wounds": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target_condition_snapshot": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "ablaze",
+                  "blinded",
+                  "broken",
+                  "burdened",
+                  "critically_injured",
+                  "deafened",
+                  "defenceless",
+                  "distracted",
+                  "drained",
+                  "prone",
+                  "staggered"
+                ]
+              },
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observer_zone_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target_zone_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opposed": {
+          "type": "boolean"
+        },
+        "visible_lips_confirmed": {
+          "type": "boolean"
+        },
+        "language_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reveal_target_on_success": {
+          "type": "boolean"
+        },
+        "initially_hidden_from_observer_confirmed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "kind",
+        "cost",
+        "target_id",
+        "observation_available_confirmed",
+        "information",
+        "test_required"
+      ],
+      "additionalProperties": false
+    },
+    "perception_source": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "known_languages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/known_language"
+          }
+        },
+        "opportunities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/perception_opportunity"
+          }
+        }
+      },
+      "required": [
+        "gm_confirmation_id",
+        "known_languages",
+        "opportunities"
+      ],
+      "additionalProperties": false
+    },
+    "toxin_exposure": {
+      "type": "object",
+      "anyOf": [
+        {"properties": {"failure_causes_wound": {"const": true}}},
+        {"properties": {"failure_conditions": {"minItems": 1}}},
+        {"required": ["acquired_ailment"], "properties": {"acquired_ailment": {"type": "object"}}}
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gm_confirmation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "round_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "phase": {
+          "enum": [
+            "before_turn",
+            "after_turn"
+          ]
+        },
+        "anchor_actor_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "food_water_illness",
+            "ingested_poison",
+            "alcohol",
+            "other_poison",
+            "other_illness"
+          ]
+        },
+        "avoidance_skill": {
+          "enum": [
+            "melee",
+            "defence",
+            "shooting",
+            "throwing",
+            "brawn",
+            "toil",
+            "survival",
+            "endurance",
+            "awareness",
+            "dexterity",
+            "athletics",
+            "stealth",
+            "willpower",
+            "recall",
+            "leadership",
+            "charm"
+          ]
+        },
+        "rating": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "failure_causes_wound": {
+          "type": "boolean"
+        },
+        "failure_conditions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "ablaze",
+              "blinded",
+              "broken",
+              "burdened",
+              "critically_injured",
+              "deafened",
+              "defenceless",
+              "distracted",
+              "drained",
+              "prone",
+              "staggered"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "target_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/faith_miracle_patient_source"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "acquired_ailment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/faith_ailment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "profile_defeat_disposition": {
+          "anyOf": [
+            {
+              "enum": [
+                "killed",
+                "knocked_out"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "environmental": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "round_number",
+        "phase",
+        "anchor_actor_id",
+        "target_id",
+        "kind",
+        "avoidance_skill",
+        "rating",
+        "failure_causes_wound",
+        "failure_conditions"
       ],
       "additionalProperties": false
     }

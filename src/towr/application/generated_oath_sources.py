@@ -6,7 +6,8 @@ from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_models import AcquiredTalent, TalentOwnerFacts, validate_acquired_talents
 
 
-OATH_TALENT_IDS = frozenset((TalentId.HONOUR_BOUND, TalentId.BLESSINGS_OF_THE_LADY))
+OATH_TALENT_IDS = frozenset((TalentId.HONOUR_BOUND, TalentId.BLESSINGS_OF_THE_LADY,
+    TalentId.QUESTING_VOW,TalentId.GRAIL_VOW))
 
 
 @dataclass(frozen=True, slots=True)

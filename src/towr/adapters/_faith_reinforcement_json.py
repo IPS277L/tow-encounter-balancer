@@ -133,24 +133,30 @@ def _attack(raw):
 def _definition(raw,*,path,error_type):
     from towr.adapters._talent_json import parse_acquired_talents,parse_talent_owner_facts
     raw=_closed(raw,{'kind'},{'id','source_rule_id','injury_policy','wound_limit','resilience',
-        'attacks','protection','talents','talent_facts'})
+        'attacks','protection','talents','talent_facts','groups','scrutiny','perception'})
     if raw['kind']=='white_wolf':
         _closed(raw,{'kind'})
         return white_wolf_definition()
     if raw['kind']!='authored':raise ValueError('unknown finite creature definition kind')
     _closed(raw,{'kind','id','source_rule_id','injury_policy','wound_limit','resilience',
-        'attacks','protection','talents','talent_facts'})
+        'attacks','protection','talents','talent_facts'},{'groups','scrutiny','perception'})
     resilience=_closed(raw['resilience'],{'toughness','bonus'},
         {'armoured','mundane_armour_ward','non_armour_bonus'})
     protection=[]
     for row in _array(raw['protection']):
         row=_closed(row,{'source_rule_id','skill','test_profile'})
         protection.append(NpcProtectionProfile(row['source_rule_id'],_enum(row['skill'],Skill),_profile(row['test_profile'])))
+    from towr.adapters._hatred_json import parse_groups
+    from towr.adapters._scrutiny_json import parse_scrutiny
+    from towr.adapters._perception_json import parse_perception
     return NpcDefinition(raw['id'],raw['source_rule_id'],_enum(raw['injury_policy'],TargetInjuryPolicy),
         raw['wound_limit'],ResilienceProfile(**resilience),tuple(_attack(value) for value in _array(raw['attacks'])),
         tuple(protection),talents=parse_acquired_talents(raw['talents'],path=path+'/talents',error_type=error_type),
         talent_facts=None if raw['talent_facts'] is None else parse_talent_owner_facts(
-            raw['talent_facts'],path=path+'/talent_facts',error_type=error_type))
+            raw['talent_facts'],path=path+'/talent_facts',error_type=error_type),
+        groups=parse_groups(raw.get('groups',[]),path=path+'/groups',error_type=error_type),
+        scrutiny=parse_scrutiny(raw.get('scrutiny'),path=path+'/scrutiny',error_type=error_type),
+        perception=parse_perception(raw.get('perception'),path=path+'/perception',error_type=error_type))
 
 
 def _npc(raw,*,path,error_type):
@@ -226,12 +232,17 @@ def _definition_document(definition):
             if kind is None:raise TypeError('unsupported finite creature secondary effect')
             effects.append(dict(kind=kind,**_plain(asdict(effect))))
         row['secondary_effects']=effects;attacks.append(row)
+    from towr.adapters._hatred_json import groups_document
+    from towr.adapters._scrutiny_json import scrutiny_document
+    from towr.adapters._perception_json import perception_document
     return dict(kind='authored',id=definition.id,source_rule_id=definition.source_rule_id,
         injury_policy=definition.injury_policy.value,wound_limit=definition.wound_limit,
         resilience=resilience_document(definition.resilience),attacks=attacks,
         protection=_plain([asdict(value) for value in definition.protection]),
         talents=acquired_talents_document(definition.talents),
-        talent_facts=None if definition.talent_facts is None else talent_owner_facts_document(definition.talent_facts))
+        talent_facts=None if definition.talent_facts is None else talent_owner_facts_document(definition.talent_facts),
+        groups=groups_document(definition.groups),scrutiny=scrutiny_document(definition.scrutiny),
+        perception=perception_document(definition.perception))
 
 
 def _npc_document(source):

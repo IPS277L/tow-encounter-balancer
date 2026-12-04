@@ -43,6 +43,17 @@ def resolve_pc_test(
     state: PcMeleeState, actor_id: str, skill: Skill, request: TestRequest,
     rng: RandomSource, decisions: TestDecisionProvider, *, area_attack: bool = False,
 ) -> tuple[TestResult, PcFateDecline | None, FateGloriousSpendResult | None, TestRequest]:
+    actual=_resolve_pc_test_result(state,actor_id,skill,request,rng,decisions,area_attack=area_attack)
+    record=getattr(decisions,'record_oath_test_fate',None)
+    if record is not None:
+        result,_,glorious,_=actual
+        fate=glorious.state if glorious is not None else state.participant(actor_id).fate
+        if result.honour_bound is not None:fate=result.honour_bound.activation.fate_state
+        record(actor_id,fate)
+    return actual
+
+
+def _resolve_pc_test_result(state,actor_id,skill,request,rng,decisions,*,area_attack=False):
     wild = pending_wild_glorious(state,actor_id)
     if skill is Skill.MELEE and wild is not None and wild.actor_id == actor_id:
         decisions = RerollAllFailures()

@@ -44,15 +44,17 @@ from towr.domain.pc_last_rites_models import PcLastRitesMinionAck,PcLastRitesPro
 from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
 from towr.domain.pc_faith_combat_models import PcFaithCombatProof,faith_combat_proof_types,faith_combat_proof_id
 from towr.domain.pc_water_hazard_models import WATER_HAZARD_PROOFS,PcWaterHazardProof,PcWaterHazardCompletionProof
+from towr.domain.pc_ingestion_models import INGESTION_PROOFS,PcIngestionProof,project_pc_ingestion
 from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof
 from towr.domain.pc_water_rescue_models import PcWaterRescueProof
 from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
 from towr.domain.pc_faith_battle_end_models import PcFaithBattleEndProof
 from towr.domain.talent_catalog import TalentId
+from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof,project_pc_feigned_flight
 from towr.domain.pc_familiar_lifecycle_models import FAMILIAR_NATIVE_PROOFS,project_familiar_lifecycle,pending_familiar_return_owner
 
 
-FAITH_NATIVE_PROOFS=(*FAMILIAR_NATIVE_PROOFS,PcFaithBattleEndProof,*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof,PcInitialMorrPrayerResult,PcMorrPrayerResult,PcPrayerEffectProof,PcRanaldLuckPreludeProof,PcWorldObservationProof,PcDeceptionObservationProof,PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcFaithGmJudgementProof,
+FAITH_NATIVE_PROOFS=(*INGESTION_PROOFS,PcFeignedFlightProof,*FAMILIAR_NATIVE_PROOFS,PcFaithBattleEndProof,*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof,PcInitialMorrPrayerResult,PcMorrPrayerResult,PcPrayerEffectProof,PcRanaldLuckPreludeProof,PcWorldObservationProof,PcDeceptionObservationProof,PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcFaithGmJudgementProof,
     PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,PcFaithCombatProof,
     PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,PcFaithVigilProof,PcBeastMovementProof,PcBeastDepartureCancelledProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcBeastCommandCompletionProof,PcBeastBattleEndProof,PcJusticeDefeatProof,PcSigmarRecoveryProof,PcCorpseObservationProof,
     PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof,PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,PcHoarfrostReactionProof,PcHoarfrostWildInterruptionProof,PcPortalMovementProof,PcPortalDismountMovementProof,
@@ -60,20 +62,21 @@ FAITH_NATIVE_PROOFS=(*FAMILIAR_NATIVE_PROOFS,PcFaithBattleEndProof,*WATER_HAZARD
 
 
 def _validate_component_scope(source):
-    # This concrete component is the sole Faith exception. The ordinary
-    # execution sets, runner and result admission remain unchanged.
+    # Native components share the current public acquisition scope; a
+    # source label or a journal family never authorises an unconnected Talent.
     from towr.domain.talent_actor_models import (
         PC_EXECUTABLE_TALENTS,NPC_EXECUTABLE_TALENTS,_execution_scope,
     )
     for member in source.party:
-        _execution_scope(member.talents,PC_EXECUTABLE_TALENTS|{TalentId.FAITH,TalentId.FAMILIAR},'Faith component PC')
+        _execution_scope(member.talents,PC_EXECUTABLE_TALENTS,'Faith component PC')
     for row in source.npc_sources:
-        _execution_scope(row.definition.talents,NPC_EXECUTABLE_TALENTS|{TalentId.FAITH,TalentId.FAMILIAR},'Faith component NPC')
+        _execution_scope(row.definition.talents,NPC_EXECUTABLE_TALENTS,'Faith component NPC')
 
 
 def _proof_ids(proof):
     if type(proof) is PcFaithBattleEndProof:return (proof.id,)
     if type(proof) in (PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof):return (proof.id,)
+    if type(proof) in INGESTION_PROOFS:return (proof.id,)
     if type(proof) is PcWaterHazardProof:return (proof.request.id,)
     if type(proof) is PcWaterHazardCompletionProof:return (proof.source_id+':water-ack',)
     if type(proof) is PcMiracleBattleEndProof:
@@ -205,6 +208,7 @@ def _water_action_scope(state,proof,record=None):
     if record is not None:before=record.source
     elif type(proof) in (PcMorrPrayerResult,PcPrayerEffectProof):before=proof.source_request.source
     elif type(proof) is PcFaithFreeMoveResult:before=proof.request.source
+    elif type(proof) is PcIngestionProof:before=proof.request.source
     elif type(proof) in FAITH_NATIVE_PROOFS:before=proof.source
     else:raise ValueError('ordinary water transition requires its actual complete before-frame binding')
     if type(before) is not PcMeleeState:raise TypeError('water phase ordering retains its exact native before-frame')
@@ -310,6 +314,8 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         raise ValueError('actual self-inflicted Hoarfrost Broken must interrupt the unperformed Wild commitment')
     from towr.domain.turn_models import CombatActionSlotResult,CombatTurnStartResult,CombatRoundAdvanceResult
     from towr.domain.pc_melee_result_models import PcTurnEndProof,PcIncapacitatedTurnEndProof
+    from towr.domain.pc_feigned_flight_models import validate_feigned_flight_order
+    validate_feigned_flight_order(MorrPhysicalView(physical_source,preceding_values),proof)
     from towr.domain.pc_justice_models import pc_justice_pending_effect
     ordinary=(CombatActionSlotResult,CombatTurnStartResult,CombatRoundAdvanceResult,
         PcTurnEndProof,PcIncapacitatedTurnEndProof,PcPrayerEffectProof,PcMorrPrayerResult,
@@ -342,7 +348,10 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     if hazard is not None and (type(proof) is not PcHazardStaggerProof or proof.hazard_id!=hazard[0].request.id):
         raise ValueError('complete the actual Hazard Stagger price before another native transition')
     tail=pending_pc_hazard_conditions(hazard_view)
-    if tail is not None and (type(proof) is not PcHazardConditionsProof or proof.stagger_id!=tail.id):
+    from towr.domain.pc_interceptor_models import PcInterceptorOpenProof,new_interceptor_trigger
+    intercept_open=(type(proof) is PcInterceptorOpenProof
+        and proof.trigger==new_interceptor_trigger(hazard_view))
+    if tail is not None and not intercept_open and (type(proof) is not PcHazardConditionsProof or proof.stagger_id!=tail.id):
         raise ValueError('complete the actual Hazard remaining Conditions before another native transition')
     if index==0 and type(proof) is not PcRanaldLuckPreludeProof:
         from towr.domain.pc_ranald_luck_models import scenario_ranald_luck_results
@@ -364,12 +373,13 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         from towr.domain.pc_oath_models import (
             PcLadyPrayerProof,project_pc_oath_step_updates,project_oath_aftermath_updates,
         )
-        if type(proof) in (PcLadyPrayerProof,PcOathNegationAckProof):
+        from towr.domain.pc_vow_models import VOW_NATIVE_PROOFS
+        if type(proof) in (PcLadyPrayerProof,PcOathNegationAckProof,*VOW_NATIVE_PROOFS):
             updates=project_pc_oath_step_updates(record.source,proof)
         else:
             updates=_project_pc_step_updates(record.source,proof)
         updates=project_morr_combat_updates(record.source,proof,updates)
-        if type(proof) not in (PcLadyPrayerProof,PcOathNegationAckProof):
+        if type(proof) not in (PcLadyPrayerProof,PcOathNegationAckProof,*VOW_NATIVE_PROOFS):
             updates.update(project_oath_aftermath_updates(record.source,MorrPhysicalView(record.source,updates),proof))
         history=(*values['history'],proof)
         values.update(updates)
@@ -383,7 +393,13 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         if replace(proof)!=proof:
             raise ValueError('native Faith proof differs from its complete canonical source')
         history=(*values['history'],proof)
-        if type(proof) in FAMILIAR_NATIVE_PROOFS:
+        if type(proof) is PcFeignedFlightProof:
+            _match_values(proof.source,values)
+            physical_source=proof.source
+            values.update(project_pc_feigned_flight(physical_source,proof))
+            from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in FAMILIAR_NATIVE_PROOFS:
             _match_values(proof.source,values)
             physical_source=proof.source
             values.update(project_familiar_lifecycle(physical_source,proof))
@@ -397,6 +413,14 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
             physical_source=proof.source
             apply_pc_miracle(physical_source,proof,values)
             from towr.domain.pc_morr_combat_models import settle_morr_contacts
+            settle_morr_contacts(physical_source,proof,values)
+        elif type(proof) in INGESTION_PROOFS:
+            actual_source=proof.request.source if type(proof) is PcIngestionProof else proof.source
+            _match_values(actual_source,values)
+            physical_source=actual_source
+            from towr.domain.pc_morr_combat_models import project_morr_combat_updates,settle_morr_contacts
+            changes=project_pc_ingestion(physical_source,proof)
+            values.update(project_morr_combat_updates(physical_source,proof,changes))
             settle_morr_contacts(physical_source,proof,values)
         elif type(proof) in WATER_HAZARD_PROOFS:
             actual_source=proof.request.source if type(proof) is PcWaterHazardProof else proof.source
@@ -623,6 +647,8 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
             if type(proof) is PcFaithFreeMoveResult:
                 _match_values(proof.request.source,values)
                 physical_source=proof.request.source
+                from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
+                validate_pc_ingestion_order(physical_source,proof)
                 values['battlefield']=proof.battlefield
             if type(proof) is PcMorrReleaseProof:_release_authority(values,proof)
             if type(proof) is PcFaithGmConsciousnessProof:
@@ -836,7 +862,10 @@ def validate_native_faith_journal(state):
         raise TypeError('native Morr protections retain an exact immutable tuple')
     if (not state.morr_protections and not state.faith_combat_steps
             and not (state.history and state.familiars)
-            and not any(type(proof) in FAITH_NATIVE_PROOFS for proof in state.history)):
+            # Feigned Flight also has an ordinary, source-bound owner. Its
+            # presence alone does not turn earlier ordinary actions into Faith.
+            and not any(type(proof) in FAITH_NATIVE_PROOFS and type(proof) not in (PcFeignedFlightProof,*INGESTION_PROOFS,PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,PcPortalGiveGroundProof,PcPortalGiveGroundProfileAck)
+                for proof in state.history)):
         return
     _match_values(state,_prefix_values(state.source,state.history,state.faith_combat_steps))
 

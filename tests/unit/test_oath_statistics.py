@@ -235,7 +235,8 @@ class OathStatisticsTests(TestCase):
     def test_current_json_has_source_conditional_strict_rows(self):
         document=json.loads(encode_pc_melee_simulation_result(command(self.request),self.summary))
         self.assertEqual(document['summary']['oath_counts'],[dict(actor_id=row.actor_id,prayers=1,
-            wound_negations=0,glorious_activations=0,unmitigated_activations=0,fate_spends=0,fate_session_cost=0)
+            wound_negations=0,glorious_activations=0,unmitigated_activations=0,fate_spends=0,fate_session_cost=0,
+            questing_recoveries=0,questing_honour_activations=0,questing_fate_recoveries=0,grail_paid_negations=0)
             for row in self.counts])
         validate_pc_melee_simulation_document(document,'result')
         for change in ('missing','empty','bool','foreign'):

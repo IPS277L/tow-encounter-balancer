@@ -294,7 +294,7 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
 
     def test_current_documents_and_shared_refs_resolve_offline(self):
         names=['pc-melee-common.schema.json','talent-common.schema.json','faith-world-common.schema.json',
-            'faith-reinforcement.schema.json', *[
+            'faith-reinforcement.schema.json','water-scene-common.schema.json', *[
             f'pc-melee-{family}-{kind}-v1.schema.json'
             for family in ('simulation','balance') for kind in ('request','result','error')]]
         resources=files('towr.adapters.schemas')

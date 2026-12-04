@@ -13,6 +13,7 @@ from towr.domain.pc_melee_result_models import (
     validate_pc_melee_combat_shape,
 )
 from towr.domain.pc_npc_extra_attack_models import build_pc_npc_extra_attack_slot
+from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
 from towr.domain.turn_models import (
     ActionSlotGrant,
     CombatActionSlot,
@@ -49,13 +50,13 @@ def project_pc_clock_start(state,proof,finish):
             rapid_options = rapid_reload_options(state)
             request = next((option for option in rapid_options
                 if option.rapid_reload == proof.slot.rapid_reload), None) if proof.slot.rapid_reload is not None else (
-                build_pc_npc_extra_attack_slot(state) or build_pc_duellist_second_action(state))
+                build_pc_npc_extra_attack_slot(state) or build_pc_fight_as_one_slot(state) or build_pc_duellist_second_action(state))
             if request is None:
                 raise ValueError('no second Attack is granted by this source/policy')
-            slot = CombatActionSlot(2,request.declaration,request.grant,request.grant_rule_id,
+            slot = CombatActionSlot(len(turn.action_slots)+1,request.declaration,request.grant,request.grant_rule_id,
                 enduring_strength=request.enduring_strength,crown_of_antlers=request.crown_of_antlers,
                 duellist_blades=request.duellist_blades,rapid_reload=request.rapid_reload,
-                pin_and_tear=request.pin_and_tear)
+                pin_and_tear=request.pin_and_tear,fight_as_one=request.fight_as_one)
             expected = replace(combat,active_turn=replace(turn,action_slots=(*turn.action_slots,slot)))
             _same((proof.request_id,proof.state,proof.slot,proof.applied_rule_ids),
                 (request.id,expected,slot,('RULE-COMBAT-002:action-budget',request.grant_rule_id)),
@@ -80,7 +81,7 @@ def project_pc_clock_end(state,proof,finish):
     if isinstance(proof,(PcTurnEndProof,PcIncapacitatedTurnEndProof,PcBeastTurnEndProof)):
         from towr.domain.pc_duellist_models import build_pc_duellist_second_action
         from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
-        if (build_pc_npc_extra_attack_slot(state) is not None or build_pc_duellist_second_action(state) is not None
+        if (build_pc_npc_extra_attack_slot(state) is not None or build_pc_fight_as_one_slot(state) is not None or build_pc_duellist_second_action(state) is not None
                 or build_pc_rapid_reload_second_action(state) is not None):
             raise ValueError('selected NPC policy must execute its available second Attack before TurnEnd')
         from towr.domain.pc_heavy_turn_projection import project_heavy_turn_end

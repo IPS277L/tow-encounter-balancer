@@ -130,10 +130,15 @@ class GeneratedNpcTalentGenerationTests(unittest.TestCase):
         npc=space().sample(FixedChoices(1))
         for change in (dict(weapon_skill=2),dict(strength=3),dict(talents=('wild_attack',)),
                 dict(talents=(paid_talent(TalentId.WILD_ATTACK),)*2),
-                dict(talents=(TalentId.WILD_ATTACK,)),dict(talents=[]),
-                dict(talents=(free_talent(TalentId.LUCKY),))):
+                dict(talents=(TalentId.WILD_ATTACK,)),dict(talents=[])):
             with self.subTest(change=change),self.assertRaises((TypeError,ValueError)):
                 replace(npc,**change)
+        # A known descriptive acquisition remains distinct from executable
+        # NPC support and membership in the generator's permitted pool.
+        unsupported=replace(npc,talents=(free_talent(TalentId.LUCKY),))
+        self.assertFalse(space().contains(unsupported))
+        from towr.domain.talent_actor_models import validate_generated_talent_execution
+        with self.assertRaises((TypeError,ValueError)):validate_generated_talent_execution(unsupported)
         forged=deepcopy(npc)
         object.__setattr__(forged,'strength',3)
         with self.assertRaises(ValueError):

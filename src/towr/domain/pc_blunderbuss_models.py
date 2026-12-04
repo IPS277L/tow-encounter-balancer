@@ -419,11 +419,12 @@ BATTLEFIELD_NEARBY_PROOFS = (PcBlunderbussTargetProof,PcBlunderbussProfileProof,
 
 def current_pc_blunderbuss_wave(state):
     from towr.domain.pc_melee_result_models import PcAttackProof
+    from towr.domain.pc_interceptor_models import interceptor_suspends_phase
+    closed={proof.resolution_id for proof in state.history if type(proof) is PcBlunderbussEndProof}
     for proof in reversed(state.history):
-        if type(proof) is PcBlunderbussEndProof:
-            return None
         if (type(proof) is PcAttackProof and proof.nearby_snapshot is not None
-                and type(proof.nearby_snapshot.cluster) is PcBattlefieldNearbySource):
+                and type(proof.nearby_snapshot.cluster) is PcBattlefieldNearbySource
+                and proof.request.kernel_request.id not in closed and not interceptor_suspends_phase(state,proof)):
             return proof
     return None
 

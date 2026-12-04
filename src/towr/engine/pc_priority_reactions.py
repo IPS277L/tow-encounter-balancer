@@ -47,6 +47,9 @@ from towr.domain.pc_runtime_features import PcMechanism, pc_mechanism_active
 
 def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: TestDecisionProvider) -> PcMeleeProof | PcEncounterStop | None:
     """Return the first actual reaction, stop selection, or None; preserve priority."""
+    from towr.domain.pc_vow_models import expected_questing_recovery
+    questing=expected_questing_recovery(state)
+    if questing is not None:return questing
     if state.summons and all(row.vanished for row in state.summons):
         # This source-bound event already admitted the true terminal outcome
         # after mandatory work. Its final physical snapshot is immutable.
@@ -59,6 +62,16 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
     faith = resolve_pc_faith_priority(state, rng, decisions)
     if faith is not None:
         return faith
+    from towr.domain.pc_hatred_models import expected_pc_hatred
+    hatred = expected_pc_hatred(state)
+    if hatred is not None:
+        return hatred
+    from towr.domain.pc_interceptor_models import new_interceptor_trigger,PcInterceptorOpenProof,_canonical
+    if new_interceptor_trigger(state) is not None:
+        # Freeze the true remaining parent queue before a later Hazard/area
+        # condition is consumed. Movement and strike phases still wait for
+        # their actual physical consequences below.
+        return PcInterceptorOpenProof(_canonical(state))
     from towr.domain.pc_martyr_models import expected_pc_martyr_step,pc_martyr_decisions
     decisions=pc_martyr_decisions(state,decisions)
     martyr=expected_pc_martyr_step(state,rng,decisions)
@@ -75,11 +88,37 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
         if bitter is not None:return bitter
     bitter=resolve_pc_bitter_stagger(state,rng,decisions)
     if bitter is not None:return bitter
-    for resolver in (_settle_previous_effect, _resolve_physical_reaction, _resolve_area_reaction, _resolve_water_reaction,
+    for resolver in (_settle_previous_effect,_resolve_physical_reaction):
+        result=resolver(state,rng,decisions)
+        if result is not None:return result
+    from towr.engine.pc_interceptor_execution import resolve_pc_interceptor
+    if state.interceptions:
+        # These actual HIT/equipment effects precede the next movement,
+        # Athletics, strike or candidate of the reaction. The parent area
+        # target queue remains suspended by its own source-bound phase owner.
+        for result in (expected_briarroot_update(state) if pc_mechanism_active(state,PcMechanism.BRIARROOT) else None,
+                expected_npc_shield_drop(state),
+                pc_melee_briarroot_weapon_drop(state) if pc_mechanism_active(state,PcMechanism.BRIARROOT) else None):
+            if result is not None:return result
+    intercept=resolve_pc_interceptor(state,rng,decisions)
+    if intercept is not None:return intercept
+    for resolver in (_resolve_area_reaction, _resolve_water_reaction,
             _resolve_mounted_critical_reaction, _resolve_magic_reaction):
         result = resolver(state, rng, decisions)
         if result is not None:
             return result
+    from towr.engine.pc_ingestion_execution import resolve_pc_ingestion
+    ingestion=resolve_pc_ingestion(state,rng,decisions)
+    if ingestion is not None:return ingestion
+    from towr.engine.pc_perception_execution import execute_pc_perception
+    perception=execute_pc_perception(state,rng,decisions,incidental=True)
+    if perception is not None:return perception
+    from towr.domain.pc_feigned_flight_models import execute_pc_feigned_flight
+    feigned=execute_pc_feigned_flight(state,rng,decisions)
+    if feigned is not None:return feigned
+    from towr.engine.pc_hold_line_execution import resolve_pc_hold_line
+    hold_line=resolve_pc_hold_line(state,rng,decisions)
+    if hold_line is not None:return hold_line
     unsupported = pc_melee_unsupported(state)
     if unsupported is not None:
         return PcEncounterStop(PcMeleeOutcome.UNSUPPORTED_PATH, unsupported)
@@ -181,7 +220,8 @@ def _resolve_physical_reaction(state, rng, decisions):
         return shove
     from towr.domain.pc_broken_battlefield_models import expected_pc_broken_battlefield_step
     broken = expected_pc_broken_battlefield_step(state)
-    if broken is not None:
+    from towr.domain.pc_feigned_flight_models import feigned_flight_trigger
+    if broken is not None and feigned_flight_trigger(state) is None:
         from towr.domain.pc_portal_manoeuvre_models import (
             pc_portal_manoeuvre_pending,build_pc_portal_manoeuvre,execute_pc_portal_manoeuvre,
         )

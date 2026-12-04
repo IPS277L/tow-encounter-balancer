@@ -9,7 +9,8 @@ from towr.domain.attack_models import (AttackOutcome,ConditionOnHitSpec,ProneBef
 from towr.domain.condition_models import Condition,ConditionApplicationResult,ConditionState,EffectClassification
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.pc_mount_models import (HORSE_NOBLE_STEED_RULE_ID,PEGASUS_KNIGHTS_RULE_ID,
-    DEMIGRYPH_FEARSOME_RULE_ID,SKELETAL_STEED_FRIGHTENING_RULE_ID)
+    DEMIGRYPH_FEARSOME_RULE_ID,SKELETAL_STEED_FRIGHTENING_RULE_ID,GREAT_STAG_FEARSOME_RULE_ID,
+    GREAT_STAG_KNIGHTS_RULE_ID)
 
 if TYPE_CHECKING:
     from towr.domain.action_execution_models import AttackActionExecutionRequest
@@ -35,7 +36,7 @@ def validate_pc_hit_effects(effects: tuple[ConditionOnHitSpec | ProneBeforeGiveG
                 raise TypeError('pre-Stagger Prone requires its exact bool flag')
             if not ((effect.rule_id==CRUSHING_WEIGHT_PRONE_RULE_ID and effect.affects_monstrosities)
                     or (effect.rule_id==HORSE_NOBLE_STEED_RULE_ID and not effect.affects_monstrosities)
-                    or (effect.rule_id==PEGASUS_KNIGHTS_RULE_ID and effect.affects_monstrosities)):
+                    or (effect.rule_id in (PEGASUS_KNIGHTS_RULE_ID,GREAT_STAG_KNIGHTS_RULE_ID) and effect.affects_monstrosities)):
                 raise ValueError('pre-Stagger Prone requires its complete Crushing Weight or Noble Steed source')
         elif (type(effect.condition) is not Condition
                 or (effect.condition is not Condition.DRAINED and not (
@@ -50,6 +51,7 @@ def _primary_hit_effects(effects):
     # Nearby has a separate ordered target owner; it never modifies primary again.
     from towr.domain.ranged_weapon_attack_preparation_models import BLUNDERBUSS_NEARBY_STAGGER_RULE_ID
     from towr.domain.faith_summon_models import WHITE_WOLF_SOURCE
+    from towr.domain.pc_frightening_models import FRIGHTENING_RULE_ID
     if type(effects) is not tuple or len(set(effects))!=len(effects):
         raise ValueError('primary hit effects require unique complete typed sources')
     primary=[]
@@ -61,8 +63,8 @@ def _primary_hit_effects(effects):
         elif type(effect) is ConditionAfterGiveGroundSpec:
             replace(effect)
             if (effect.condition is not Condition.BROKEN or effect.rule_id not in
-                    (DEMIGRYPH_FEARSOME_RULE_ID,SKELETAL_STEED_FRIGHTENING_RULE_ID,
-                        WHITE_WOLF_SOURCE+':fearsome')):
+                    (DEMIGRYPH_FEARSOME_RULE_ID,GREAT_STAG_FEARSOME_RULE_ID,SKELETAL_STEED_FRIGHTENING_RULE_ID,
+                        WHITE_WOLF_SOURCE+':fearsome',FRIGHTENING_RULE_ID)):
                 raise ValueError('after-Give-Ground Condition lost its actual creature ability')
             # This conditional reaction is validated against the actual
             # Stagger receipt; it is not an unconditional on-hit effect.

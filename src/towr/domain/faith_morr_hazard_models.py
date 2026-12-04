@@ -10,6 +10,7 @@ from towr.domain.minion_defeat_models import NpcDefeatDisposition
 if TYPE_CHECKING:
     from towr.domain.faith_portal_forced_models import PortalForcedHazardFact
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof
+    from towr.domain.pc_ingestion_models import PcIngestionProof,ingestion_disposition,project_pc_ingestion
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_melee_result_models import PcMeleeState
 
@@ -28,24 +29,27 @@ class MorrHazardProfileWound:
             PcFallingProof, falling_forced_hazard, falling_profile_disposition, project_pc_falling_step,
         )
         from towr.domain.pc_water_hazard_models import PcWaterHazardProof,project_pc_water_hazard,water_hazard_disposition
+        from towr.domain.pc_ingestion_models import PcIngestionProof,ingestion_disposition,project_pc_ingestion
         from towr.domain.injury_models import ProfileNpcType, validate_profile_wound_result_provenance
-        if type(self.source) is not PcMeleeState or type(self.proof) not in (PcFallingProof,PcWaterHazardProof):
+        if type(self.source) is not PcMeleeState or type(self.proof) not in (PcFallingProof,PcWaterHazardProof,PcIngestionProof):
             raise TypeError('Morr Hazard Wound retains its exact full native source and actual falling proof')
         water=type(self.proof) is PcWaterHazardProof
-        hazard = self.proof.request.fact if water else falling_forced_hazard(self.proof.request)
+        ingestion=type(self.proof) is PcIngestionProof
+        hazard = self.proof.request.fact if water or ingestion else falling_forced_hazard(self.proof.request)
         if hazard is None or hazard.profile_defeat_disposition is None:
             raise ValueError('Morr Hazard Wound needs its actual concrete GM defeat source')
         result = self.proof.result
         if result is None or type(result.profile_wound) is not ProfileWoundResult:
             raise ValueError('Morr Hazard Wound needs its actual resolved Profile Wound')
         if water:project_pc_water_hazard(self.source,self.proof)
+        elif ingestion:project_pc_ingestion(self.source,self.proof)
         else:project_pc_falling_step(self.source, self.proof)
         falling = self.proof.request
         request = ProfileWoundRequest(falling.id + ':wound', ProfileNpcType(falling.target_policy.value),
             falling.target_injury, base_wounds=result.shortfall, negation_options=falling.wound_negation_options,
             target_id=falling.actor_id, living_profile_harm=falling.living_profile_harm)
         validate_profile_wound_result_provenance(request, result.profile_wound)
-        disposition = water_hazard_disposition(falling,result) if water else falling_profile_disposition(self.source, falling.actor_id, result, request=falling)
+        disposition = ingestion_disposition(falling,result) if ingestion else water_hazard_disposition(falling,result) if water else falling_profile_disposition(self.source, falling.actor_id, result, request=falling)
         if self.proof.npc_disposition is not disposition:
             raise ValueError('Morr Hazard Wound changed its actual accepted GM defeat outcome')
         object.__setattr__(self, 'hazard', hazard)
@@ -81,6 +85,8 @@ class MorrHazardProfileWound:
     def disposition(self):
         from towr.domain.pc_falling_models import forced_hazard_profile_disposition
         from towr.domain.pc_water_hazard_models import PcWaterHazardProof,water_hazard_disposition
+        from towr.domain.pc_ingestion_models import PcIngestionProof,ingestion_disposition,project_pc_ingestion
+        if type(self.proof) is PcIngestionProof:return ingestion_disposition(self.proof.request,self.proof.result)
         if type(self.proof) is PcWaterHazardProof:return water_hazard_disposition(self.proof.request,self.proof.result)
         return forced_hazard_profile_disposition(self.hazard, self.result)
 
@@ -104,11 +110,12 @@ def hazard_profile_outcome_at(history,index,actor):
     from towr.domain.faith_prayer_test_models import _same
     proof=history[index]
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof,water_hazard_disposition
-    if type(proof) is PcWaterHazardProof and proof.actor_id==actor:
+    from towr.domain.pc_ingestion_models import PcIngestionProof,ingestion_disposition,project_pc_ingestion
+    if type(proof) in (PcWaterHazardProof,PcIngestionProof) and proof.actor_id==actor:
         result=proof.result
         if result is None or result.profile_wound is None:return None
         _canonical_hazard(proof.request,proof.test,result)
-        disposition=water_hazard_disposition(proof.request,result)
+        disposition=ingestion_disposition(proof.request,result) if type(proof) is PcIngestionProof else water_hazard_disposition(proof.request,result)
         if proof.npc_disposition is not disposition:
             raise ValueError('water Hazard defeat changed its concrete GM outcome')
         return None if disposition is None else (disposition,proof.request.id+':defeat')

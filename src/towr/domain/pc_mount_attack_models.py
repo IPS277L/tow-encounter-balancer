@@ -3,7 +3,7 @@ from __future__ import annotations
 from towr.domain.injury_models import injury_wound_count
 
 from towr.domain.injury_models import injury_is_defeated
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, replace, field
 from towr.domain.pc_musician_effect_models import musician_defends_ties
 from enum import Enum
 
@@ -22,6 +22,8 @@ from towr.domain.turn_models import CombatActionKind, CombatRoundState, Manoeuvr
 class PcMountAttackAbility(str, Enum):
     HOOVES = 'hooves'
     WICKED_CLAWS = 'wicked_claws'
+    ANTLERS = 'antlers'
+    TRAMPLE = 'trample'
 
 
 class PcMountedAttackMode(str, Enum):
@@ -29,9 +31,22 @@ class PcMountedAttackMode(str, Enum):
     MOUNT = 'mount'
 
 
-def pc_mount_attack_profile(mount: CombatMount):
+def pc_mount_attack_abilities(mount):
+    if type(mount) is not CombatMount:raise TypeError('natural abilities require the exact actual mount type')
+    return ((PcMountAttackAbility.ANTLERS,PcMountAttackAbility.TRAMPLE) if mount is CombatMount.GREAT_STAG
+        else (PcMountAttackAbility.WICKED_CLAWS,) if mount is CombatMount.DEMIGRYPH
+        else (PcMountAttackAbility.HOOVES,))
+
+
+def pc_mount_attack_profile(mount: CombatMount, ability=None):
     if type(mount) is not CombatMount:
         raise TypeError('mount Attack requires its exact actual mount type')
+    ability=ability or pc_mount_attack_abilities(mount)[0]
+    if type(ability) is not PcMountAttackAbility:raise TypeError('natural weapon requires its exact ability enum')
+    if ability not in pc_mount_attack_abilities(mount):raise ValueError('natural weapon does not belong to this mount')
+    if mount is CombatMount.GREAT_STAG:
+        return ((ability,InlineProfile(5,3,10),DamageProfile(5)) if ability is PcMountAttackAbility.TRAMPLE
+            else (ability,InlineProfile(4,3,8),DamageProfile(6)))
     return ((PcMountAttackAbility.WICKED_CLAWS, InlineProfile(4, 4, 8), DamageProfile(5))
         if mount is CombatMount.DEMIGRYPH else
         (PcMountAttackAbility.HOOVES, InlineProfile(3, 3, 6), DamageProfile(3)))
@@ -40,7 +55,8 @@ def pc_mount_attack_profile(mount: CombatMount):
 def available_pc_attack_mount(state, actor):
     """A composite live rider can use only their current actual ridden mount."""
     from towr.domain.pc_summon_registry_models import pc_summon
-    if pc_summon(state,actor) is not None:return None
+    from towr.domain.pc_actor_models import pc_companion
+    if pc_summon(state,actor) is not None or pc_companion(state,actor) is not None:return None
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     if actor not in (*state.source.pc_activation_order, *pc_npc_actor_ids(state)):
         raise ValueError('mount Attack actor must belong to the complete encounter')
@@ -74,6 +90,36 @@ def _mounted_body(state, actor):
     return body,profile
 
 
+def pc_mount_weapon_skill(ability):
+    if type(ability) is not PcMountAttackAbility:raise TypeError('natural Skill requires its exact mount weapon')
+    return Skill.BRAWN if ability is PcMountAttackAbility.TRAMPLE else Skill.MELEE
+
+
+def selected_pc_mount_weapon(state,actor,target):
+    from towr.domain.pc_fight_as_one_models import pending_mounted_extra
+    grant=pending_mounted_extra(state,actor)
+    if grant is not None:return grant.mount_weapon
+    mount=available_pc_attack_mount(state,actor)
+    if mount is None:raise ValueError('no actual mount weapon is available')
+    abilities=pc_mount_attack_abilities(mount.mount)
+    if len(abilities)==1:return abilities[0]
+    from towr.domain.pc_actor_models import pc_actor_injury
+    allowed=tuple(ability for ability in abilities if ability is not PcMountAttackAbility.TRAMPLE
+        or pc_actor_injury(state,target).conditions.has(Condition.PRONE))
+    return max(allowed,key=lambda ability:_mount_weapon_utility(state,actor,target,ability))
+
+
+def _mount_weapon_utility(state,actor,target,ability):
+    from towr.domain.pc_tactical_models import _distribution,_impact_value
+    kernel,_=prepare_pc_mounted_attack(state,actor,target,'tactics:mount-weapon:'+actor,mount_weapon=ability)
+    attack=kernel.attack
+    helpless=kernel.target_state.conditions.has(Condition.DEFENCELESS)
+    return _impact_value(_distribution(attack.attacker_test),(1.0,) if helpless else _distribution(attack.defender_test),
+        attack.impact_spec.damage.base,attack.impact_spec.resilience.total,attack.impact_spec.damage.success_multiplier,
+        kernel.target_state.conditions.has(Condition.STAGGERED),helpless,
+        defender_wins_ties=musician_defends_ties(state,target))
+
+
 def pc_mount_primary_needed(state, actor):
     """Position for the actual mount when the rider has no usable weapon grip."""
     if available_pc_attack_mount(state, actor) is None:
@@ -99,6 +145,7 @@ class PcMountedAttackIntent:
     source_mount: PcMountedState
     target_id: str
     mode: PcMountedAttackMode
+    natural_weapon: PcMountAttackAbility|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip() for value in (self.actor_id, self.target_id)):
@@ -107,6 +154,10 @@ class PcMountedAttackIntent:
                 or type(self.mode) is not PcMountedAttackMode):
             raise TypeError('mounted Attack intent requires its exact clock, mount and Ability')
         replace(self.source_round); replace(self.source_mount)
+        if self.natural_weapon is not None and (type(self.natural_weapon) is not PcMountAttackAbility
+                or self.natural_weapon not in pc_mount_attack_abilities(self.source_mount.mount)
+                or self.mode is not PcMountedAttackMode.MOUNT):
+            raise ValueError('mounted intent changed the actual mount natural weapon')
         turn = self.source_round.active_turn
         if (self.actor_id == self.target_id or turn is None or turn.actor_id != self.actor_id
                 or self.source_mount.actor_id != self.actor_id or not self.source_mount.mounted):
@@ -117,10 +168,17 @@ class PcMountedAttackIntent:
                     or slot.declaration.kind is CombatActionKind.MANOEUVRE
                     and slot.declaration.manoeuvre is ManoeuvreKind.CHARGE):
                 raise ValueError('mounted primary Attack requires its own unused Attack or actual Charge slot')
+            grant=slot.fight_as_one or slot.crown_of_antlers
+            if grant is not None and hasattr(grant,'mount_weapon') and self.natural_weapon is not None and self.natural_weapon is not grant.mount_weapon:
+                raise ValueError('mounted intent changed the natural weapon fixed by its actual action grant')
 
     @property
     def ability(self):
-        return pc_mount_attack_profile(self.source_mount.mount)[0] if self.mode is PcMountedAttackMode.MOUNT else None
+        if self.mode is not PcMountedAttackMode.MOUNT:return None
+        turn=self.source_round.active_turn
+        slot=turn.action_slots[-1] if turn.action_slots else None
+        grant=None if slot is None else slot.fight_as_one or slot.crown_of_antlers
+        return grant.mount_weapon if grant is not None and hasattr(grant,'mount_weapon') else self.natural_weapon or pc_mount_attack_profile(self.source_mount.mount)[0]
 
     @property
     def weapon_instance_id(self):
@@ -144,12 +202,18 @@ def build_pc_mounted_attack_intent(state, actor, target, *, mode=PcMountedAttack
     if (target not in targets or pc_enemy_range(state, actor, target) is not RangedWeaponRange.CLOSE
             or state.pending or state.pending_wound is not None or state.magic_pending is not None):
         raise ValueError('mount Attack requires its actual live Close enemy after all pending work')
-    return PcMountedAttackIntent(actor, state.round_state, mount, target, mode)
+    return PcMountedAttackIntent(actor, state.round_state, mount, target, mode,
+        natural_weapon=selected_pc_mount_weapon(state,actor,target) if mode is PcMountedAttackMode.MOUNT else None)
 
 
-def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=(), is_charge=False):
-    mount = available_pc_attack_mount(state, actor)
-    if mount is None:
+def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=(), is_charge=False, mount_weapon=None, retained=False):
+    if type(retained) is not bool:raise TypeError('natural Attack requires its exact retained-body context')
+    from towr.domain.pc_actor_models import pc_companion
+    from towr.domain.pc_companion_effect_models import companion_profile
+    mount = None if retained else available_pc_attack_mount(state, actor)
+    own=pc_companion(state,actor) if retained else None
+    if retained and (own is None or own.retained_since_round is None):raise ValueError('own natural Attack needs the actual retained animal')
+    if mount is None and not retained:
         raise ValueError('mount Test requires the actual available mount Ability')
     if type(extra_qualities) is not tuple or any(type(item) is not QualityModifier for item in extra_qualities):
         raise TypeError('mount Test qualities require their exact typed source tuple')
@@ -160,9 +224,14 @@ def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=
     from towr.domain.pc_battlefield_manoeuvre_models import pc_charge_attack_modifiers
     from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot
     from towr.domain.pc_companion_effect_models import companion_test_request
-    body,_ = _mounted_body(state,actor)
+    body=own if retained else _mounted_body(state,actor)[0]
     injury=body.snapshot.state.injury
-    actual=companion_test_request(state,body.snapshot.state.actor_id,identifier,Skill.MELEE,attack=True)
+    ability=mount_weapon or selected_pc_mount_weapon(state,actor,target)
+    attack_skill=pc_mount_weapon_skill(ability)
+    kind=companion_profile(state,actor).kind if retained else mount.mount
+    profile=pc_mount_attack_profile(kind,ability)[1]
+    actual=companion_test_request(state,body.snapshot.state.actor_id,identifier,attack_skill,attack=True)
+    actual=replace(actual,profile=profile)
     target_injury=pc_actor_injury(state,target)
     modifiers = [*actual.dice_modifiers,*(pc_charge_attack_modifiers(state,actor,target) if is_charge else ())]
     if state.source.facts.outnumbering_bonus_approved and pc_battlefield_allows_outnumbering(state, actor,target_id=target):
@@ -183,28 +252,41 @@ def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=
 
 
 def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualities=(), is_charge=False,
-        weapon_intent=None):
+        weapon_intent=None,mount_weapon=None,retained=False):
     """Shared real K1 source for a primary mount Attack or Demigryph follow-up."""
+    if type(retained) is not bool:raise TypeError('natural Attack requires its exact retained-body context')
     from towr.domain.pc_oath_models import oath_allows_attack
-    if not oath_allows_attack(state,actor,Skill.MELEE):
+    ability=mount_weapon or selected_pc_mount_weapon(state,actor,target)
+    attack_skill=pc_mount_weapon_skill(ability)
+    if not retained and not oath_allows_attack(state,actor,attack_skill):
         raise ValueError('mounted Melee Attack violates the actual GM-confirmed oath')
-    mount = available_pc_attack_mount(state, actor)
-    if mount is None:
+    from towr.domain.pc_actor_models import pc_companion
+    from towr.domain.pc_companion_effect_models import companion_profile
+    own=pc_companion(state,actor) if retained else None
+    if retained and (own is None or own.retained_since_round is None or injury_is_defeated(own.snapshot.state.injury)):
+        raise ValueError('own natural Attack needs its actual living retained animal')
+    mount = None if retained else available_pc_attack_mount(state, actor)
+    kind=companion_profile(state,actor).kind if retained else None if mount is None else mount.mount
+    if mount is None and not retained:
         raise ValueError('mount Attack requires its current actual available source')
     from towr.domain.pc_actor_models import pc_opponent_ids
-    if target not in pc_opponent_ids(state,actor):
-        raise ValueError('mount Attack requires its actual live opposing target')
+    from towr.domain.pc_beast_command_models import pc_beast_attack_command
+    if target not in pc_opponent_ids(state,actor) and not (retained and pc_beast_attack_command(state,actor,target) is not None):
+        raise ValueError('mount Attack requires its actual live opposing target or actual beast command')
     if weapon_intent is not None:
         from towr.domain.pc_weapon_intent_models import PcAttackWeaponIntent
         if type(weapon_intent) is not PcAttackWeaponIntent:
             raise TypeError('mount Attack requires its exact frozen weapon intent')
         replace(weapon_intent)
         if (weapon_intent.action_id != identifier or weapon_intent.actor_id != actor
-                or weapon_intent.target_id != target or not weapon_intent.mount_attack
-                or weapon_intent.attack_skill is not Skill.MELEE or weapon_intent.attack_use is not None):
+                or weapon_intent.target_id != target or weapon_intent.mount_attack is retained
+                or weapon_intent.attack_skill is not attack_skill or weapon_intent.attack_use is not None):
             raise ValueError('mount Attack changed its actual committed natural source')
+    from towr.domain.pc_actor_models import pc_actor_injury
+    if ability is PcMountAttackAbility.TRAMPLE and not pc_actor_injury(state,target).conditions.has(Condition.PRONE):
+        raise ValueError('Trample only attacks a real Prone enemy')
     attacker = pc_mounted_attack_test(state, actor, target, identifier+':attack',
-        extra_qualities=extra_qualities, is_charge=is_charge)
+        extra_qualities=extra_qualities, is_charge=is_charge,mount_weapon=ability,retained=retained)
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     target_is_pc = target in state.source.pc_activation_order
     immunities=()
@@ -214,7 +296,7 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
         from towr.domain.pc_flagellant_models import pc_flagellant_first_stagger_spec
         enemy = pc_actor_npc_snapshot(state,target)
         if weapon_intent is None:
-            profile, defender = npc_protection_test(state, target, actor, identifier+':protection', attack_skill=Skill.MELEE)
+            profile, defender = npc_protection_test(state, target, actor, identifier+':protection', attack_skill=attack_skill)
             skill = profile.skill
         elif weapon_intent.protection_skill is None:
             if not enemy.state.injury.conditions.has(Condition.DEFENCELESS):
@@ -222,7 +304,7 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
             skill, defender = None, None
         else:
             profile, defender = npc_protection_test(state, target, actor, identifier+':protection',
-                weapon_intent.npc_protection, attack_skill=Skill.MELEE,
+                weapon_intent.npc_protection, attack_skill=attack_skill,
                 weapon_use=weapon_intent.protection_use)
             skill = weapon_intent.protection_skill
             if profile.skill is not skill:
@@ -246,7 +328,7 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
         from towr.domain.pc_shield_models import pc_has_working_shield, pc_protection_hand, pc_shield_resilience
         from towr.domain.pc_help_models import build_pc_test_help
         member = state.participant(target)
-        skill = (pc_protection_skill(member, Skill.MELEE) if weapon_intent is None
+        skill = (pc_protection_skill(member, attack_skill) if weapon_intent is None
             else weapon_intent.protection_skill)
         if skill is None:
             if not member.injury.conditions.has(Condition.DEFENCELESS):
@@ -255,44 +337,55 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
         else:
             options = {} if weapon_intent is None else {'weapon_use': weapon_intent.protection_use}
             defender = _pc_test(state, target, identifier+':protection', skill, oppose_attack=True,
-                incoming_attack_skill=Skill.MELEE, **options)
+                incoming_attack_skill=attack_skill, focus_actor_id=actor, **options)
         if not member.injury.conditions.has(Condition.DEFENCELESS):
             defender, _ = build_pc_test_help(state, target, skill, defender)
         from towr.domain.pc_weapon_intent_models import weapon_use_hand
-        hand = (pc_protection_hand(member, Skill.MELEE, skill) if weapon_intent is None
+        hand = (pc_protection_hand(member, attack_skill, skill) if weapon_intent is None
             else weapon_use_hand(weapon_intent.protection_use))
         target_injury = (member.injury if member.injury.conditions.has(Condition.DEFENCELESS)
             else pc_after_test(state, target, critical_for_hand(member, hand)))
         resilience = pc_shield_resilience(state, target)
         from towr.domain.pc_weapon_inventory import pc_protection_weapon_use
-        defence_use=pc_protection_weapon_use(member,Skill.DEFENCE,Skill.MELEE)
+        defence_use=pc_protection_weapon_use(member,Skill.DEFENCE,attack_skill)
         armed, shield = defence_use is not None and bool(defence_use.item_ids), pc_has_working_shield(member)
         policy, minion_defeat, first_stagger, permission = TargetInjuryPolicy.PLAYER, None, None, None
-    body,_ = _mounted_body(state,actor)
+    body=own if retained else _mounted_body(state,actor)[0]
     actor_injury = body.snapshot.state.injury
     from towr.domain.pc_musician_effect_models import pc_attack_tie_break
+    if retained:
+        from towr.domain.pc_frightening_models import pc_actor_fearsome
+        from towr.domain.attack_models import ConditionAfterGiveGroundSpec
+        from towr.domain.condition_models import EffectClassification
+        effects=((ConditionAfterGiveGroundSpec(Condition.BROKEN,('BOOK-GM-GUIDE:1.1:p176:great-stag-knights:fearsome' if kind is CombatMount.GREAT_STAG else 'BOOK-GM-GUIDE:1.1:p175:demigryph-knights:fearsome'),
+            EffectClassification.PSYCHOLOGICAL),) if kind in (CombatMount.GREAT_STAG,CombatMount.DEMIGRYPH) and not pc_actor_fearsome(state,target) else ())
+    else:effects=pc_mounted_attack_effects(state, actor, target, is_charge=is_charge, attack_skill=attack_skill,using_mount_attack=True)
     attack = AttackRequest(identifier+':attack-request', attacker, None,
-        DamageImpactSpec(pc_mount_attack_profile(mount.mount)[2], resilience), True,
+        DamageImpactSpec(pc_mount_attack_profile(kind,ability)[2], resilience), True,
         actor_injury.conditions.has(Condition.STAGGERED),
         tie_break=pc_attack_tie_break(state,actor,target),
-        secondary_effects=pc_mounted_attack_effects(state, actor, target, is_charge=is_charge, attack_skill=Skill.MELEE))
+        secondary_effects=effects)
     defenceless = target_injury.conditions.has(Condition.DEFENCELESS)
     protection = ProtectionPreparationRequest(identifier+':prepare-protection', target, attack,
-        Skill.MELEE, True, defenceless, armed, shield, None if defenceless else skill,
+        attack_skill, True, defenceless, armed, shield, None if defenceless else skill,
         () if defenceless else (ProtectionTestOption(target, skill, defender),), halfling_stealth_permission=permission)
     from towr.domain.pc_briarroot_models import briarroot_allows_give_ground
     from towr.domain.pc_give_ground_models import pc_give_ground_context
     ground=pc_give_ground_context(state,target,actor)
     from towr.domain.pc_oath_models import pc_oath_wound_options
+    from towr.domain.talent_actor_models import actor_acquired_talents
+    from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
     kernel = KernelAttackRequest(identifier+':kernel', target, _expected_protection(protection)[0],
         policy, target_injury, ground.can_leave and briarroot_allows_give_ground(state,target),
         ground.given_this_round, physical_attack=True,
+        wound_dice_modifiers=(hardy_wound_dice_modifiers(actor_acquired_talents(state,target))
+            if policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION) else ()),
         minion_stagger_defeat=minion_defeat, first_stagger_wound=first_stagger,
         target_effect_immunities=immunities, wound_negation_options=pc_oath_wound_options(state,target))
     return kernel, protection
 
 
-def pc_best_mount_attack(state, actor, *, grim=False):
+def pc_best_mount_attack(state, actor, *, grim=False,exclude_target=None):
     """Immediate public-fact utility; no future rolls, new RNG or action slot."""
     if type(grim) is not bool:
         raise TypeError('prospective mount Grim requires an exact bool')
@@ -309,14 +402,14 @@ def pc_best_mount_attack(state, actor, *, grim=False):
     priority=tuple(target for target in priority if target in targets)+tuple(target for target in targets if target not in priority)
     best = 0.0, None
     for target in priority:
-        if target not in targets or pc_enemy_range(state, actor, target) is not RangedWeaponRange.CLOSE:
+        if target==exclude_target or target not in targets or pc_enemy_range(state, actor, target) is not RangedWeaponRange.CLOSE:
             continue
         qualities = (QualityModifier('tactics:mount-grim', TestQuality.GRIM),) if grim else ()
         kernel, _ = prepare_pc_mounted_attack(state, actor, target, 'tactics:mount:'+actor,
             extra_qualities=qualities)
         attack = kernel.attack
         defenceless = kernel.target_state.conditions.has(Condition.DEFENCELESS)
-        distribution = (pc_test_distribution(state, actor, Skill.MELEE, attack.attacker_test)
+        distribution = (pc_test_distribution(state, actor, pc_mount_weapon_skill(selected_pc_mount_weapon(state,actor,target)), attack.attacker_test)
             if is_pc else _distribution(attack.attacker_test))
         utility = _impact_value(distribution, (1.0,) if defenceless else _distribution(attack.defender_test),
             attack.impact_spec.damage.base, attack.impact_spec.resilience.total,
@@ -373,6 +466,8 @@ def pc_npc_mount_primary_selected(state, actor):
     impact = DamageImpactSpec(profile.damage, kernel.attack.impact_spec.resilience,
         ignores_armour=profile.ignores_armour,
         damage_modifiers=generated_damage_modifiers(enemy.definition, kernel.attack.impact_spec.resilience,weapon_use=npc_use))
+    from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
+    impact=pc_faith_weapon_impact(state,npc_use,target,impact)
     rider_value = _impact_value(_distribution(prepared), (1.0,) if target_injury.conditions.has(Condition.DEFENCELESS)
         else _distribution(kernel.attack.defender_test),
         profile.damage.base + sum(item.amount for item in effective_damage_modifiers(impact)),
@@ -380,7 +475,10 @@ def pc_npc_mount_primary_selected(state, actor):
         profile.damage.success_multiplier, target_injury.conditions.has(Condition.STAGGERED),
         target_injury.conditions.has(Condition.DEFENCELESS),
         defender_wins_ties=musician_defends_ties(state,target))
-    if available_pc_attack_mount(state, actor).mount is CombatMount.DEMIGRYPH:
+    from towr.domain.pc_fight_as_one_models import pc_fight_as_one_advice_value
+    followup=pc_fight_as_one_advice_value(state,actor,target)
+    if followup is not None:rider_value+=followup
+    elif available_pc_attack_mount(state, actor).mount is CombatMount.DEMIGRYPH:
         rider_value += pc_best_mount_attack(state, actor, grim=True)[0]
     return mount_value > rider_value + 1e-12
 
@@ -388,8 +486,12 @@ def pc_npc_mount_primary_selected(state, actor):
 def pc_uses_mount_attack(state, actor=None):
     turn = state.round_state.active_turn
     actor = actor or (None if turn is None else turn.actor_id)
+    from towr.domain.pc_actor_models import pc_companion
+    if actor is not None and pc_companion(state,actor) is not None:return False
     if actor is None or available_pc_attack_mount(state, actor) is None:
         return False
+    from towr.domain.pc_fight_as_one_models import pending_mounted_extra
+    if pending_mounted_extra(state,actor) is not None:return True
     from towr.domain.pc_generated_talents import pending_wild_attack
     paid=pending_wild_attack(state)
     if paid is not None and paid.actor_id==actor:

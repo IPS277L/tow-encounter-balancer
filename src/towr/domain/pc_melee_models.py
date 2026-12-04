@@ -2,6 +2,10 @@
 from dataclasses import dataclass, field, replace
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
+from towr.domain.hatred_models import GroupMembership, validate_group_memberships
+from towr.domain.scrutiny_models import ScrutinySource
+from towr.domain.perception_models import PerceptionSource
+from towr.domain.golden_voice_models import GoldenVoiceSource
 from towr.domain.familiar_battle_source_models import FamiliarBattleSource
 from enum import Enum
 from towr.domain.pc_combat_equipment_models import PcWeaponItem
@@ -190,7 +194,7 @@ class PcGloriousPolicy:
         for skill in skills:
             _typed(skill, Skill, "Glorious skill")
             if skill not in (Skill.MELEE, Skill.DEFENCE, Skill.ATHLETICS, Skill.ENDURANCE,
-                    Skill.SHOOTING, Skill.DEXTERITY, Skill.WILLPOWER, Skill.LEADERSHIP, Skill.THROWING, Skill.BRAWN, Skill.AWARENESS, Skill.RECALL):
+                    Skill.SHOOTING, Skill.DEXTERITY, Skill.WILLPOWER, Skill.LEADERSHIP, Skill.THROWING, Skill.BRAWN, Skill.AWARENESS, Skill.RECALL, Skill.CHARM, Skill.STEALTH):
                 raise ValueError("Glorious skill is outside the PC melee boundary")
         _integer(self.maximum_initial_successes, "Glorious success threshold", minimum=0)
         _integer(self.minimum_remaining_spends, "Glorious session reserve", minimum=0)
@@ -315,6 +319,8 @@ class PcMeleeDefinition:
     ballistic_skill: int | None = field(default=None,kw_only=True)
     fellowship: int | None = field(default=None,kw_only=True)
     leadership: int | None = field(default=None,kw_only=True)
+    charm: int | None = field(default=None,kw_only=True)
+    stealth: int | None = field(default=None,kw_only=True)
     tools: tuple[ToolItemSource, ...] = field(default=(),kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
 
@@ -351,6 +357,9 @@ class PcMeleeDefinition:
             _integer(self.fellowship, 'Fellowship', minimum=1)
         if self.leadership is not None:
             self.leadership_profile
+        if self.stealth is not None:self.stealth_profile
+        if self.charm is not None:
+            self.charm_profile
         _typed(self.weapon, PcMeleeWeapon, "PC weapon")
         if self.weapon not in PC_EXECUTABLE_WEAPONS:
             raise ValueError("this weapon requires its unfinished encounter effect owner")
@@ -450,6 +459,17 @@ class PcMeleeDefinition:
         return TestProfile(self.toughness, self.endurance)
 
     @property
+    def stealth_profile(self) -> TestProfile:
+        if self.stealth is None:raise ValueError('Stealth requires its actual Skill rating')
+        return TestProfile(self.agility,self.stealth)
+
+    @property
+    def charm_profile(self) -> TestProfile:
+        if self.fellowship is None or self.charm is None:
+            raise ValueError("Charm requires actual Fellowship and Charm")
+        return TestProfile(self.fellowship,self.charm)
+
+    @property
     def leadership_profile(self) -> TestProfile:
         if self.fellowship is None or self.leadership is None:
             raise ValueError('Leadership requires explicit Fellowship and Leadership ratings')
@@ -521,14 +541,26 @@ class PcMeleeParticipant:
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
     faith: FaithBattleSource | None = field(default=None,kw_only=True)
     familiar: FamiliarBattleSource | None = field(default=None,kw_only=True)
+    voice: GoldenVoiceSource | None = field(default=None,kw_only=True)
+    groups: tuple[GroupMembership,...] = field(default=(),kw_only=True)
+    scrutiny: ScrutinySource | None = field(default=None,kw_only=True)
+    perception: PerceptionSource | None = field(default=None,kw_only=True)
     combat_equipment: tuple[PcWeaponItem,...] | None = field(default=None,kw_only=True)
     mount: CombatMount | None = field(default=None,kw_only=True)
     armour: ArmourLoadout | None = field(default=None,kw_only=True)
     rider_kind: RiderKind | None = field(default=None,kw_only=True)
     agilulf_code_confirmed: bool | None = field(default=None,kw_only=True)
 
+    @property
+    def characteristic_maxima(self):
+        """Printed Origin ceilings; this never increases the current ratings."""
+        from towr.domain.talent_actor_models import pc_talent_owner_facts
+        from towr.domain.talent_vow_models import characteristic_maxima
+        return characteristic_maxima(pc_talent_owner_facts(self).origin,self.talents)
+
     def __post_init__(self) -> None:
         _identifier(self.actor_id, "PC actor")
+        validate_group_memberships(self.groups)
         if self.mount is not None:
             _typed(self.mount,CombatMount,'trained mount component')
         _typed(self.pc, PcMeleeDefinition, "PC definition")
@@ -654,7 +686,9 @@ class PcMeleeParticipant:
             or self.aim_second_action_policy is not None
             or (self.fate_policy is PcFatePolicy.CONFIGURED and self.oath_context is not None
                 and self.oath_context.unmitigated_success_scope_confirmed
-                and has_talent(self.talents, TalentId.HONOUR_BOUND)))
+                and any(has_talent(self.talents,t) for t in (TalentId.HONOUR_BOUND,TalentId.QUESTING_VOW,TalentId.GRAIL_VOW)))
+            or self.fate_policy is PcFatePolicy.CONFIGURED and any(has_talent(self.talents,t)
+                for t in (TalentId.QUESTING_VOW,TalentId.GRAIL_VOW)))
         if configured != (self.fate_policy is PcFatePolicy.CONFIGURED):
             raise ValueError("configured Fate needs explicit criteria; decline requires null policies")
         if self.policy is PcMeleePolicy.HELP_ALLY_OR_ATTACK_OR_RECOVER_SELF:
@@ -1023,6 +1057,8 @@ class PcMeleeScenario:
         validate_agilulf_defeat_policies(self)
         from towr.domain.pc_ongoing_spell_models import validate_initial_ongoing_spells
         validate_initial_ongoing_spells(self)
+        from towr.domain.pc_perception_models import validate_perception_scenario_sources
+        validate_perception_scenario_sources(self)
         if any(member.fate.temporary_credits for member in self.party):
             from towr.domain.pc_ranald_luck_models import scenario_validate_initial_fate_credits
             scenario_validate_initial_fate_credits(self)
@@ -1199,11 +1235,11 @@ def _readmit_profile_enemy(enemy: NpcParticipantSnapshot, *, side=CombatSide.OPP
             raise ValueError('generated NPC must retain its complete fresh item/profile source')
         validate_pc_melee_source_types(enemy,expected)
         return
-    # The legacy authored-profile owner has no item-sourced Talent execution.
-    # Its descriptive source may contain acquisitions; admission must reject
-    # them rather than silently treating them as generated components.
+    # Authored numeric profiles can execute Hatred from their real acquisition
+    # and group facts; social Talents still need a full characteristic source.
     from towr.domain.talent_actor_models import validate_npc_definition_talent_scope
-    validate_npc_definition_talent_scope(definition,frozenset())
+    from towr.domain.talent_catalog import TalentId
+    validate_npc_definition_talent_scope(definition,frozenset((TalentId.HATRED,)))
     great_stag = definition.id == 'pc-book-npc:great_stag'
     net_goblin = definition.id == NET_DEFINITION_ID
     generated = definition.generated_components is not None

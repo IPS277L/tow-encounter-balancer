@@ -28,6 +28,7 @@ from towr.domain.turn_models import CombatSide
 class MountCompanionWoundBand(str, Enum):
     NONE = 'none'
     DRAINED_1_2 = 'drained_1_2'
+    DRAINED_2 = 'drained_2'
     GROUNDED_FROM_1 = 'grounded_from_1'
 
 
@@ -108,6 +109,13 @@ def _canonical(kind, barding):
             athletics=3, stealth=2, willpower=4)
         policy, limit, attack_dice, attack_skill, damage, protection_skill = TargetInjuryPolicy.BRUTE, 3, 4, 4, 5, 3
         band = MountCompanionWoundBand.DRAINED_1_2
+    elif kind is CombatMount.GREAT_STAG:
+        page, name = 176, 'antlers'
+        characteristics = MountCompanionCharacteristics(4, 0, 5, 5, 4, 5, 2, 2)
+        skills = MountCompanionSkills(melee=3, brawn=3, endurance=3, awareness=4,
+            athletics=4, stealth=3, willpower=3)
+        policy, limit, attack_dice, attack_skill, damage, protection_skill = TargetInjuryPolicy.BRUTE, 3, 4, 3, 6, 4
+        band = MountCompanionWoundBand.DRAINED_2
     elif kind is CombatMount.PEGASUS:
         page, name = 176, 'hooves'
         characteristics = MountCompanionCharacteristics(3, 0, 4, 3, 4, 4, 2, 1)
@@ -124,13 +132,20 @@ def _canonical(kind, barding):
     attack = NpcAttackProfile(name, source+':'+name, Skill.MELEE,
         InlineProfile(attack_dice, attack_skill), DamageProfile(damage),
         RangedWeaponRange.CLOSE, RangedWeaponRange.CLOSE, None)
-    protection = NpcProtectionProfile(source+':athletics', Skill.ATHLETICS, InlineProfile(4, protection_skill))
+    attacks = (attack,)
+    if kind is CombatMount.GREAT_STAG:
+        attack = replace(attack, test_profile=InlineProfile(4,3,pool_cap=8))
+        attacks = (attack, NpcAttackProfile('trample',source+':trample',Skill.BRAWN,
+            InlineProfile(5,3,pool_cap=10),DamageProfile(5),
+            RangedWeaponRange.CLOSE,RangedWeaponRange.CLOSE,None))
+    protection = NpcProtectionProfile(source+':athletics', Skill.ATHLETICS,
+        InlineProfile(characteristics.agility, protection_skill))
     armour = ArmourLoadout(barding=barding)
     definition = NpcDefinition(f'mount-companion:{kind.value}:{str(barding).lower()}', source,
         policy, limit, ResilienceProfile(characteristics.toughness, int(barding), armoured=barding),
-        (attack,), (protection,))
+        attacks, (protection,))
     return (characteristics, skills, MovementSpeed.FAST, definition, armour,
-        kind is CombatMount.PEGASUS, kind is CombatMount.DEMIGRYPH,
+        kind is CombatMount.PEGASUS, kind in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG),
         kind is CombatMount.SKELETAL_STEED, band)
 
 

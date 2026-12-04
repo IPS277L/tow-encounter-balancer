@@ -33,6 +33,7 @@ class HonourBoundState:
     activation_id: str | None = None
     oath_decisions: tuple[LadyOathDecision, ...] = ()
     previous_session_ids: tuple[str, ...] = field(default=(), kw_only=True)
+    obligations: tuple[AcquiredTalent, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self):
         _id(self.actor_id)
@@ -40,8 +41,15 @@ class HonourBoundState:
         if type(self.talent) is not AcquiredTalent:
             raise TypeError('Honour Bound requires its complete exact acquisition source')
         replace(self.talent)
-        if self.talent.id is not TalentId.HONOUR_BOUND:
+        if self.talent.id not in (TalentId.HONOUR_BOUND, TalentId.QUESTING_VOW, TalentId.GRAIL_VOW):
             raise ValueError('another Talent cannot grant an Honour Bound activation')
+        if type(self.obligations) is not tuple:
+            raise TypeError('Honour Bound obligations retain their complete ordered sources')
+        from towr.domain.talent_vow_models import honour_source_talents
+        if self.obligations and (honour_source_talents(self.obligations)!=self.obligations
+                or self.talent != self.obligations[0]):
+            raise ValueError('Honour Bound obligations cannot duplicate resources or retain a superseded quest')
+        for obligation in self.obligations: replace(obligation)
         if self.activation_id is not None:
             _id(self.activation_id)
         _ids(self.previous_session_ids)
@@ -81,15 +89,17 @@ def _context(state, context, *, activating=False):
     if type(context) is not OathBattleContext:
         raise TypeError('Honour Bound needs its actual typed GM oath context')
     replace(context)
-    if context.oath_id != state.talent.acquisitions[0].choice.oath_id:
+    expected_oath = (state.talent.acquisitions[0].choice.oath_id
+        if state.talent.id is TalentId.HONOUR_BOUND else None)
+    if context.oath_id != expected_oath:
         raise ValueError('Honour Bound context replaced the actual acquired oath')
     if activating and (not state.available or context.honour_bound_used_this_session
             or not context.combat_tests_fulfil_oath_confirmed):
         raise ValueError('Honour Bound activation requires an unused lawful oath-fulfilling Test')
 
 
-def initial_honour_bound_state(actor_id, talent, session_id, context):
-    state = HonourBoundState(actor_id, talent, session_id)
+def initial_honour_bound_state(actor_id, talent, session_id, context, *, obligations=()):
+    state = HonourBoundState(actor_id, talent, session_id, obligations=obligations)
     _context(state, context)
     if context.honour_bound_used_this_session:
         state = replace(state, activation_id='external-use:' + context.gm_confirmation_id)
@@ -112,6 +122,7 @@ def begin_honour_bound_session(state, session_id):
     _state(state)
     _id(session_id)
     return HonourBoundState(state.actor_id, state.talent, session_id,
+        obligations=state.obligations,
         oath_decisions=state.oath_decisions,
         previous_session_ids=(*state.previous_session_ids, state.session_id))
 

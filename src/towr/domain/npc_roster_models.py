@@ -12,6 +12,9 @@ from towr.domain.npc_attack_preparation_models import NpcAttackProfile, NpcAttac
 from towr.domain.protection_models import PROTECTION_SKILLS, ProtectionTestOption
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.test_models import InlineProfile, Skill, TestRequest
+from towr.domain.hatred_models import GroupMembership,validate_group_memberships
+from towr.domain.scrutiny_models import ScrutinySource
+from towr.domain.perception_models import PerceptionSource
 from towr.domain.talent_models import AcquiredTalent, TalentOwnerFacts, validate_acquired_talents
 from towr.domain.turn_models import CombatSide, CombatTurnParticipant
 from towr.domain.weapon_inventory_models import WeaponInventoryState
@@ -48,9 +51,18 @@ class NpcDefinition:
     generated_components: GeneratedNpc | None = field(default=None, kw_only=True)
     talents: tuple[AcquiredTalent, ...] = field(default=(), kw_only=True)
     talent_facts: TalentOwnerFacts | None = field(default=None, kw_only=True)
+    groups: tuple[GroupMembership,...] = field(default=(),kw_only=True)
+    scrutiny: ScrutinySource | None = field(default=None,kw_only=True)
+    perception: PerceptionSource | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _identifier(self.id, "NPC definition id")
+        validate_group_memberships(self.groups)
+        from towr.domain.scrutiny_models import validate_scrutiny_source
+        validate_scrutiny_source(self.talents,self.talent_facts,self.scrutiny)
+        if self.perception is not None:
+            from towr.domain.perception_models import validate_perception_source
+            validate_perception_source(self.talents,self.talent_facts,self.perception)
         _identifier(self.source_rule_id, "NPC source rule")
         if not isinstance(self.injury_policy, TargetInjuryPolicy):
             raise TypeError("NPC injury_policy must be a TargetInjuryPolicy")

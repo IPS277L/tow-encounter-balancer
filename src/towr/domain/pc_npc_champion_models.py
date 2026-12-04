@@ -264,6 +264,8 @@ def npc_champion_test(state,actor,test_id,skill):
     md,mq=pc_ongoing_test_modifiers(state,actor,skill)
     extra,qualities=npc_champion_test_modifiers(state,actor,skill)
     dice=(*md,*actor_armour_test_modifiers(state,actor,skill),*extra)
+    from towr.domain.pc_hatred_models import pc_hatred_distraction_modifiers
+    dice=(*dice,*pc_hatred_distraction_modifiers(state,actor))
     if state.enemy(actor).state.injury.conditions.has(Condition.DRAINED): dice=tuple(m for m in dice if m.amount<=0)
     return filter_honour_test(TestRequest(test_id,selected,dice,(*mq,*qualities)))
 
@@ -404,9 +406,10 @@ def npc_champion_recover_request(state):
         battlefield_range(state.battlefield,actor,enemy) is RangedWeaponRange.CLOSE for enemy in pc_opponent_ids(state,actor))
     from towr.domain.pc_magic_actor_models import source_actor_magic_capable,actor_magic_state
     magic=(actor_magic_state(state,actor) if source_actor_magic_capable(state.source,actor) else WizardMagicState())
+    from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
     return RecoverActionExecutionRequest(pc_melee_action_id(state,actor)+':champion:recover',state.round_state,
         actor,body.injury.conditions,close,1,RecoverMode.STANDARD,
-        RecoverStandardChoice(magic,staggered_target=target(Condition.STAGGERED),prone_target=target(Condition.PRONE)))
+        RecoverStandardChoice(magic,staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)),prone_target=target(Condition.PRONE)))
 
 
 def npc_champion_aftermath(state,after,proof):
@@ -498,6 +501,8 @@ def _project_npc_champion_step(state,proof,materialize):
         if drops: body=replace(body,tool_inventory=drops[-1].after)
         updates=npc_champion_updates(state,actor,body=body,npc_shield_drop=getattr(proof,'npc_shield_drop',None))
         updates.update(changes)
+        from towr.domain.pc_hold_line_models import project_hold_line_standard_recipients
+        updates=project_hold_line_standard_recipients(state,proof,updates)
         if not updates.get('pending',state.pending) and updates.get('pending_wound',state.pending_wound) is None:
             updates['pending_actor_id']=None
         return materialize(history=(*state.history,proof),**updates)
@@ -593,6 +598,7 @@ def _project_npc_champion_turn_end(state,proof,body,finish,same):
     from towr.domain.pc_npc_extra_attack_models import build_pc_npc_extra_attack_slot
     from towr.domain.pc_duellist_models import build_pc_duellist_second_action
     from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
+    from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
     from towr.domain.pc_weapon_area_models import expected_ablaze_hazard
     if expected_ablaze_hazard(state) is not None:
         raise ValueError('Champion end must settle its actual Ablaze end-phase Hazard')
@@ -600,7 +606,7 @@ def _project_npc_champion_turn_end(state,proof,body,finish,same):
     if expected_mounted_profile_critical(state) is not None:
         raise ValueError('Champion end must settle its attached mount Critical end phase')
     if any(builder(state) is not None for builder in (build_pc_npc_extra_attack_slot,
-            build_pc_duellist_second_action,build_pc_rapid_reload_second_action)):
+            build_pc_duellist_second_action,build_pc_rapid_reload_second_action,build_pc_fight_as_one_slot)):
         raise ValueError('Champion must execute its available second action before TurnEnd')
     combat=state.round_state;turn=combat.active_turn;actor=body.actor_id
     if state.pending or state.pending_wound is not None: raise ValueError('Champion end cannot skip mandatory Wound work')

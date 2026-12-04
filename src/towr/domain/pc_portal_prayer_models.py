@@ -137,6 +137,7 @@ class PcPortalLocalMoveIntent:
 
 
 class PortalMovementBudget(str,Enum):
+    INTERCEPTOR='interceptor'
     FREE='free'
     MANOEUVRE='manoeuvre'
     GIVE_GROUND='give_ground'
@@ -775,7 +776,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
     def view():return PortalPhysicalView(MorrPhysicalView(before,dict(changes)),tuple(histories.values()),tuple(sides.values()))
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     def movement_price():
-        if (plan.budget in (PortalMovementBudget.FREE,PortalMovementBudget.GIVE_GROUND)
+        if (plan.budget in (PortalMovementBudget.FREE,PortalMovementBudget.GIVE_GROUND,PortalMovementBudget.INTERCEPTOR)
                 and not _confirmed_dead(view(),actor,pc_actor_injury(view(),actor))):
             _portal_movement_body_price(before,changes,actor,request.id+':movement-body-use')
     def physical_prefix(phase):
@@ -1037,6 +1038,7 @@ def pc_portal_movement_proof_types():
 
 
 def pc_portal_phase_proof_types():
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
     """Finite concrete phase owners, distinct from a generic event system."""
     from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
@@ -1044,7 +1046,8 @@ def pc_portal_phase_proof_types():
     from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof
     from towr.domain.pc_water_rescue_models import PcWaterRescueProof
     from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
-    return (PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof)
+    from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
+    return (PcInterceptorMovementProof,PcFeignedFlightProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof)
 
 
 def pc_portal_proof_banks(proof):
@@ -1054,6 +1057,10 @@ def pc_portal_proof_banks(proof):
 
 
 def apply_pc_portal_phase(before,proof,updates):
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof,project_pc_feigned_flight
+    if type(proof) is PcFeignedFlightProof:
+        updates.update(project_pc_feigned_flight(before,proof))
+        return
     from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof,apply_pc_portal_manoeuvre
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof,apply_pc_portal_give_ground
     from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof,apply_pc_portal_forced_movement

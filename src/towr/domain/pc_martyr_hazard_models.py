@@ -40,9 +40,10 @@ def _original_hazard(history, obligation):
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_weapon_area_models import PcWeaponHazardProof
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof
+    from towr.domain.pc_ingestion_models import PcIngestionProof,PcIngestionCompletionProof,ingestion_disposition
 
     matches = tuple(proof for proof in history
-        if type(proof) in (PcFallingProof, PcWeaponHazardProof,PcWaterHazardProof)
+        if type(proof) in (PcFallingProof, PcWeaponHazardProof,PcWaterHazardProof,PcIngestionProof)
         and proof.result is not None
         and _same(proof.result.deferred_character_wound, obligation))
     if len(matches) > 1:
@@ -54,19 +55,20 @@ def _complete_hazard_tail(original, obligation, injury):
     """Component projection; native admission authenticates this current body."""
     from towr.domain.pc_falling_models import PcFallingProof, _canonical_hazard as falling_canonical
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof
+    from towr.domain.pc_ingestion_models import PcIngestionProof,PcIngestionCompletionProof,ingestion_disposition
     from towr.domain.pc_weapon_area_models import PcWeaponHazardProof, _canonical_hazard as weapon_canonical
     from towr.rules.hazard_resolution import _apply_failure_conditions
 
     if type(obligation) is not DeferredCharacterWound or not _same(obligation, replace(obligation)):
         raise TypeError('Hazard tail retains its exact unrolled Martyr obligation')
-    if type(original) not in (PcFallingProof, PcWeaponHazardProof,PcWaterHazardProof):
+    if type(original) not in (PcFallingProof, PcWeaponHazardProof,PcWaterHazardProof,PcIngestionProof):
         raise TypeError('Martyr Hazard tail requires its actual falling or weapon Hazard')
     result = original.result
     if (type(result) is not HazardResolutionResult
             or not _same(result.deferred_character_wound, obligation)
             or original.request.actor_id != obligation.target_id):
         raise ValueError('Martyr tail changed its actual original Hazard or protected target')
-    canonical = falling_canonical if type(original) in (PcFallingProof,PcWaterHazardProof) else weapon_canonical
+    canonical = falling_canonical if type(original) in (PcFallingProof,PcWaterHazardProof,PcIngestionProof) else weapon_canonical
     canonical(original.request, original.test, result)
     if type(injury) is not CharacterInjuryState or not _same(injury, replace(injury)):
         raise TypeError('Martyr Hazard tail retains the original target current Character body')

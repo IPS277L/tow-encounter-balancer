@@ -62,7 +62,7 @@ def bash_follow_up_value(state,actor,target,attack,protection,*,parent_damage=No
         resilience=pc_shield_resilience(state,target)
         skill=pc_protection_skill(state.participant(target),Skill.MELEE)
         defence=_pc_test(state,target,'tactics:bash:protection',skill,oppose_attack=True,
-            incoming_attack_skill=Skill.MELEE)
+            incoming_attack_skill=Skill.MELEE,focus_actor_id=actor)
     else:
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
         from towr.domain.pc_generated_equipment import npc_protection_test

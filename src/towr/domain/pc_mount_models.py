@@ -12,7 +12,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from towr.domain.attack_models import ProneBeforeGiveGroundSpec, ConditionAfterGiveGroundSpec, SecondaryEffectSpec
-from towr.domain.condition_models import Condition
+from towr.domain.condition_models import Condition,EffectClassification
 from towr.domain.injury_models import CharacterInjuryState, ProfileInjuryState
 from towr.domain.movement_models import MovementSpeed
 from towr.domain.resolution_models import TargetInjuryPolicy
@@ -29,6 +29,9 @@ PEGASUS_KNIGHTS_RULE_ID = 'BOOK-GM-GUIDE:1.1:p176:pegasus-knights'
 ELVEN_STEED_RULE_ID = 'RULE-MOUNT-002:elven-steed'
 DEMIGRYPH_FEARSOME_RULE_ID = 'BOOK-GM-GUIDE:1.1:p175:demigryph-knights:fearsome'
 SKELETAL_STEED_FRIGHTENING_RULE_ID = 'BOOK-GM-GUIDE:1.1:p135:skeletal-steed:frightening'
+GREAT_STAG_KNIGHTS_RULE_ID = 'BOOK-GM-GUIDE:1.1:p176:great-stag-knights'
+GREAT_STAG_FEARSOME_RULE_ID = GREAT_STAG_KNIGHTS_RULE_ID + ':fearsome'
+GREAT_STAG_CROWN_RULE_ID = 'BOOK-GM-GUIDE:1.1:p176:great-stag:crown-of-antlers'
 
 
 class CombatMount(str, Enum):
@@ -38,6 +41,7 @@ class CombatMount(str, Enum):
     SKELETAL_STEED = 'skeletal_steed'
     DEMIGRYPH = 'demigryph'
     PEGASUS = 'pegasus'
+    GREAT_STAG = 'great_stag'
 
 
 class RiderKind(str, Enum):
@@ -56,14 +60,14 @@ def validate_mount_rider(mount: CombatMount | None, rider_kind: RiderKind | None
         raise TypeError('mount requires its exact supported typed component or None')
     if rider_kind is not None and type(rider_kind) is not RiderKind:
         raise TypeError('rider kind requires its exact typed fact or None')
-    if mount not in (CombatMount.DEMIGRYPH, CombatMount.PEGASUS):
+    if mount not in (CombatMount.DEMIGRYPH, CombatMount.PEGASUS, CombatMount.GREAT_STAG):
         if rider_kind is not None:
-            raise ValueError('rider kind belongs to the Demigryph/Pegasus source')
+            raise ValueError('rider kind belongs to the Demigryph/Pegasus/Great Stag source')
         return
     if mount is CombatMount.DEMIGRYPH and rider_kind is not RiderKind.HUMAN:
         raise ValueError('Demigryph rider benefits require an explicit Human rider')
-    if mount is CombatMount.PEGASUS and rider_kind not in (RiderKind.HUMAN, RiderKind.ELF):
-        raise ValueError('Pegasus rider benefits require an explicit Human or Elf rider')
+    if mount in (CombatMount.PEGASUS, CombatMount.GREAT_STAG) and rider_kind not in (RiderKind.HUMAN, RiderKind.ELF):
+        raise ValueError('Pegasus/Great Stag rider benefits require an explicit Human or Elf rider')
 
 
 def mount_source_resilience_bonus(mount: CombatMount | None) -> int:
@@ -73,7 +77,7 @@ def mount_source_resilience_bonus(mount: CombatMount | None) -> int:
     """
     if mount is not None and type(mount) is not CombatMount:
         raise TypeError('mount requires its exact supported typed component or None')
-    return 0 if mount is None else 2 if mount is CombatMount.DEMIGRYPH else 1
+    return 0 if mount is None else 2 if mount in (CombatMount.DEMIGRYPH, CombatMount.GREAT_STAG) else 1
 
 
 def _identifier(value, label):
@@ -287,7 +291,7 @@ def mounted_give_ground_broken(state: PcMeleeState, actor: str, attack_skill: Sk
     if type(attack_skill) is not Skill:
         raise TypeError('mounted attack requires its exact typed Skill')
     mount = _active_mount(state, actor)
-    return mount is CombatMount.DEMIGRYPH or (mount is CombatMount.SKELETAL_STEED
+    return mount in (CombatMount.DEMIGRYPH, CombatMount.GREAT_STAG) or (mount is CombatMount.SKELETAL_STEED
         and attack_skill in (Skill.MELEE, Skill.BRAWN))
 
 
@@ -305,7 +309,8 @@ def pc_mount_speed(state: PcMeleeState, actor: str, base_speed: MovementSpeed) -
 
 
 def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
-        *, is_charge: bool, attack_skill: Skill = Skill.MELEE) -> tuple[SecondaryEffectSpec, ...]:
+        *, is_charge: bool, attack_skill: Skill = Skill.MELEE,
+        using_mount_attack: bool = False) -> tuple[SecondaryEffectSpec, ...]:
     """The action owner supplies actual Charge, never a voluntary modifier flag."""
     from towr.domain.pc_actor_models import pc_actor_side
     pc_actor_side(state,target)
@@ -315,27 +320,35 @@ def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
         raise TypeError('mounted attack needs an exact actual-Charge bool')
     if type(attack_skill) is not Skill:
         raise TypeError('mounted attack needs its exact actual Skill')
+    if type(using_mount_attack) is not bool:
+        raise TypeError('mounted effects retain their actual rider or mount Attack source')
     mount = _active_mount(state, actor)
     if mount is None:
         return ()
     after_ground = ()
-    if mounted_give_ground_broken(state, actor, attack_skill):
+    if mounted_give_ground_broken(state, actor, attack_skill) and not (
+            using_mount_attack and mount is CombatMount.SKELETAL_STEED):
         # PG76: Frightening does not affect an enemy that is Fearsome. The
         # current generated source grants Fearsome through a real Demigryph.
-        immune = mount is CombatMount.SKELETAL_STEED and _active_mount(state, target) is CombatMount.DEMIGRYPH
+        from towr.domain.pc_frightening_models import pc_actor_fearsome
+        immune = mount is CombatMount.SKELETAL_STEED and pc_actor_fearsome(state,target)
         if not immune:
             after_ground = (ConditionAfterGiveGroundSpec(Condition.BROKEN,
-                DEMIGRYPH_FEARSOME_RULE_ID if mount is CombatMount.DEMIGRYPH else SKELETAL_STEED_FRIGHTENING_RULE_ID),)
+                (DEMIGRYPH_FEARSOME_RULE_ID if mount is CombatMount.DEMIGRYPH else
+                 GREAT_STAG_FEARSOME_RULE_ID if mount is CombatMount.GREAT_STAG else SKELETAL_STEED_FRIGHTENING_RULE_ID),
+                EffectClassification.UNCLASSIFIED if mount in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG)
+                    else EffectClassification.PSYCHOLOGICAL),)
     if mount is CombatMount.DEMIGRYPH or not is_charge:
         return after_ground
-    pegasus = mount is CombatMount.PEGASUS
-    if not pegasus and target not in state.source.pc_activation_order:
+    unrestricted_charge = mount in (CombatMount.PEGASUS, CombatMount.GREAT_STAG)
+    if not unrestricted_charge and target not in state.source.pc_activation_order:
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
         if pc_actor_npc_snapshot(state,target).definition.injury_policy is TargetInjuryPolicy.MONSTROSITY:
             return after_ground
     return (ProneBeforeGiveGroundSpec(
-        PEGASUS_KNIGHTS_RULE_ID if pegasus else HORSE_NOBLE_STEED_RULE_ID,
-        affects_monstrosities=pegasus), *after_ground)
+        (PEGASUS_KNIGHTS_RULE_ID if mount is CombatMount.PEGASUS else
+         GREAT_STAG_KNIGHTS_RULE_ID if mount is CombatMount.GREAT_STAG else HORSE_NOBLE_STEED_RULE_ID),
+        affects_monstrosities=unrestricted_charge), *after_ground)
 
 
 def _source_id(source, actor, history_index):

@@ -20,6 +20,33 @@ from tests.support.pc_prepared_assertions import PcPreparedAssertions
 
 
 class PcPreparedExecutionTests(PcPreparedAssertions, TestCase):
+    def test_grail_free_and_paid_wound_cancellations_keep_exact_proofs_and_rng(self):
+        from tests.integration.test_knightly_vows_native import vow_source, Ones
+        self.assert_same(vow_source(rounds=2),lambda seed:Ones())
+
+    def test_feigned_flight_keeps_the_native_prefix_and_exact_rng_in_prepared_execution(self):
+        from tests.integration.test_feigned_flight_native import scene
+        from tests.integration.test_casting_window_native import PrefixDice
+        self.assert_same(scene(),lambda seed:PrefixDice((10,10,10,1,1,1)))
+
+    def test_physical_receipt_snapshot_uses_the_public_constructor_and_only_the_current_owner_frame(self):
+        from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+        prepared=prepare_pc_melee_scenario(make_pc_melee_scenario(max_rounds=1))
+        owner=_PcRuntimeOwner(prepared._template,prepared.features)
+        self.addCleanup(owner.close)
+        before=owner.current
+        snapshot=canonical_pc_bound_frame(before)
+        self.assertIs(type(snapshot),PcMeleeState)
+        self.assertEqual(snapshot,prepared._template)
+        with self.assertRaises(ValueError):canonical_pc_bound_frame(copy(before))
+        with self.assertRaises(ValueError):canonical_pc_bound_frame(pc_forecast_frame(before))
+        first=run_pc_melee_scenario(prepared._template.source,Random(42)).steps[0].proof
+        owner.apply(before,first)
+        current=canonical_pc_bound_frame(owner.current)
+        self.assertEqual(current.history,(first,))
+        self.assertEqual(replace(deepcopy(current)),current)
+        with self.assertRaises(ValueError):canonical_pc_bound_frame(before)
+
     def test_every_supported_wound_and_immediate_followup(self):
         for total in range(1,11):
             with self.subTest(total=total):

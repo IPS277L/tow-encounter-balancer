@@ -125,7 +125,7 @@ def help_recipient_protection(state,actor,incoming,test_id):
         from towr.domain.pc_generated_ranged_advice import pc_brawn_protection
         return pc_brawn_protection(state,actor,test_id)
     skill=pc_protection_skill(state.participant(actor),incoming_skill,source.close_shooting_protection_skill)
-    return skill,_pc_test(state,actor,test_id,skill,oppose_attack=True,incoming_attack_skill=incoming_skill)
+    return skill,_pc_test(state,actor,test_id,skill,oppose_attack=True,incoming_attack_skill=incoming_skill,focus_actor_id=incoming)
 
 
 def eligible_pc_help_beneficiary(state,strategy,actor=None,*,planned_choice=None):
@@ -217,7 +217,7 @@ def build_pc_help_action(state):
     validate_morr_help_preparation(state,actor,skill)
     intended = (pc_melee_action_id(state,beneficiary)+':attack' if strategy.target is PcHelpTarget.ATTACK else
         pc_melee_action_id(state,pc_help_incoming_actor(state))+':protection')
-    test=_pc_test(state,actor,action_id+':help:test',skill,weapon_use=pc_help_weapon_use(state))
+    test=_pc_test(state,actor,action_id+':help:test',skill,weapon_use=pc_help_weapon_use(state),focus_actor_id=beneficiary)
     if skill is Skill.SHOOTING:
         from towr.domain.pc_ranged_models import pc_repeater_attack_modifiers
         test=replace(test,dice_modifiers=(*test.dice_modifiers,*pc_repeater_attack_modifiers(state,actor)))
@@ -289,7 +289,7 @@ def pc_attack_help_applications(state, attack, *, mount_attack=False,weapon_inte
     if weapon_intent is None:
         from towr.domain.pc_weapon_intent_models import build_pc_attack_weapon_intent
         weapon_intent=build_pc_attack_weapon_intent(state)
-    active=state.round_state.active_turn.actor_id
+    active=weapon_intent.actor_id
     pc_attacks=active in state.source.pc_activation_order
     pc_actor=active if pc_attacks else weapon_intent.target_id
     npc_actor=weapon_intent.target_id if pc_attacks else active

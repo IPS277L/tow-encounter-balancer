@@ -71,7 +71,17 @@ def _immediate_attack_observations(result):
         replace(proof)
         request = proof.request
         if request.actor_id in tuple(ally.state.actor_id for ally in result.source.npc_allies):continue
-        if request.actor_id not in counts or request.id != request.grant.id:
+        from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
+        expected_id=(request.grant.id+':strike' if type(request.decision) is PcInterceptorDecisionProof else request.grant.id)
+        if request.actor_id not in counts:
+            initial=(*result.source.pc_activation_order,*result.source.npc_activation_order)
+            if request.actor_id not in initial:
+                # Arrivals keep their genuine native receipts; the public
+                # aggregate retains the initial-owner roster of this family.
+                from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+                pc_actor_npc_snapshot(result.state,request.actor_id)
+                continue
+        if request.actor_id not in counts or request.id != expected_id:
             raise ValueError('immediate Attack observation requires its actual owner and grant')
         if request.grant.id in seen:
             raise ValueError('one immediate Attack grant cannot be observed twice')

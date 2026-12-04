@@ -8,6 +8,10 @@ from towr.domain.pc_magic_source_models import PcWizardProfile
 from towr.domain.medical_preparation_models import MedicalPreparationFacts
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
+from towr.domain.hatred_models import GroupMembership, validate_group_memberships
+from towr.domain.scrutiny_models import ScrutinySource
+from towr.domain.perception_models import PerceptionSource
+from towr.domain.golden_voice_models import GoldenVoiceSource
 from towr.domain.familiar_battle_source_models import FamiliarBattleSource
 from enum import Enum
 
@@ -197,7 +201,7 @@ def generated_talent_acquisition(talent: TalentId) -> AcquiredTalent:
 
 
 def generated_talent_requirements_met(talent: TalentId, *, weapon_skill: int,
-        strength: int,ballistic_skill: int | None = None,fellowship: int | None = None,
+        strength: int,toughness: int | None = None,ballistic_skill: int | None = None,fellowship: int | None = None,
         agility: int | None = None,reason: int | None = None,initiative:int|None=None,
         acquired_talents:tuple[AcquiredTalent,...]=(),talent_facts:TalentOwnerFacts|None=None) -> bool:
     if type(talent) is not TalentId:
@@ -209,7 +213,7 @@ def generated_talent_requirements_met(talent: TalentId, *, weapon_skill: int,
         if type(facts) is not TalentOwnerFacts:
             raise TypeError('generated requirements need their actual initial Talent facts')
         updates={name:value for name,value in (
-            ('weapon_skill',weapon_skill),('strength',strength),('ballistic_skill',ballistic_skill),
+            ('weapon_skill',weapon_skill),('strength',strength),('toughness',toughness),('ballistic_skill',ballistic_skill),
             ('fellowship',fellowship),('agility',agility),('reason',reason),('initiative',initiative)) if value is not None}
         if any(getattr(facts,name) is not None and getattr(facts,name)!=value
                 for name,value in updates.items()):
@@ -253,13 +257,29 @@ class GeneratedNpc:
     ballistic_skill: int | None = field(default=None,kw_only=True)
     fellowship: int | None = field(default=None,kw_only=True)
     leadership: int | None = field(default=None,kw_only=True)
+    charm: int | None = field(default=None,kw_only=True)
+    stealth: int | None = field(default=None,kw_only=True)
     tools: tuple[ToolItemSource, ...] = field(default=(),kw_only=True)
     oath_context: OathBattleContext | None = field(default=None,kw_only=True)
     faith: FaithBattleSource | None = field(default=None,kw_only=True)
     familiar: FamiliarBattleSource | None = field(default=None,kw_only=True)
+    voice: GoldenVoiceSource | None = field(default=None,kw_only=True)
+    groups: tuple[GroupMembership,...] = field(default=(),kw_only=True)
+    scrutiny: ScrutinySource | None = field(default=None,kw_only=True)
+    perception: PerceptionSource | None = field(default=None,kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
 
+    @property
+    def characteristic_maxima(self):
+        """Printed Origin ceilings; this never increases the current ratings."""
+        from towr.domain.talent_actor_models import generated_talent_owner_facts
+        from towr.domain.talent_vow_models import characteristic_maxima
+        return characteristic_maxima(generated_talent_owner_facts(self).origin,self.talents)
+
     def __post_init__(self):
+        validate_group_memberships(self.groups)
+        if self.stealth is not None:self.stealth_profile
+        if self.charm is not None:self.charm_profile
         if self.wizard is not None:
             if type(self.wizard) is not PcWizardProfile:
                 raise TypeError('NPC Wizard requires its complete typed source')
@@ -419,6 +439,18 @@ class GeneratedNpc:
         return TestProfile(self.toughness,self.endurance)
 
     @property
+    def stealth_profile(self) -> TestProfile:
+        if self.stealth is None:raise ValueError('Stealth requires its actual Skill rating')
+        return TestProfile(self.agility,self.stealth)
+
+    @property
+    def charm_profile(self) -> TestProfile:
+        fellowship=self.fellowship if self.fellowship is not None else (None if self.talent_facts is None else self.talent_facts.fellowship)
+        if fellowship is None or self.charm is None:
+            raise ValueError("Charm requires actual Fellowship and Charm")
+        return TestProfile(fellowship,self.charm)
+
+    @property
     def leadership_profile(self) -> TestProfile:
         if self.fellowship is None or self.leadership is None:
             raise ValueError('Leadership requires explicit Fellowship and Leadership ratings')
@@ -439,9 +471,11 @@ class GeneratedNpc:
         definition = NpcDefinition(definition_id,
             'authored:generated-champion' if champion else 'authored:generated-minion',self.injury_policy,
             None if champion else 1, resilience, attacks, protection, generated_components=self,
-            talents=self.talents, talent_facts=self.talent_facts)
+            talents=self.talents, talent_facts=self.talent_facts,groups=self.groups,scrutiny=self.scrutiny,perception=self.perception)
+        from towr.domain.talent_vow_models import vow_condition_immunities
         conditions=ConditionState(frozenset((Condition.BURDENED,))
-            if armour_burden_sources(self.armour,self.strength) else frozenset())
+            if armour_burden_sources(self.armour,self.strength) else frozenset(),
+            immunities=vow_condition_immunities(self.talents))
         armed = any(item.initial_location is WeaponItemLocation.HELD for item in self.weapons)
         injury = CharacterInjuryState(conditions=conditions) if champion else ProfileInjuryState(0,1,conditions)
         state = NpcParticipantState(actor_id, definition_id, side,
@@ -661,7 +695,9 @@ def validate_generated_definition(definition: NpcDefinition) -> None:
             or definition.protection != protection
             or type(definition.talents) is not tuple or definition.talents != npc.talents
             or type(definition.talent_facts) is not type(npc.talent_facts)
-            or definition.talent_facts != npc.talent_facts):
+            or definition.talent_facts != npc.talent_facts
+            or definition.groups != npc.groups or definition.scrutiny != npc.scrutiny
+            or definition.perception != npc.perception):
         raise ValueError('NPC combat source differs from its complete generated components')
     # Runtime queries select these stored profiles. Equality alone admits
     # bool/int and str/Enum substitutions in nested impacts and effects.

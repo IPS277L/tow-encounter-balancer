@@ -8,6 +8,8 @@ def faith_oath_tests(proof):
     a departed caster is a new roll of a frozen profile, without an Oath use.
     No before-frame graph or descriptive future source is traversed.
     """
+    from towr.domain.pc_perception_models import PcPerceptionProof,perception_test_participants
+    if type(proof) is PcPerceptionProof:return perception_test_participants(proof)
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.pc_prayer_test_fate_models import pc_prayer_effect_tests
     from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
@@ -18,7 +20,8 @@ def faith_oath_tests(proof):
         row=proof.test_fate.result
         return ((row.source.actor_id,row.source.test,row.test),)
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof
-    if type(proof) is PcWaterHazardProof:
+    from towr.domain.pc_ingestion_models import PcIngestionProof
+    if type(proof) in (PcWaterHazardProof,PcIngestionProof):
         if proof.test is None:return ()
         request=proof.request.avoidance_test if proof.glorious is None else proof.glorious.test
         return ((proof.actor_id,request,proof.test),)
@@ -58,7 +61,8 @@ def faith_oath_wounds(proof):
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
     impact=None
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof
-    if type(proof) is PcWaterHazardProof:impact=proof.result
+    from towr.domain.pc_ingestion_models import PcIngestionProof
+    if type(proof) in (PcWaterHazardProof,PcIngestionProof):impact=proof.result
     if type(proof) is PcPrayerEffectProof and type(proof.effect) is PcDrownedPrayerEffect:
         impact=proof.effect.impact
     elif type(proof) is PcPortalGiveGroundProof:impact=proof.fallback_result

@@ -831,7 +831,9 @@ class PcMeleeTrialRecord:
             started_rounds=self.started_rounds,actions=self.executed_actions)
         allied_actions=sum(row.actions for row in self.npc_ally_counts or ())
         actors = len(self.source_scenario.party) + len(self.source_scenario.enemies)
-        if not self.completed_rounds <= self.executed_actions <= actors*self.started_rounds+allied_actions+extras+pc_extras+seconds+rapid+companion_actions:
+        from towr.simulation.pc_mounted_action_statistics import mounted_action_budget
+        mounted_actions=mounted_action_budget(self.source_scenario,self.started_rounds,self.companion_counts)
+        if not self.completed_rounds <= self.executed_actions <= actors*self.started_rounds+allied_actions+extras+pc_extras+seconds+rapid+companion_actions+mounted_actions:
             raise ValueError('actions contradict the round/actor budget')
         if self.outcome is PcMeleeOutcome.ROUND_LIMIT and self.completed_rounds != self.source_scenario.max_rounds:
             raise ValueError('round limit must complete the full source budget')

@@ -513,6 +513,36 @@ INITIAL_SPELL_CHECK = INITIAL_SPELL_CHECK.replace('__INITIAL_SPELL_REQUEST__',
 
 @unittest.skipUnless(BROWSER, 'installed Edge/Chromium required')
 class LocalUiBrowserTests(unittest.TestCase):
+    def test_command_and_scrutiny_use_editable_real_social_stats(self):
+        self._check_in_browser(r'''<script>
+(async()=>{
+ if(window.parent!==window)return;
+ function check(value,message){if(!value)throw Error(message);}
+ try{
+  await new Promise(resolve=>setTimeout(resolve,50));
+  const draft=JSON.parse(JSON.stringify(read())),member=draft.party[0];
+  member.talents=[{id:'hold_the_line',acquisitions:[{phase:'creation',funding:'free'}]}];
+  member.groups=[{group_id:'watch',kind:'faction',gm_confirmation_id:'gm:watch'}];
+  member.scrutiny={gm_confirmation_id:'gm:study',opportunities:[]};
+  delete member.characteristics.fellowship;delete member.skills.leadership;delete member.skills.charm;
+  byId('request').value=pretty(draft);byId('request').dispatchEvent(new Event('input'));setRequestView('visual');
+  check(talentMetadata.hold_the_line.pc_executable && generatedExecutableTalentIds.includes('hold_the_line'),'command metadata admitted');
+  check(talentMetadata.hatred.pc_executable && talentMetadata.intense_scrutiny.pc_executable,'contextual talents admitted');
+  for(const key of ['characteristics/fellowship','skills/leadership','skills/charm']){
+   const input=document.querySelector('[data-path="party/0/'+key+'"]');
+   check(input && !input.disabled,'actual social statistic editable: '+key);
+   input.value='4';input.dispatchEvent(new Event('change'));
+  }
+  byId('request-json-tab').click();byId('request-visual-tab').click();
+  const actual=read().party[0];
+  check(actual.characteristics.fellowship===4 && actual.skills.leadership===4 && actual.skills.charm===4,'numeric sources retained');
+  check(actual.groups[0].gm_confirmation_id==='gm:watch' && actual.scrutiny.gm_confirmation_id==='gm:study','GM sources retained');
+  check(actual.talents[0].acquisitions[0].funding==='free','creation source retained');
+  document.body.setAttribute('data-ui-check','passed');
+ }catch(error){document.body.setAttribute('data-ui-check','failed');document.body.setAttribute('data-ui-error',error.stack);}
+})();
+</script>''')
+
     def test_exceptional_hearing_uses_editable_initiative_without_inventing_it(self):
         self._check_in_browser(r'''<script>
 (async()=>{
@@ -571,6 +601,37 @@ class LocalUiBrowserTests(unittest.TestCase):
 
     def test_form_json_and_actual_generation_in_browser(self):
         self._check_in_browser(CHECK)
+
+    def test_c66_talents_stealth_and_explicit_sources_survive_views(self):
+        from tests.integration.test_c66_sources_json import document
+        check = r'''<script>
+(async()=>{
+ if(window.parent!==window)return;
+ const check=(value,message)=>{if(!value)throw Error(message);};
+ try{
+  while(!byId('request').value)await new Promise(resolve=>setTimeout(resolve,10));
+  byId('auto-search').checked=false;
+  const draft=__C66_SOURCE__;
+  byId('request').value=pretty(draft);syncForm();setRequestView('visual');
+  for(const id of ['interceptor','iron_gut','keen_eyed']){
+   check(talentMetadata[id].pc_executable,'PC metadata '+id);
+   check(generatedExecutableTalentIds.includes(id),'generated metadata '+id);
+  }
+  const input=document.querySelector('[data-path="party/0/skills/stealth"]');
+  check(input&&!input.disabled,'actual Stealth is editable');
+  input.value='5';input.dispatchEvent(new Event('change'));
+  check(read().party[0].skills.stealth===5,'actual Stealth edit');
+  const before=JSON.stringify(read());setRequestView('json');setRequestView('visual');
+  check(JSON.stringify(read())===before,'views retain sources without alteration');
+  check(JSON.stringify(read().scene.toxin_exposures)===JSON.stringify(draft.scene.toxin_exposures),'GM doses retained');
+  check(JSON.stringify(read().party[0].perception)===JSON.stringify(draft.party[0].perception),'GM language and view retained');
+  check(JSON.stringify(read().search_space.allowed_perception_sources)===JSON.stringify(draft.search_space.allowed_perception_sources),'generated source bank retained');
+  check(JSON.stringify(read().search_space.allowed_origins)===JSON.stringify(draft.search_space.allowed_origins),'actual Origins retained');
+  document.body.setAttribute('data-ui-check','passed');
+ }catch(error){document.body.setAttribute('data-ui-check','failed');document.body.setAttribute('data-ui-error',error.stack);}
+})();</script>'''
+        import json
+        self._check_in_browser(check.replace('__C66_SOURCE__', json.dumps(document())))
 
     def _check_in_browser(self, check):
         initial = Path('docs/examples/dynamic/search.request.json').read_bytes()

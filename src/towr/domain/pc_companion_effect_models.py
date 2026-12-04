@@ -34,8 +34,9 @@ def companion_wound_band_injury(profile, injury):
     if type(profile) is not MountCompanionProfile or type(injury) is not ProfileInjuryState:
         raise TypeError('mount wound band requires its exact own profile and injury')
     replace(profile); replace(injury)
-    if (profile.wound_band is MountCompanionWoundBand.DRAINED_1_2 and not injury.defeated
-            and 1 <= injury.wounds <= 2):
+    if (not injury.defeated and (
+            profile.wound_band is MountCompanionWoundBand.DRAINED_1_2 and 1 <= injury.wounds <= 2
+            or profile.wound_band is MountCompanionWoundBand.DRAINED_2 and injury.wounds == 2)):
         return replace(injury, conditions=injury.conditions.with_condition(Condition.DRAINED))
     return injury
 

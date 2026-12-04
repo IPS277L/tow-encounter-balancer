@@ -210,11 +210,11 @@ def expected_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
             or not turn.action_slots or turn.action_slots[-1].executed
             or turn.action_slots[-1].declaration.kind not in (CombatActionKind.ATTACK,CombatActionKind.HELP)):
         return None
+    if not actor_has_combat_talent(state,turn.actor_id,TalentId.WILD_ATTACK):return None
     if turn.actor_id in state.source.pc_activation_order:
         member=state.participant(turn.actor_id)
         conditions=member.injury.conditions
         if (member.injury.dead or not state.live_enemies
-                or not actor_has_combat_talent(state,turn.actor_id,TalentId.WILD_ATTACK)
                 or conditions.has(Condition.STAGGERED) or conditions.has(Condition.DRAINED)):
             return None
         from towr.domain.pc_tactical_models import select_pc_tactic

@@ -44,14 +44,17 @@ def validate_npc_ally_counts(counts,scenario,*,trials,started_rounds,actions):
     from towr.domain.talent_catalog import TalentId
     for source,row in zip(allies,counts,strict=True):
         replace(row)
-        if row.actions>2*started_rounds or row.defeated>trials:
+        from towr.simulation.pc_mounted_action_statistics import mounted_extra_action_capacity
+        maximum=max(2,1+mounted_extra_action_capacity(source.definition.generated_components))
+        if row.actions>maximum*started_rounds or row.defeated>trials:
             raise ValueError('NPC ally observations exceed their actual round/trial budget')
         components=source.definition.generated_components
         mounted=(components is not None and components.mount is CombatMount.DEMIGRYPH)
         bash=has_talent(npc_definition_acquired_talents(source.definition),TalentId.BASH_ATTACK)
+        interceptor=has_talent(npc_definition_acquired_talents(source.definition),TalentId.INTERCEPTOR)
         # A paired mount strike belongs to each real Attack action, including
         # a legal second action; it is not limited to one per round.
-        free_budget=int(mounted)*row.actions+int(bash)*started_rounds
+        free_budget=int(mounted)*row.actions+(int(bash)+int(interceptor))*started_rounds
         if row.attacks+row.recover_actions>row.actions+free_budget:
             raise ValueError('NPC ally attacks require actual action or free-strike capacity')
         if type(source.state.injury) is not CharacterInjuryState and row.wounds>source.state.injury.wound_limit*trials:

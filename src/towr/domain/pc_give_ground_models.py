@@ -145,7 +145,9 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
         candidates.append((actual.entered_enemy_zone,destination))
     if not candidates:
         return blocked
-    destination=min(candidates)[1]
+    from towr.domain.pc_fight_as_one_models import pc_crown_give_ground_destination
+    selected=pc_crown_give_ground_destination(state,actor,attacker,candidates)
+    destination=min(candidates)[1] if selected is None else selected
     return PcGiveGroundContext(actor,attacker,True,given,destination)
 
 

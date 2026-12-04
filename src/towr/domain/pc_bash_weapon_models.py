@@ -193,6 +193,8 @@ def select_bash_weapon(state, actor_id: str, target_id: str) -> BashWeaponSelect
     def consider(actual, primary, equip=None, release=False):
         nonlocal best
         for use in _candidate_uses(actor_id, actual, primary, usable):
+            from towr.domain.pc_oath_models import oath_allows_attack
+            if not oath_allows_attack(state,actor_id,Skill.MELEE,weapon_use=use):continue
             if actor_id not in pcs:
                 from towr.domain.pc_npc_weapon_inventory import npc_equipped_attack_profile
                 try:npc_equipped_attack_profile(source,use.primary.source_item_id,use.primary.grip)

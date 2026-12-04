@@ -165,8 +165,9 @@ def build_pc_npc_attack_help(state,actor,test):
     return test,tuple(applications)
 
 
-def pc_npc_attack_help_applications(state,attack):
-    actor=state.round_state.active_turn.actor_id
+def pc_npc_attack_help_applications(state,attack,*,actor_id=None):
+    turn=state.round_state.active_turn
+    actor=actor_id if actor_id is not None else None if turn is None else turn.actor_id
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     if actor not in pc_npc_actor_ids(state) or not state.source.npc_help_policies:return ()
     from towr.domain.pc_mount_attack_models import pc_uses_mount_attack

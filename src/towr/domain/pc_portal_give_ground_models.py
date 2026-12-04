@@ -47,9 +47,22 @@ class PendingPortalGiveGround:
     def actor_id(self): return self.impact.target_id
 
 
+def _actual_toxin_producer(proof):
+    """An ordinary toxin retreat retains its actual admitted Hazard source."""
+    from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof,hazard_stagger_origin
+    if type(proof) is not PcHazardStaggerProof:return False
+    from towr.domain.pc_ingestion_models import PcIngestionProof
+    original,_=hazard_stagger_origin(proof.source,proof.hazard_id)
+    return type(original) is PcIngestionProof
+
+
+def _admitted_retreat(state,proof):
+    return bool(getattr(state,'faith_actors',())) or _actual_toxin_producer(proof.request.pending.producer)
+
+
 def pending_pc_portal_give_ground(state):
     """Finite actual producers; neither an actor name nor a raw flag is proof."""
-    if not getattr(state, 'faith_actors', ()): return None
+    faith=bool(getattr(state,'faith_actors',()))
     if state.pending_wound is not None or not state.pending or type(state.pending[0]) is not GiveGroundRequest:
         return None
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
@@ -62,6 +75,7 @@ def pending_pc_portal_give_ground(state):
     wanted = state.pending[0]
     for index in range(len(state.history)-1, -1, -1):
         proof = state.history[index]
+        if not faith and not _actual_toxin_producer(proof):continue
         owner = None
         friendly = False
         if type(proof) in pc_kernel_attack_types():
@@ -106,7 +120,8 @@ def pending_pc_portal_give_ground(state):
         if impact.target_id != state.pending_actor_id or wanted not in result.follow_ups:
             raise ValueError('Portal retreat changed its actual pending target or selected price')
         return PendingPortalGiveGround(index, proof, impact, result.stagger, owner, friendly)
-    raise ValueError('Portal retreat has no connected actual Give Ground producer')
+    if faith:raise ValueError('Portal retreat has no connected actual Give Ground producer')
+    return None
 
 
 def _ground_request(state, pending):
@@ -472,19 +487,19 @@ def apply_pc_portal_give_ground(before, proof, updates):
 
 
 def pc_portal_give_ground_wound_source(state, roll):
-    if not getattr(state, 'faith_actors', ()): return None
     return next((p for p in reversed(state.history) if type(p) is PcPortalGiveGroundProof
-        and p.fallback_result is not None and _same(p.fallback_result.pending_character_wound, roll)), None)
+        and _admitted_retreat(state,p) and p.fallback_result is not None
+        and _same(p.fallback_result.pending_character_wound, roll)), None)
 
 
 def pc_portal_give_ground_pending_actor(state):
-    if not getattr(state, 'faith_actors', ()): return None
     if state.pending_actor_id is None: return None
     if state.pending_wound is not None:
         proof = pc_portal_give_ground_wound_source(state, state.pending_wound)
         return None if proof is None else proof.actor_id
     for proof in reversed(state.history):
         if type(proof) is not PcPortalGiveGroundProof or proof.actor_id != state.pending_actor_id: continue
+        if not _admitted_retreat(state,proof):continue
         if proof.fallback_result is not None:
             original = (*proof.fallback_result.follow_ups,
                 *_remaining_queue(proof.source, proof.request.pending.impact.id))
@@ -569,10 +584,9 @@ class PcPortalGiveGroundProfileAck:
 
 
 def expected_pc_portal_give_ground_profile_ack(state):
-    if not getattr(state, 'faith_actors', ()): return None
     if state.pending_wound is not None or not state.pending: return None
     for proof in reversed(state.history):
-        if (type(proof) is PcPortalGiveGroundProof and proof.fallback_result is not None
+        if (type(proof) is PcPortalGiveGroundProof and _admitted_retreat(state,proof) and proof.fallback_result is not None
                 and proof.fallback_result.profile_wound is not None
                 and _same(state.pending[0], proof.fallback_result.profile_wound.state_change)):
             return PcPortalGiveGroundProfileAck(state, proof.id, proof.fallback_result.profile_wound.state_change)

@@ -3,6 +3,11 @@ from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from functools import lru_cache
 from towr.adapters._generated_familiar_json import parse_generated_familiar_sources,generated_familiar_sources_document
+from towr.adapters._hatred_json import (parse_groups,groups_document,parse_group_sources,group_sources_document,parse_hatred_sources,hatred_sources_document)
+from towr.adapters._scrutiny_json import parse_scrutiny,scrutiny_document,parse_generated_scrutiny_sources,generated_scrutiny_sources_document
+from towr.adapters._perception_json import parse_perception,perception_document,parse_generated_perception_sources,generated_perception_sources_document
+from towr.adapters._golden_voice_json import (parse_golden_voice,golden_voice_document,
+    parse_generated_voice_sources,generated_voice_sources_document)
 from towr.adapters._familiar_json import parse_familiar_source,familiar_source_document
 from towr.adapters._oath_json import parse_oath_context, oath_context_document, parse_generated_oath_sources, generated_oath_sources_document
 from towr.adapters._faith_json import parse_faith_battle_source
@@ -32,7 +37,7 @@ from towr.application.encounter_inventory import (
     ConsumableItem, ConsumableKind,
 )
 from towr.domain.generated_npc_models import GeneratedAbility, GeneratedWeapon
-from towr.domain.talent_catalog import TalentId
+from towr.domain.talent_catalog import TalentOrigin, TalentId
 from towr.domain.talent_models import TalentOwnerFacts
 from towr.domain.talent_actor_models import PC_EXECUTABLE_TALENTS
 from towr.adapters._talent_json import parse_acquired_talents, parse_talent_owner_facts
@@ -256,6 +261,10 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 oath_context=parse_oath_context(raw.get('oath_context'),path=path+'/oath_context',error_type=DynamicEncounterInputError),
                 faith=build_value(DynamicEncounterInputError,path+'/faith',parse_faith_battle_source,raw.get('faith')),
                 familiar=parse_familiar_source(raw.get('familiar'),path_prefix=path+'/familiar',error_type=DynamicEncounterInputError),
+                voice=parse_golden_voice(raw.get('voice'),path=path+'/voice',error_type=DynamicEncounterInputError),
+                groups=parse_groups(raw.get('groups',[]),path=path+'/groups',error_type=DynamicEncounterInputError),
+                scrutiny=parse_scrutiny(raw.get('scrutiny'),path=path+'/scrutiny',error_type=DynamicEncounterInputError),
+                perception=parse_perception(raw.get('perception'),path=path+'/perception',error_type=DynamicEncounterInputError),
                 mount=None if raw.get('mount') is None else CombatMount(raw['mount']),
                 rider_kind=None if raw.get('rider_kind') is None else RiderKind(raw['rider_kind']),
                 agilulf_code_confirmed=raw.get('agilulf_code_confirmed'),
@@ -276,6 +285,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
             **{name: (tuple(GeneratedWeapon(v) for v in values) if name == 'weapon' else
                 tuple(RangedWeaponHands(v) for v in values) if name == 'weapon_grip' else
                 tuple(None if v is None else CombatMount(v) for v in values) if name == 'mount' else
+                tuple(None if v is None else TalentOrigin(v) for v in values) if name=='allowed_origins' else
                 tuple(None if v is None else BodyArmour(v) for v in values) if name in ('armour','secondary_armour') else
                 tuple(None if v is None else HelmetKind(v) for v in values) if name == 'helmet' else
                 tuple(None if v is None else ShieldKind(v) for v in values) if name == 'shield' else
@@ -284,6 +294,11 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 tuple(TalentId(v) for v in values) if name == 'allowed_talents' else
                 tuple(TargetInjuryPolicy(v) for v in values) if name == 'injury_policy' else
                 parse_generated_magic_sources(values,path='/search_space/allowed_magic_sources',error_type=DynamicEncounterInputError) if name == 'allowed_magic_sources' else
+                parse_generated_scrutiny_sources(values,path='/search_space/allowed_scrutiny_sources',error_type=DynamicEncounterInputError) if name=='allowed_scrutiny_sources' else
+                parse_generated_perception_sources(values,path='/search_space/allowed_perception_sources',error_type=DynamicEncounterInputError) if name=='allowed_perception_sources' else
+                parse_group_sources(values,path='/search_space/allowed_group_sources',error_type=DynamicEncounterInputError) if name=='allowed_group_sources' else
+                parse_hatred_sources(values,path='/search_space/allowed_hatred_sources',error_type=DynamicEncounterInputError) if name=='allowed_hatred_sources' else
+                parse_generated_voice_sources(values,path='/search_space/allowed_voice_sources',error_type=DynamicEncounterInputError) if name == 'allowed_voice_sources' else
                 parse_generated_familiar_sources(values,path='/search_space/allowed_familiar_sources',error_type=DynamicEncounterInputError) if name == 'allowed_familiar_sources' else
                 parse_generated_faith_sources(values,path='/search_space/allowed_faith_sources',error_type=DynamicEncounterInputError) if name == 'allowed_faith_sources' else
                 parse_generated_oath_sources(values,path='/search_space/allowed_oath_sources',error_type=DynamicEncounterInputError) if name == 'allowed_oath_sources' else
@@ -384,6 +399,11 @@ def encode_dynamic_encounter_result(command, result):
             allowed_magic_sources=generated_magic_sources_document(command.request.space.allowed_magic_sources),
             allowed_faith_sources=generated_faith_sources_document(command.request.space.allowed_faith_sources),
             allowed_familiar_sources=generated_familiar_sources_document(command.request.space.allowed_familiar_sources),
+            allowed_voice_sources=generated_voice_sources_document(command.request.space.allowed_voice_sources),
+            allowed_scrutiny_sources=generated_scrutiny_sources_document(command.request.space.allowed_scrutiny_sources),
+            allowed_perception_sources=generated_perception_sources_document(command.request.space.allowed_perception_sources),
+            allowed_group_sources=group_sources_document(command.request.space.allowed_group_sources),
+            allowed_hatred_sources=hatred_sources_document(command.request.space.allowed_hatred_sources),
             allowed_medical_sources=generated_medical_sources_document(command.request.space.allowed_medical_sources),
             allowed_oath_sources=generated_oath_sources_document(command.request.space.allowed_oath_sources)),
         target_criteria=dict(basis='point_estimates',win_rate_tolerance=WIN_RATE_TOLERANCE,

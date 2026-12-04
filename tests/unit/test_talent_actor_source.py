@@ -182,7 +182,7 @@ class TalentActorSourceTests(unittest.TestCase):
         for owner in (player(), npc()):
             with self.subTest(owner=type(owner).__name__):
                 with self.assertRaisesRegex(ValueError, 'execution is not connected'):
-                    description=replace(owner, talents=(free_talent(T.FEIGNED_FLIGHT),))
+                    description=replace(owner, talents=(free_talent(T.ACCELERATED_RECOVERY),))
                     (validate_pc_talent_execution if hasattr(owner,'pc') else validate_generated_talent_execution)(description)
                 for malformed in (('wild_attack',), (T.WILD_ATTACK,), [paid_talent(T.WILD_ATTACK)]):
                     with self.subTest(malformed=malformed), self.assertRaises(TypeError):

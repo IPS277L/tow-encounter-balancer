@@ -68,7 +68,9 @@ def _project_cleaving_step(state,proof,materialize):
     actor=proof.target_id
     if type(proof) is PcCleavingMinionDefeatProof:
         same(state.pending,(proof.source,))
-        same(pc_actor_npc_snapshot(state,actor).state.injury,target.result.state)
+        from towr.domain.pc_ailment_prayer_models import pc_ailment_retained_injury
+        same(pc_actor_npc_snapshot(state,actor).state.injury,
+            pc_ailment_retained_injury(state,actor,target.result.state))
         enemy=pc_actor_npc_snapshot(state,actor)
         dropped=replace(enemy,state=replace(enemy.state,wields_weapon=False,available_attack_ids=()))
         return finish(**pc_actor_npc_update(state,actor,snapshot=dropped),pending=(),
@@ -77,7 +79,9 @@ def _project_cleaving_step(state,proof,materialize):
         raise ValueError('Cleaving profile acknowledgement omitted its real Wound')
     same(proof.decision,cleaving_profile_decision(state,target))
     same(state.pending,(proof.source,))
-    same(pc_actor_npc_snapshot(state,actor).state.injury,target.result.profile_wound.state)
+    from towr.domain.pc_ailment_prayer_models import pc_ailment_retained_injury
+    same(pc_actor_npc_snapshot(state,actor).state.injury,
+        pc_ailment_retained_injury(state,actor,target.result.profile_wound.state))
     updates=dict(pending=(),round_state=_exclude(state.round_state,actor)
         if proof.source.defeated else state.round_state)
     if pc_companion(state,actor) is not None:

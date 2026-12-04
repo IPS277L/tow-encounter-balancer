@@ -14,6 +14,11 @@ from towr.application.generated_component_compatibility import (
     ranged_rating_names, common_rating_names, ordinary_component_names, secondary_armour_choices, body_armour_choices, rider_choices, component_values, weapon_grip_choices, initial_weapon_grips, has_throwing_weapons, initial_inventory_pose, contains_generated_components,
 )
 from towr.application.generated_magic_sources import GeneratedMagicSource, matches_magic_source
+from towr.domain.hatred_models import GroupMembership,validate_group_memberships,hatred_group_id
+from towr.application.generated_scrutiny_sources import GeneratedScrutinySource,matches_scrutiny_source
+from towr.application.generated_perception_sources import GeneratedPerceptionSource
+from towr.application.generated_component_compatibility import origin_sources_compatible
+from towr.application.generated_voice_sources import GeneratedVoiceSource,matches_voice_source
 from towr.application.generated_familiar_sources import GeneratedFamiliarSource,matches_familiar_source,familiar_rider_choices
 from towr.application.generated_oath_sources import GeneratedOathSource, OATH_TALENT_IDS, merge_oath_facts, matches_oath_source
 from towr.application.generated_medical_sources import GeneratedMedicalSource, matches_medical_source
@@ -25,8 +30,9 @@ from towr.domain.generated_npc_models import (GeneratedNpc,GeneratedWeapon,Gener
     GENERATED_TWO_HANDED_RANGED_WEAPONS,GENERATED_CLOSE_WEAPONS,GENERATED_PHYSICAL_WEAPONS,GENERATED_ORDINARY_WEAPONS,
     GENERATED_NON_CLOSE_RANGED_WEAPONS)
 from towr.domain.armour_models import ArmourLoadout,BodyArmour,HelmetKind,ShieldKind
-from towr.domain.talent_models import TalentOwnerFacts, TalentLoreFact
-from towr.domain.talent_catalog import TalentEquipmentRequirement
+from towr.domain.test_models import Skill
+from towr.domain.talent_models import AcquiredTalent,TalentOwnerFacts, TalentLoreFact
+from towr.domain.talent_catalog import TalentEquipmentRequirement,TalentOrigin
 from towr.domain.tool_inventory_models import ToolItemSource, ToolKind
 from towr.domain.weapon_catalog import WeaponKind,WeaponGroup,weapon_profile,weapon_printed_damage
 from towr.domain.weapon_inventory_models import WeaponItemSource,WeaponItemLocation,WeaponGrip,weapon_reload_target
@@ -101,6 +107,12 @@ class NpcSearchSpace:
     allowed_magic_sources: tuple[GeneratedMagicSource,...] = ()
     allowed_faith_sources: tuple[GeneratedFaithSource,...] = ()
     allowed_familiar_sources: tuple[GeneratedFamiliarSource,...] = ()
+    allowed_voice_sources: tuple[GeneratedVoiceSource,...] = ()
+    allowed_scrutiny_sources: tuple[GeneratedScrutinySource,...] = ()
+    allowed_perception_sources: tuple[GeneratedPerceptionSource,...] = ()
+    allowed_origins: tuple[TalentOrigin|None,...] = (None,)
+    allowed_hatred_sources: tuple[AcquiredTalent,...] = ()
+    allowed_group_sources: tuple[tuple[GroupMembership,...],...] = ()
     willpower: tuple[int, ...] = (3, 4, 5)
     ballistic_skill: tuple[int, ...] = (2, 3, 4)
     shooting: tuple[int, ...] = (3, 4, 5)
@@ -110,6 +122,8 @@ class NpcSearchSpace:
     injury_policy: tuple[TargetInjuryPolicy, ...] = (TargetInjuryPolicy.MINION,)
     fellowship: tuple[int, ...] = (2, 3, 4)
     leadership: tuple[int, ...] = (3, 4, 5)
+    charm: tuple[int,...] = (3,4,5)
+    stealth: tuple[int,...] = (3,4,5)
     musician_instrument_hands: tuple[int, ...] = (1, 2)
     dexterity: tuple[int, ...] = (3, 4, 5)
     awareness: tuple[int, ...] = (3, 4, 5)
@@ -123,6 +137,43 @@ class NpcSearchSpace:
     agilulf_code_confirmed: bool | None = None
 
     def __post_init__(self):
+        for name in ('allowed_hatred_sources','allowed_group_sources','allowed_scrutiny_sources','allowed_perception_sources','allowed_origins'):
+            values=getattr(self,name)
+            if type(values) is not tuple or len(set(values))!=len(values):
+                raise TypeError(name+' requires distinct immutable complete sources')
+        if any(value is not None and type(value) is not TalentOrigin for value in self.allowed_origins) or not self.allowed_origins:
+            raise TypeError('allowed Origins require explicit typed alternatives or None')
+        for source in self.allowed_perception_sources:
+            if type(source) is not GeneratedPerceptionSource:raise TypeError('perception needs its complete allowed source')
+            replace(source)
+            if any(row.funding.value!='free' for row in source.talents[0].acquisitions) and not any(value>=4 for value in self.initiative):
+                raise ValueError('paid Keen Eyed requires an allowed Initiative of at least four')
+            if not any(self._voice_rider_choices(source,self._rider_choices(mount)) for mount in self.mount):
+                raise ValueError('perception Origin has no compatible actual mount/rider choice')
+        for source in self.allowed_hatred_sources:hatred_group_id(source)
+        from towr.domain.hatred_models import validate_group_catalog
+        validate_group_catalog(self.allowed_group_sources)
+        for source in self.allowed_group_sources:validate_group_memberships(source)
+        for source in self.allowed_scrutiny_sources:
+            if type(source) is not GeneratedScrutinySource:
+                raise TypeError('Scrutinise requires its actual complete acquisition/GM source')
+            replace(source)
+            if (any(row.funding.value!='free' for row in source.talents[0].acquisitions)
+                    and not any(value>=4 for value in self.initiative)):
+                raise ValueError('paid Intense Scrutiny requires an admitted Initiative of at least four')
+            if not any(self._voice_rider_choices(source,self._rider_choices(mount)) for mount in self.mount):
+                raise ValueError('Scrutinise Origin has no compatible actual mount/rider choice')
+        if (type(self.allowed_voice_sources) is not tuple
+                or any(type(source) is not GeneratedVoiceSource for source in self.allowed_voice_sources)
+                or len(set(self.allowed_voice_sources)) != len(self.allowed_voice_sources)):
+            raise TypeError('allowed voice requires distinct complete acquisition/heard-sound sources')
+        for source in self.allowed_voice_sources:
+            replace(source)
+            if (any(row.funding.value != 'free' for row in source.talents[0].acquisitions)
+                    and not any(value>=4 for value in self.fellowship)):
+                raise ValueError('paid Golden Voice has no eligible Fellowship in the search space')
+            if not any(self._voice_rider_choices(source,self._rider_choices(mount)) for mount in self.mount):
+                raise ValueError('allowed voice Origin has no compatible actual mount/rider choice')
         if (type(self.allowed_familiar_sources) is not tuple
                 or any(type(source) is not GeneratedFamiliarSource for source in self.allowed_familiar_sources)
                 or len(set(self.allowed_familiar_sources))!=len(self.allowed_familiar_sources)):
@@ -209,6 +260,10 @@ class NpcSearchSpace:
             raise ValueError('allowed_talents requires unique supported Talents; empty disables generation')
         if set(self.allowed_talents) & OATH_TALENT_IDS:
             raise ValueError('Honour Bound/Lady require allowed_oath_sources, not a bare allowed_talents identity')
+        if set(self.allowed_talents)&{TalentId.HATRED,TalentId.INTENSE_SCRUTINY}:
+            raise ValueError("contextual Hatred/Scrutinise requires complete allowed acquisition sources")
+        if TalentId.GOLDEN_VOICE in self.allowed_talents:
+            raise ValueError('Golden Voice requires allowed_voice_sources, not a bare Talent identity')
         if TalentId.WIZARD in self.allowed_talents:
             raise ValueError('Wizard requires allowed_magic_sources, not a bare allowed_talents identity')
         if TalentId.FAITH in self.allowed_talents:
@@ -221,7 +276,7 @@ class NpcSearchSpace:
         if any(not {talent.id for talent in source.talents} <= NPC_EXECUTABLE_TALENTS
                 for source in self.allowed_oath_sources):
             raise ValueError('allowed Oath source includes a Talent without its connected NPC execution owner')
-        for name in (*self._ordinary_names(), *self._ranged_names(), 'initiative','awareness','throwing','reason','recall','fellowship','leadership','willpower'):
+        for name in (*self._ordinary_names(), *self._ranged_names(), 'initiative','awareness','throwing','reason','recall','fellowship','leadership','charm','stealth','willpower'):
             choices = getattr(self,name)
             if type(choices) is not tuple or not choices or len(set(choices)) != len(choices):
                 raise ValueError(f'{name} requires nonempty distinct tuple choices')
@@ -232,7 +287,7 @@ class NpcSearchSpace:
                 elif name in ('weapon_skill','strength','toughness','agility','ballistic_skill','initiative','reason','fellowship'):
                     if type(value) is not int or value < 1:
                         raise ValueError(f'{name} choices must be positive integers')
-                elif name in ('melee','athletics','defence','shooting','dexterity','awareness','throwing','brawn','endurance','leadership','recall'):
+                elif name in ('melee','athletics','defence','shooting','dexterity','awareness','throwing','brawn','endurance','leadership','charm','stealth','recall'):
                     if type(value) is not int or not 2 <= value <= 6:
                         raise ValueError(f'{name} choices must be integers in 2..6')
                 elif name == 'weapon' and type(value) is not GeneratedWeapon:
@@ -251,6 +306,10 @@ class NpcSearchSpace:
                     if (type(value) is not tuple or any(type(a) is not GeneratedAbility for a in value)
                             or len(set(value)) != len(value)):
                         raise ValueError('ability groups must be unique supported typed tuples')
+        from towr.application.generated_faith_sources import origin_rider_choices
+        if not any(origin_rider_choices(origin,self._rider_choices(mount))
+                for origin in self.allowed_origins for mount in self.mount):
+            raise ValueError('allowed Origins have no admissible physical mount/rider branch')
         equipment_branches = tuple((weapon,grip) for weapon in self.weapon
             for grip in self._weapon_grips(weapon))
         if None not in self.shield and any(tool.initial_location is WeaponItemLocation.HELD
@@ -328,9 +387,14 @@ class NpcSearchSpace:
     def _pose(self, items, shield, *, chivalric=False, tools=()):
         return initial_inventory_pose(self,items,shield,chivalric=chivalric,tools=tools)
 
+    @staticmethod
+    def _voice_rider_choices(source, choices):
+        from towr.application.generated_faith_sources import origin_rider_choices
+        return choices if source.talent_facts is None else origin_rider_choices(source.talent_facts.origin,choices)
+
     def _build(self,facts,weapons,talents=(),ranged_values=None,*,throwing=None,ballistic_skill=None,rider_kind=None,
                talent_facts=None,tools=(),fellowship=None,leadership=None,oath_context=None,initiative=None,awareness=None,
-               reason=None,recall=None,dexterity=None,willpower=None,wizard=None,injury_policy=TargetInjuryPolicy.MINION,medical=None,faith=None,familiar=None):
+               reason=None,recall=None,dexterity=None,willpower=None,wizard=None,injury_policy=TargetInjuryPolicy.MINION,medical=None,faith=None,familiar=None,voice=None,groups=(),scrutiny=None,charm=None,perception=None,stealth=None):
         requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
         names=self._ranged_names(weapons)
         values={name:(ranged_values[name] if ranged_values is not None and name in ranged_values
@@ -365,7 +429,7 @@ class NpcSearchSpace:
             throwing=throwing,ballistic_skill=ballistic_skill,rider_kind=rider_kind,
             initiative=initiative,awareness=awareness,
             reason=reason,recall=recall,dexterity=dexterity,willpower=willpower,wizard=wizard,injury_policy=injury_policy,
-            medical=medical,faith=faith,familiar=familiar,
+            medical=medical,faith=faith,familiar=familiar,voice=voice,groups=groups,scrutiny=scrutiny,charm=charm,perception=perception,stealth=stealth,
             talent_facts=talent_facts,tools=tools,fellowship=fellowship,leadership=leadership,oath_context=oath_context,
             agilulf_code_confirmed=self.agilulf_code_confirmed if BodyArmour.AGILULF in armour.body else None)
 
@@ -400,37 +464,71 @@ class NpcSearchSpace:
         return dict(tools=tools,talent_facts=facts,fellowship=fellowship,leadership=leadership)
 
     def sample(self,rng:Random,*,required_faith:GeneratedFaithSource|None=None,
-            required_familiar:GeneratedFamiliarSource|None=None)->GeneratedNpc:
+            required_familiar:GeneratedFamiliarSource|None=None,required_voice:GeneratedVoiceSource|None=None,required_scrutiny:GeneratedScrutinySource|None=None,required_perception:GeneratedPerceptionSource|None=None)->GeneratedNpc:
+        from towr.application.generated_faith_sources import origin_rider_choices
+        origins=tuple(origin for origin in self.allowed_origins if origin_sources_compatible(origin,
+            required_faith,required_familiar,required_voice,required_scrutiny,required_perception)
+            and any(origin_rider_choices(origin,self._rider_choices(mount)) for mount in self.mount))
+        if not origins:
+            raise ValueError('required acquisition sources have no permitted compatible Origin')
+        selected_origin=origins[0] if len(origins)==1 else rng.choice(origins)
+        def compatible(*sources):
+            return _compatible_preparation_sources(*sources) and origin_sources_compatible(selected_origin,*sources)
+        if required_perception is not None and (type(required_perception) is not GeneratedPerceptionSource
+                or required_perception not in self.allowed_perception_sources):
+            raise ValueError('required perception must retain its admitted complete source')
+        perceptions=tuple(source for source in self.allowed_perception_sources
+            if compatible(None,None,None,required_faith,required_familiar,required_voice,required_scrutiny,source))
+        if required_perception is not None and required_perception not in perceptions:
+            raise ValueError('required perception conflicts with another required source')
+        perception_source=required_perception if required_perception is not None else rng.choice((None,*perceptions)) if perceptions else None
         if required_faith is not None and (type(required_faith) is not GeneratedFaithSource
                 or required_faith not in self.allowed_faith_sources):
             raise ValueError('required Faith sample must retain an actual allowed acquisition source')
         if required_familiar is not None and (type(required_familiar) is not GeneratedFamiliarSource
                 or required_familiar not in self.allowed_familiar_sources):
             raise ValueError('required Familiar sample must retain an actual allowed acquisition source')
+        if required_voice is not None and (type(required_voice) is not GeneratedVoiceSource
+                or required_voice not in self.allowed_voice_sources):
+            raise ValueError('required voice sample must retain its actual allowed acquisition source')
+        if required_scrutiny is not None and (type(required_scrutiny) is not GeneratedScrutinySource
+                or required_scrutiny not in self.allowed_scrutiny_sources):
+            raise ValueError('required Scrutinise must retain its admitted actual complete source')
+        scrutiny_choices=tuple(source for source in self.allowed_scrutiny_sources
+            if compatible(None,None,None,required_faith,required_familiar,required_voice,source,perception_source))
+        if required_scrutiny is not None and required_scrutiny not in scrutiny_choices:
+            raise ValueError('required Scrutinise conflicts with another required source')
+        scrutiny_source=(required_scrutiny if required_scrutiny is not None else
+            rng.choice((None,*scrutiny_choices)) if scrutiny_choices else None)
         permitted_familiars=tuple(source for source in self.allowed_familiar_sources
-            if _compatible_preparation_sources(None,None,None,required_faith,source))
+            if compatible(None,None,None,required_faith,source,required_voice,scrutiny_source,perception_source))
         if required_familiar is not None and required_familiar not in permitted_familiars:
             raise ValueError('required Familiar and Faith sources are incompatible')
         familiar_source=(required_familiar if required_familiar is not None else
             rng.choice((None,*permitted_familiars)) if self.allowed_familiar_sources else None)
-        magic_sources=(self.allowed_magic_sources if required_faith is None else tuple(source
-            for source in self.allowed_magic_sources if _compatible_preparation_sources(source,None,None,required_faith)))
+        magic_sources=tuple(source for source in self.allowed_magic_sources
+            if compatible(source,None,None,required_faith,None,required_voice,scrutiny_source,perception_source))
         if familiar_source is not None:
             magic_sources=tuple(source for source in magic_sources
-                if _compatible_preparation_sources(source,None,None,required_faith,familiar_source))
+                if compatible(source,None,None,required_faith,familiar_source,required_voice,scrutiny_source,perception_source))
         magic_source=(familiar_source.wizard if familiar_source is not None and familiar_source.wizard is not None
             else rng.choice((None,*magic_sources)) if self.allowed_magic_sources else None)
         faith_source=(required_faith if required_faith is not None else
             (rng.choice((None,*tuple(source for source in self.allowed_faith_sources
-                if _compatible_preparation_sources(magic_source,None,None,source,familiar_source)))) if self.allowed_faith_sources else None))
+                if compatible(magic_source,None,None,source,familiar_source,required_voice,scrutiny_source,perception_source)))) if self.allowed_faith_sources else None))
         medical_source=(rng.choice((None,*tuple(source for source in self.allowed_medical_sources
-            if _compatible_preparation_sources(magic_source,source,None,faith_source,familiar_source)))) if self.allowed_medical_sources else None)
+            if compatible(magic_source,source,None,faith_source,familiar_source,required_voice,scrutiny_source,perception_source)))) if self.allowed_medical_sources else None)
         medical=None if medical_source is None else medical_source.medical
         medical_tools=() if medical_source is None else medical_source.tools
         if familiar_source is not None:
             medical_tools=tuple(dict.fromkeys((*medical_tools,*familiar_source.tools)))
         oath=(rng.choice((None,*tuple(source for source in self.allowed_oath_sources
-            if _compatible_preparation_sources(magic_source,medical_source,source,faith_source,familiar_source)))) if self.allowed_oath_sources else None)
+            if compatible(magic_source,medical_source,source,faith_source,familiar_source,required_voice,scrutiny_source,perception_source)))) if self.allowed_oath_sources else None)
+        voices=tuple(source for source in self.allowed_voice_sources if compatible(
+            magic_source,medical_source,oath,faith_source,familiar_source,source,scrutiny_source,perception_source))
+        if required_voice is not None and required_voice not in voices:
+            raise ValueError('required voice conflicts with the actual selected source bundle')
+        voice_source=(required_voice if required_voice is not None else rng.choice((None,*voices)) if voices else None)
         facts={name:rng.choice(getattr(self,name)) for name in self._ordinary_names()
             if name not in ('shield','mount','abilities','armour','secondary_armour','barding')}
         for source in (oath,faith_source):
@@ -451,6 +549,17 @@ class NpcSearchSpace:
                 self._rider_choices(mount),facts=rider_facts,
                 wizard=None if magic_source is None else magic_source.wizard))
             if not mounts:raise ValueError('selected Familiar sources have no compatible actual mount/rider choice')
+        if voice_source is not None:
+            mounts=tuple(mount for mount in mounts if self._voice_rider_choices(voice_source,self._rider_choices(mount)))
+            if not mounts:raise ValueError('selected voice has no compatible actual mount/rider choice')
+        if scrutiny_source is not None:
+            mounts=tuple(mount for mount in mounts if self._voice_rider_choices(scrutiny_source,self._rider_choices(mount)))
+            if not mounts:raise ValueError('Scrutinise has no compatible actual mount/rider choice')
+        from towr.application.generated_faith_sources import origin_rider_choices
+        if perception_source is not None:
+            mounts=tuple(mount for mount in mounts if self._voice_rider_choices(perception_source,self._rider_choices(mount)))
+        mounts=tuple(mount for mount in mounts if origin_rider_choices(selected_origin,self._rider_choices(mount)))
+        if not mounts:raise ValueError('the actual Origin and source bundle has no allowed mount')
         facts['mount']=mounts[0] if len(mounts)==1 else rng.choice(mounts)
         bodies=self._body_choices()
         facts['armour']=rng.choice(bodies)
@@ -505,9 +614,12 @@ class NpcSearchSpace:
         facts['abilities']=rng.choice(((),) if all(weapon_printed_damage(WeaponKind(kind.value),strength=1) is None for kind in kinds) else self.abilities)
         facts['barding']=rng.choice(tuple(value for value in self.barding if not value or facts['mount'] is not None))
         riders=faith_rider_choices(faith_source,self._rider_choices(facts['mount']))
+        for source in (voice_source,scrutiny_source,perception_source):
+            if source is not None:riders=self._voice_rider_choices(source,riders)
         if familiar_source is not None:
             riders=familiar_rider_choices(familiar_source,riders,facts=rider_facts,
                 wizard=None if magic_source is None else magic_source.wizard)
+        riders=origin_rider_choices(selected_origin,riders)
         ranged_values={name:rng.choice(getattr(self,name)) for name in self._ranged_names(weapons)}
         for source in (oath,faith_source):
             if source is None:
@@ -518,9 +630,25 @@ class NpcSearchSpace:
                     ranged_values[name]=declared
         declared_fellowship=next((source.talent_facts.fellowship for source in (oath,faith_source)
             if source is not None and source.talent_facts.fellowship is not None),None)
+        voice_paid=(voice_source is not None and any(
+            row.funding.value != 'free' for row in voice_source.talents[0].acquisitions))
+        fellowship_choices=tuple(value for value in self.fellowship if not voice_paid or value>=4)
         talent_facts=(TalentOwnerFacts(fellowship=(declared_fellowship
-                if declared_fellowship is not None else rng.choice(self.fellowship)))
-            if TalentId.ALLIES_IN_ARMS in self.allowed_talents else None)
+                if declared_fellowship is not None else rng.choice(fellowship_choices)))
+            if set(self.allowed_talents)&{TalentId.ALLIES_IN_ARMS,TalentId.HOLD_THE_LINE} else None)
+        if voice_source is not None:
+            talent_facts=merge_oath_facts(talent_facts,voice_source.talent_facts or TalentOwnerFacts())
+            if talent_facts.fellowship is None:
+                paid=any(row.funding.value != 'free' for row in voice_source.talents[0].acquisitions)
+                choices=tuple(value for value in self.fellowship if not paid or value>=4)
+                if not choices:raise ValueError('paid Golden Voice requires an allowed Fellowship of at least four')
+                talent_facts=replace(talent_facts,fellowship=rng.choice(choices))
+        if scrutiny_source is not None:
+            talent_facts=merge_oath_facts(talent_facts,scrutiny_source.talent_facts or TalentOwnerFacts())
+        if perception_source is not None:
+            talent_facts=merge_oath_facts(talent_facts,perception_source.talent_facts or TalentOwnerFacts())
+        if selected_origin is not None:
+            talent_facts=merge_oath_facts(talent_facts,TalentOwnerFacts(origin=selected_origin))
         initial_reason=None
         if TalentId.CAREFUL_AIM in self.allowed_talents:
             declared_reason=next((source.talent_facts.reason for source in (oath,faith_source)
@@ -548,10 +676,16 @@ class NpcSearchSpace:
             anatomy=TalentLoreFact('anatomy',False)
             talent_facts=replace(actual,lores=tuple(dict.fromkeys((*actual.lores,anatomy))))
         initial_initiative=None
-        if TalentId.EXCEPTIONAL_HEARING in self.allowed_talents:
+        if set(self.allowed_talents)&{TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED}:
             initial_initiative=(talent_facts.initiative
                 if talent_facts is not None and talent_facts.initiative is not None else
                 ranged_values['initiative'] if 'initiative' in ranged_values else rng.choice(self.initiative))
+        sensory_sources=tuple(source for source in (scrutiny_source,perception_source) if source is not None)
+        if sensory_sources:
+            paid=any(row.funding.value!='free' for source in sensory_sources for row in source.talents[0].acquisitions)
+            declared=None if talent_facts is None else talent_facts.initiative
+            choices=tuple(value for value in self.initiative if not paid or value>=4)
+            initial_initiative=declared if declared is not None else rng.choice(choices)
         selected_music=TalentId.BATTLEFIELD_MUSICIAN in self.allowed_talents and bool(rng.randrange(2))
         from towr.domain.talent_actor_models import wizard_talent_facts
         prerequisite_facts=wizard_talent_facts(talent_facts,None if magic_source is None else magic_source.wizard)
@@ -560,7 +694,7 @@ class NpcSearchSpace:
             if talent is TalentId.COMBAT_SURGEON:
                 return medical is not None and medical.anatomy_lore
             return generated_talent_requirements_met(talent,
-                weapon_skill=facts['weapon_skill'],strength=facts['strength'],agility=facts['agility'],
+                weapon_skill=facts['weapon_skill'],strength=facts['strength'],toughness=facts['toughness'],agility=facts['agility'],
                 ballistic_skill=ranged_values.get('ballistic_skill'),
                 fellowship=None if talent_facts is None else talent_facts.fellowship,
                 reason=None if talent_facts is None else talent_facts.reason,
@@ -568,15 +702,31 @@ class NpcSearchSpace:
                 acquired_talents=acquired_prerequisites,talent_facts=prerequisite_facts)
         talents=tuple(generated_talent_acquisition(t) for t in self.allowed_talents
             if (t is TalentId.BATTLEFIELD_MUSICIAN and selected_music)
-            or (t is not TalentId.BATTLEFIELD_MUSICIAN and requirements_met(t) and rng.randrange(2)))
+            or (t is not TalentId.BATTLEFIELD_MUSICIAN and not (t is TalentId.KEEN_EYED and perception_source is not None)
+                and requirements_met(t) and rng.randrange(2)))
         music=(self._musician_bundle(weapons,tools=medical_tools,talent_facts=talent_facts,rng=rng)
             if selected_music else dict(talent_facts=talent_facts,tools=medical_tools))
         talents=(*talents,*(oath.talents if oath is not None else ()),
             *((magic_source.talent,) if magic_source is not None else ()),
             *((familiar_source.talent,) if familiar_source is not None else ()),
-            *(faith_source.talents if faith_source is not None else ()))
+            *(faith_source.talents if faith_source is not None else ()),
+            *(voice_source.talents if voice_source is not None else ()),
+            *(scrutiny_source.talents if scrutiny_source is not None else ()),
+            *(perception_source.talents if perception_source is not None else ()))
+        if any(t.id is TalentId.HOLD_THE_LINE for t in talents):
+            if music.get('fellowship') is None:music['fellowship']=talent_facts.fellowship
+            if music.get('leadership') is None:music['leadership']=rng.choice(self.leadership)
+        scrutiny_skills=(() if scrutiny_source is None else tuple(row.skill for row in scrutiny_source.scrutiny.opportunities))
+        if Skill.CHARM in scrutiny_skills and music.get('fellowship') is None:
+            music['fellowship']=(music['talent_facts'].fellowship if music.get('talent_facts') is not None
+                and music['talent_facts'].fellowship is not None else rng.choice(self.fellowship))
+        hatred=(rng.choice((None,*self.allowed_hatred_sources)) if self.allowed_hatred_sources else None)
+        if hatred is not None:talents=(*talents,hatred)
+        groups=(rng.choice(((),*self.allowed_group_sources)) if self.allowed_group_sources else ())
         common_names=tuple(dict.fromkeys((*self._common_test_names(weapons,talents),
-            *(('initiative','reason','recall','dexterity') if medical is not None else ()))))
+            *(('initiative','reason','recall','dexterity') if medical is not None else ()),
+            *(('initiative',) if scrutiny_source is not None else ()),
+            *(('awareness',) if Skill.AWARENESS in scrutiny_skills or any(t.id is TalentId.KEEN_EYED for t in talents) else ()))))
         common={name:(initial_initiative if name=='initiative' and initial_initiative is not None else
             oath.talent_facts.initiative if name=='initiative' and oath is not None
             and oath.talent_facts.initiative is not None else initial_reason if name=='reason' and initial_reason is not None
@@ -588,9 +738,13 @@ class NpcSearchSpace:
         role=self.injury_policy[0] if len(self.injury_policy)==1 else rng.choice(self.injury_policy)
         return self._build(facts,weapons,talents,ranged_values,
             **common,
-            injury_policy=role,
+            injury_policy=role,groups=groups,
+            scrutiny=None if scrutiny_source is None else scrutiny_source.scrutiny,
+            charm=rng.choice(self.charm) if Skill.CHARM in scrutiny_skills else None,
+            perception=None if perception_source is None else perception_source.perception,
             medical=medical,faith=None if faith_source is None else faith_source.faith,
             familiar=None if familiar_source is None else familiar_source.familiar,
+            voice=None if voice_source is None else voice_source.voice,
             wizard=None if magic_source is None else magic_source.wizard,
             willpower=None if magic_source is None and faith_source is None else rng.choice(self.willpower),
             oath_context=None if oath is None else oath.context,
@@ -618,7 +772,8 @@ class NpcSearchSpace:
                     throwing=npc.throwing,ballistic_skill=npc.ballistic_skill,rider_kind=npc.rider_kind,
                     initiative=npc.initiative,awareness=npc.awareness,
                     reason=npc.reason,recall=npc.recall,dexterity=npc.dexterity,injury_policy=npc.injury_policy,
-                    medical=npc.medical,willpower=npc.willpower,wizard=npc.wizard,faith=npc.faith,familiar=npc.familiar,
+                    medical=npc.medical,willpower=npc.willpower,wizard=npc.wizard,faith=npc.faith,familiar=npc.familiar,voice=npc.voice,
+                    groups=npc.groups,scrutiny=npc.scrutiny,charm=npc.charm,perception=npc.perception,stealth=npc.stealth,
                     talent_facts=npc.talent_facts,tools=npc.tools,fellowship=npc.fellowship,
                     leadership=npc.leadership,oath_context=npc.oath_context,**kwargs)
                 if candidate!=npc and self.contains(candidate):
@@ -728,10 +883,11 @@ class NpcSearchSpace:
                         variable.append(replace(npc,**changes))
                     except (ValueError,TypeError):
                         pass
-        if npc.leadership is not None:
-            for value in self.leadership:
-                if value!=npc.leadership:
-                    variable.append(replace(npc,leadership=value))
+        for name in ('leadership','charm','stealth'):
+            if getattr(npc,name) is not None:
+                for value in getattr(self,name):
+                    if value!=getattr(npc,name):
+                        variable.append(replace(npc,**{name:value}))
         for index,item in enumerate(npc.tools):
             if (item.kind is not ToolKind.MUSICIANS_GEAR
                     or any(item in source.tools for source in (*self.allowed_medical_sources,*self.allowed_familiar_sources))):
@@ -776,22 +932,31 @@ class NpcSearchSpace:
                 except (TypeError,ValueError):
                     pass
         for talent in self.allowed_talents:
+            if talent is TalentId.KEEN_EYED and npc.perception is not None:continue
             owned={entry.id:entry for entry in npc.talents}
             selected=(*tuple(owned.get(t) or generated_talent_acquisition(t)
                 for t in self.allowed_talents if (t in owned)!=(t is talent)),
                 *(entry for entry in npc.talents if entry.id in OATH_TALENT_IDS
-                    or entry.id in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR)))
+                    or entry.id in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,TalentId.GOLDEN_VOICE,TalentId.HATRED,TalentId.INTENSE_SCRUTINY)
+                    or entry.id is TalentId.KEEN_EYED and entry.id not in self.allowed_talents))
             # Readmit the full acquisitions, including explicit creation-free
             # waivers, rather than reinterpreting an existing source as paid.
             try:
                 music=(self._musician_bundle(npc.weapons,tools=npc.tools,talent_facts=npc.talent_facts,
                     fellowship=npc.fellowship,leadership=npc.leadership)
                     if talent is TalentId.BATTLEFIELD_MUSICIAN and talent not in owned else {})
+                if talent is TalentId.HOLD_THE_LINE and talent not in owned:
+                    actual=npc.fellowship if npc.fellowship is not None else (
+                        None if npc.talent_facts is None else npc.talent_facts.fellowship)
+                    if actual is None:
+                        actual=next((value for value in self.fellowship if value>=4),None)
+                    if actual is None:continue
+                    music.update(fellowship=actual,leadership=npc.leadership if npc.leadership is not None else self.leadership[0])
                 common={name:(getattr(npc,name) if getattr(npc,name) is not None else
                     npc.talent_facts.initiative if name=='initiative' and npc.talent_facts is not None
                     and npc.talent_facts.initiative is not None else getattr(self,name)[0])
                     for name in self._common_test_names(npc.weapons,selected)}
-                if (talent is TalentId.EXCEPTIONAL_HEARING and talent not in owned and npc.initiative is None
+                if (talent in (TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED) and talent not in owned and npc.initiative is None
                         and (npc.talent_facts is None or npc.talent_facts.initiative is None)):
                     for value in self.initiative:
                         try:
@@ -885,6 +1050,72 @@ class NpcSearchSpace:
                     if candidate!=npc and self.contains(candidate):variable.append(candidate)
                 except (TypeError,ValueError):pass
             variable=[candidate for candidate in variable if self.contains(candidate)]
+        for origin in self.allowed_origins:
+            if origin is None:continue
+            try:
+                candidate=replace(npc,talent_facts=replace(npc.talent_facts or TalentOwnerFacts(),origin=origin))
+                if candidate!=npc and self.contains(candidate):variable.append(candidate)
+            except (TypeError,ValueError):pass
+        if self.allowed_perception_sources or npc.perception is not None:
+            ordinary=tuple(t for t in npc.talents if t.id is not TalentId.KEEN_EYED)
+            for source in (None,*self.allowed_perception_sources):
+                try:
+                    facts=npc.talent_facts if source is None else merge_oath_facts(
+                        npc.talent_facts,source.talent_facts or TalentOwnerFacts())
+                    changes=dict(talents=(*ordinary,*(() if source is None else source.talents)),
+                        perception=None if source is None else source.perception,talent_facts=facts)
+                    if source is not None:
+                        if npc.initiative is None:
+                            paid=any(row.funding.value!='free' for row in source.talents[0].acquisitions)
+                            changes['initiative']=(getattr(facts,'initiative',None) or
+                                next(value for value in self.initiative if not paid or value>=4))
+                        if npc.awareness is None:changes['awareness']=self.awareness[0]
+                    candidate=replace(npc,**changes)
+                    if candidate!=npc and self.contains(candidate):variable.append(candidate)
+                except (TypeError,ValueError):pass
+            variable=[candidate for candidate in variable if self.contains(candidate)]
+        if self.allowed_group_sources or npc.groups:
+            for groups in ((),*self.allowed_group_sources):
+                candidate=replace(npc,groups=groups)
+                if candidate!=npc and self.contains(candidate):variable.append(candidate)
+        if self.allowed_hatred_sources or any(t.id is TalentId.HATRED for t in npc.talents):
+            ordinary=tuple(t for t in npc.talents if t.id is not TalentId.HATRED)
+            for source in (None,*self.allowed_hatred_sources):
+                candidate=replace(npc,talents=(*ordinary,*(() if source is None else (source,))))
+                if candidate!=npc and self.contains(candidate):variable.append(candidate)
+        if self.allowed_scrutiny_sources or npc.scrutiny is not None:
+            ordinary=tuple(t for t in npc.talents if t.id is not TalentId.INTENSE_SCRUTINY)
+            for source in (None,*self.allowed_scrutiny_sources):
+                try:
+                    facts=npc.talent_facts if source is None else merge_oath_facts(
+                        npc.talent_facts,source.talent_facts or TalentOwnerFacts())
+                    changes=dict(talents=(*ordinary,*(() if source is None else source.talents)),
+                        scrutiny=None if source is None else source.scrutiny,talent_facts=facts)
+                    if source is not None:
+                        if npc.initiative is None:
+                            paid=any(row.funding.value!='free' for row in source.talents[0].acquisitions)
+                            changes['initiative']=(getattr(facts,'initiative',None) or
+                                next(value for value in self.initiative if not paid or value>=4))
+                        skills={row.skill for row in source.scrutiny.opportunities}
+                        if Skill.AWARENESS in skills and npc.awareness is None:changes['awareness']=self.awareness[0]
+                        if Skill.CHARM in skills:
+                            if npc.charm is None:changes['charm']=self.charm[0]
+                            if npc.fellowship is None:changes['fellowship']=(getattr(facts,'fellowship',None) or self.fellowship[0])
+                    candidate=replace(npc,**changes)
+                    if candidate!=npc and self.contains(candidate):variable.append(candidate)
+                except (TypeError,ValueError):pass
+            variable=[candidate for candidate in variable if self.contains(candidate)]
+        if self.allowed_voice_sources or npc.voice is not None:
+            ordinary=tuple(entry for entry in npc.talents if entry.id is not TalentId.GOLDEN_VOICE)
+            for source in (None,*self.allowed_voice_sources):
+                try:
+                    candidate=replace(npc,talents=(*ordinary,*(() if source is None else source.talents)),
+                        voice=None if source is None else source.voice,
+                        talent_facts=npc.talent_facts if source is None else merge_oath_facts(
+                            npc.talent_facts,source.talent_facts or TalentOwnerFacts()))
+                    if candidate!=npc and self.contains(candidate):variable.append(candidate)
+                except (TypeError,ValueError):pass
+            variable=[candidate for candidate in variable if self.contains(candidate)]
         return rng.choice(variable) if variable else npc
 
     def contains(self, npc: GeneratedNpc):
@@ -907,7 +1138,7 @@ class NpcSearchSpace:
             names+=(('throwing',) if self._has_throwing(member.weapons) else ())
             names+=(('ballistic_skill',) if self._has_throwing(member.weapons) and not ranged_names else ())
             names+=ranged_names
-            names+=tuple(name for name in ('initiative','awareness','recall','willpower') if getattr(member,name) is not None)
+            names+=tuple(name for name in ('initiative','awareness','recall','willpower','charm','stealth') if getattr(member,name) is not None)
             if member.dexterity is not None and 'dexterity' not in names:
                 names+=('dexterity',)
             if member.leadership is not None:
@@ -1007,15 +1238,15 @@ def automatic_npc_search_space(party: tuple[PcMeleeParticipant, ...], *,
     # explicit starting envelope rather than pretending their WS/Ag are those
     # characteristics. Where an admitted PC source supplies ranged facts,
     # centre each corresponding range around those actual values.
-    for name in ('ballistic_skill','shooting','initiative','dexterity','awareness','recall','willpower'):
+    for name in ('ballistic_skill','shooting','initiative','dexterity','awareness','recall','willpower','charm'):
         values=([getattr(profile,name) for profile in profiles if getattr(profile,name) is not None]
-            if name in ('initiative','awareness','dexterity','recall','willpower') else [getattr(profile.ranged,name) for profile in profiles
+            if name in ('initiative','awareness','dexterity','recall','willpower','charm') else [getattr(profile.ranged,name) for profile in profiles
                 if profile.ranged is not None and getattr(profile.ranged,name) is not None])
         if name == 'ballistic_skill':
             values.extend(profile.ballistic_skill for profile in profiles
                 if profile.ballistic_skill is not None)
         if values:
-            floor,ceiling=(2,6) if name in ('shooting','dexterity','awareness','recall') else (1,10)
+            floor,ceiling=(2,6) if name in ('shooting','dexterity','awareness','recall','charm') else (1,10)
             low=max(floor,min(ceiling,min(values)-1))
             high=max(low,min(ceiling,max(values)+1))
             choices[name]=tuple(range(low,high+1))
@@ -1156,6 +1387,45 @@ class DynamicEncounterRequest:
             raise ValueError('targets are outside encounter bounds')
         if self.max_candidates*self.exploration_trials + self.top_k*self.finalist_trials > self.max_total_trials:
             raise ValueError('search and independent validation exceed the trial budget')
+        # C65 opportunities are conditional GM facts, not guessed future IDs.
+        possible_ids=(*player_ids,*(f'generated-npc:{index+1}' for index in range(self.maximum_npcs)))
+        context=None if self.battlefield is None else self.battlefield.faith_context
+        offers=() if context is None else context.miracle_offers
+        fixed={member.actor_id:member.pc for member in self.party}
+        fixed.update((ally.state.actor_id,ally.definition.generated_components) for ally in self.npc_allies)
+        for source in self._scrutiny_sources():
+            for row in source.opportunities:
+                if row.target_source is not None:
+                    row.target_source.validate_actors(possible_ids)
+                    row.target_source.validate_offers(offers)
+                elif row.target_id not in possible_ids:
+                    raise ValueError('Scrutinise target must name a possible participant or a typed arrival source')
+                elif row.opposed and row.target_id in fixed:
+                    fixed[row.target_id].willpower_profile
+        for source in self._perception_sources():
+            for row in source.opportunities:
+                if row.target_source is not None:
+                    row.target_source.validate_actors(possible_ids);row.target_source.validate_offers(offers)
+                elif row.target_id not in possible_ids:
+                    raise ValueError('perception needs a possible participant or a typed actual arrival source')
+                elif row.opposed and row.target_id in fixed:fixed[row.target_id].stealth_profile
+        if self.battlefield is not None:
+            for fact in self.battlefield.toxin_exposures:
+                if fact.anchor_actor_id not in possible_ids:raise ValueError('exposure anchor must name a possible participant')
+                if fact.target_source is not None:
+                    fact.target_source.validate_actors(possible_ids);fact.target_source.validate_offers(offers)
+                elif fact.target_id not in possible_ids:raise ValueError('exposure target must name a possible participant')
+                elif fact.target_id in fixed:
+                    from towr.domain.iron_gut_models import iron_gut_prevents_illness
+                    owner=next((p for p in self.party if p.actor_id==fact.target_id),None)
+                    talents=owner.talents if owner is not None else next(a.definition.talents for a in self.npc_allies if a.state.actor_id==fact.target_id)
+                    if iron_gut_prevents_illness(talents,fact.kind):continue
+                    profile_name=fact.avoidance_skill.value+'_profile'
+                    if not hasattr(fixed[fact.target_id],profile_name):raise ValueError('exposure requires its actual target resistance profile')
+                    getattr(fixed[fact.target_id],profile_name)
+        from towr.domain.hatred_models import validate_group_catalog
+        validate_group_catalog((*(p.groups for p in self.party),
+            *(a.definition.groups for a in self.npc_allies),*self.space.allowed_group_sources))
         # Validate the actual execution bridge before spending any simulation budget.
         from towr.domain.talent_actor_models import validate_generated_talent_execution
         for source in self.space.allowed_faith_sources:
@@ -1180,6 +1450,40 @@ class DynamicEncounterRequest:
                     space.sample(rng,required_familiar=familiar),rng) for _ in range(self.maximum_npcs))
                 self.scenario(composition,'preflight:familiar:'+str(index)+':'+policy.value)
 
+        for index,voice in enumerate(self.space.allowed_voice_sources):
+            for policy in self.space.injury_policy:
+                space=replace(self.space,injury_policy=(policy,))
+                rng=Random(0)
+                composition=tuple(self._prepare_generated_test_profiles(
+                    space.sample(rng,required_voice=voice),rng) for _ in range(self.maximum_npcs))
+                self.scenario(composition,'preflight:voice:'+str(index)+':'+policy.value)
+
+        for index,scrutiny in enumerate(self.space.allowed_scrutiny_sources):
+            for policy in self.space.injury_policy:
+                space=replace(self.space,injury_policy=(policy,))
+                rng=Random(0)
+                composition=tuple(self._prepare_generated_test_profiles(
+                    space.sample(rng,required_scrutiny=scrutiny),rng) for _ in range(self.maximum_npcs))
+                self.scenario(composition,'preflight:scrutiny:'+str(index)+':'+policy.value)
+
+        for index,perception in enumerate(self.space.allowed_perception_sources):
+            for policy in self.space.injury_policy:
+                space=replace(self.space,injury_policy=(policy,));rng=Random(0)
+                composition=tuple(self._prepare_generated_test_profiles(
+                    space.sample(rng,required_perception=perception),rng) for _ in range(self.maximum_npcs))
+                self.scenario(composition,'preflight:perception:'+str(index)+':'+policy.value)
+
+    def _perception_sources(self):
+        return tuple(source for source in (*(p.perception for p in self.party),
+            *(a.definition.perception for a in self.npc_allies),
+            *(row.perception for row in self.space.allowed_perception_sources)) if source is not None)
+
+    def _scrutiny_sources(self):
+        return tuple(source for source in (
+            *(p.scrutiny for p in self.party),
+            *(a.definition.scrutiny for a in self.npc_allies),
+            *(source.scrutiny for source in self.space.allowed_scrutiny_sources)) if source is not None)
+
     def _prayer_test_profiles_needed(self):
         """Potential real Prayer reactions need generated resistance sources."""
         from towr.domain.faith_models import faith_access
@@ -1192,6 +1496,21 @@ class DynamicEncounterRequest:
         """Generate missing declared resistance/scene Skills before simulation."""
         needed=set()
         if self._prayer_test_profiles_needed():needed.update(('reason','willpower','endurance'))
+        if any(row.opposed for source in self._scrutiny_sources() for row in source.opportunities):
+            needed.update(('reason','willpower'))
+        if any(row.opposed and row.target_id is not None and row.target_id.startswith('generated-npc:')
+                for source in self._perception_sources() for row in source.opportunities):needed.add('stealth')
+        if self.battlefield is not None:
+            from towr.domain.condition_models import Condition
+            dependencies={Skill.ENDURANCE:('endurance',),Skill.WILLPOWER:('reason','willpower'),
+                Skill.RECALL:('reason','recall'),Skill.DEXTERITY:('initiative','dexterity'),
+                Skill.AWARENESS:('initiative','awareness'),Skill.LEADERSHIP:('fellowship','leadership'),
+                Skill.BRAWN:('brawn',),Skill.STEALTH:('stealth',),Skill.CHARM:('fellowship','charm')}
+            for fact in self.battlefield.toxin_exposures:
+                if fact.target_id is not None and fact.target_id.startswith('generated-npc:'):
+                    needed.update(dependencies.get(fact.avoidance_skill,()))
+                    if any(condition in (Condition.ABLAZE,Condition.CRITICALLY_INJURED)
+                            for condition in fact.all_failure_conditions):needed.add('endurance')
         context=None if self.battlefield is None else self.battlefield.faith_context
         if context is not None:
             from towr.domain.condition_models import Condition
@@ -1201,7 +1520,6 @@ class DynamicEncounterRequest:
                 needed.add('endurance')
         if self.battlefield is not None and self.battlefield.water is not None:
             from towr.domain.condition_models import Condition
-            from towr.domain.test_models import Skill
             dependencies={Skill.ENDURANCE:('endurance',),Skill.WILLPOWER:('reason','willpower'),
                 Skill.RECALL:('reason','recall'),Skill.DEXTERITY:('initiative','dexterity'),
                 Skill.AWARENESS:('initiative','awareness'),Skill.LEADERSHIP:('fellowship','leadership'),
@@ -1213,7 +1531,7 @@ class DynamicEncounterRequest:
         # come from the declared search ranges, never a runtime guessed default.
         updates={}
         for name in ('reason','willpower','endurance','initiative','dexterity','awareness',
-                'fellowship','leadership','recall','brawn'):
+                'fellowship','leadership','recall','brawn','stealth','charm'):
             if name not in needed or getattr(npc,name) is not None:continue
             declared=(getattr(npc.talent_facts,name,None) if npc.talent_facts is not None
                 and name in ('reason','initiative','fellowship') else None)

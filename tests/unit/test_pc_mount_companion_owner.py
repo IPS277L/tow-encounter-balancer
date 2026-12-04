@@ -18,7 +18,7 @@ from towr.domain.turn_models import CombatSide
 
 def source(kind=CombatMount.HORSE):
     original=automatic_source(pc_count=1,enemy_count=1)
-    rider_kind=RiderKind.HUMAN if kind in (CombatMount.PEGASUS,CombatMount.DEMIGRYPH) else None
+    rider_kind=RiderKind.HUMAN if kind in (CombatMount.PEGASUS,CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG) else None
     pc=replace(original.party[0],mount=kind,rider_kind=rider_kind)
     npc=GeneratedNpc(3,3,3,3,4,4,initial_generated_weapons(GeneratedWeapon.STAFF),
         ArmourLoadout(),defence=4,mount=kind,rider_kind=rider_kind)

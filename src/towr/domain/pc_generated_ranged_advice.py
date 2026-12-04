@@ -44,7 +44,7 @@ def pc_shooting_protection(state, target_id, attacker_id, test_id, *,
     for skill in skills:
         modifiers = (DiceModifier('tactics:prospective-help', extra_dice),) if extra_dice else ()
         request = _pc_test(state, target_id, test_id, skill, modifiers,oppose_attack=True,
-            incoming_attack_skill=incoming_skill)
+            incoming_attack_skill=incoming_skill,focus_actor_id=attacker_id)
         if conditions != actual_conditions and usable_weapon_hand(member) is not None:
             weapon = pc_active_weapon(state, target_id)
             from towr.domain.pc_weapon_inventory import pc_protection_weapon_use

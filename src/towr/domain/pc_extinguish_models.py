@@ -113,6 +113,8 @@ def _extinguish_test(state,actor,test_id,skill,*,environmental=False):
     magic,quality=pc_ongoing_test_modifiers(state,actor,skill)
     wound,wound_quality=npc_champion_test_modifiers(state,actor,skill)
     modifiers=(*magic,*wound,*actor_armour_test_modifiers(state,actor,skill,environmental=environmental))
+    from towr.domain.pc_hatred_models import pc_hatred_distraction_modifiers
+    modifiers=(*modifiers,*pc_hatred_distraction_modifiers(state,actor))
     quality=(*quality,*wound_quality)
     conditions=enemy.state.injury.conditions
     if conditions.has(Condition.DRAINED):

@@ -47,7 +47,11 @@ from towr.domain.pc_water_rescue_models import PcWaterRescueProof
 from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
 from towr.domain.pc_faith_battle_end_models import PcFaithBattleEndProof
 
-_OBSERVATIONS=(PcFaithBattleEndProof,*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof,PcMiracleProof,PcMiracleBattleEndProof,PcSigmarRecoveryProof,PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,PcFaithVigilProof,PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,
+from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+
+from towr.domain.pc_ingestion_models import INGESTION_PROOFS
+
+_OBSERVATIONS=(*INGESTION_PROOFS,PcFeignedFlightProof,PcFaithBattleEndProof,*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof,PcMiracleProof,PcMiracleBattleEndProof,PcSigmarRecoveryProof,PcFaithHealingBoundaryProof,PcDeferredTearsProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,PcFaithVigilProof,PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMorrReleaseProof,PcFaithFreeMoveResult,
     PcBeastMovementProof,PcBeastDepartureCancelledProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcBeastCommandCompletionProof,PcBeastBattleEndProof,
     PcDrownedProfileProof,PcDrownedMinionDefeatProof,PcLastRitesMinionAck,PcLastRitesProfileAck,PcJusticeDefeatProof,
     PcBitterStaggerProof,PcBitterProfileAck,PcBitterGiveGroundProof,PcHazardStaggerProof,PcHazardProfileAck,PcHazardConditionsProof,PcHoarfrostReactionProof,PcHoarfrostWildInterruptionProof,PcPortalMovementProof,PcPortalDismountMovementProof,
@@ -448,9 +452,9 @@ def observe_pc_morr_context(state,proof,faith_actors)->tuple[MorrMortalityLedger
         if proof.request.source!=state:
             raise ValueError('Morr movement must retain its actual preceding native frame')
         validate_pc_melee_source_types(proof.request.source,state)
-    if type(proof) in (PcPortalMovementProof,PcPortalDismountMovementProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof) and proof.source is not state:
+    if type(proof) in (PcFeignedFlightProof,PcPortalMovementProof,PcPortalDismountMovementProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof) and proof.source is not state:
         raise ValueError('Morr Portal movement must retain its actual preceding native frame')
     return _observe_morr_contacts(state,proof,faith_actors,state.morr_protections,
-        battlefield=(proof.battlefield if type(proof) in (PcFaithFreeMoveResult,PcPortalDismountMovementProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof) else
+        battlefield=(proof.battlefield if type(proof) in (PcFeignedFlightProof,PcFaithFreeMoveResult,PcPortalDismountMovementProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof) else
             proof.result.battlefield if type(proof) is PcPortalMovementProof else state.battlefield),
         physical_pending_wound=state.pending_wound,physical_pending_actor=state.pending_actor_id)

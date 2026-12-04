@@ -113,7 +113,12 @@ def resolve_pc_round_step(
     if (actor not in state.source.pc_activation_order and not combat.active_turn.action_slots
             and pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):
         return resolve_pc_turn_end(state,rng,decisions)
-    if pc_companion(state,actor) is not None and not pc_broken_run_selected(state):
+    from towr.domain.pc_golden_voice_models import build_pc_golden_voice
+    voice=build_pc_golden_voice(state,incidental=True)
+    if voice is not None:return voice
+    from towr.domain.pc_companion_turn_models import companion_uses_recovery_turn
+    if (pc_companion(state,actor) is not None and companion_uses_recovery_turn(state)
+            and not pc_broken_run_selected(state)):
         from towr.domain.pc_companion_turn_models import expected_companion_wait,build_companion_recover
         waiting=expected_companion_wait(state)
         if waiting is not None:

@@ -162,9 +162,8 @@ class FaithSceneContext:
             if type(treatment) is not FaithBitterTreatmentFacts or replace(treatment)!=treatment:
                 raise TypeError('Bitter treatment retains its actual typed conditional GM context')
             if treatment.id in ids:raise ValueError('Bitter treatment identity cannot alias another scene fact')
-            patient=next((row for row in self.ailments if row.actor_id==treatment.target_id),None)
-            if patient is None or not set(treatment.available_ailment_ids)<={row.id for row in patient.ailments}:
-                raise ValueError('Bitter treatment requires its actual initial available patient ailments')
+            # The enclosing scene binds available IDs to initial or explicitly
+            # scheduled acquisition sources. No future ailment is created here.
             ids.add(treatment.id)
         for fact in self.creatures:
             if type(fact) is not FaithCreatureFact or replace(fact)!=fact:

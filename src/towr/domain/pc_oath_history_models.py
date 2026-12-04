@@ -25,6 +25,7 @@ def _broken_gains(proof):
     from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
     from towr.domain.pc_hazard_stagger_models import PcHazardConditionsProof,hazard_tail_state
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
     if type(proof) is PcHoarfrostReactionProof:
         application=proof.result.broken_result
         if application is not None and not application.blocked and not application.was_already_present:
@@ -37,7 +38,9 @@ def _broken_gains(proof):
         if not old.conditions.has(Condition.BROKEN) and new.conditions.has(Condition.BROKEN):
             yield proof.target_id,old.conditions,new.conditions
         return
-    if type(proof) is PcPortalGiveGroundProof:
+    if type(proof) in (PcPortalGiveGroundProof, PcFeignedFlightProof):
+        if proof.target_dead:
+            return
         ground=proof.give_ground_result
         applications=(() if ground is None or ground.condition_application is None else (ground.condition_application,))
         applications=(*applications,*(row.application for row in proof.after_give_ground_results))
@@ -99,6 +102,24 @@ def fold_native_oaths(source, history):
         validate_pc_melee_source_types(actual, expected)
 
     for index, proof in enumerate(history):
+        from towr.domain.pc_vow_models import VOW_NATIVE_PROOFS,PcQuestingRecoveryProof
+        if type(proof) in VOW_NATIVE_PROOFS:
+            from towr.domain.faith_prayer_test_models import _same
+            if (not _same(proof,replace(proof)) or not _same(proof.source.source,source)
+                    or not _same(proof.source.history,history[:index])):
+                raise ValueError('Vow continuation lost its actual complete preceding source/history')
+            row=next((row for row in rows if row.actor_id==proof.actor_id),None)
+            actual=next((row for row in proof.source.oaths if row.actor_id==proof.actor_id),None)
+            if row is None or not _same(row,actual):
+                raise ValueError('Vow continuation replaced its actual preceding oath resource')
+            lady=row.lady
+            if type(proof) is PcQuestingRecoveryProof and proof.mode=='none' and lady is not None:
+                from towr.domain.lady_blessing_models import LadyBlessingLoss
+                lady=replace(lady,loss=LadyBlessingLoss.BROKEN) if lady.prayers or lady.grail_source else lady
+            changed=replace(row,lady=lady,honour=proof.honour if type(proof) is PcQuestingRecoveryProof else row.honour,
+                vow_uses=(*row.vow_uses,proof))
+            rows=tuple(changed if old.actor_id==proof.actor_id else old for old in rows)
+            continue
         if type(proof) is PcMiracleProof:
             from towr.domain.faith_prayer_test_models import _same
             if (not _same(proof,replace(proof)) or proof.source.source!=source
@@ -182,7 +203,7 @@ def fold_native_oaths(source, history):
                     negations = (*negations,result)
                     wound_receipts[key] = result
                 for actor,before,after in _broken_gains(proof):
-                    if actor == row.actor_id:
+                    if actor == row.actor_id and row.questing_source is None:
                         lady = record_lady_broken_gain(lady,actor,before,after)
             if row.context.fleeing_breaks_oath and type(proof) in (PcBrokenMoveProof,PcBrokenRunProof,PcNpcExitProof):
                 actor = (proof.request.actor_id if type(proof) is PcNpcExitProof else proof.actor_id)

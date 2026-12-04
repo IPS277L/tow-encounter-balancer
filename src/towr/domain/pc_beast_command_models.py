@@ -29,8 +29,9 @@ def validate_pc_beast_offer(state,offer):
     world_source(offer,BeastCommandOffer)
     if offer.combat_goal is None:return
     actors=(*state.source.pc_activation_order,*state.source.npc_activation_order)
-    if offer.beast_id not in actors or state.battlefield is None:
-        raise ValueError('combat beast goal requires an actual initial combatant and battlefield')
+    from towr.domain.pc_actor_models import pc_companion
+    if (offer.beast_id not in actors and pc_companion(state,offer.beast_id) is None) or state.battlefield is None:
+        raise ValueError('combat beast goal requires an actual initial combatant or known mount body and battlefield')
     zones=state.battlefield.spatial.graph.zone_ids
     for goal in (offer.combat_goal,offer.misunderstood_goal):
         if goal is None:continue
@@ -203,7 +204,7 @@ def pc_beast_selected_action(state):
     binding=pc_beast_command(state,turn.actor_id)
     if binding is None:return None
     from towr.domain.turn_models import CombatActionKind
-    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_actor_models import pc_actor_injury,pc_companion
     from towr.domain.condition_models import Condition
     if turn.action_slots and not turn.action_slots[-1].closed:return turn.action_slots[-1].declaration.kind
     injury=pc_actor_injury(state,turn.actor_id)
@@ -223,7 +224,7 @@ def pc_beast_selected_action(state):
         else:
             from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
             profile=pc_selected_npc_attack_profile(state,actor)
-            use=npc_attack_weapon_use(state,actor,binding.goal.target_id)
+            use=None if pc_companion(state,actor) is not None else npc_attack_weapon_use(state,actor,binding.goal.target_id)
             if use is None and profile.hands is not None:return CombatActionKind.RECOVER
             skill=profile.skill if use is None else use.skill
         if (pc_battlefield_attack_available(state,actor,binding.goal.target_id)
@@ -232,7 +233,7 @@ def pc_beast_selected_action(state):
             from towr.domain.pc_weapon_inventory import pc_member_ranged
             from towr.domain.reload_models import ranged_weapon_is_loaded
             ranged=(pc_member_ranged(state.participant(actor)) if actor in state.source.pc_activation_order
-                else pc_npc_ranged_weapon(state,actor))
+                else None if pc_companion(state,actor) is not None else pc_npc_ranged_weapon(state,actor))
             if ranged is not None and not ranged_weapon_is_loaded(ranged):
                 if is_pc:
                     from towr.domain.pc_medical_models import medical_effective_body

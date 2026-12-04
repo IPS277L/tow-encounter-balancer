@@ -102,13 +102,17 @@ class PcMountedAttackTests(unittest.TestCase):
             with self.subTest(update=update),self.assertRaises((TypeError,ValueError)):
                 replace(request,**update)
 
-    def test_all_six_mounts_use_their_printed_natural_attack(self):
+    def test_all_mounts_use_their_printed_natural_attack(self):
         for mount in CombatMount:
             with self.subTest(mount=mount):
                 ability, profile, damage = pc_mount_attack_profile(mount)
                 if mount is CombatMount.DEMIGRYPH:
                     self.assertEqual((ability, profile, damage.base),
                         (PcMountAttackAbility.WICKED_CLAWS, InlineProfile(4, 4, 8), 5))
+                elif mount is CombatMount.GREAT_STAG:
+                    self.assertEqual((ability,profile,damage.base),
+                        (PcMountAttackAbility.ANTLERS,InlineProfile(4,3,8),6))
+                    self.assertEqual(pc_mount_attack_profile(mount,PcMountAttackAbility.TRAMPLE)[1],InlineProfile(5,3,10))
                 else:
                     self.assertEqual((ability, profile, damage.base),
                         (PcMountAttackAbility.HOOVES, InlineProfile(3, 3, 6), 3))

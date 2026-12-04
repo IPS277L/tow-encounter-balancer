@@ -217,6 +217,10 @@ def expected_pc_demigryph_intent(state: PcMeleeState) -> PcDemigryphIntentProof 
     mount = _mount(state, actor)
     if mount is None or not _able(state, actor) or not _targets(state, actor):
         return None
+    from towr.domain.pc_weapon_intent_models import pc_attack_selection
+    from towr.domain.pc_fight_as_one_models import pc_prefers_fight_over_demigryph_pair
+    selected=pc_attack_selection(state)
+    if pc_prefers_fight_over_demigryph_pair(state,actor,selected[1]):return None
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     action_id = pc_melee_action_id(state, actor) + (':attack2' if turn.action_slots[-1].index == 2 else '')
     identifier = action_id + ':demigryph:intent'

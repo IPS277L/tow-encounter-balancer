@@ -214,15 +214,17 @@ def npc_magic_recover_request(state):
             for enemy in pc_opponent_ids(state,actor))
     def target(condition):
         return RecoverConditionTarget(actor,injury.conditions,None) if injury.conditions.has(condition) else None
+    from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
     return RecoverActionExecutionRequest(pc_melee_action_id(state,actor)+':magic:recover',state.round_state,
         actor,injury.conditions,close,1,RecoverMode.STANDARD,
-        RecoverStandardChoice(actor_magic_state(state,actor),staggered_target=target(Condition.STAGGERED),
+        RecoverStandardChoice(actor_magic_state(state,actor),staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)),
             prone_target=target(Condition.PRONE)))
 
 
 def _npc_magic_recovered_injury(injury,execution):
     conditions=injury.conditions
     for change in execution.resolution.condition_changes:
+        if change.entity_id!=execution.source_request.actor_id:continue
         conditions=change.conditions
     return replace(injury,conditions=conditions)
 
@@ -890,6 +892,8 @@ def _project_pc_magic_step(state, proof, materialize):
         validate_pc_melee_source_types(actual,expected)
 
     def finish(**updates):
+        from towr.domain.pc_hold_line_models import project_hold_line_standard_recipients
+        updates=project_hold_line_standard_recipients(state,proof,updates)
         updates.setdefault('magic_modifiers',consume_magic_modifiers(state.magic_modifiers,proof))
         return materialize(history=(*state.history,proof),**updates)
 

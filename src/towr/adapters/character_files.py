@@ -51,7 +51,21 @@ def parse_character_file(text: str | bytes, kind: str) -> dict:
         talents=parse_acquired_talents(document['talents'],path='/talents',error_type=DynamicEncounterInputError)
         context=parse_oath_context(document.get('oath_context'),path='/oath_context',error_type=DynamicEncounterInputError)
         build_value(DynamicEncounterInputError,'/oath_context',validate_oath_context,talents,context)
-        _party_talent_facts(document, '')
+        facts=_party_talent_facts(document, '')
+        from towr.adapters._golden_voice_json import parse_golden_voice
+        from towr.domain.golden_voice_models import validate_golden_voice_source
+        from towr.adapters._hatred_json import parse_groups
+        from towr.adapters._scrutiny_json import parse_scrutiny
+        from towr.domain.scrutiny_models import validate_scrutiny_source
+        parse_groups(document.get('groups',[]),path='/groups',error_type=DynamicEncounterInputError)
+        scrutiny=parse_scrutiny(document.get('scrutiny'),path='/scrutiny',error_type=DynamicEncounterInputError)
+        build_value(DynamicEncounterInputError,'/scrutiny',validate_scrutiny_source,talents,facts,scrutiny)
+        from towr.adapters._perception_json import parse_perception
+        from towr.domain.perception_models import validate_perception_source
+        perception=parse_perception(document.get('perception'),path='/perception',error_type=DynamicEncounterInputError)
+        build_value(DynamicEncounterInputError,'/perception',validate_perception_source,talents,facts,perception)
+        voice=parse_golden_voice(document.get('voice'),path='/voice',error_type=DynamicEncounterInputError)
+        build_value(DynamicEncounterInputError,'/voice',validate_golden_voice_source,talents,facts,voice)
     else:
         try:
             parse_generated_components(document, path_prefix='/', error_type=DynamicEncounterInputError)

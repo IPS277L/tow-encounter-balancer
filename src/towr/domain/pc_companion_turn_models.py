@@ -39,9 +39,31 @@ def companion_recover_needed(state, actor):
         for condition in (Condition.PRONE, Condition.STAGGERED))
 
 
+def companion_uses_recovery_turn(state):
+    """Use the animal's existing own-body Recover owner, including a real command."""
+    actor=_active_companion(state)
+    if actor is None:return False
+    from towr.domain.pc_fight_as_one_models import pending_mounted_extra
+    if pending_mounted_extra(state,actor) is not None:return False
+    from towr.domain.pc_beast_command_models import pc_beast_command,pc_beast_selected_action
+    from towr.domain.turn_models import CombatActionKind
+    if pc_beast_command(state,actor) is None:return True
+    turn=state.round_state.active_turn
+    return (turn.action_slots[-1].declaration.kind is CombatActionKind.RECOVER if turn.action_slots
+        else pc_beast_selected_action(state) is CombatActionKind.RECOVER)
+
+
+def _command_selects_standard_recover(state,actor):
+    from towr.domain.pc_beast_command_models import pc_beast_command,pc_beast_selected_action
+    from towr.domain.turn_models import CombatActionKind
+    return (pc_beast_command(state,actor) is not None
+        and not pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)
+        and pc_beast_selected_action(state) is CombatActionKind.RECOVER)
+
+
 def build_companion_recover(state):
     actor = _active_companion(state)
-    if actor is None or not companion_recover_needed(state, actor):
+    if actor is None or not (companion_recover_needed(state,actor) or _command_selects_standard_recover(state,actor)):
         raise ValueError('no actual companion standard Recover is selected')
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     conditions = pc_actor_injury(state, actor).conditions
@@ -70,6 +92,8 @@ def expected_companion_wait(state):
     actor = _active_companion(state)
     if actor is None or state.round_state.active_turn.action_slots or companion_recover_needed(state, actor):
         return None
+    from towr.domain.pc_beast_command_models import pc_beast_command
+    if pc_beast_command(state,actor) is not None:return None
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     clock = replace(state.round_state, active_turn=None,
         completed_turn_entity_ids=(*state.round_state.completed_turn_entity_ids, actor))
@@ -111,7 +135,7 @@ def _project_companion_turn(state,proof,materialize):
             expected=replace(expected,critical=proof.critical)
         clock = proof.result.state
     elif type(proof) is CombatActionSlotResult:
-        if turn.action_slots or not companion_recover_needed(state, actor):
+        if turn.action_slots or not (companion_recover_needed(state,actor) or _command_selects_standard_recover(state,actor)):
             raise ValueError('passive companion may reserve only one necessary Recover')
         expected = reserve_combat_action_slot(CombatActionSlotRequest(pc_melee_action_id(state, actor)+':reserve',
             state.round_state, actor, CombatActionDeclaration(CombatActionKind.RECOVER), ActionSlotGrant.STANDARD))

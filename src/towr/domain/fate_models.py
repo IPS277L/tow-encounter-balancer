@@ -49,6 +49,8 @@ class FateSpendKind(str, Enum):
     SECOND_ACTION = "second_action"
     TACTICAL_RETREAT = "tactical_retreat"
     HONOUR_BOUND_UNMITIGATED_SUCCESS = "honour_bound_unmitigated_success"
+    GRAIL_NEAR_MISS = "grail_near_miss"
+    QUESTING_RECOVERY = "questing_recovery"
 
 
 class FateSpendFunding(str, Enum):
@@ -128,6 +130,10 @@ class FateSpendRecord:
         if (self.kind is FateSpendKind.HONOUR_BOUND_UNMITIGATED_SUCCESS
                 and self.rule_id != 'RULE-TALENT-002:honour-bound-unmitigated'):
             raise ValueError('Honour Bound spend requires its canonical Talent rule')
+        expected = {FateSpendKind.GRAIL_NEAR_MISS: 'RULE-TALENT-002:grail-paid-near-miss',
+            FateSpendKind.QUESTING_RECOVERY: 'RULE-TALENT-002:questing-broken-recovery'}
+        if self.kind in expected and self.rule_id != expected[self.kind]:
+            raise ValueError('Vow Fate spend requires its canonical Talent rule')
 
     @property
     def session_cost(self) -> int:

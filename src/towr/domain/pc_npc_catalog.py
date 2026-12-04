@@ -1126,6 +1126,15 @@ def validate_pc_book_npc_definition(definition: NpcDefinition) -> None:
     if ordinal is not None:
         profile_id = _CATALOG_IDENTITIES[ordinal][0]
         expected = _definition(profile_id)
+        # C65 semantic membership and a separately acquired Hatred do not
+        # rewrite the reserved printed combat profiles or their special rules.
+        from dataclasses import replace
+        from towr.domain.talent_catalog import TalentId
+        additions=tuple(row for row in definition.talents if row not in expected.talents)
+        if (all(row.id is TalentId.HATRED for row in additions)
+                and all(row in definition.talents for row in expected.talents)):
+            expected=replace(expected,talents=definition.talents,
+                talent_facts=definition.talent_facts,groups=definition.groups)
         _require_canonical_types(definition,expected)
         if definition != expected:
             raise ValueError('book NPC definition differs from its canonical printed combat profile')

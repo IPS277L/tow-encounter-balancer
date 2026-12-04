@@ -50,7 +50,7 @@ def prepare_pc_drowned(before,action)->DrownedManPrayerRequest:
     if _confirmed_dead(before,target,injury):raise ValueError('Drowned Man cannot oppose a confirmed dead creature')
     source=PaidPrayerEffectSource(action.prayer,action.prayer.observance,before.battlefield)
     willpower=PrayerTestRequest(actor,Skill.WILLPOWER,
-        actor_willpower_test(_paid_body_view(before,action),actor,action.source_request.id+':willpower'))
+        actor_willpower_test(_paid_body_view(before,action),actor,action.source_request.id+':willpower',focus_actor_id=target))
     endurance=pc_prayer_test_request(before,target,action.source_request.id+':endurance',Skill.ENDURANCE)
     opposed=OpposedTestRequest(action.source_request.id+':opposed',willpower.test,endurance.test,
         pc_opposed_tie_break(before,actor,target))

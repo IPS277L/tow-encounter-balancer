@@ -151,6 +151,8 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         modifiers = list(pc_npc_distraction_test_modifiers(state,defender_id,attacker_id))
         if option.skill is Skill.MELEE:
             modifiers.extend(pc_npc_grudge_melee_modifiers(state,defender_id,attacker_id))
+            from towr.domain.pc_hatred_models import pc_hatred_melee_modifiers
+            modifiers.extend(pc_hatred_melee_modifiers(state,defender_id,attacker_id,option.skill))
         if actual_use is not None:
             from towr.domain.weapon_effect_preparation import weapon_test_modifiers
             modifiers.extend(weapon_test_modifiers(actual_use,injury.conditions,

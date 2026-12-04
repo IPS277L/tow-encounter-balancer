@@ -55,5 +55,5 @@ def _execute_free_strike(state, request, protection_request, rng, decisions, *, 
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
     from towr.domain.pc_magic_weapon_models import prepare_magic_weapon_attack
     from towr.domain.pc_armour_bane_models import build_armour_bane_application
-    proof = PcImmediateStrikeProof(request, protection, resolution, decline, glorious, help_applications=pc_attack_help_applications(state, request.kernel_request.attack, weapon_intent=weapon_intent), npc_help_applications=pc_npc_attack_help_applications(state, request.kernel_request.attack))
+    proof = PcImmediateStrikeProof(request, protection, resolution, decline, glorious, help_applications=pc_attack_help_applications(state, request.kernel_request.attack, weapon_intent=weapon_intent), npc_help_applications=pc_npc_attack_help_applications(state, request.kernel_request.attack,actor_id=request.actor_id))
     return replace(proof, magic_weapon=prepare_magic_weapon_attack(state, request, proof.execution, weapon_intent), armour_bane=build_armour_bane_application(state, request, proof.execution, weapon_intent.attack_use))

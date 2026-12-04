@@ -199,7 +199,7 @@ class PortalDrainedConditionLedger:
                 histories[event.after.threshold.id]=event.after
                 for actor in current:
                     drained=frozenset((Condition.DRAINED,)) if any(row.actor_id==actor for row in causes.values()) else frozenset()
-                    current[actor]=ConditionState(independent[actor]|drained)
+                    current[actor]=current[actor].replacing(independent[actor]|drained)
         object.__setattr__(self,'current',tuple((actor,current[actor]) for actor,_ in self.initial))
         object.__setattr__(self,'active_causes',tuple(causes.values()))
         object.__setattr__(self,'histories',tuple(histories.values()))

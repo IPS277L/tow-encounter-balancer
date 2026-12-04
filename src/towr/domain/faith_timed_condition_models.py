@@ -212,7 +212,7 @@ class TimedPrayerConditionLedger:
                 causes=[cause for cause in causes if cause.invocation_id!=identity]
                 for actor in current:
                     owned=frozenset(cause.condition for cause in causes if cause.target_id==actor)
-                    current[actor]=ConditionState(independent[actor]|owned)
+                    current[actor]=current[actor].replacing(independent[actor]|owned)
                 continue
             source=event.source
             identity=source.activation.instance_id

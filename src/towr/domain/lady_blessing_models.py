@@ -59,6 +59,7 @@ class LadyBlessingState:
     loss: LadyBlessingLoss | None = None
     oath_decisions: tuple[LadyOathDecision, ...] = ()
     previous_battle_ids: tuple[str, ...] = field(default=(), kw_only=True)
+    grail_source: AcquiredTalent | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         _id(self.actor_id)
@@ -66,20 +67,26 @@ class LadyBlessingState:
         if type(self.talent) is not AcquiredTalent:
             raise TypeError('blessing accounting requires its complete acquired Talent')
         replace(self.talent)
-        if self.talent.id is not TalentId.BLESSINGS_OF_THE_LADY:
+        if self.talent.id not in (TalentId.BLESSINGS_OF_THE_LADY, TalentId.GRAIL_VOW):
             raise ValueError('another Talent cannot supply the Lady blessing resource')
+        if self.grail_source is not None:
+            if type(self.grail_source) is not AcquiredTalent or self.grail_source.id is not TalentId.GRAIL_VOW:
+                raise TypeError('permanent Lady blessing retains the actual acquired Grail Vow')
+            replace(self.grail_source)
+        if self.talent.id is TalentId.GRAIL_VOW and self.grail_source != self.talent:
+            raise ValueError('implied Lady blessing must retain its actual Grail source')
         _ids(self.prayers)
         _ids(self.previous_battle_ids)
         if self.battle_id in self.previous_battle_ids:
             raise ValueError('a completed battle cannot refresh its blessing resource')
         if self.negated_wound_id is not None:
             _id(self.negated_wound_id)
-            if not self.prayers:
+            if not self.prayers and self.grail_source is None:
                 raise ValueError('a Wound cannot consume a blessing that was never received')
         if self.loss is not None:
             if type(self.loss) is not LadyBlessingLoss:
                 raise TypeError('a blessing loss requires its exact typed cause')
-            if not self.prayers:
+            if not self.prayers and self.grail_source is None:
                 raise ValueError('an unreceived blessing cannot have a loss receipt')
         if type(self.oath_decisions) is not tuple:
             raise TypeError('GM decisions require their exact ordered history')
@@ -103,8 +110,12 @@ class LadyBlessingState:
 
     @property
     def available(self):
-        return bool(self.prayers and self.negated_wound_id is None
+        return bool((self.prayers or self.grail_source is not None) and self.negated_wound_id is None
             and self.loss is None and not self.oath_barred)
+
+    @property
+    def permanent_available(self):
+        return self.grail_source is not None and not self.oath_barred and self.loss is None
 
 
 def _state(state):
@@ -154,8 +165,8 @@ def record_lady_oath_decision(state, decision):
     if type(decision) is not LadyOathDecision:
         raise TypeError('an oath judgment requires its explicit typed GM source')
     replace(decision)
-    loss = (LadyBlessingLoss.OATH_BREACH if state.prayers else None) if (
-        decision.kind is OathDecisionKind.BREACH) else state.loss
+    loss = (LadyBlessingLoss.OATH_BREACH if state.prayers or state.grail_source else None) if (
+        decision.kind is OathDecisionKind.BREACH) else (None if state.grail_source is not None else state.loss)
     return replace(state, oath_decisions=(*state.oath_decisions, decision), loss=loss)
 
 
@@ -164,4 +175,5 @@ def begin_lady_blessing_battle(state, battle_id):
     _state(state)
     _id(battle_id)
     return LadyBlessingState(state.actor_id, state.talent, battle_id,
+        grail_source=state.grail_source,
         oath_decisions=state.oath_decisions, previous_battle_ids=(*state.previous_battle_ids,state.battle_id))

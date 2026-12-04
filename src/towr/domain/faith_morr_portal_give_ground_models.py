@@ -1,4 +1,4 @@
-"""Literal body receipts for the same impact's interrupted retreat price."""
+"""Literal Conditions of physical retreats and interrupted retreat prices."""
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
@@ -9,6 +9,7 @@ from towr.domain.condition_models import ConditionApplicationResult
 
 if TYPE_CHECKING:
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof, PcPortalGiveGroundProfileAck
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
     from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleCompletionResult
 
 
@@ -18,24 +19,36 @@ def _actual(proof):
         raise TypeError('Portal price body receipt requires its complete actual source and outcome')
 
 
+def actual_give_ground_condition_updates(proof):
+    """The actual post-Test body prefix, before its retreat Conditions only."""
+    from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof, portal_give_ground_phase_updates
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+    if type(proof) not in (PcPortalGiveGroundProof, PcFeignedFlightProof) or not _same(proof, replace(proof)):
+        raise TypeError('Give Ground Conditions require their complete actual retreat source and outcome')
+    if type(proof) is PcPortalGiveGroundProof:
+        return portal_give_ground_phase_updates(proof.request, proof.segment)
+    if proof.segment is None or proof.ground is None:
+        raise ValueError('Feigned Flight Conditions require an actual completed physical retreat')
+    return proof.segment.updates
+
+
 @dataclass(frozen=True, slots=True)
 class MorrPortalGiveGroundConditions:
-    proof: PcPortalGiveGroundProof
+    proof: PcPortalGiveGroundProof | PcFeignedFlightProof
     previous_state: CharacterInjuryState | ProfileInjuryState
     state: CharacterInjuryState | ProfileInjuryState = field(init=False)
 
     def __post_init__(self):
         from towr.domain.pc_actor_models import pc_actor_injury
         from towr.domain.pc_morr_body_models import MorrPhysicalView
-        from towr.domain.pc_portal_give_ground_models import portal_give_ground_phase_updates
-        _actual(self.proof)
-        expected = pc_actor_injury(MorrPhysicalView(self.proof.source,
-            portal_give_ground_phase_updates(self.proof.request, self.proof.segment)), self.target_id)
+        from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+        updates = actual_give_ground_condition_updates(self.proof)
+        expected = pc_actor_injury(MorrPhysicalView(self.proof.source, updates), self.target_id)
         if not _same(self.previous_state, expected):
             raise ValueError('Portal price Conditions changed their actual post-Test body')
         if self.proof.target_dead:
             after = self.previous_state
-        elif self.proof.fallback_result is None:
+        elif type(self.proof) is PcFeignedFlightProof or self.proof.fallback_result is None:
             after = replace(self.previous_state, conditions=self.proof.give_ground_result.conditions)
             for result in self.proof.after_give_ground_results: after = result.state
         else:
@@ -117,6 +130,24 @@ def append_portal_give_ground_mortality(proof, updates):
             outcome = MorrPortalGiveGroundCompletion(proof, ledger.state)
             if not _same(outcome.state, ledger.state): ledger = append_morr_mortality(ledger, outcome)
         bank[index] = ledger
+    updates['morr_protections'] = tuple(bank)
+
+
+def append_feigned_flight_mortality(proof, updates):
+    """Retain real retreat Conditions without a fictitious Staggered price."""
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+    from towr.domain.faith_morr_death_models import append_morr_mortality
+    if type(proof) is not PcFeignedFlightProof or not _same(proof, replace(proof)):
+        raise TypeError('Feigned Flight mortality requires its actual complete native proof')
+    if proof.ground is None or proof.target_dead:
+        return
+    bank = list(updates.get('morr_protections', proof.source.morr_protections))
+    for index, ledger in enumerate(bank):
+        if ledger.target_id != proof.actor_id:
+            continue
+        receipt = MorrPortalGiveGroundConditions(proof, ledger.state)
+        if not _same(receipt.state, ledger.state):
+            bank[index] = append_morr_mortality(ledger, receipt)
     updates['morr_protections'] = tuple(bank)
 
 

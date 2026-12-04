@@ -256,7 +256,8 @@ def pc_battlefield_attack_available(state: PcMeleeState, actor: str, target: str
         selected_kind=None if use is None else use.kind
         actual_skill=pc_attack_skill(state,actor)
     else:
-        inventory=state.enemy(actor).state.weapon_inventory
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        inventory=pc_actor_npc_snapshot(state,actor).state.weapon_inventory
         selected_kind=None if inventory is None or inventory.active is None else inventory.active.kind
         actual_skill=pc_selected_npc_attack_profile(state,actor).skill
     if actual_skill is Skill.SHOOTING and selected_kind is WeaponKind.DRAGON_BOW:
@@ -539,6 +540,11 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
+    from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
+    if type(proof) is PcInterceptorMovementProof:
+        replace(proof)
+        if proof.source.battlefield!=current:raise ValueError('Interceptor changed its actual preceding physical field')
+        return proof.battlefield
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.pc_beast_movement_models import PcBeastMovementProof
     from towr.domain.pc_beast_command_models import PcBeastDepartureProof,PcBeastDepartureIntentProof
@@ -565,6 +571,11 @@ def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefie
         if proof.source.battlefield!=current:
             raise ValueError('summon expiry changed its actual spatial prefix')
         return summon_expired_battlefield(current,tuple(row.source.actor_id for row in proof.source.summons))
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+    if type(proof) is PcFeignedFlightProof:
+        replace(proof)
+        if proof.source.battlefield!=current:raise ValueError('Feigned Flight changed its actual spatial prefix')
+        return proof.battlefield
     from towr.domain.pc_bitter_stagger_models import PcBitterGiveGroundProof
     from towr.domain.pc_bitter_hand_models import PcBitterHandPreparationProof
     from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
@@ -768,6 +779,8 @@ def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:
     if state.round_state.active_turn is None:
         return False
     actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_hold_line_models import pending_pc_hold_line_intent
+    if pending_pc_hold_line_intent(state,actor) is not None:return True
     from towr.domain.pc_beast_command_models import pc_beast_selected_action
     commanded=pc_beast_selected_action(state)
     if commanded is not None:return commanded is CombatActionKind.RECOVER
@@ -835,8 +848,9 @@ def build_pc_battlefield_npc_recover(state: PcMeleeState) -> RecoverActionExecut
     conditions = state.enemy(actor).state.injury.conditions
     def target(condition):
         return RecoverConditionTarget(actor, conditions, None) if conditions.has(condition) else None
+    from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
     choice = RecoverStandardChoice(WizardMagicState(),
-        staggered_target=target(Condition.STAGGERED), prone_target=target(Condition.PRONE))
+        staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)), prone_target=target(Condition.PRONE))
     from towr.domain.pc_back_in_saddle_models import configure_back_in_saddle_recover
     choice = configure_back_in_saddle_recover(state, actor, pc_melee_action_id(state, actor), choice)
     return RecoverActionExecutionRequest(pc_melee_action_id(state, actor)+':battlefield:recover',

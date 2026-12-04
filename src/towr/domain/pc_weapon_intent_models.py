@@ -7,6 +7,7 @@ from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass, replace, field
 
 from towr.domain.npc_roster_models import NpcProtectionProfile
+from towr.domain.npc_attack_preparation_models import NpcAttackProfile
 from towr.domain.test_models import Skill
 from towr.domain.weapon_use_models import WeaponUse, WeaponProtectionUse
 from towr.domain.weapon_quality_preparation import WeaponAttackQualityContext
@@ -29,6 +30,7 @@ class PcAttackWeaponIntent:
     dragon_fire: bool = field(default=False,kw_only=True)
     brawn_effect: BrawnAttackEffect = field(default=BrawnAttackEffect.STAGGER,kw_only=True)
     hammerhand_effect: SpellEffectApplicationRequest | None = field(default=None,kw_only=True)
+    natural_attack: NpcAttackProfile | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip()
@@ -56,6 +58,12 @@ class PcAttackWeaponIntent:
             replace(self.npc_protection)
             if self.protection_skill is not None and self.npc_protection.skill is not self.protection_skill:
                 raise ValueError('NPC Protection profile changed its selected Skill')
+        if self.natural_attack is not None:
+            from towr.domain.npc_attack_preparation_models import NpcAttackProfile
+            if (type(self.natural_attack) is not NpcAttackProfile or self.natural_attack.skill is not Skill.MELEE
+                    or self.natural_attack.hands is not None or self.attack_use is not None or self.mount_attack):
+                raise ValueError('an explicit natural Melee intent retains its genuine unarmed NPC profile')
+            replace(self.natural_attack)
         from towr.domain.weapon_catalog import MAGIC_WEAPON_KINDS, WeaponKind
         magical = self.attack_use is not None and any(
             self.attack_use.inventory.item(item).kind in MAGIC_WEAPON_KINDS
@@ -97,6 +105,9 @@ def pc_attack_selection(state):
     command=pc_beast_command(state,actor)
     if command is not None and command.goal.kind is BeastGoalKind.ATTACK:
         return actor,command.goal.target_id,pc_uses_mount_attack(state,actor)
+    from towr.domain.pc_fight_as_one_models import pending_mounted_extra
+    fight=pending_mounted_extra(state,actor)
+    if fight is not None:return actor,fight.target_id,not getattr(fight,'is_companion',False)
     from towr.domain.pc_rapid_reload_models import pending_rapid_reload
     rapid = pending_rapid_reload(state)
     if rapid is not None:
@@ -150,7 +161,7 @@ def build_pc_attack_weapon_intent(state):
     actor, target, mounted = pc_attack_selection(state)
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     slot = len(state.round_state.active_turn.action_slots) or 1
-    action_id = pc_melee_action_id(state, actor) + (':attack2' if slot == 2 else '')
+    action_id = pc_melee_action_id(state, actor) + (f':attack{slot}' if slot>1 else '')
     return build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, mount_attack=mounted)
 
 
@@ -158,7 +169,7 @@ _SELECT_EXPLICIT_USE = object()
 
 
 def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, mount_attack=False,
-        weapon_use=_SELECT_EXPLICIT_USE):
+        weapon_use=_SELECT_EXPLICIT_USE,natural_attack=None):
     """Prepare one already chosen attack, also used by natural follow-ups."""
     from towr.domain.pc_melee_result_models import pc_attack_skill, pc_selected_npc_attack_profile
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
@@ -169,9 +180,12 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     from towr.domain.pc_melee_models import PcMeleePolicy
     mounted = mount_attack
     pc_attacks = actor in state.source.pc_activation_order
-    skill = (Skill.MELEE if mounted else pc_attack_skill(state, actor) if pc_attacks
+    from towr.domain.pc_mount_attack_models import selected_pc_mount_weapon,pc_mount_weapon_skill
+    skill = (pc_mount_weapon_skill(selected_pc_mount_weapon(state,actor,target)) if mounted else pc_attack_skill(state, actor) if pc_attacks
         else pc_selected_npc_attack_profile(state, actor).skill)
-    use = (None if mounted else pc_attack_weapon_use(state, actor, target) if pc_attacks
+    from towr.domain.pc_actor_models import pc_companion
+    companion=pc_companion(state,actor)
+    use = (None if mounted or companion is not None else pc_attack_weapon_use(state, actor, target) if pc_attacks
         else npc_attack_weapon_use(state, actor, target)
         if pc_npc_creature_source(state,actor) is not None else None)
     if weapon_use is not _SELECT_EXPLICIT_USE:
@@ -182,6 +196,15 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
         if weapon_use.actor_id!=actor or weapon_use.inventory!=actor_inventory(state,actor):
             raise ValueError('explicit strike implements differ from the actual actor inventory')
         use,skill=weapon_use,weapon_use.skill
+    if natural_attack is not None:
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        if (pc_attacks or mounted or type(natural_attack) is not NpcAttackProfile
+                or natural_attack.skill is not Skill.MELEE or natural_attack.hands is not None
+                or natural_attack not in pc_actor_npc_snapshot(state,actor).definition.attacks
+                or weapon_use is not _SELECT_EXPLICIT_USE):
+            raise ValueError('explicit natural strike requires its actual creature-owned ready Melee profile')
+        replace(natural_attack)
+        use,skill=None,Skill.MELEE
     profile = None
     if target not in state.source.pc_activation_order:
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
@@ -196,7 +219,7 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
         profile, _ = npc_protection_test(state, target, actor, action_id+':protection', profile, attack_skill=skill)
         protection_skill = profile.skill
         protection_use = (npc_protection_weapon_use(state, target, protection_skill, skill)
-            if pc_npc_creature_source(state,target) is not None else None)
+            if pc_companion(state,target) is None and pc_npc_creature_source(state,target) is not None else None)
         injury = target_snapshot.state.injury
     else:
         from towr.domain.pc_melee_result_models import pc_protection_skill
@@ -223,7 +246,8 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     hammerhand=selected_hammerhand_effect(state,actor,use,brawn_effect=brawn)
     return PcAttackWeaponIntent(action_id, actor, target, skill, use,
         protection_skill, protection_use, profile, mounted,
-        magic_context=context,dragon_fire=dragon_fire,brawn_effect=brawn,hammerhand_effect=hammerhand)
+        magic_context=context,dragon_fire=dragon_fire,brawn_effect=brawn,hammerhand_effect=hammerhand,
+        natural_attack=natural_attack)
 
 
 def weapon_use_hand(use):

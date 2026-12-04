@@ -44,7 +44,7 @@ def miracle_patient_ids(state,actor,recovery):
 
 
 def miracle_profile_wound_conditions(state,target):
-    """Current printed Drained bands, GM93/136/175, from actual body sources.
+    """Current printed Drained bands, GM93/136/175–176, from actual body sources.
 
     An ACK applies the band when a Wound is gained. True numeric healing can
     remove its cause; unrelated Conditions are not ordinary Recover benefits.
@@ -58,8 +58,10 @@ def miracle_profile_wound_conditions(state,target):
     if companion is not None:
         from towr.domain.pc_companion_effect_models import companion_profile
         from towr.domain.pc_mount_companion_sources import MountCompanionWoundBand
-        if (companion_profile(state,target).wound_band is MountCompanionWoundBand.DRAINED_1_2
-                and 1<=injury.wounds<=2):return frozenset((Condition.DRAINED,))
+        band=companion_profile(state,target).wound_band
+        if (band is MountCompanionWoundBand.DRAINED_1_2 and 1<=injury.wounds<=2
+                or band is MountCompanionWoundBand.DRAINED_2 and injury.wounds==2):
+            return frozenset((Condition.DRAINED,))
         return frozenset()
     from towr.domain.pc_summon_registry_models import pc_summon
     from towr.domain.pc_reinforcement_models import pc_reinforcement

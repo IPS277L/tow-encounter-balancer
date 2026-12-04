@@ -123,13 +123,14 @@ def actor_magic_hand(state,actor):
     return pc_potion_hand(body)
 
 
-def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction=False,magical_purpose=None):
+def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction=False,magical_purpose=None,
+        focus_actor_id=None):
     from towr.domain.pc_familiar_magic_models import pc_familiar_dispel_modifiers
     familiar_dice=pc_familiar_dispel_modifiers(state,actor,magical_purpose)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
         return _pc_test(state,actor,identifier,Skill.WILLPOWER,familiar_dice,casting=casting,
-            magical_reaction=magical_reaction)
+            magical_reaction=magical_reaction,focus_actor_id=focus_actor_id)
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
     source=pc_npc_creature_source(state,actor)
@@ -149,7 +150,7 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     dice,qualities=pc_ongoing_test_modifiers(state,actor,Skill.WILLPOWER)
     body_dice,body_quality=npc_champion_test_modifiers(state,actor,Skill.WILLPOWER)
     dice=(*dice,*body_dice,*familiar_dice,*actor_armour_test_modifiers(state,actor,Skill.WILLPOWER),
-        *pc_npc_distraction_test_modifiers(state,actor,None))
+        *pc_npc_distraction_test_modifiers(state,actor,focus_actor_id))
     qualities=(*qualities,*body_quality)
     if casting:
         from towr.domain.armour_models import armour_casting_grim

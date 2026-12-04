@@ -56,8 +56,13 @@ class AttackActionExecutionRequest:
             bool,
         ):
             raise TypeError("slot_index must be an integer")
-        if self.slot_index not in (1, 2):
-            raise ValueError("slot_index must be 1 or 2")
+        if self.slot_index not in (1,2):
+            from towr.domain.talent_fight_as_one_models import FightAsOneThirdActionGrant
+            clock=self.state if type(self) is AttackActionExecutionRequest else self.previous_state
+            turn=clock.active_turn
+            if not (self.slot_index==3 and turn is not None and len(turn.action_slots)==3
+                    and type(turn.action_slots[2].fight_as_one) is FightAsOneThirdActionGrant):
+                raise ValueError('Attack slot3 requires the actual Fight/Crown permission')
         if not isinstance(self.kernel_request, KernelAttackRequest):
             raise TypeError("kernel_request must be a KernelAttackRequest")
         if self.kernel_request.target_id != self.target_id:
@@ -122,8 +127,13 @@ class AttackActionExecutionResult:
             bool,
         ):
             raise TypeError("slot_index must be an integer")
-        if self.slot_index not in (1, 2):
-            raise ValueError("slot_index must be 1 or 2")
+        if self.slot_index not in (1,2):
+            from towr.domain.talent_fight_as_one_models import FightAsOneThirdActionGrant
+            clock=self.state if type(self) is AttackActionExecutionRequest else self.previous_state
+            turn=clock.active_turn
+            if not (self.slot_index==3 and turn is not None and len(turn.action_slots)==3
+                    and type(turn.action_slots[2].fight_as_one) is FightAsOneThirdActionGrant):
+                raise ValueError('Attack slot3 requires the actual Fight/Crown permission')
         if not isinstance(self.previous_state, CombatRoundState):
             raise TypeError("previous_state must be a CombatRoundState")
         if not isinstance(self.state, CombatRoundState):
@@ -145,6 +155,11 @@ class AttackActionExecutionResult:
             from towr.rules.charge_action_execution import CHARGE_MELEE_BONUS_RULE_ID
             if CHARGE_MELEE_BONUS_RULE_ID in self.resolution.attack.attacker_test.trace.applied_rule_ids:
                 raise ValueError('Pin and Tear second Attack cannot inherit the Charge bonus')
+        if self.slot.fight_as_one is not None:
+            replace(self.slot);replace(self.previous_state);replace(self.state)
+            grant=self.slot.fight_as_one
+            if self.target_id!=grant.target_id or self.actor_id!=grant.actor_id:
+                raise ValueError('Fight As One result changed its actual granted natural Attack target')
         if self.slot.duellist_blades is not None:
             replace(self.slot)
             replace(self.previous_state)

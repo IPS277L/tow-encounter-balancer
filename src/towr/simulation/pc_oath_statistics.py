@@ -17,7 +17,8 @@ from towr.domain.talent_models import has_talent
 
 
 _FIELDS = ('prayers','wound_negations','glorious_activations','unmitigated_activations',
-    'fate_spends','fate_session_cost')
+    'fate_spends','fate_session_cost','questing_recoveries','questing_honour_activations',
+    'questing_fate_recoveries','grail_paid_negations')
 
 
 @dataclass(frozen=True,slots=True)
@@ -29,6 +30,10 @@ class PcOathCount:
     unmitigated_activations: int = 0
     fate_spends: int = 0
     fate_session_cost: int = 0
+    questing_recoveries: int = 0
+    questing_honour_activations: int = 0
+    questing_fate_recoveries: int = 0
+    grail_paid_negations: int = 0
 
     def __post_init__(self):
         if type(self.actor_id) is not str or not self.actor_id.strip():
@@ -44,12 +49,13 @@ class PcOathCount:
 def _sources(scenario):
     return (tuple((member.actor_id,member.talents) for member in scenario.party)
         +tuple((enemy.state.actor_id,npc_definition_acquired_talents(enemy.definition))
-            for enemy in scenario.enemies))
+            for enemy in (*scenario.enemies,*scenario.npc_allies)))
 
 
 def oath_count_actors(scenario):
     return tuple(actor for actor,talents in _sources(scenario)
-        if any(has_talent(talents,talent) for talent in (TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY)))
+        if any(has_talent(talents,talent) for talent in (TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,
+            TalentId.QUESTING_VOW,TalentId.GRAIL_VOW)))
 
 
 def _rows(counts,scenario):
@@ -80,21 +86,28 @@ def validate_oath_counts(counts,scenario,*,trials,started_rounds,actions):
     party = {member.actor_id:member for member in scenario.party}
     for row in counts or ():
         owned = talents[row.actor_id]
-        honour, lady = has_talent(owned,TalentId.HONOUR_BOUND),has_talent(owned,TalentId.BLESSINGS_OF_THE_LADY)
+        questing,grail=has_talent(owned,TalentId.QUESTING_VOW),has_talent(owned,TalentId.GRAIL_VOW)
+        honour = has_talent(owned,TalentId.HONOUR_BOUND) or questing or grail
+        lady=has_talent(owned,TalentId.BLESSINGS_OF_THE_LADY) or grail
         context = oath_context_for(scenario,row.actor_id)
-        uses = row.glorious_activations + row.unmitigated_activations
+        uses = row.glorious_activations + row.unmitigated_activations + row.questing_honour_activations
         if uses > trials or context is not None and context.honour_bound_used_this_session and uses:
             raise ValueError('Honour Bound activations exceed the actual unused once-session resource')
         if (not honour and (uses or row.fate_spends or row.fate_session_cost)
                 or not lady and (row.prayers or row.wound_negations)):
             raise ValueError('Oath observations cannot grant a missing Talent effect')
-        if row.prayers > min(trials,started_rounds) or row.wound_negations > trials:
+        if (row.prayers > min(trials,started_rounds) or row.wound_negations-row.grail_paid_negations > trials
+                or row.wound_negations < row.grail_paid_negations or grail and row.prayers):
             raise ValueError('Lady observations exceed the actual first-own-turn or once-battle resource')
+        if (row.questing_recoveries != row.questing_honour_activations+row.questing_fate_recoveries
+                or not questing and row.questing_recoveries or not grail and row.grail_paid_negations):
+            raise ValueError('Vow observations require their actual acquired source and recovery funding')
         if (context is not None and context.lady_prayer_before_battle_confirmed and row.prayers
                 or context is not None and not context.in_good_standing_confirmed
                     and (row.prayers or uses or row.wound_negations)):
             raise ValueError('Oath observations contradict their explicit initial GM source')
-        if row.fate_spends != row.unmitigated_activations or row.fate_session_cost > row.fate_spends:
+        if (row.fate_spends != row.unmitigated_activations+row.questing_fate_recoveries+row.grail_paid_negations
+                or row.fate_session_cost > row.fate_spends):
             raise ValueError('Unmitigated observations require exactly their actual Fate spend and funding')
         if row.actor_id not in party:
             if row.unmitigated_activations or row.fate_spends or row.fate_session_cost:
@@ -147,8 +160,13 @@ def oath_observations(result):
     actors = oath_count_actors(result.source)
     if not actors:
         return None
-    allies={ally.state.actor_id for ally in result.source.npc_allies}
-    if type(result.steps) is not tuple or tuple(row.actor_id for row in result.state.oaths if row.actor_id not in allies) != actors:
+    # This aggregate keeps the declared-source report contract. Arrivals have
+    # real native banks but do not append rows to the initial participant set.
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    actual_actors=(*result.source.pc_activation_order,*pc_npc_actor_ids(result.state))
+    if any(row.actor_id not in actual_actors for row in result.state.oaths):
+        raise ValueError('Oath observations cannot accept an undeclared or unproved arrival actor')
+    if type(result.steps) is not tuple or tuple(row.actor_id for row in result.state.oaths if row.actor_id in actors) != actors:
         raise ValueError('Oath observations require the actual complete immutable owner journal')
     totals = {actor:dict.fromkeys(_FIELDS,0) for actor in actors}
     seen = set()
@@ -158,7 +176,7 @@ def oath_observations(result):
             replace(proof)
             source = proof.result.source_request
             actor = source.blessing.actor_id
-            if actor in allies:continue
+            if actor not in totals:continue
             key = (actor,source.id)
             if actor not in totals or key in seen:
                 raise ValueError('ordinary prayer observation replaced or duplicated an actual owner receipt')
@@ -166,7 +184,7 @@ def oath_observations(result):
             totals[actor]['prayers'] += 1
     for row in result.state.oaths:
         replace(row)
-        if row.actor_id in allies:continue
+        if row.actor_id not in totals:continue
         counted = totals[row.actor_id]
         use_ids = set()
         for activation in row.honour_uses:
@@ -199,6 +217,26 @@ def oath_observations(result):
             counted['wound_negations'] += 1
         if row.lady is not None and bool(row.lady.negated_wound_id is not None) != bool(wound_ids):
             raise ValueError('Lady observation differs from the actual exhausted resource')
+        from towr.domain.pc_vow_models import PcQuestingRecoveryProof,PcGrailNearMissProof
+        for use in row.vow_uses:
+            if type(use) not in (PcQuestingRecoveryProof,PcGrailNearMissProof):
+                raise TypeError('Vow observations require their exact accepted continuation receipts')
+            if use.actor_id!=row.actor_id or use.id in use_ids:
+                raise ValueError('Vow observation changed its actual owner or repeated a receipt')
+            use_ids.add(use.id)
+            if type(use) is PcQuestingRecoveryProof:
+                if use.mode=='none':continue
+                counted['questing_recoveries']+=1
+                counted['questing_honour_activations' if use.mode=='honour' else 'questing_fate_recoveries']+=1
+            else:
+                counted['grail_paid_negations']+=1
+                counted['wound_negations']+=1
+            if use.spend is not None:
+                if (row.actor_id not in result.source.pc_activation_order
+                        or use.spend not in result.state.participant(row.actor_id).fate.spends):
+                    raise ValueError('Vow observation requires its actual spent PC Fate receipt')
+                counted['fate_spends']+=1
+                counted['fate_session_cost']+=use.spend.session_cost
     counts = tuple(PcOathCount(actor,**totals[actor]) for actor in actors)
     validate_oath_counts(counts,result.source,trials=1,started_rounds=result.started_rounds,
         actions=result.executed_actions)

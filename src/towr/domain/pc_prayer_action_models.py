@@ -272,7 +272,9 @@ def _pc_prayer_test_request(state,actor_id:str,test_id:str,skill,*,purpose=None)
             body_dice,body_quality=npc_champion_test_modifiers(state,actor_id,skill)
             test=replace(test,dice_modifiers=(*test.dice_modifiers,*body_dice),
                 quality_modifiers=(*test.quality_modifiers,*body_quality))
-        test=replace(test,dice_modifiers=(*test.dice_modifiers,*pc_npc_distraction_test_modifiers(state,actor_id,None)))
+        focus=pc_npc_distraction_test_modifiers(state,actor_id,None)
+        test=replace(test,dice_modifiers=(*test.dice_modifiers,
+            *(modifier for modifier in focus if modifier not in test.dice_modifiers)))
     from towr.domain.pc_oath_models import filter_honour_test
     if purpose is not None:
         from towr.domain.faith_favour_models import FaithFavourTestPurpose,faith_favour_test

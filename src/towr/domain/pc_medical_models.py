@@ -270,7 +270,7 @@ def medical_test(state,actor,identifier,skill,*,target=None):
         ('RULE-EQUIPMENT-TOOLS:makeshift-medical',medical_tool_penalty(state,actor))) if amount)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        return pc_faith_medical_test(state,actor,_pc_test(state,actor,identifier,skill,modifiers,weapon_use=None))
+        return pc_faith_medical_test(state,actor,_pc_test(state,actor,identifier,skill,modifiers,weapon_use=None,focus_actor_id=target))
     description=medical_description(state,actor)
     profile=description.recall_profile if skill is Skill.RECALL else description.dexterity_profile
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
@@ -278,7 +278,7 @@ def medical_test(state,actor,identifier,skill,*,target=None):
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     md,mq=pc_ongoing_test_modifiers(state,actor,skill)
     dice=(*md,*modifiers,*actor_armour_test_modifiers(state,actor,skill),
-        *pc_npc_distraction_test_modifiers(state,actor,None))
+        *pc_npc_distraction_test_modifiers(state,actor,target))
     injury=effective_medical_injury(state,actor)
     if injury.conditions.has(Condition.BLINDED): mq=(*mq,QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM))
     if type(injury) is CharacterInjuryState and any(type(effect) is WoundRestrictionEffect

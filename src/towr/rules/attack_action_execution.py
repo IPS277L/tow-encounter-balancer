@@ -49,6 +49,11 @@ def _validate_attack_action_slot(request: AttackActionExecutionRequest) -> None:
         raise ValueError("earlier action slots must be executed first")
 
     slot = turn.action_slots[request.slot_index - 1]
+    if slot.fight_as_one is not None:
+        replace(slot);replace(request.state)
+        grant=slot.fight_as_one
+        if request.target_id!=grant.target_id or request.actor_id!=grant.actor_id or request.mount_attacker is None:
+            raise ValueError('Fight As One must execute its actual granted natural mount Attack and other target')
     if slot.duellist_blades is not None:
         replace(turn)
         replace(request.state)

@@ -179,7 +179,7 @@ def musician_listener_risk(state, musician, ally):
                 continue
             if use.skill in (Skill.MELEE, Skill.BRAWN) and distance is not RangedWeaponRange.CLOSE:
                 continue
-            attack = _pc_test(state, enemy_id, 'tactics:music:attack', use.skill, weapon_use=use,attack=True)
+            attack = _pc_test(state, enemy_id, 'tactics:music:attack', use.skill, weapon_use=use,attack=True,focus_actor_id=ally)
             skill = use.skill
             damage = state.source.participant(enemy_id).pc.strength
         else:
@@ -202,7 +202,7 @@ def musician_listener_risk(state, musician, ally):
             member = state.participant(ally)
             protection_skill = pc_protection_skill(member, skill)
             protection = _pc_test(state, ally, 'tactics:music:protection', protection_skill,
-                oppose_attack=True, incoming_attack_skill=skill)
+                oppose_attack=True, incoming_attack_skill=skill,focus_actor_id=enemy_id)
             resilience = pc_shield_resilience(state, ally).total
         else:
             _, protection = npc_protection_test(state, ally, enemy_id, 'tactics:music:protection', attack_skill=skill)

@@ -114,7 +114,7 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
         modifiers.extend(pc_weapon_target_modifiers(use,enemy.state.injury.conditions,
             target_mounted=pc_is_mounted(state,target)))
         if extra:modifiers.append(DiceModifier('tactics:prospective-help',extra))
-        request=_pc_test(state,actor,pc_melee_action_id(state,actor)+':attack',skill,tuple(modifiers),weapon_use=use,attack=True)
+        request=_pc_test(state,actor,pc_melee_action_id(state,actor)+':attack',skill,tuple(modifiers),weapon_use=use,attack=True,focus_actor_id=target)
         if enhancement is not None and skill in (Skill.MELEE,Skill.BRAWN):
             request=replace(request,profile=pc.brawn_profile if skill is Skill.BRAWN else pc.melee_profile)
         request,_=build_pc_test_help(state,actor,skill,request)
@@ -352,7 +352,7 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
             from towr.domain.pc_mount_models import pc_is_mounted
             modifiers.extend(pc_weapon_target_modifiers(use,pc_actor_npc_snapshot(state,target).state.injury.conditions,
                 target_mounted=pc_is_mounted(view,target)))
-            request=_pc_test(view,actor,pc_melee_action_id(view,actor)+':attack',skill,tuple(modifiers),weapon_use=use,attack=True)
+            request=_pc_test(view,actor,pc_melee_action_id(view,actor)+':attack',skill,tuple(modifiers),weapon_use=use,attack=True,focus_actor_id=target)
             request,_=build_pc_test_help(view,actor,skill,request)
             shot_rows[item_id,bonus]=request,skill,target
     reload_views={};reload_tests={};current_reload_ids=set()

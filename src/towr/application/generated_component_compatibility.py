@@ -10,6 +10,9 @@ from towr.application.generated_oath_sources import OATH_TALENT_IDS, merge_oath_
 from towr.application.generated_medical_sources import matches_medical_source
 from towr.application.generated_faith_sources import matches_faith_source
 from towr.application.generated_familiar_sources import matches_familiar_source
+from towr.application.generated_voice_sources import matches_voice_source
+from towr.application.generated_scrutiny_sources import matches_scrutiny_source
+from towr.application.generated_perception_sources import matches_perception_source
 from towr.domain.generated_npc_models import GeneratedNpc, GeneratedWeapon, TalentId, generated_weapon_grips, GENERATED_VARIABLE_GRIP_WEAPONS, GENERATED_TWO_HANDED_RANGED_WEAPONS
 from towr.domain.armour_models import ArmourLoadout, BodyArmour
 from towr.domain.talent_models import TalentOwnerFacts, TalentLoreFact
@@ -21,14 +24,14 @@ from towr.domain.ranged_weapon_profiles import RangedWeaponHands
 from towr.domain.pc_mount_models import CombatMount, RiderKind
 
 
-def compatible_preparation_sources(magic,medical,oath,faith=None,familiar=None) -> bool:
+def compatible_preparation_sources(magic,medical,oath,faith=None,familiar=None,voice=None,scrutiny=None,perception=None) -> bool:
     """Select compatible declared sources before constructing an actor.
 
     Facts inferred by the shared Wizard owner are used only for admission;
     neither the selected bundles nor their acquisition provenance are edited.
     """
     from towr.domain.talent_actor_models import wizard_talent_facts
-    for source in (magic,medical,oath,faith,familiar):
+    for source in (magic,medical,oath,faith,familiar,voice,scrutiny,perception):
         if source is not None:
             replace(source)
     try:
@@ -39,6 +42,9 @@ def compatible_preparation_sources(magic,medical,oath,faith=None,familiar=None) 
             return False
         facts=TalentOwnerFacts() if magic is None else magic.talent_facts
         if familiar is not None:facts=merge_oath_facts(facts,familiar.talent_facts)
+        if voice is not None:facts=merge_oath_facts(facts,voice.talent_facts or TalentOwnerFacts())
+        if scrutiny is not None:facts=merge_oath_facts(facts,scrutiny.talent_facts or TalentOwnerFacts())
+        if perception is not None:facts=merge_oath_facts(facts,perception.talent_facts or TalentOwnerFacts())
         if oath is not None:
             facts=merge_oath_facts(facts,oath.talent_facts)
         if magic is not None:
@@ -47,10 +53,19 @@ def compatible_preparation_sources(magic,medical,oath,faith=None,familiar=None) 
             from towr.domain.faith_battle_source_models import validate_faith_battle_source
             facts=merge_oath_facts(facts,faith.talent_facts)
             validate_faith_battle_source(faith.talents,faith.faith,owner_facts=facts)
+        if voice is not None and facts.fellowship is not None:
+            from towr.domain.talent_models import validate_acquired_talents
+            validate_acquired_talents(voice.talents,facts)
+        if scrutiny is not None and facts.initiative is not None:
+            from towr.domain.talent_models import validate_acquired_talents
+            validate_acquired_talents(scrutiny.talents,facts)
         if medical is not None:
             anatomy=next((lore for lore in facts.lores if lore.id=='anatomy'),None)
             if anatomy is not None and (anatomy.magic or not medical.medical.anatomy_lore):
                 return False
+        if perception is not None and facts.initiative is not None:
+            from towr.domain.talent_models import validate_acquired_talents
+            validate_acquired_talents(perception.talents,facts)
         tools=tuple(tool for source in (medical,familiar) if source is not None for tool in source.tools)
         by_id={}
         for tool in tools:
@@ -59,6 +74,48 @@ def compatible_preparation_sources(magic,medical,oath,faith=None,familiar=None) 
     except ValueError:
         return False
     return True
+
+
+
+def origin_sources_compatible(origin,*sources):
+    """An independently generated Origin must respect concrete acquisition sources."""
+    if origin is None:return True
+    from towr.domain.talent_actor_models import wizard_talent_facts
+    try:
+        facts=TalentOwnerFacts(origin=origin)
+        for source in sources:
+            if source is None:continue
+            supplied=getattr(source,'talent_facts',None)
+            if supplied is not None:facts=merge_oath_facts(facts,supplied)
+            wizard=getattr(source,'wizard',None)
+            if wizard is not None and hasattr(wizard,'origin'):facts=wizard_talent_facts(facts,wizard)
+        return True
+    except (ValueError,TypeError):return False
+
+
+def generated_origin_is_permitted(space,npc):
+    """None adds no Origin; a contextual Origin needs its actual selected source."""
+    from towr.domain.talent_actor_models import wizard_talent_facts
+    origin=(wizard_talent_facts(npc.talent_facts,npc.wizard) or TalentOwnerFacts()).origin
+    if origin in space.allowed_origins:return True
+    if None not in space.allowed_origins:return False
+    banks=((space.allowed_magic_sources,matches_magic_source),
+        (space.allowed_oath_sources,matches_oath_source),
+        (space.allowed_faith_sources,matches_faith_source),
+        (space.allowed_familiar_sources,matches_familiar_source),
+        (space.allowed_voice_sources,matches_voice_source),
+        (space.allowed_scrutiny_sources,matches_scrutiny_source),
+        (space.allowed_perception_sources,matches_perception_source))
+    for sources,matches in banks:
+        for source in sources:
+            facts=getattr(source,'talent_facts',None) or TalentOwnerFacts()
+            wizard=getattr(source,'wizard',None)
+            if wizard is not None and not hasattr(wizard,'origin'):
+                facts=merge_oath_facts(facts,wizard.talent_facts)
+                wizard=wizard.wizard
+            facts=wizard_talent_facts(facts,wizard)
+            if facts.origin==origin and matches(npc,source):return True
+    return False
 
 
 def ranged_rating_names(weapons=None):
@@ -77,8 +134,8 @@ def common_rating_names(weapons,talents=()):
         for item in weapons) or any(entry.id is TalentId.CAREFUL_AIM for entry in talents)
         and (requirements is not None or has_throwing_weapons(weapons)))
     medical=any(entry.id is TalentId.COMBAT_SURGEON for entry in talents)
-    hearing=any(entry.id is TalentId.EXCEPTIONAL_HEARING for entry in talents)
-    return (('initiative',) if hearing or medical or aim or requirements is not None and requirements.exacting else ())+(('awareness',) if aim else ())+(
+    hearing=any(entry.id in (TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED) for entry in talents)
+    return (('initiative',) if hearing or medical or aim or requirements is not None and requirements.exacting else ())+(('awareness',) if aim or any(row.id is TalentId.KEEN_EYED for row in talents) else ())+(
         ('reason','recall','dexterity') if medical else ())
 
 
@@ -114,7 +171,7 @@ def body_armour_choices(space, weapon=None):
 def rider_choices(space, mount):
     if mount is CombatMount.DEMIGRYPH:
         return tuple(kind for kind in space.rider_kind if kind is RiderKind.HUMAN)
-    if mount is CombatMount.PEGASUS:
+    if mount in (CombatMount.PEGASUS, CombatMount.GREAT_STAG):
         return tuple(kind for kind in space.rider_kind if kind in (RiderKind.HUMAN,RiderKind.ELF))
     return (None,)
 
@@ -235,6 +292,19 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
         and (npc.wizard is None or any(matches_magic_source(npc,source) for source in (
             *space.allowed_magic_sources,*(source.wizard for source in space.allowed_familiar_sources
                 if source.wizard is not None and matches_familiar_source(npc,source)))))
+        and npc.groups in ((),*space.allowed_group_sources)
+        and (npc.charm is None or npc.charm in space.charm)
+        and (npc.stealth is None or npc.stealth in space.stealth)
+        and generated_origin_is_permitted(space,npc)
+        and ((npc.scrutiny is None and not any(entry.id is TalentId.INTENSE_SCRUTINY for entry in npc.talents))
+            or any(matches_scrutiny_source(npc,source) for source in space.allowed_scrutiny_sources))
+        and (not any(entry.id is TalentId.HATRED for entry in npc.talents)
+            or any(tuple(entry for entry in npc.talents if entry.id is TalentId.HATRED)==(source,) for source in space.allowed_hatred_sources))
+        and ((npc.perception is None and (TalentId.KEEN_EYED in space.allowed_talents
+                or not any(entry.id is TalentId.KEEN_EYED for entry in npc.talents)))
+            or any(matches_perception_source(npc,source) for source in space.allowed_perception_sources))
+        and ((npc.voice is None and not any(entry.id is TalentId.GOLDEN_VOICE for entry in npc.talents))
+            or any(matches_voice_source(npc,source) for source in space.allowed_voice_sources))
         and ((npc.familiar is None and not any(entry.id is TalentId.FAMILIAR for entry in npc.talents))
             or any(matches_familiar_source(npc,source) for source in space.allowed_familiar_sources))
         and ((npc.faith is None and not any(entry.id is TalentId.FAITH for entry in npc.talents))
@@ -259,6 +329,6 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
             and npc.talent_facts is not None
             and TalentLoreFact('music',False) in npc.talent_facts.lores)
         and {entry.id for entry in npc.talents if entry.id not in OATH_TALENT_IDS
-            and entry.id not in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR)}<=set(space.allowed_talents)
+            and entry.id not in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,TalentId.GOLDEN_VOICE,TalentId.HATRED,TalentId.INTENSE_SCRUTINY,TalentId.KEEN_EYED)}<=set(space.allowed_talents)
         and ((npc.oath_context is None and not any(entry.id in OATH_TALENT_IDS for entry in npc.talents))
             or any(matches_oath_source(npc,source) for source in space.allowed_oath_sources)))

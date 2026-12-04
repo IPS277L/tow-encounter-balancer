@@ -1,0 +1,347 @@
+{
+  "schema_version": "1",
+  "kind": "dynamic_encounter_search",
+  "request_id": "dynamic:groups-command-scrutiny",
+  "ruleset": "towr-pg1.4-gmg1.1",
+  "party": [
+    {
+      "actor_id": "pc",
+      "characteristics": {
+        "weapon_skill": 3,
+        "strength": 3,
+        "toughness": 3,
+        "agility": 3,
+        "initiative": 4,
+        "reason": 3,
+        "fellowship": 4
+      },
+      "skills": {
+        "melee": 5,
+        "defence": 5,
+        "athletics": 4,
+        "endurance": 4,
+        "awareness": 5,
+        "charm": 5,
+        "willpower": 4,
+        "leadership": 5
+      },
+      "equipment": {
+        "weapons": [
+          {
+            "id": "weapon:1",
+            "weapon": "sword",
+            "location": "left_hand"
+          }
+        ],
+        "armour": []
+      },
+      "talents": [
+        {
+          "id": "intense_scrutiny",
+          "acquisitions": [
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            }
+          ]
+        },
+        {
+          "id": "hatred",
+          "acquisitions": [
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": {
+                "group_id": "town-watch"
+              },
+              "devotion_confirmed": null
+            }
+          ]
+        }
+      ],
+      "resources": {
+        "fate": 3
+      },
+      "consumables": [],
+      "groups": [
+        {
+          "group_id": "town-watch",
+          "kind": "faction",
+          "gm_confirmation_id": "gm:watch"
+        }
+      ],
+      "scrutiny": {
+        "gm_confirmation_id": "gm:current-truth",
+        "opportunities": [
+          {
+            "id": "study",
+            "gm_confirmation_id": "gm:inspect",
+            "target_id": "generated-npc:1",
+            "closely_inspect_confirmed": true,
+            "skill": "awareness",
+            "opposed": true,
+            "answers": [
+              {
+                "question": "truthful",
+                "value": false,
+                "gm_confirmation_id": "gm:answer:truthful"
+              },
+              {
+                "question": "emotion",
+                "value": "actual:emotion",
+                "gm_confirmation_id": "gm:answer:emotion"
+              },
+              {
+                "question": "desire",
+                "value": "actual:desire",
+                "gm_confirmation_id": "gm:answer:desire"
+              },
+              {
+                "question": "expect_next",
+                "value": "actual:expect_next",
+                "gm_confirmation_id": "gm:answer:expect_next"
+              }
+            ],
+            "question_priority": [
+              "truthful",
+              "emotion",
+              "desire",
+              "expect_next"
+            ],
+            "complication_disclosure": "notices_interest",
+            "round_number": 1,
+            "target_wounds": null,
+            "target_condition_snapshot": null,
+            "hearing_required": false,
+            "sight_required": true,
+            "target_source": null
+          }
+        ]
+      }
+    }
+  ],
+  "search_space": {
+    "weapon_skill": [
+      3
+    ],
+    "strength": [
+      4
+    ],
+    "toughness": [
+      3
+    ],
+    "agility": [
+      3
+    ],
+    "melee": [
+      4
+    ],
+    "athletics": [
+      4
+    ],
+    "defence": [
+      4
+    ],
+    "weapon": [
+      "sword"
+    ],
+    "weapon_count": [
+      1
+    ],
+    "initial_loaded": [
+      true
+    ],
+    "armour": [
+      null
+    ],
+    "secondary_armour": [
+      null
+    ],
+    "helmet": [
+      null
+    ],
+    "shield": [
+      null
+    ],
+    "barding": [
+      false
+    ],
+    "abilities": [
+      []
+    ],
+    "allowed_talents": [
+      "hold_the_line"
+    ],
+    "allowed_scrutiny_sources": [
+      {
+        "talents": [
+          {
+            "id": "intense_scrutiny",
+            "acquisitions": [
+              {
+                "phase": "advancement",
+                "funding": "xp",
+                "choice": null,
+                "devotion_confirmed": null
+              }
+            ]
+          }
+        ],
+        "scrutiny": {
+          "gm_confirmation_id": "gm:current-truth",
+          "opportunities": [
+            {
+              "id": "study",
+              "gm_confirmation_id": "gm:inspect",
+              "target_id": "pc",
+              "closely_inspect_confirmed": true,
+              "skill": "awareness",
+              "opposed": true,
+              "answers": [
+                {
+                  "question": "truthful",
+                  "value": false,
+                  "gm_confirmation_id": "gm:answer:truthful"
+                },
+                {
+                  "question": "emotion",
+                  "value": "actual:emotion",
+                  "gm_confirmation_id": "gm:answer:emotion"
+                },
+                {
+                  "question": "desire",
+                  "value": "actual:desire",
+                  "gm_confirmation_id": "gm:answer:desire"
+                },
+                {
+                  "question": "expect_next",
+                  "value": "actual:expect_next",
+                  "gm_confirmation_id": "gm:answer:expect_next"
+                }
+              ],
+              "question_priority": [
+                "truthful",
+                "emotion",
+                "desire",
+                "expect_next"
+              ],
+              "complication_disclosure": "notices_interest",
+              "round_number": 1,
+              "target_wounds": null,
+              "target_condition_snapshot": null,
+              "hearing_required": false,
+              "sight_required": true,
+              "target_source": null
+            }
+          ]
+        },
+        "talent_facts": null
+      }
+    ],
+    "allowed_hatred_sources": [
+      {
+        "id": "hatred",
+        "acquisitions": [
+          {
+            "phase": "advancement",
+            "funding": "xp",
+            "choice": {
+              "group_id": "town-watch"
+            },
+            "devotion_confirmed": null
+          }
+        ]
+      }
+    ],
+    "allowed_group_sources": [
+      [
+        {
+          "group_id": "town-watch",
+          "kind": "faction",
+          "gm_confirmation_id": "gm:watch"
+        }
+      ]
+    ],
+    "ballistic_skill": [
+      2,
+      3,
+      4
+    ],
+    "shooting": [
+      3,
+      4,
+      5
+    ],
+    "initiative": [
+      4
+    ],
+    "fellowship": [
+      4
+    ],
+    "leadership": [
+      3,
+      4,
+      5
+    ],
+    "charm": [
+      3,
+      4,
+      5
+    ],
+    "dexterity": [
+      3,
+      4,
+      5
+    ],
+    "awareness": [
+      3,
+      4,
+      5
+    ],
+    "mount": [
+      null
+    ],
+    "brawn": [
+      4
+    ],
+    "endurance": [
+      4
+    ]
+  },
+  "npc_count": {
+    "minimum": 1,
+    "maximum": 1
+  },
+  "targets": {
+    "win_rate": {
+      "numerator": 3,
+      "denominator": 5
+    },
+    "started_rounds": {
+      "numerator": 1,
+      "denominator": 1
+    }
+  },
+  "search": {
+    "master_seed": "0",
+    "max_candidates": 1,
+    "exploration_trials": 1,
+    "finalist_trials": 1,
+    "top_k": 1,
+    "max_total_trials": 2
+  },
+  "max_rounds": 1,
+  "defeat_disposition": "killed",
+  "execution": {
+    "mode": "sequential"
+  },
+  "scene": {
+    "range": "close",
+    "ambush": "none",
+    "terrain": "open",
+    "session_start": "fresh",
+    "two_handed_max_range": "long"
+  }
+}

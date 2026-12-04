@@ -282,7 +282,7 @@ def _npc_automatic_mode(state: PcMeleeState, actor: str, target: str) -> bool:
     if skill is None:defender=None
     elif target in state.source.pc_activation_order:
         defender=_pc_test(state,target,action+':protection',skill,oppose_attack=True,
-            incoming_attack_skill=Skill.SHOOTING,weapon_use=intent.protection_use)
+            incoming_attack_skill=Skill.SHOOTING,weapon_use=intent.protection_use,focus_actor_id=actor)
     else:
         from towr.domain.pc_generated_equipment import npc_protection_test
         _,defender=npc_protection_test(state,target,actor,action+':protection',attack_skill=Skill.SHOOTING,

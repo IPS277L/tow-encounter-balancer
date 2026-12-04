@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_hatred_models import PcHatredProof
     from towr.domain.pc_faith_ordinary_models import FaithOrdinaryProof
     from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
     from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
@@ -27,6 +28,11 @@ if TYPE_CHECKING:
     FaithMusicProof=(PcMusicianIntentProof|PcMusicianEquipmentProof|PcMusicianActionProof
         |PcMusicianSignalProof|PcMusicianRecoverProof)
     from towr.domain.pc_oath_models import PcLadyPrayerProof,PcOathNegationAckProof
+    from towr.domain.pc_vow_models import PcQuestingRecoveryProof,PcGrailNearMissProof
+    from towr.domain.pc_hold_line_models import PcHoldLineIntentProof,PcHoldLineProof
+    from towr.domain.pc_golden_voice_models import PcGoldenVoiceProof
+    from towr.domain.pc_scrutiny_models import PcScrutinyProof
+    from towr.domain.pc_perception_models import PcPerceptionProof
     from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldChargeProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof
     from towr.domain.pc_magic_weapon_models import PcScarabChargeProof
     from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
@@ -87,11 +93,17 @@ def faith_music_proof_types():
 
 
 def faith_combat_proof_types():
+    from towr.domain.pc_hatred_models import PcHatredProof
     from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
     from towr.domain.pc_faith_ordinary_models import faith_ordinary_proof_types
     from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
     from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
     from towr.domain.pc_oath_models import PcLadyPrayerProof,PcOathNegationAckProof
+    from towr.domain.pc_vow_models import PcQuestingRecoveryProof,PcGrailNearMissProof
+    from towr.domain.pc_hold_line_models import PcHoldLineIntentProof,PcHoldLineProof
+    from towr.domain.pc_golden_voice_models import PcGoldenVoiceProof
+    from towr.domain.pc_scrutiny_models import PcScrutinyProof
+    from towr.domain.pc_perception_models import PcPerceptionProof
     from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
     from towr.domain.pc_magic_weapon_models import PcScarabChargeProof
     from towr.domain.pc_falling_models import PcFallingProof,PcFallingAcknowledgementProof
@@ -122,7 +134,9 @@ def faith_combat_proof_types():
     from towr.domain.pc_weighted_net_models import PcNetReleaseProof
     from towr.domain.pc_briarroot_models import PcBriarrootProof,PcBriarrootReleaseProof
     from towr.domain.turn_models import CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult
-    return (*faith_ordinary_proof_types(),*faith_medical_proof_types(),*faith_music_proof_types(),PcGrimoireEquipmentProof,PcGrimoireRecoverProof,PcBeastTurnEndProof,PcNpcDistractionExpiredProof,PcLadyPrayerProof,PcOathNegationAckProof,*BATTLEFIELD_MANOEUVRE_PROOFS,PcFallingProof,PcFallingAcknowledgementProof,PcCompanionLandingProof,PcCompanionWaitProof,PcCompanionDepartureProof,PcBattlefieldMoveProof,PcBattlefieldRecoverProof,*PC_BROKEN_BATTLEFIELD_PROOFS,PcTerrainTraversalProof,CombatTurnStartResult,CombatActionSlotResult,PcAttackProof,PcHelpProof,PcAttackerStaggerProof,
+    from towr.domain.pc_interceptor_models import INTERCEPTOR_PROOFS
+    from towr.domain.pc_interceptor_movement_models import INTERCEPTOR_MOVEMENT_PROOFS
+    return (*INTERCEPTOR_PROOFS,*INTERCEPTOR_MOVEMENT_PROOFS,PcHatredProof,*faith_ordinary_proof_types(),*faith_medical_proof_types(),*faith_music_proof_types(),PcGrimoireEquipmentProof,PcGrimoireRecoverProof,PcBeastTurnEndProof,PcNpcDistractionExpiredProof,PcLadyPrayerProof,PcOathNegationAckProof,PcQuestingRecoveryProof,PcGrailNearMissProof,PcGoldenVoiceProof,PcScrutinyProof,PcPerceptionProof,PcHoldLineIntentProof,PcHoldLineProof,*BATTLEFIELD_MANOEUVRE_PROOFS,PcFallingProof,PcFallingAcknowledgementProof,PcCompanionLandingProof,PcCompanionWaitProof,PcCompanionDepartureProof,PcBattlefieldMoveProof,PcBattlefieldRecoverProof,*PC_BROKEN_BATTLEFIELD_PROOFS,PcTerrainTraversalProof,CombatTurnStartResult,CombatActionSlotResult,PcAttackProof,PcHelpProof,PcAttackerStaggerProof,
         PcScarabChargeProof,PcWoundCompletionProof,PcRecoverProof,PcTurnEndProof,CombatRoundAdvanceResult,
         PcIncapacitatedTurnEndProof,PcProfileWoundProof,PcHandDropProof,PcWeaponSwapProof,PcBriarrootWeaponDropProof,
         PcNetReleaseProof,PcBriarrootProof,PcBriarrootReleaseProof,
@@ -133,7 +147,7 @@ def faith_combat_proof_types():
 @dataclass(frozen=True,slots=True)
 class PcFaithCombatProof:
     source:PcMeleeState
-    proof:FaithOrdinaryProof|PcBeastTurnEndProof|PcBattlefieldChargeProof|PcBattlefieldRunProof|PcBattlefieldCarefulProof|PcScarabChargeProof|PcBattlefieldMoveProof|PcBattlefieldRecoverProof|PcBrokenMoveProof|PcBrokenRunProof|PcBrokenBlockedProof|PcTerrainTraversalProof|CombatTurnStartResult|CombatActionSlotResult|CombatRoundAdvanceResult|PcAttackProof|PcHelpProof|PcAttackerStaggerProof|PcWoundCompletionProof|PcRecoverProof|PcTurnEndProof|PcIncapacitatedTurnEndProof|PcProfileWoundProof|PcHandDropProof|PcWeaponSwapProof|PcBriarrootWeaponDropProof|PcNetReleaseProof|PcBriarrootProof|PcBriarrootReleaseProof|PcEnduranceProof|PcWoundChoiceProof|PcBodyConsequenceProof|PcNpcChampionRecoverProof|PcWeaponHazardProof|PcWeaponHazardCompletionProof|PcWeaponAreaConditionProof|PcWeaponAreaEndProof|PcExtinguishProof|PcNpcShieldDropProof|PcNpcShieldRecoverProof|PcNpcRangedReloadProof|PcDismountProof|PcMountRetentionProof|PcCastingTestProof|PcCastingCommitProof|PcCountercastingProof|PcCountercastingMiscastProof|PcCastingProof|PcMagicInterruptionProof|PcMiscastRollProof|PcMagicEffectProof|PcMagicCleanupProof|PcNpcMagicRecoverProof|PcCleavingStartProof|PcCleavingTargetProof|PcCleavingProfileProof|PcCleavingMinionDefeatProof|PcCleavingEndProof|PcWildAttackProof|PcBashDecisionProof|PcImmediateStrikeProof|PcCompanionWaitProof|PcCompanionDepartureProof|PcLadyPrayerProof|PcOathNegationAckProof|FaithMedicalProof|FaithMusicProof|FaithGrimoireProof|PcNpcDistractionExpiredProof
+    proof:PcHatredProof|FaithOrdinaryProof|PcBeastTurnEndProof|PcBattlefieldChargeProof|PcBattlefieldRunProof|PcBattlefieldCarefulProof|PcScarabChargeProof|PcBattlefieldMoveProof|PcBattlefieldRecoverProof|PcBrokenMoveProof|PcBrokenRunProof|PcBrokenBlockedProof|PcTerrainTraversalProof|CombatTurnStartResult|CombatActionSlotResult|CombatRoundAdvanceResult|PcAttackProof|PcHelpProof|PcAttackerStaggerProof|PcWoundCompletionProof|PcRecoverProof|PcTurnEndProof|PcIncapacitatedTurnEndProof|PcProfileWoundProof|PcHandDropProof|PcWeaponSwapProof|PcBriarrootWeaponDropProof|PcNetReleaseProof|PcBriarrootProof|PcBriarrootReleaseProof|PcEnduranceProof|PcWoundChoiceProof|PcBodyConsequenceProof|PcNpcChampionRecoverProof|PcWeaponHazardProof|PcWeaponHazardCompletionProof|PcWeaponAreaConditionProof|PcWeaponAreaEndProof|PcExtinguishProof|PcNpcShieldDropProof|PcNpcShieldRecoverProof|PcNpcRangedReloadProof|PcDismountProof|PcMountRetentionProof|PcCastingTestProof|PcCastingCommitProof|PcCountercastingProof|PcCountercastingMiscastProof|PcCastingProof|PcMagicInterruptionProof|PcMiscastRollProof|PcMagicEffectProof|PcMagicCleanupProof|PcNpcMagicRecoverProof|PcCleavingStartProof|PcCleavingTargetProof|PcCleavingProfileProof|PcCleavingMinionDefeatProof|PcCleavingEndProof|PcWildAttackProof|PcBashDecisionProof|PcImmediateStrikeProof|PcCompanionWaitProof|PcCompanionDepartureProof|PcLadyPrayerProof|PcOathNegationAckProof|PcQuestingRecoveryProof|PcGrailNearMissProof|PcGoldenVoiceProof|PcScrutinyProof|PcPerceptionProof|PcHoldLineIntentProof|PcHoldLineProof|FaithMedicalProof|FaithMusicProof|FaithGrimoireProof|PcNpcDistractionExpiredProof
 
     def __post_init__(self):
         from towr.domain.pc_melee_result_models import PcMeleeState
@@ -175,6 +189,17 @@ def faith_combat_proof_id(proof,source=None):
     if type(proof) in (PcMedicalToolRecoverProof,PcMusicianRecoverProof,PcMusicianActionProof):return proof.result.request_id
     if type(proof) is PcMusicianSignalProof:return proof.result.source_request.id
     from towr.domain.pc_oath_models import PcLadyPrayerProof,PcOathNegationAckProof
+    from towr.domain.pc_vow_models import PcQuestingRecoveryProof,PcGrailNearMissProof
+    from towr.domain.pc_hold_line_models import PcHoldLineIntentProof,PcHoldLineProof
+    from towr.domain.pc_golden_voice_models import PcGoldenVoiceProof
+    from towr.domain.pc_scrutiny_models import PcScrutinyProof
+    from towr.domain.pc_perception_models import PcPerceptionProof
+    from towr.domain.pc_hatred_models import PcHatredProof
+    from towr.domain.pc_interceptor_models import INTERCEPTOR_PROOFS
+    from towr.domain.pc_interceptor_movement_models import INTERCEPTOR_MOVEMENT_PROOFS
+    if type(proof) in (*INTERCEPTOR_PROOFS,*INTERCEPTOR_MOVEMENT_PROOFS):return proof.id
+    if type(proof) is PcHatredProof:return proof.id
+    if type(proof) in (PcQuestingRecoveryProof,PcGrailNearMissProof,PcGoldenVoiceProof,PcScrutinyProof,PcPerceptionProof,PcHoldLineIntentProof,PcHoldLineProof):return proof.id
     if type(proof) is PcLadyPrayerProof:return proof.result.source_request.id
     if type(proof) is PcOathNegationAckProof:return proof.source.resolution_id+':lady-wound-ack'
     from towr.domain.pc_weighted_net_models import PcNetReleaseProof

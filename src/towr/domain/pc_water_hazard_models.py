@@ -29,6 +29,7 @@ def water_manann_protection(state,actor,zone_id,*,context_id=None):
 
 
 def _end_phase_ready(state):
+    if getattr(state,'interceptions',()):return False
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:return False
     turn=state.round_state.active_turn
     if turn is None or any(not slot.closed for slot in turn.action_slots):return False
@@ -49,13 +50,18 @@ def _end_phase_ready(state):
         from towr.domain.pc_npc_extra_attack_models import build_pc_npc_extra_attack_slot
         from towr.domain.pc_duellist_models import build_pc_duellist_second_action
         from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
+        from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
         if any(value is not None for value in (build_pc_demigryph_strike(state),build_pc_aim_second_action(state),
                 build_pc_npc_extra_attack_slot(state),build_pc_duellist_second_action(state),
-                build_pc_rapid_reload_second_action(state))):return False
+                build_pc_rapid_reload_second_action(state),build_pc_fight_as_one_slot(state))):return False
     return True
 
 
 def _movement_segments(proof):
+    from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
+    if type(proof) is PcInterceptorMovementProof:return (proof.result,)
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+    if type(proof) is PcFeignedFlightProof:return () if proof.segment is None else (proof.segment,)
     from towr.domain.pc_water_rescue_models import PcWaterRescueProof
     if type(proof) is PcWaterRescueProof:return (proof.result,)
     from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof

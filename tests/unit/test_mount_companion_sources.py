@@ -20,7 +20,7 @@ from towr.domain.turn_models import CombatSide
 
 
 class MountCompanionSourceTests(unittest.TestCase):
-    def test_all_six_species_have_full_exact_characteristics_and_skills(self):
+    def test_all_species_have_full_exact_characteristics_and_skills(self):
         expected = {
             CombatMount.HORSE: ((3,0,3,3,3,4,2,1), 3,4,3,4,1),
             CombatMount.BRETONNIAN_WARHORSE: ((3,0,3,3,3,4,2,1), 3,4,3,4,1),
@@ -28,6 +28,7 @@ class MountCompanionSourceTests(unittest.TestCase):
             CombatMount.SKELETAL_STEED: ((3,0,3,3,3,4,2,1), 3,4,3,4,1),
             CombatMount.PEGASUS: ((3,0,4,3,4,4,2,1), 3,3,3,4,1),
             CombatMount.DEMIGRYPH: ((4,0,5,4,4,4,2,1), 4,4,3,3,2),
+            CombatMount.GREAT_STAG: ((4,0,5,5,4,5,2,2), 3,3,3,4,3),
         }
         self.assertEqual(set(expected), set(CombatMount))
         for kind, (characteristics, melee, brawn, endurance, athletics, stealth) in expected.items():
@@ -40,7 +41,7 @@ class MountCompanionSourceTests(unittest.TestCase):
                 self.assertEqual((profile.skill_rating(Skill.MELEE), profile.skill_rating(Skill.BRAWN),
                     profile.skill_rating(Skill.ENDURANCE), profile.skill_rating(Skill.ATHLETICS),
                     profile.skill_rating(Skill.STEALTH)), (melee,brawn,endurance,athletics,stealth))
-                self.assertEqual(profile.skill_rating(Skill.AWARENESS), 3)
+                self.assertEqual(profile.skill_rating(Skill.AWARENESS), 4 if kind is CombatMount.GREAT_STAG else 3)
                 self.assertEqual(profile.skill_rating(Skill.WILLPOWER), 4 if kind is CombatMount.DEMIGRYPH else 3)
                 for skill in (Skill.DEFENCE,Skill.SHOOTING,Skill.THROWING,Skill.TOIL,Skill.SURVIVAL,
                         Skill.DEXTERITY,Skill.RECALL,Skill.LEADERSHIP,Skill.CHARM):
@@ -53,15 +54,16 @@ class MountCompanionSourceTests(unittest.TestCase):
                 profile = mount_companion_profile(kind)
                 definition = profile.definition
                 demigryph = kind is CombatMount.DEMIGRYPH
-                self.assertEqual(definition.attacks[0].test_profile, InlineProfile(4,4) if demigryph else InlineProfile(3,3))
+                great_stag = kind is CombatMount.GREAT_STAG
+                self.assertEqual(definition.attacks[0].test_profile, InlineProfile(4,4) if demigryph else InlineProfile(4,3,8) if great_stag else InlineProfile(3,3))
                 self.assertIs(definition.attacks[0].skill, Skill.MELEE)
                 self.assertIsNone(definition.attacks[0].hands)
-                self.assertEqual(definition.attacks[0].damage.base, 5 if demigryph else 3)
-                self.assertEqual(definition.protection[0].test_profile, InlineProfile(4,3 if demigryph else 4))
+                self.assertEqual(definition.attacks[0].damage.base, 5 if demigryph else 6 if great_stag else 3)
+                self.assertEqual(definition.protection[0].test_profile, InlineProfile(5,4) if great_stag else InlineProfile(4,3 if demigryph else 4))
                 self.assertIs(definition.protection[0].skill, Skill.ATHLETICS)
-                brute = kind in (CombatMount.PEGASUS, CombatMount.DEMIGRYPH)
+                brute = kind in (CombatMount.PEGASUS, CombatMount.DEMIGRYPH, CombatMount.GREAT_STAG)
                 self.assertIs(definition.injury_policy, TargetInjuryPolicy.BRUTE if brute else TargetInjuryPolicy.MINION)
-                self.assertEqual(definition.wound_limit, 3 if demigryph else 2 if kind is CombatMount.PEGASUS else 1)
+                self.assertEqual(definition.wound_limit, 3 if demigryph or great_stag else 2 if kind is CombatMount.PEGASUS else 1)
                 self.assertEqual(definition.talents, ())
                 self.assertIsNone(definition.generated_components)
                 self.assertEqual(profile.armour, ArmourLoadout())
@@ -88,9 +90,10 @@ class MountCompanionSourceTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 profile = mount_companion_profile(kind)
                 self.assertIs(profile.can_fly, kind is CombatMount.PEGASUS)
-                self.assertIs(profile.fearsome, kind is CombatMount.DEMIGRYPH)
+                self.assertIs(profile.fearsome, kind in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG))
                 self.assertIs(profile.undead, kind is CombatMount.SKELETAL_STEED)
                 band = (MountCompanionWoundBand.DRAINED_1_2 if kind is CombatMount.DEMIGRYPH
+                    else MountCompanionWoundBand.DRAINED_2 if kind is CombatMount.GREAT_STAG
                     else MountCompanionWoundBand.GROUNDED_FROM_1 if kind is CombatMount.PEGASUS
                     else MountCompanionWoundBand.NONE)
                 self.assertIs(profile.wound_band, band)

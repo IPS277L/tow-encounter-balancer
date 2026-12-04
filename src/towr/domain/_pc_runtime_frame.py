@@ -59,9 +59,10 @@ class _PcRuntimeOwner:
         from towr.domain.pc_faith_models import PcFaithActor
         from towr.domain.faith_morr_death_models import MorrMortalityLedger
         from towr.domain.pc_reinforcement_models import PcReinforcementState
+        from towr.domain.pc_familiar_models import PcFamiliarState
         hints = get_type_hints(_PcMeleeFrame,globalns={**vars(frame_models),
             'PcFaithActor':PcFaithActor,'MorrMortalityLedger':MorrMortalityLedger,
-            'PcReinforcementState':PcReinforcementState})
+            'PcReinforcementState':PcReinforcementState,'PcFamiliarState':PcFamiliarState})
         self._types = {name: _exact_types(hints[name]) for name in _FRAME_FIELDS}
         self._elements = {name: _exact_types(get_args(hints[name])[0])
             for name in _FRAME_FIELDS if get_origin(hints[name]) is tuple}
@@ -323,3 +324,17 @@ def readmit_pc_bound_frame(state):
     require_pc_execution_frame(state)
     if type(state) is PcMeleeState:
         replace(state)
+
+
+def canonical_pc_bound_frame(state):
+    """Export an actual issued prefix through the full public constructor.
+
+    Source-bound physical receipts retain this cold-audited native snapshot,
+    never a private runtime frame or a purported trusted after-state.
+    """
+    require_pc_execution_frame(state)
+    if type(state) is PcMeleeState:return state
+    owner=state._owner
+    owner.require_current(state)
+    return owner.query(state,'canonical-native-frame',(),
+        lambda:PcMeleeState(**{name:getattr(state,name) for name in _FRAME_FIELDS}))

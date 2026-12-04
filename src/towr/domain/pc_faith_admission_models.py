@@ -155,7 +155,7 @@ def _require_test(body, skill, reason):
         else:
             names={Skill.MELEE:'melee_profile',Skill.DEFENCE:'defence_profile',Skill.ATHLETICS:'athletics_profile',
                 Skill.ENDURANCE:'endurance_profile',Skill.WILLPOWER:'willpower_profile',Skill.RECALL:'recall_profile',
-                Skill.DEXTERITY:'dexterity_profile',Skill.LEADERSHIP:'leadership_profile',Skill.AWARENESS:'awareness_profile',
+                Skill.DEXTERITY:'dexterity_profile',Skill.LEADERSHIP:'leadership_profile',Skill.AWARENESS:'awareness_profile',Skill.STEALTH:'stealth_profile',Skill.CHARM:'charm_profile',
                 Skill.BRAWN:'brawn_profile',Skill.THROWING:'throwing_profile'}
             name=names.get(skill)
             profile=None if name is None else declared_profile(pc,name)
@@ -165,7 +165,7 @@ def _require_test(body, skill, reason):
         npc=body.npc
         ranged=npc.ranged
         names={Skill.ENDURANCE:'endurance_profile',Skill.WILLPOWER:'willpower_profile',Skill.RECALL:'recall_profile',
-            Skill.DEXTERITY:'dexterity_profile',Skill.LEADERSHIP:'leadership_profile',Skill.AWARENESS:'awareness_profile'}
+            Skill.DEXTERITY:'dexterity_profile',Skill.LEADERSHIP:'leadership_profile',Skill.AWARENESS:'awareness_profile',Skill.STEALTH:'stealth_profile',Skill.CHARM:'charm_profile'}
         name=names.get(skill)
         if name is not None:profile=declared_profile(npc,name)
         else:

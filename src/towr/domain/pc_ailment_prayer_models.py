@@ -31,9 +31,11 @@ def _initial(source):
 def _records(state):
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.pc_prayer_healing_lifecycle_models import PcFaithHealingBoundaryProof
-    return tuple(proof.effect.result if type(proof) is PcPrayerEffectProof else proof.boundary
+    from towr.domain.pc_ingestion_models import PcIngestionAilmentProof
+    return tuple(proof.effect.result if type(proof) is PcPrayerEffectProof else
+            proof.result if type(proof) is PcIngestionAilmentProof else proof.boundary
         for proof in state.history if (type(proof) is PcPrayerEffectProof and type(proof.effect) is PcBitterPrayerEffect)
-            or type(proof) is PcFaithHealingBoundaryProof)
+            or type(proof) in (PcFaithHealingBoundaryProof,PcIngestionAilmentProof))
 
 
 def pc_ailment_history(state,*,extra=())->FaithAilmentHistory:
@@ -56,7 +58,7 @@ def _has_sources(state):
     source=getattr(state,'source',None)
     battlefield=None if source is None else getattr(source,'battlefield',None)
     context=None if battlefield is None else getattr(battlefield,'faith_context',None)
-    return bool(getattr(context,'ailments',()))
+    return bool(getattr(context,'ailments',()) or getattr(battlefield,'toxin_exposures',()))
 
 
 def validate_pc_initial_ailments(source):
@@ -79,6 +81,20 @@ def validate_pc_initial_ailments(source):
 def pc_ailment_conditions(state,actor)->frozenset[Condition]:
     if not _has_sources(state):return frozenset()
     return pc_ailment_state(state,actor).conditions
+
+
+def pc_ailment_retained_injury(state,actor,injury):
+    """The exact body after restoring only its actual ongoing ailment causes."""
+    if not _has_sources(state):return injury
+    from towr.domain.pc_prayer_rally_models import _confirmed_dead
+    from towr.domain.pc_bitter_stagger_models import pc_pending_bitter_stagger
+    if _confirmed_dead(state,actor,injury):return injury
+    current=pc_ailment_conditions(state,actor)-frozenset(row.condition for row in injury.conditions.immunities)
+    pending=pc_pending_bitter_stagger(state)
+    if pending is not None and pending.effect.result.priest.actor_id==actor:
+        current-=frozenset((Condition.STAGGERED,))
+    if current<=injury.conditions.conditions:return injury
+    return replace(injury,conditions=injury.conditions.replacing(injury.conditions.conditions|current))
 
 
 def pc_ailment_test_modifiers(state,actor,skill):
@@ -126,10 +142,10 @@ def apply_initial_pc_ailments(source,values):
     initial={row.actor_id:row.conditions for row in _initial(source) if row.conditions}
     if not initial:return
     values['party']=tuple(replace(row,injury=replace(row.injury,
-        conditions=ConditionState(row.injury.conditions.conditions|initial.get(row.actor_id,frozenset()))))
+        conditions=row.injury.conditions.replacing(row.injury.conditions.conditions|initial.get(row.actor_id,frozenset()))))
         for row in values['party'])
     values['enemies']=tuple(replace(row,state=replace(row.state,injury=replace(row.state.injury,
-        conditions=ConditionState(row.state.injury.conditions.conditions|initial.get(row.state.actor_id,frozenset())))))
+        conditions=row.state.injury.conditions.replacing(row.state.injury.conditions.conditions|initial.get(row.state.actor_id,frozenset())))))
         for row in values['enemies'])
     # Champion metadata contains only Wound provenance, not another HP body.
 
@@ -152,8 +168,15 @@ def _ordinary_application_conditions(state,actor):
     from towr.domain.pc_npc_wound_models import profile_wound_condition_sources
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     from towr.domain.recover_models import RecoverStandardResult
+    from towr.domain.pc_ingestion_models import ingestion_condition_application
     active=set()
     for index,proof in enumerate(state.history):
+        ingestion=ingestion_condition_application(proof)
+        if ingestion is not None:
+            target,added,removed=ingestion
+            if target==actor:
+                active.difference_update(removed);active.update(added)
+            continue
         if type(proof) is PcSigmarRecoveryProof and proof.actor_id==actor:
             active.discard(Condition.STAGGERED)
         elif type(proof) is PcAttackProof:
@@ -208,7 +231,7 @@ def pc_ailment_independent_conditions(state,actor):
     from towr.domain.pc_armour_models import external_armour_conditions
     from towr.domain.pc_briarroot_models import external_briarroot_conditions
     from towr.domain.pc_inventory_conditions import external_inventory_conditions
-    from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+    from towr.domain.pc_prayer_condition_models import pc_prayer_non_ailment_conditions
     from towr.domain.pc_weighted_net_models import weighted_net_condition_sources
     injury=pc_actor_injury(state,actor)
     companion=pc_companion(state,actor)
@@ -219,7 +242,7 @@ def pc_ailment_independent_conditions(state,actor):
     equipment=(external_armour_conditions(state,actor)|external_inventory_conditions(state,actor)|external_briarroot_conditions(state,actor)
         if companion is None else frozenset())
     current=(wounds|external_magic_conditions(state,actor)|equipment
-        |pc_prayer_ongoing_conditions(state,actor)|_ordinary_application_conditions(state,actor))
+        |pc_prayer_non_ailment_conditions(state,actor)|_ordinary_application_conditions(state,actor))
     if companion is not None:
         from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
         current|=companion_wound_band_injury(companion_profile(state,actor),
@@ -336,18 +359,12 @@ def refresh_pc_ailment_conditions(before,proof,updates):
     if not _has_sources(before):return
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     from towr.domain.pc_actor_models import pc_actor_injury
-    from towr.domain.pc_prayer_rally_models import _confirmed_dead
     from towr.domain.faith_morr_ailment_models import MorrAilmentRetention
     view=MorrPhysicalView(before,updates);history=pc_ailment_history(view)
     for row in history.current:
         if not row.conditions:continue
         view=MorrPhysicalView(before,updates);injury=pc_actor_injury(view,row.actor_id)
-        from towr.domain.pc_bitter_stagger_models import pc_pending_bitter_stagger
-        pending=pc_pending_bitter_stagger(view)
-        current=row.conditions
-        if pending is not None and pending.effect.result.priest.actor_id==row.actor_id:
-            current-=frozenset((Condition.STAGGERED,))
-        if current<=injury.conditions.conditions or _confirmed_dead(view,row.actor_id,injury):continue
+        if pc_ailment_retained_injury(view,row.actor_id,injury)==injury:continue
         ledger=next((value for value in view.morr_protections if value.target_id==row.actor_id),None)
         if ledger is not None and not _same(ledger.state,injury):continue
         receipt=MorrAilmentRetention(before.source.id,history,row.actor_id,injury,

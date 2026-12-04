@@ -143,6 +143,21 @@ class FullCreatureSource:
             if type(value) is not kind or not _same(value,replace(value)):
                 raise TypeError('creature retains exact complete Characteristics, Skills, combat and armour sources')
         _readmit_children(self.definition)
+        from towr.domain.talent_catalog import TalentId
+        from towr.domain.talent_models import TalentOwnerFacts,validate_acquired_talents
+        requirements={TalentId.HOLD_THE_LINE:'fellowship',TalentId.INTENSE_SCRUTINY:'initiative',
+            TalentId.KEEN_EYED:'initiative',TalentId.INTERCEPTOR:'agility'}
+        facts=self.definition.talent_facts or TalentOwnerFacts()
+        updates={}
+        for talent in self.definition.talents:
+            name=requirements.get(talent.id)
+            if name is None:continue
+            actual=getattr(self.characteristics,name)
+            declared=getattr(facts,name)
+            if declared is not None and declared!=actual:
+                raise ValueError('social Talent prerequisites differ from actual creature '+name)
+            updates[name]=actual if actual>0 else None
+        if updates:validate_acquired_talents(self.definition.talents,replace(facts,**updates))
         if self.definition.generated_components is not None:
             raise ValueError('generated creatures retain their actual GeneratedNpc source directly')
         if type(self.speed) is not MovementSpeed:

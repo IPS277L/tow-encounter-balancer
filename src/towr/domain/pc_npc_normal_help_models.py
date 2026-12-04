@@ -33,7 +33,7 @@ def npc_help_weapon_use(state,actor,skill):
     return None
 
 
-def npc_help_test(state,actor,test_id,skill):
+def npc_help_test(state,actor,test_id,skill,*,focus_actor_id=None):
     if type(skill) is not Skill:raise TypeError('ordinary NPC Help requires its exact requested Skill')
     from towr.domain.generated_npc_models import generated_npc_combat_ratings
     from towr.domain.pc_armour_models import actor_armour_test_modifiers,actor_armour_quality_modifiers
@@ -64,6 +64,8 @@ def npc_help_test(state,actor,test_id,skill):
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
     body_dice,body_qualities=npc_champion_test_modifiers(state,actor,skill)
     modifiers=(*modifiers,*actor_armour_test_modifiers(state,actor,skill),*dice,*body_dice)
+    from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
+    modifiers=(*modifiers,*pc_npc_distraction_test_modifiers(state,actor,focus_actor_id))
     if conditions.has(Condition.DRAINED):
         modifiers=tuple(mod for mod in modifiers if mod.amount<=0)
         qualities=tuple(mod for mod in qualities if mod.quality is not TestQuality.GLORIOUS)
@@ -233,7 +235,7 @@ def _calculate_npc_normal_help_choice(state,actor=None):
                 if _conditions(state,beneficiary).has(Condition.DRAINED):
                     if removal is None:continue
                     benefit=lambda successes:0.
-                help_test=npc_help_test(state,helper,'tactics:npc-help',skill)
+                help_test=npc_help_test(state,helper,'tactics:npc-help',skill,focus_actor_id=beneficiary)
                 value=sum(probability*benefit(successes) for successes,probability in enumerate(_distribution(help_test)))+removal_value
                 candidate=NpcNormalHelpSelection(PcHelpPolicy(beneficiary,kind,skill),intended,item,value)
                 if value>own+1e-12 and (best is None or value>best.utility+1e-12):best=candidate
@@ -253,7 +255,7 @@ def build_npc_normal_help_action(state):
     validate_morr_help_preparation(state,actor,choice.policy.skill)
     return HelpActionExecutionRequest(action_id+':help:execute',state.round_state,actor,
         _conditions(state,actor),choice.policy.beneficiary_id,choice.beneficiary_test_id,1,
-        npc_help_test(state,actor,action_id+':help:test',choice.policy.skill),
+        npc_help_test(state,actor,action_id+':help:test',choice.policy.skill,focus_actor_id=choice.policy.beneficiary_id),
         choice.policy.skill,choice.policy.skill,
         beneficiary_snapshot=_help_beneficiary_snapshot(state,choice.policy.beneficiary_id))
 

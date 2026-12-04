@@ -35,12 +35,17 @@ def pc_faith_weapon_impact(state,use,target_id,impact):
     """
     from dataclasses import replace
     from towr.domain.attack_models import DamageImpactSpec
+    if type(impact) is DamageImpactSpec and use is not None:
+        from towr.domain.talent_actor_models import actor_acquired_talents
+        from towr.domain.talent_vow_models import vow_magical_impact
+        impact=vow_magical_impact(impact,actor_acquired_talents(state,use.actor_id))
     if type(impact) is not DamageImpactSpec or use is None or not getattr(state,'faith_actors',()):
         return impact
     from towr.domain.pc_prayer_effect_models import pc_prayer_weapon_impact
     impact=pc_prayer_weapon_impact(state,use,impact)
     favour=pc_faith_weapon_damage(state,use,target_id)
-    return replace(impact,damage_modifiers=(*impact.damage_modifiers,*favour)) if favour else impact
+    if favour:impact=replace(impact,damage_modifiers=(*impact.damage_modifiers,*favour))
+    return vow_magical_impact(impact,actor_acquired_talents(state,use.actor_id))
 
 
 def pc_faith_medical_test(state,actor,test):

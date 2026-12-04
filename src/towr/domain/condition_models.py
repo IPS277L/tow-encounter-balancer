@@ -102,14 +102,55 @@ class StaggerOutcome(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class ConditionImmunity:
+    """One specific immunity from its complete, actually acquired Vow."""
+    condition: Condition
+    source_talent: object
+
+    def __post_init__(self):
+        from towr.domain.talent_catalog import TalentId
+        from towr.domain.talent_models import AcquiredTalent
+        from dataclasses import replace
+        if type(self.source_talent) is not AcquiredTalent:
+            raise TypeError('Condition immunity retains its complete acquired Talent')
+        replace(self.source_talent)
+        expected = {TalentId.QUESTING_VOW: Condition.DISTRACTED,
+                    TalentId.GRAIL_VOW: Condition.BROKEN}
+        if type(self.condition) is not Condition or expected.get(self.source_talent.id) is not self.condition:
+            raise ValueError('Vow immunity must match its printed specific Condition')
+
+    @property
+    def rule_id(self):
+        return 'RULE-TALENT-002:' + self.source_talent.id.value + '-immunity'
+
+
+@dataclass(frozen=True, slots=True)
 class ConditionState:
     conditions: frozenset[Condition] = field(default_factory=frozenset)
+    immunities: tuple[ConditionImmunity, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         values = frozenset(self.conditions)
         if not all(isinstance(item, Condition) for item in values):
             raise TypeError("conditions must contain Condition values")
         object.__setattr__(self, "conditions", values)
+        if type(self.immunities) is not tuple or any(type(row) is not ConditionImmunity for row in self.immunities):
+            raise TypeError('specific Condition immunities require their exact ordered Talent sources')
+        from dataclasses import replace
+        for row in self.immunities:
+            replace(row)
+        if len({row.condition for row in self.immunities}) != len(self.immunities):
+            raise ValueError('specific Condition immunities cannot repeat')
+        if any(row.condition in values for row in self.immunities):
+            raise ValueError('an immune Condition cannot be present')
+
+    def immunity(self, condition):
+        return next((row for row in self.immunities if row.condition is condition), None)
+
+    def replacing(self, conditions):
+        """Keep the actor's actual immunities when replacing physical causes."""
+        return ConditionState(frozenset(conditions)-frozenset(row.condition for row in self.immunities),
+            immunities=self.immunities)
 
     def has(self, condition: Condition) -> bool:
         return condition in self.conditions
@@ -117,12 +158,12 @@ class ConditionState:
     def with_condition(self, condition: Condition) -> ConditionState:
         if not isinstance(condition, Condition):
             raise TypeError("condition must be a Condition")
-        return ConditionState(self.conditions | {condition})
+        return ConditionState(self.conditions if self.immunity(condition) else self.conditions | {condition}, immunities=self.immunities)
 
     def without_condition(self, condition: Condition) -> ConditionState:
         if not isinstance(condition, Condition):
             raise TypeError("condition must be a Condition")
-        return ConditionState(self.conditions - {condition})
+        return ConditionState(self.conditions - {condition}, immunities=self.immunities)
 
 
 @dataclass(frozen=True, slots=True)

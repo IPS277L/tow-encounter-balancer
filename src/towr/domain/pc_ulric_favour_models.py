@@ -28,6 +28,7 @@ def _ulric_wounds(before,proof):
     from towr.domain.pc_falling_models import (PcFallingProof,PcFallingAcknowledgementProof,
         falling_hazard_request)
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof,PcWaterHazardCompletionProof,water_hazard_resolution_request
+    from towr.domain.pc_ingestion_models import PcIngestionProof,PcIngestionCompletionProof,ingestion_hazard_resolution_request
     from towr.domain.pc_martyr_models import PcMartyrWoundProof
     from towr.domain.injury_models import ProfileWoundResult,ProfileWoundRequest,ProfileNpcType
     from towr.domain.pc_cleaving_blow_models import PcCleavingTargetProof
@@ -43,14 +44,15 @@ def _ulric_wounds(before,proof):
         magic_effect_profile_wound_request)
     from towr.domain.resolution_models import StaggerImpactResult
     from towr.domain.wound_lifecycle_models import FixedCharacterWoundLifecycleCompletionResult
-    if type(proof) in (PcWoundCompletionProof,PcWeaponHazardCompletionProof,PcFallingAcknowledgementProof,PcWaterHazardCompletionProof):
+    if type(proof) in (PcWoundCompletionProof,PcWeaponHazardCompletionProof,PcFallingAcknowledgementProof,PcWaterHazardCompletionProof,PcIngestionCompletionProof):
         return ((proof.completion,None),)
     if type(proof) is PcMartyrWoundProof:
         return ((proof.result,proof.route.preparation.wound),) if type(proof.result) is ProfileWoundResult else ()
-    if type(proof) in (PcWeaponHazardProof,PcFallingProof,PcWaterHazardProof):
+    if type(proof) in (PcWeaponHazardProof,PcFallingProof,PcWaterHazardProof,PcIngestionProof):
         result=proof.result
         if result is None or result.profile_wound is None:return ()
-        request=(weapon_hazard_resolution_request(proof.request,proof.test)
+        request=(ingestion_hazard_resolution_request(proof.request,proof.test) if type(proof) is PcIngestionProof else
+            weapon_hazard_resolution_request(proof.request,proof.test)
             if type(proof) is PcWeaponHazardProof else water_hazard_resolution_request(proof.request,proof.test)
                 if type(proof) is PcWaterHazardProof else falling_hazard_request(proof.request,proof.test))
         wound=ProfileWoundRequest(request.id+':wound',ProfileNpcType(request.target_policy.value),

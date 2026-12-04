@@ -1,0 +1,388 @@
+{
+  "schema_version": "1",
+  "kind": "dynamic_encounter_search",
+  "request_id": "dynamic:interception-ingestion-perception",
+  "ruleset": "towr-pg1.4-gmg1.1",
+  "party": [
+    {
+      "actor_id": "pc",
+      "characteristics": {
+        "weapon_skill": 3,
+        "strength": 3,
+        "toughness": 3,
+        "agility": 5,
+        "initiative": 4
+      },
+      "skills": {
+        "melee": 5,
+        "defence": 5,
+        "athletics": 4,
+        "endurance": 4,
+        "awareness": 5,
+        "stealth": 4
+      },
+      "equipment": {
+        "weapons": [
+          {
+            "id": "weapon:1",
+            "weapon": "sword",
+            "location": "left_hand"
+          }
+        ],
+        "armour": []
+      },
+      "talents": [
+        {
+          "id": "interceptor",
+          "acquisitions": [
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            }
+          ]
+        },
+        {
+          "id": "iron_gut",
+          "acquisitions": [
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            }
+          ]
+        },
+        {
+          "id": "keen_eyed",
+          "acquisitions": [
+            {
+              "phase": "advancement",
+              "funding": "xp",
+              "choice": null,
+              "devotion_confirmed": null
+            }
+          ]
+        }
+      ],
+      "resources": {
+        "fate": 3
+      },
+      "consumables": [],
+      "talent_facts": {
+        "weapon_skill": null,
+        "ballistic_skill": null,
+        "strength": null,
+        "toughness": null,
+        "initiative": null,
+        "agility": null,
+        "reason": null,
+        "fellowship": null,
+        "origin": "human",
+        "lores": [],
+        "status": null,
+        "equipment": [],
+        "grail_quest_completed": false,
+        "can_cast_spells": false
+      },
+      "perception": {
+        "gm_confirmation_id": "gm:visual-facts",
+        "known_languages": [
+          {
+            "id": "reikspiel",
+            "gm_confirmation_id": "gm:known-language"
+          }
+        ],
+        "opportunities": [
+          {
+            "id": "observe",
+            "gm_confirmation_id": "gm:actual-view",
+            "kind": "lip_reading",
+            "cost": "incidental",
+            "target_id": "generated-npc:1",
+            "observation_available_confirmed": true,
+            "information": "The actual GM-confirmed information.",
+            "test_required": false,
+            "round_number": 1,
+            "target_source": null,
+            "target_wounds": null,
+            "target_condition_snapshot": null,
+            "observer_zone_id": null,
+            "target_zone_id": null,
+            "opposed": false,
+            "visible_lips_confirmed": true,
+            "language_id": "reikspiel",
+            "reveal_target_on_success": false,
+            "initially_hidden_from_observer_confirmed": false
+          }
+        ]
+      }
+    }
+  ],
+  "search_space": {
+    "weapon_skill": [
+      3
+    ],
+    "strength": [
+      4
+    ],
+    "toughness": [
+      3
+    ],
+    "agility": [
+      5
+    ],
+    "melee": [
+      4
+    ],
+    "athletics": [
+      4
+    ],
+    "defence": [
+      4
+    ],
+    "weapon": [
+      "sword"
+    ],
+    "weapon_count": [
+      1
+    ],
+    "initial_loaded": [
+      true
+    ],
+    "scarab_initial_charges": [
+      0
+    ],
+    "ogre_fit_confirmed": null,
+    "armour": [
+      null
+    ],
+    "secondary_armour": [
+      null
+    ],
+    "helmet": [
+      null
+    ],
+    "shield": [
+      null
+    ],
+    "barding": [
+      false
+    ],
+    "abilities": [
+      []
+    ],
+    "allowed_talents": [
+      "interceptor",
+      "iron_gut",
+      "keen_eyed"
+    ],
+    "allowed_oath_sources": [],
+    "allowed_medical_sources": [],
+    "allowed_magic_sources": [],
+    "allowed_faith_sources": [],
+    "allowed_familiar_sources": [],
+    "allowed_voice_sources": [],
+    "allowed_scrutiny_sources": [],
+    "allowed_perception_sources": [
+      {
+        "talents": [
+          {
+            "id": "keen_eyed",
+            "acquisitions": [
+              {
+                "phase": "advancement",
+                "funding": "xp",
+                "choice": null,
+                "devotion_confirmed": null
+              }
+            ]
+          }
+        ],
+        "perception": {
+          "gm_confirmation_id": "gm:visual-facts",
+          "known_languages": [
+            {
+              "id": "reikspiel",
+              "gm_confirmation_id": "gm:known-language"
+            }
+          ],
+          "opportunities": [
+            {
+              "id": "observe",
+              "gm_confirmation_id": "gm:actual-view",
+              "kind": "lip_reading",
+              "cost": "incidental",
+              "target_id": "pc",
+              "observation_available_confirmed": true,
+              "information": "The actual GM-confirmed information.",
+              "test_required": false,
+              "round_number": 1,
+              "target_source": null,
+              "target_wounds": null,
+              "target_condition_snapshot": null,
+              "observer_zone_id": null,
+              "target_zone_id": null,
+              "opposed": false,
+              "visible_lips_confirmed": true,
+              "language_id": "reikspiel",
+              "reveal_target_on_success": false,
+              "initially_hidden_from_observer_confirmed": false
+            }
+          ]
+        },
+        "talent_facts": null
+      }
+    ],
+    "allowed_origins": [
+      "human"
+    ],
+    "allowed_hatred_sources": [],
+    "allowed_group_sources": [],
+    "willpower": [
+      3,
+      4,
+      5
+    ],
+    "ballistic_skill": [
+      2,
+      3,
+      4
+    ],
+    "shooting": [
+      3,
+      4,
+      5
+    ],
+    "initiative": [
+      4
+    ],
+    "reason": [
+      3,
+      4,
+      5
+    ],
+    "recall": [
+      3,
+      4,
+      5
+    ],
+    "injury_policy": [
+      "minion"
+    ],
+    "fellowship": [
+      2,
+      3,
+      4
+    ],
+    "leadership": [
+      3,
+      4,
+      5
+    ],
+    "charm": [
+      3,
+      4,
+      5
+    ],
+    "stealth": [
+      3,
+      4,
+      5
+    ],
+    "musician_instrument_hands": [
+      1,
+      2
+    ],
+    "dexterity": [
+      3,
+      4,
+      5
+    ],
+    "awareness": [
+      3,
+      4,
+      5
+    ],
+    "weapon_grip": [
+      "1h",
+      "2h"
+    ],
+    "mount": [
+      null
+    ],
+    "throwing": [
+      3,
+      4,
+      5
+    ],
+    "brawn": [
+      4
+    ],
+    "endurance": [
+      4
+    ],
+    "rider_kind": [
+      "human",
+      "elf",
+      "other"
+    ],
+    "agilulf_code_confirmed": null
+  },
+  "npc_count": {
+    "minimum": 1,
+    "maximum": 1
+  },
+  "targets": {
+    "win_rate": {
+      "numerator": 3,
+      "denominator": 5
+    },
+    "started_rounds": {
+      "numerator": 1,
+      "denominator": 1
+    }
+  },
+  "search": {
+    "master_seed": "0",
+    "max_candidates": 1,
+    "exploration_trials": 1,
+    "finalist_trials": 1,
+    "top_k": 1,
+    "max_total_trials": 2
+  },
+  "max_rounds": 1,
+  "defeat_disposition": "killed",
+  "execution": {
+    "mode": "sequential"
+  },
+  "scene": {
+    "range": "close",
+    "ambush": "none",
+    "terrain": "open",
+    "session_start": "fresh",
+    "two_handed_max_range": "long",
+    "toxin_exposures": [
+      {
+        "id": "actual:dose",
+        "gm_confirmation_id": "gm:actual-dose",
+        "round_number": 1,
+        "phase": "before_turn",
+        "anchor_actor_id": "pc",
+        "target_id": "pc",
+        "kind": "ingested_poison",
+        "avoidance_skill": "endurance",
+        "rating": 1,
+        "failure_causes_wound": false,
+        "failure_conditions": [
+          "burdened"
+        ],
+        "target_source": null,
+        "acquired_ailment": null,
+        "profile_defeat_disposition": null,
+        "environmental": false
+      }
+    ]
+  }
+}

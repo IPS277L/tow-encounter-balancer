@@ -129,6 +129,18 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
         raise ValueError('action execution requires an unexecuted reserved slot')
     actor = turn.actor_id
+    from towr.domain.pc_golden_voice_models import build_pc_golden_voice
+    voice=build_pc_golden_voice(state)
+    if voice is not None:return voice
+    from towr.engine.pc_scrutiny_execution import execute_pc_scrutiny
+    from towr.engine.pc_perception_execution import execute_pc_perception
+    perception=execute_pc_perception(state,rng,decisions)
+    if perception is not None:return perception
+    scrutiny=execute_pc_scrutiny(state,rng,decisions)
+    if scrutiny is not None:return scrutiny
+    from towr.domain.pc_hold_line_models import expected_pc_hold_line_intent
+    hold_line_intent=expected_pc_hold_line_intent(state)
+    if hold_line_intent is not None:return hold_line_intent
     from towr.engine.pc_beast_execution import resolve_pc_beast_reserved
     beast=resolve_pc_beast_reserved(state,rng,decisions)
     if beast is not None:return beast
