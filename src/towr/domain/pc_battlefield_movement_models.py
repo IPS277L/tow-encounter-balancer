@@ -134,6 +134,9 @@ def battlefield_path_available(state, actor, path, *, battlefield=None, close_to
         if function is not None and (not function.conscious or not function.voluntary_movement_allowed):
             return False
     current = state.battlefield if battlefield is None else battlefield
+    from towr.domain.short_size_models import short_size_path_allowed
+    if not short_size_path_allowed(state, actor, path, current):
+        return False
     from towr.domain.pc_water_movement_models import water_path_permitted
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     water_view=state if battlefield is None else MorrPhysicalView(state,{'battlefield':current})
@@ -391,6 +394,9 @@ class PcBattlefieldMoveProof:
 
 
 def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProof | None:
+    from towr.domain.pc_short_size_hiding import selected_short_size_hiding
+    if selected_short_size_hiding(state) is not None:
+        return None
     from towr.domain.pc_beast_command_models import pc_beast_command
     if (state.round_state.active_turn is not None
             and pc_beast_command(state,state.round_state.active_turn.actor_id) is not None):return None
@@ -540,6 +546,11 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
+    from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
+    if type(proof) is PcShortSizeHidingProof:
+        if proof.battlefield != current or proof.result.previous_spatial_state != current.spatial:
+            raise ValueError('Short Size hiding requires its actual spatial prefix')
+        return replace(current, spatial=proof.result.spatial_state)
     from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
     if type(proof) is PcInterceptorMovementProof:
         replace(proof)
@@ -757,22 +768,28 @@ def validate_pc_battlefield_history(state: PcMeleeState) -> None:
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index,proof in enumerate(state.history):
-        expected=pc_battlefield_after_proof(expected,proof)
-        if index in terminal:
-            from towr.domain.pc_miracle_models import PcMiracleProof
-            before=(proof.source if type(proof) is PcMiracleProof else
-                next(row.source for row in state.faith_combat_steps if row.after_step_count==index))
-            prior=(proof.reinforcements[-1].battlefield_after
-                if type(proof) is PcMiracleProof and proof.reinforcements else before.battlefield)
-            if expected!=prior:
-                raise ValueError('terminal item loss changed its actual spatial prefix')
-            for _,equipment in terminal[index]:
-                expected=equipment.state_updates.get('battlefield',expected)
+        expected=pc_battlefield_after_history_entry(state,expected,index,proof,terminal.get(index,()))
     if expected.air_to_ground != initial.air_to_ground or expected.spatial.graph != initial.spatial.graph:
         raise ValueError('battlefield transition lost or replaced the source airspace geometry')
     if (type(state.battlefield) is not PcBattlefieldState or state.battlefield != expected
             or state.battlefield.spatial.round_number != state.round_state.round_number):
         raise ValueError('battlefield differs from its source, movement history or round usage')
+
+
+def pc_battlefield_after_history_entry(state,current,index,proof,terminal_equipment):
+    current=pc_battlefield_after_proof(current,proof)
+    if not terminal_equipment:
+        return current
+    from towr.domain.pc_miracle_models import PcMiracleProof
+    before=(proof.source if type(proof) is PcMiracleProof else
+        next(row.source for row in state.faith_combat_steps if row.after_step_count==index))
+    prior=(proof.reinforcements[-1].battlefield_after
+        if type(proof) is PcMiracleProof and proof.reinforcements else before.battlefield)
+    if current!=prior:
+        raise ValueError('terminal item loss changed its actual spatial prefix')
+    for _,equipment in terminal_equipment:
+        current=equipment.state_updates.get('battlefield',current)
+    return current
 
 
 def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:

@@ -14,7 +14,7 @@ from towr.domain.pc_heavy_wound_models import critical_for_action, critical_for_
 from towr.domain.pc_help_models import pc_attack_help_applications
 from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
 from towr.domain.pc_melee_result_models import (
-    PcAttackProof, _ready, build_pc_melee_attack, pc_after_test, pc_attack_skill,
+    PcAttackProof, _ready, build_pc_melee_attack, pc_after_test,
     pc_melee_selected_action, validate_pc_melee_combat_shape,
 )
 from towr.domain.pc_net_models import spend_pc_npc_net
@@ -63,7 +63,7 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             pc_injury=None if member is None else member.injury
         else:
             actual=(result.attack.attacker_test if expected.actor_id==pc_actor else result.attack.defender_test)
-            skill=Skill.MELEE if expected.actor_id==pc_actor else protection.selected_skill
+            skill=intent.attack_skill if expected.actor_id==pc_actor else protection.selected_skill
             effective_test,pc_fate=validate_pc_test_fate(state,pc_actor,skill,pc_test,actual,
                 proof.fate_decline,proof.glorious)
             effective_attack=replace(effective_attack,
@@ -87,6 +87,11 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
                 'immediate Armour Bane changed its actual acquisition/WeaponUse/HIT')
             updates=magic_weapon_attack_updates(state,expected,proof.execution,intent,proof.magic_weapon,updates)
             updates=armour_bane_attack_updates(state,proof.armour_bane,updates)
+            _same(proof.nearby_snapshot, pc_blunderbuss_snapshot(state, proof),
+                'immediate shot changed its actual nearby impact source')
+            from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant, project_stand_and_shoot_weapon
+            if type(proof.request.decision) is StandAndShootGrant:
+                project_stand_and_shoot_weapon(state, proof.request, updates)
         return finish(**updates)
     if isinstance(proof,PcAttackProof):
         _ready(state)
@@ -133,7 +138,7 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             effective_attack = expected.kernel_request.attack
         else:
             actual_test = result.attack.attacker_test if expected.actor_id == pc_actor else result.attack.defender_test
-            skill = ((Skill.MELEE if mount_attack is not None else pc_attack_skill(state,pc_actor))
+            skill = ((Skill.MELEE if mount_attack is not None else weapon_intent.attack_skill)
                 if expected.actor_id == pc_actor else proof.protection.source_request.selected_skill)
             effective_test,pc_fate = validate_pc_test_fate(state,pc_actor,skill,
                 pc_test,actual_test,proof.fate_decline,proof.glorious)
@@ -151,7 +156,7 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             raise ValueError('only an actual second PC Protection Test has a defender Fate window')
         expected_shot = (complete_pc_ranged_shot(state,expected,
             replace(expected,kernel_request=replace(expected.kernel_request,attack=effective_attack)),execution)
-            if mount_attack is None and expected.actor_id==pc_actor and pc_attack_skill(state,pc_actor) is Skill.SHOOTING else None)
+            if mount_attack is None and expected.actor_id==pc_actor and weapon_intent.attack_skill is Skill.SHOOTING else None)
         _same(proof.ranged_shot,expected_shot,'Ranged shot changed its full preparation/instance/cycle/source')
         _same(proof.nearby_snapshot,pc_blunderbuss_snapshot(state,proof),'HIT changed its committed nearby snapshot/source')
         expected_npc_shot = (complete_pc_npc_ranged_shot(state,expected,

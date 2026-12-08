@@ -114,12 +114,14 @@ def _action_source(state, request, execution, use):
     actor = request.actor_id
     if actor in state.source.pc_activation_order:
         inventory = state.participant(actor).weapon_inventory
-    elif actor in state.source.npc_activation_order:
-        inventory = state.enemy(actor).state.weapon_inventory
     else:
-        raise ValueError('Throwing actor does not belong to the source encounter')
-    if request.target_id not in (*state.source.pc_activation_order, *state.source.npc_activation_order):
-        raise ValueError('Throwing target does not belong to the source encounter')
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+        if actor not in pc_npc_actor_ids(state):
+            raise ValueError('Throwing actor does not belong to the actual encounter')
+        inventory = state.enemy(actor).state.weapon_inventory
+    from towr.domain.pc_actor_models import pc_active_actor_ids
+    if request.target_id not in pc_active_actor_ids(state):
+        raise ValueError('Throwing target does not belong to the actual encounter')
     if use.inventory != inventory:
         raise ValueError('Throwing source changed the actual current physical inventory')
 
@@ -166,12 +168,15 @@ def throwing_inventory_updates(state, request, execution, weapon_use, receipt, u
         updates['party'] = tuple(replace(member, weapon_inventory=inventory)
             if member.actor_id == actor else member for member in updates.get('party', state.party))
     else:
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
         from towr.domain.pc_npc_weapon_inventory import npc_inventory_attack_ids
         armed = any(item.location is WeaponItemLocation.HELD for item in inventory.items)
-        updates['enemies'] = tuple(replace(enemy, state=replace(enemy.state,
-            weapon_inventory=inventory, wields_weapon=armed,
-            available_attack_ids=npc_inventory_attack_ids(enemy.definition, inventory)))
-            if enemy.state.actor_id == actor else enemy for enemy in updates.get('enemies', state.enemies))
+        current = MorrPhysicalView(state, updates)
+        enemy = current.enemy(actor)
+        updates.update(pc_actor_npc_update(current, actor,
+            snapshot=replace(enemy, state=replace(enemy.state, weapon_inventory=inventory,
+                wields_weapon=armed, available_attack_ids=npc_inventory_attack_ids(enemy.definition, inventory)))))
     if receipt.item is not None:
         updates['briarroot_dropped_weapons'] = _set_item(_bank(state), receipt.item)
         updates['battlefield'] = receipt.state

@@ -18,6 +18,7 @@ from towr.domain.recover_models import (
 from towr.rules.recover_resolution import _resolve_standard
 from towr.domain.weapon_inventory_models import WeaponInventoryState,WeaponItemLocation,WeaponGrip,carrying_burden_rule_ids
 from towr.domain.condition_models import Condition
+from towr.domain.talent_models import AcquiredTalent
 from towr.domain.pc_heavy_wound_models import (
     PcBodyFact,validate_body_fact_sources,critical_for_action,critical_for_hand,add_critical,restriction_sources,
     has_ongoing_condition,usable_hands,
@@ -57,6 +58,7 @@ class MorrStandardRecover:
     inventory_after:WeaponInventoryState|None=field(default=None,kw_only=True)
     strength:int|None=field(default=None,kw_only=True)
     independent_conditions:frozenset[Condition]=field(default=frozenset(),kw_only=True)
+    talents: tuple[AcquiredTalent, ...] = field(default=(), kw_only=True)
     state:CharacterInjuryState|ProfileInjuryState=field(init=False)
     used_hands:tuple[WeaponGrip,...]=field(init=False)
 
@@ -147,7 +149,7 @@ class MorrStandardRecover:
                 raise ValueError('Recover changed other equipment, sources, resources or selection')
             from towr.domain.wound_expiry_models import _exact
             _exact(following,expected)
-        elif self.strength is not None or self.independent_conditions:
+        elif self.strength is not None or self.independent_conditions or self.talents:
             raise ValueError('Recover Carrying facts require an actual physical transition')
         if type(after) is CharacterInjuryState:
             validate_body_fact_sources(self.previous_state,self.body_facts)
@@ -164,8 +166,8 @@ class MorrStandardRecover:
             if self.inventory_before is not None:
                 from towr.domain.carrying_condition_models import carrying_conditions_after_change
                 after=replace(after,conditions=carrying_conditions_after_change(after.conditions,
-                    previously_overloaded=bool(carrying_burden_rule_ids(self.inventory_before,self.strength)),
-                    overloaded=bool(carrying_burden_rule_ids(self.inventory_after,self.strength)),
+                    previously_overloaded=bool(carrying_burden_rule_ids(self.inventory_before,self.strength,talents=self.talents)),
+                    overloaded=bool(carrying_burden_rule_ids(self.inventory_after,self.strength,talents=self.talents)),
                     independent_burdened=has_ongoing_condition(after,Condition.BURDENED)
                         or Condition.BURDENED in self.independent_conditions))
         elif self.body_facts:

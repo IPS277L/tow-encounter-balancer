@@ -132,10 +132,12 @@ def common_rating_names(weapons,talents=()):
     requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
     aim=(any(GeneratedWeapon(item.kind.value) in GENERATED_TWO_HANDED_RANGED_WEAPONS
         for item in weapons) or any(entry.id is TalentId.CAREFUL_AIM for entry in talents)
-        and (requirements is not None or has_throwing_weapons(weapons)))
+        and (requirements is not None or has_throwing_weapons(weapons))
+        or requirements is not None and any(entry.id is TalentId.STAND_AND_SHOOT for entry in talents))
     medical=any(entry.id is TalentId.COMBAT_SURGEON for entry in talents)
-    hearing=any(entry.id in (TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED) for entry in talents)
-    return (('initiative',) if hearing or medical or aim or requirements is not None and requirements.exacting else ())+(('awareness',) if aim or any(row.id is TalentId.KEEN_EYED for row in talents) else ())+(
+    initiative=any(entry.id in (TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED,
+        TalentId.STAND_AND_SHOOT,TalentId.LIGHTNING_REFLEXES) for entry in talents)
+    return (('initiative',) if initiative or medical or aim or requirements is not None and requirements.exacting else ())+(('awareness',) if aim or any(row.id is TalentId.KEEN_EYED for row in talents) else ())+(
         ('reason','recall','dexterity') if medical else ())
 
 

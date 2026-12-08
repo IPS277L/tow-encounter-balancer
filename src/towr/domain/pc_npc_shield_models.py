@@ -588,6 +588,11 @@ def expected_npc_shield_drop(state):
     from towr.domain.pc_bash_attack_models import expected_bash_npc_shield_drop
     bash=expected_bash_npc_shield_drop(state)
     if bash is not None:return bash
+    from towr.domain.pc_quick_throw_models import pending_quick_throw
+    quick_throw = pending_quick_throw(state)
+    if quick_throw is not None:
+        from towr.domain.pc_bash_attack_models import expected_strike_npc_shield_drop
+        return expected_strike_npc_shield_drop(state, quick_throw.actor_id, quick_throw.selection)
     actor = _ready_actor(state,CombatActionKind.ATTACK) or _ready_actor(state,CombatActionKind.IMPROVISE)
     if actor is None:
         return None

@@ -31,13 +31,14 @@ if TYPE_CHECKING:
     from towr.domain.pc_blunderbuss_models import PcBlunderbussTargetProof
     from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.pc_riposte_models import PcRiposteProof
     from towr.domain.fate_models import FateGloriousSpendResult
 
 
 @dataclass(frozen=True, slots=True)
 class PendingPortalGiveGround:
     history_index: int
-    producer: PcAttackProof | PcDemigryphStrikeProof | PcImmediateStrikeProof | PcBitterStaggerProof | PcHazardStaggerProof | PcCleavingTargetProof | PcWarpedFormTargetProof | PcBlunderbussTargetProof
+    producer: PcAttackProof | PcDemigryphStrikeProof | PcImmediateStrikeProof | PcBitterStaggerProof | PcHazardStaggerProof | PcCleavingTargetProof | PcWarpedFormTargetProof | PcBlunderbussTargetProof | PcRiposteProof
     impact: StaggerImpactRequest
     selected_stagger: StaggerResult
     inflictor_id: str | None
@@ -58,8 +59,10 @@ def _actual_toxin_producer(proof):
 
 def _admitted_retreat(state,proof):
     from towr.domain.pc_water_movement_models import water_scene
+    from towr.domain.pc_riposte_models import PcRiposteProof
     return (bool(getattr(state,'faith_actors',())) or water_scene(state) is not None
-        or _actual_toxin_producer(proof.request.pending.producer))
+        or _actual_toxin_producer(proof.request.pending.producer)
+        or type(proof.request.pending.producer) is PcRiposteProof)
 
 
 def pending_pc_portal_give_ground(state):
@@ -74,11 +77,12 @@ def pending_pc_portal_give_ground(state):
     from towr.domain.pc_cleaving_blow_models import PcCleavingTargetProof, PcCleavingStartProof
     from towr.domain.pc_warped_form_models import PcWarpedFormTargetProof, PcWarpedFormActivationProof
     from towr.domain.pc_blunderbuss_models import PcBlunderbussTargetProof
+    from towr.domain.pc_riposte_models import PcRiposteProof
     from towr.rules.kernel import stagger_impact_request_for_kernel
     wanted = state.pending[0]
     for index in range(len(state.history)-1, -1, -1):
         proof = state.history[index]
-        if not physical_routes and not _actual_toxin_producer(proof):continue
+        if not physical_routes and type(proof) is not PcRiposteProof and not _actual_toxin_producer(proof):continue
         owner = None
         friendly = False
         if type(proof) in pc_kernel_attack_types():
@@ -89,13 +93,15 @@ def pending_pc_portal_give_ground(state):
             impact = stagger_impact_request_for_kernel(kernel,
                 replace(kernel.target_state, conditions=result.stagger.state))
             owner = proof.request.actor_id
-        elif type(proof) in (PcBitterStaggerProof, PcHazardStaggerProof, PcCleavingTargetProof,
+        elif type(proof) in (PcRiposteProof, PcBitterStaggerProof, PcHazardStaggerProof, PcCleavingTargetProof,
                 PcWarpedFormTargetProof, PcBlunderbussTargetProof):
             result = proof.result
             if proof.request.id != wanted.resolution_id: continue
             if result.stagger is None or not result.stagger.gave_ground: continue
             impact = proof.request
-            if type(proof) is PcHazardStaggerProof:
+            if type(proof) is PcRiposteProof:
+                owner = proof.defender_id
+            elif type(proof) is PcHazardStaggerProof:
                 # The actual environmental source has no creature inflictor.
                 owner, friendly = None, True
             elif type(proof) is PcBitterStaggerProof:
@@ -226,7 +232,8 @@ def build_pc_portal_give_ground(state):
 def _physical_retreat_owner(state,pending):
     """Reuse the complete physical/condition phase for actual added bodies."""
     from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
-    if type(pending.producer) is PcHazardStaggerProof:return True
+    from towr.domain.pc_riposte_models import PcRiposteProof
+    if type(pending.producer) in (PcHazardStaggerProof, PcRiposteProof):return True
     from towr.domain.pc_summon_defeat_models import summon_attack_pair
     return pending.inflictor_id is not None and summon_attack_pair(
         state,pending.inflictor_id,pending.actor_id)

@@ -14,6 +14,7 @@ from towr.domain.faith_morr_recover_models import _readmit_children
 if TYPE_CHECKING:
     from towr.domain.faith_morr_death_models import MorrTerminalWoundApplication
     from towr.domain.pc_miracle_life_models import MorrReturnedBodyApplication
+    from towr.domain.talent_models import AcquiredTalent
 
 
 def _terminal_source_id(application):
@@ -33,6 +34,7 @@ class MorrTerminalCarrying:
     inventory:WeaponInventoryState
     strength:int
     independent_conditions:frozenset[Condition]=frozenset()
+    talents: tuple[AcquiredTalent, ...] = field(default=(), kw_only=True)
     state:CharacterInjuryState=field(init=False)
 
     def __post_init__(self):
@@ -106,8 +108,8 @@ class MorrTerminalCarrying:
             and effect.duration in (WoundEffectDuration.UNTIL_TREATED,WoundEffectDuration.UNTIL_HEALED,
                 WoundEffectDuration.PERMANENT) for effect in self.previous_state.active_wound_effects)
         conditions=carrying_conditions_after_change(self.previous_state.conditions,
-            previously_overloaded=bool(carrying_burden_rule_ids(self.previous_inventory,self.strength)),
-            overloaded=bool(carrying_burden_rule_ids(self.inventory,self.strength)),
+            previously_overloaded=bool(carrying_burden_rule_ids(self.previous_inventory,self.strength,talents=self.talents)),
+            overloaded=bool(carrying_burden_rule_ids(self.inventory,self.strength,talents=self.talents)),
             independent_burdened=wound_burden or Condition.BURDENED in self.independent_conditions)
         object.__setattr__(self,'state',replace(self.previous_state,conditions=conditions))
 

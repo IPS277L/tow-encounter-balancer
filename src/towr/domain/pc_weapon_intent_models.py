@@ -100,6 +100,10 @@ def pc_attack_selection(state):
     from towr.domain.pc_battlefield_movement_models import pc_battlefield_attack_available
     turn = state.round_state.active_turn
     actor = turn.actor_id
+    from towr.domain.pc_quick_throw_models import pending_quick_throw
+    quick_throw = pending_quick_throw(state)
+    if quick_throw is not None:
+        return actor, quick_throw.target_id, False
     from towr.domain.pc_beast_command_models import pc_beast_command
     from towr.domain.faith_beast_goal_models import BeastGoalKind
     command=pc_beast_command(state,actor)
@@ -162,6 +166,12 @@ def build_pc_attack_weapon_intent(state):
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     slot = len(state.round_state.active_turn.action_slots) or 1
     action_id = pc_melee_action_id(state, actor) + (f':attack{slot}' if slot>1 else '')
+    from towr.domain.pc_quick_throw_models import pending_quick_throw
+    quick_throw = pending_quick_throw(state)
+    if quick_throw is not None:
+        from towr.domain.pc_magic_weapon_models import actor_inventory
+        use = replace(quick_throw.selection.use, inventory=actor_inventory(state, actor))
+        return build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, weapon_use=use)
     return build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, mount_attack=mounted)
 
 
@@ -205,26 +215,36 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
             raise ValueError('explicit natural strike requires its actual creature-owned ready Melee profile')
         replace(natural_attack)
         use,skill=None,Skill.MELEE
+    from towr.domain.pc_opening_models import pc_attack_surprises, pc_reflex_athletics
+    from towr.domain.pc_actor_models import pc_actor_injury
+    body = pc_actor_injury(state, target)
+    surprised = pc_attack_surprises(state, actor, target)
+    reflex = pc_reflex_athletics(state, target, body.conditions)
     profile = None
-    if target not in state.source.pc_activation_order:
+    if body.conditions.has(Condition.DEFENCELESS) or surprised and not reflex:
+        protection_skill, protection_use = None, None
+    elif target not in state.source.pc_activation_order:
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
         target_snapshot = pc_actor_npc_snapshot(state, target)
-        from towr.domain.pc_generated_equipment import npc_protection_test
+        from towr.domain.pc_generated_equipment import npc_protection_test, npc_reflex_athletics_profile
         policy = (next((p for p in (state.source.npc_close_shooting_protection_policies or ())
             if p.actor_id == target), None) if skill is Skill.SHOOTING
             and pc_enemy_range(state, actor, target).value == 'close' else None)
-        if policy is not None:
+        if surprised and reflex:
+            profile = npc_reflex_athletics_profile(state, target)
+        elif policy is not None:
             from towr.domain.pc_npc_close_shooting_models import pc_close_shooting_protection_profile
             profile = pc_close_shooting_protection_profile(target_snapshot.definition, policy.skill)
         profile, _ = npc_protection_test(state, target, actor, action_id+':protection', profile, attack_skill=skill)
         protection_skill = profile.skill
         protection_use = (npc_protection_weapon_use(state, target, protection_skill, skill)
             if pc_companion(state,target) is None and pc_npc_creature_source(state,target) is not None else None)
-        injury = target_snapshot.state.injury
     else:
         from towr.domain.pc_melee_result_models import pc_protection_skill
         member = state.participant(target)
-        if skill is Skill.BRAWN and state.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT:
+        if surprised and reflex:
+            protection_skill = Skill.ATHLETICS
+        elif skill is Skill.BRAWN and state.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT:
             from towr.domain.pc_generated_ranged_advice import pc_brawn_protection
             protection_skill,_=pc_brawn_protection(state,target,action_id+':protection')
         elif skill in (Skill.SHOOTING, Skill.THROWING) and state.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT:
@@ -234,10 +254,10 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
             protection_skill = pc_protection_skill(member, skill,
                 state.source.participant(target).close_shooting_protection_skill
                 if pc_enemy_range(state, actor, target).value == 'close' else None)
+            if skill is Skill.MELEE and reflex and protection_skill is Skill.DEFENCE:
+                from towr.domain.pc_generated_ranged_advice import pc_reflex_melee_protection
+                protection_skill = pc_reflex_melee_protection(state, target, actor, action_id+':protection')
         protection_use = pc_protection_weapon_use(member, protection_skill, skill)
-        injury = member.injury
-    if injury.conditions.has(Condition.DEFENCELESS):
-        protection_skill, protection_use = None, None
     from towr.domain.pc_magic_weapon_models import magic_weapon_intent_facts
     context, dragon_fire = magic_weapon_intent_facts(state,actor,target,use)
     from towr.domain.pc_brawn_displacement_models import selected_brawn_effect

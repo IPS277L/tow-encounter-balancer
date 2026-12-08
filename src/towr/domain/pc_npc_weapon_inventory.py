@@ -369,6 +369,8 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
         elif not ignore_aim:
             mods = (*mods, *npc_aim_attack_modifiers(view, actor, target))
     attacker=TestRequest('tactics:npc-inventory',profile.test_profile,mods)
+    from towr.domain.pc_night_dweller_models import night_dweller_forecast_test
+    attacker=night_dweller_forecast_test(view,actor,target,profile.skill,attacker,actor_conditions)
     target_is_pc=target in view.source.pc_activation_order
     if not target_is_pc:
         from towr.domain.pc_generated_equipment import npc_protection_test
@@ -457,6 +459,10 @@ def expected_npc_weapon_equip(state):
     from towr.domain.pc_bash_attack_models import expected_bash_npc_equip
     bash=expected_bash_npc_equip(state)
     if bash is not None:return bash
+    from towr.domain.pc_quick_throw_models import expected_quick_throw_npc_equip
+    quick_throw = expected_quick_throw_npc_equip(state)
+    if quick_throw is not None:
+        return quick_throw
     turn=state.round_state.active_turn
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     if (turn is None or turn.actor_id not in pc_npc_actor_ids(state) or turn.action_slots

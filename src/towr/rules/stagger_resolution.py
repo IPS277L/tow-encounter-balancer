@@ -33,7 +33,7 @@ def resolve_stagger(
     *,
     decisions: StaggerDecisionProvider | None = None,
 ) -> StaggerResult:
-    if not request.state.has(Condition.STAGGERED):
+    if not request.require_choice and not request.state.has(Condition.STAGGERED):
         return StaggerResult(
             request_id=request.id,
             state=request.state.with_condition(Condition.STAGGERED),

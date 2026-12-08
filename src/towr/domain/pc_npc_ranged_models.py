@@ -92,7 +92,7 @@ def initial_pc_npc_weapon_inventories(source) -> tuple[NpcParticipantSnapshot, .
             raise ValueError('initial NPC inventory differs from its complete physical source')
         injury=enemy.state.injury
         from towr.domain.weapon_inventory_models import carrying_burden_rule_ids
-        if components is not None and carrying_burden_rule_ids(inventory,components.strength):
+        if components is not None and carrying_burden_rule_ids(inventory,components.strength,talents=components.talents):
             injury=replace(injury,conditions=injury.conditions.with_condition(Condition.BURDENED))
         result.append(replace(enemy,state=replace(enemy.state,weapon_inventory=inventory,injury=injury)))
     return tuple(result)
@@ -193,6 +193,8 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
     if tuple(enemy.state.actor_id for enemy in state.enemies) != tuple(enemy.state.actor_id for enemy in state.source.npc_sources):
         raise ValueError('NPC physical inventories changed source actor membership')
     from towr.domain.pc_melee_result_models import PcAttackProof, validate_pc_melee_source_types
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant, stand_and_shoot_spent_weapon
     for original in initial:
         enemy=state.enemy(original.state.actor_id)
         actual, expected = enemy.state.weapon_inventory, original.state.weapon_inventory
@@ -216,6 +218,10 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
                 previous, current = shot.previous_weapon_state,shot.weapon_state
             elif type(proof) is PcNpcRangedReloadProof and proof.request.actor_id == actor:
                 previous,current = proof.result.previous_state,proof.result.state
+            elif (type(proof) is PcImmediateStrikeProof and proof.request.actor_id == actor
+                    and type(proof.request.decision) is StandAndShootGrant):
+                previous = npc_ranged_weapon_from_unit(expected.item(proof.request.decision.use.primary_item_id))
+                current = stand_and_shoot_spent_weapon(previous, proof.request)
             else:
                 continue
             item = expected.item(previous.weapon_instance_id)

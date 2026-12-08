@@ -665,7 +665,8 @@ class NpcSearchSpace:
             anatomy=TalentLoreFact('anatomy',False)
             talent_facts=replace(actual,lores=tuple(dict.fromkeys((*actual.lores,anatomy))))
         initial_initiative=None
-        if set(self.allowed_talents)&{TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED}:
+        if set(self.allowed_talents)&{TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED,
+                TalentId.STAND_AND_SHOOT,TalentId.LIGHTNING_REFLEXES}:
             initial_initiative=(talent_facts.initiative
                 if talent_facts is not None and talent_facts.initiative is not None else
                 ranged_values['initiative'] if 'initiative' in ranged_values else rng.choice(self.initiative))
@@ -679,12 +680,20 @@ class NpcSearchSpace:
         from towr.domain.talent_actor_models import wizard_talent_facts
         prerequisite_facts=wizard_talent_facts(talent_facts,None if magic_source is None else magic_source.wizard)
         acquired_prerequisites=() if magic_source is None else (magic_source.talent,)
+        throwing_ballistic = ranged_values.get('ballistic_skill')
+        if (throwing_ballistic is None and self._has_throwing(weapons)
+                and TalentId.QUICK_THROW in self.allowed_talents):
+            throwing_ballistic = next((source.talent_facts.ballistic_skill
+                for source in (oath, faith_source)
+                if source is not None and source.talent_facts.ballistic_skill is not None), None)
+            if throwing_ballistic is None:
+                throwing_ballistic = rng.choice(self.ballistic_skill)
         def requirements_met(talent):
             if talent is TalentId.COMBAT_SURGEON:
                 return medical is not None and medical.anatomy_lore
             return generated_talent_requirements_met(talent,
                 weapon_skill=facts['weapon_skill'],strength=facts['strength'],toughness=facts['toughness'],agility=facts['agility'],
-                ballistic_skill=ranged_values.get('ballistic_skill'),
+                ballistic_skill=throwing_ballistic,
                 fellowship=None if talent_facts is None else talent_facts.fellowship,
                 reason=None if talent_facts is None else talent_facts.reason,
                 initiative=initial_initiative,
@@ -742,7 +751,7 @@ class NpcSearchSpace:
                 or any(t.id is TalentId.VALOUR_OF_AGES for t in talents) else None),
             oath_context=None if oath is None else oath.context,
             throwing=rng.choice(self.throwing) if self._has_throwing(weapons) else None,
-            ballistic_skill=(ranged_values.get('ballistic_skill',next((source.talent_facts.ballistic_skill
+            ballistic_skill=((throwing_ballistic or next((source.talent_facts.ballistic_skill
                 for source in (oath,faith_source) if source is not None and source.talent_facts.ballistic_skill is not None),
                 None) or rng.choice(self.ballistic_skill))
                 if self._has_throwing(weapons) else None),rider_kind=rng.choice(riders),**music)
@@ -960,7 +969,8 @@ class NpcSearchSpace:
                             variable.append(replace(npc,talents=selected,**music,**changes))
                         except (ValueError,TypeError):
                             pass
-                elif (talent in (TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED) and talent not in owned and npc.initiative is None
+                elif (talent in (TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED,TalentId.STAND_AND_SHOOT,
+                        TalentId.LIGHTNING_REFLEXES) and talent not in owned and npc.initiative is None
                         and (npc.talent_facts is None or npc.talent_facts.initiative is None)):
                     for value in self.initiative:
                         try:
@@ -1370,8 +1380,10 @@ class DynamicEncounterRequest:
         validate_pc_single_combat_pairs(self.single_combat_pairs,
             player_ids,tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)))
         from towr.domain.pc_scene_feature_models import validate_scene_visibility_actors
-        validate_scene_visibility_actors(self.battlefield,(*player_ids,
-            *tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs))))
+        validate_scene_visibility_actors(self.battlefield,guaranteed_ids)
+        if self.battlefield is not None and any(spot.larger_observer_id not in guaranteed_ids
+                for spot in self.battlefield.short_size_hiding):
+            raise ValueError('Short Size hiding requires a larger observer present in every candidate')
         if self.battlefield is not None and self.battlefield.faith_context is not None:
             from towr.application.generated_faith_sources import validate_dynamic_faith_context
             possible_ids=(*player_ids,*(f'generated-npc:{index+1}' for index in range(self.maximum_npcs)))
@@ -1506,6 +1518,12 @@ class DynamicEncounterRequest:
                 for source in self._perception_sources() for row in source.opportunities):needed.add('stealth')
         if self.battlefield is not None:
             from towr.domain.condition_models import Condition
+            if self.battlefield.short_size_hiding:
+                if any(spot.larger_observer_id.startswith('generated-npc:')
+                        for spot in self.battlefield.short_size_hiding):
+                    needed.update(('initiative', 'awareness'))
+                if any(talent.id is TalentId.SHORT_SIZE for talent in npc.talents):
+                    needed.add('stealth')
             dependencies={Skill.ENDURANCE:('endurance',),Skill.WILLPOWER:('reason','willpower'),
                 Skill.RECALL:('reason','recall'),Skill.DEXTERITY:('initiative','dexterity'),
                 Skill.AWARENESS:('initiative','awareness'),Skill.LEADERSHIP:('fellowship','leadership'),

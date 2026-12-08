@@ -128,17 +128,19 @@ def project_terminal_equipment(state,member)->PcTerminalEquipmentProjection:
             tools=receipt.after
     member=replace(member,weapon_inventory=inventory,shield=shield,tool_inventory=tools)
     carrying=None;clutch=None
+    from towr.domain.talent_actor_models import actor_acquired_talents
+    talents = actor_acquired_talents(state, member.actor_id)
     if inventory!=original.weapon_inventory:
         from towr.domain.faith_morr_inventory_models import MorrTerminalCarrying
         carrying=MorrTerminalCarrying(member.actor_id,original.injury,member.terminal_body,
             original.weapon_inventory,inventory,_terminal_strength(state,member),
-            _independent_burden(state,member))
+            _independent_burden(state,member), talents=talents)
         member=replace(member,injury=carrying.state)
     from towr.domain._pc_heavy_wound_projection import reconcile_clutch
     if reconcile_clutch(member)!=member:
         from towr.domain.faith_morr_wound_follow_up_models import MorrTerminalClutch
         from towr.domain.pc_heavy_wound_models import PcBodyFactKind
-        clutch=MorrTerminalClutch(member,_terminal_strength(state,member),_independent_burden(state,member))
+        clutch=MorrTerminalClutch(member,_terminal_strength(state,member),_independent_burden(state,member),talents=talents)
         before=member
         member=clutch.after
         # Ground positions are native physical facts, separate from the
@@ -231,7 +233,9 @@ def native_terminal_equipment_changes(state):
         if type(proof) is not PcWoundCompletionProof or not proof.completion.state.dead:
             continue
         before=record.source
-        receipt=MorrCharacterWound(proof.completion)
+        from towr.domain.pc_hit_condition_models import morr_attack_wound_sources
+        receipt=MorrCharacterWound(proof.completion,
+            **morr_attack_wound_sources(before,proof.completion.source_request.roll))
         protection=next((entry for entry in before.morr_protections if entry.target_id==receipt.target_id),None)
         if protection is None:continue
         after=append_morr_mortality(protection,receipt)

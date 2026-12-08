@@ -38,8 +38,9 @@ def external_inventory_conditions(state,actor) -> frozenset[Condition]:
         strength=components.characteristics.strength if type(components) is FullCreatureSource else components.strength
     if type(inventory) is not WeaponInventoryState:
         raise TypeError('carrying requires the actual common inventory')
+    from towr.domain.talent_actor_models import actor_acquired_talents
     return (frozenset((Condition.BURDENED,))
-        if carrying_burden_rule_ids(inventory,strength) else frozenset())
+        if carrying_burden_rule_ids(inventory,strength,talents=actor_acquired_talents(state,actor)) else frozenset())
 
 
 def initial_pc_inventory_injury(source,inventory,injury) -> CharacterInjuryState:
@@ -52,7 +53,7 @@ def initial_pc_inventory_injury(source,inventory,injury) -> CharacterInjuryState
     if type(injury) is not CharacterInjuryState:
         raise TypeError('initial carrying requires its exact character injury state')
     replace(injury)
-    if not carrying_burden_rule_ids(inventory,source.pc.strength):
+    if not carrying_burden_rule_ids(inventory,source.pc.strength,talents=source.talents):
         return injury
     conditions=injury.conditions.with_condition(Condition.BURDENED)
     return injury if conditions==injury.conditions else replace(injury,conditions=conditions)
@@ -122,15 +123,20 @@ def reconcile_npc_inventory_burden(state,enemy,*,weighted_nets=None):
     before=state.enemy(enemy.state.actor_id).state.weapon_inventory
     after=enemy.state.weapon_inventory
     conditions=enemy.state.injury.conditions
-    if carrying_burden_rule_ids(after,strength):
+    talents = enemy.definition.talents
+    if carrying_burden_rule_ids(after,strength,talents=talents):
         conditions=conditions.with_condition(Condition.BURDENED)
-    elif before is not None and carrying_burden_rule_ids(before,strength):
+    elif before is not None and carrying_burden_rule_ids(before,strength,talents=talents):
         from towr.domain.armour_models import armour_burden_sources
         from towr.domain.pc_magic_models import external_magic_conditions
         from towr.domain.pc_briarroot_models import external_briarroot_conditions
         from towr.domain.pc_weighted_net_models import PcNetLocation
+        from towr.domain.injury_models import CharacterInjuryState
+        from towr.domain.pc_heavy_wound_models import has_ongoing_condition
         bank=state.weighted_nets if weighted_nets is None else weighted_nets
         independent=(armour_burden_sources(source.armour,strength)
+            or type(enemy.state.injury) is CharacterInjuryState
+                and has_ongoing_condition(enemy.state.injury,Condition.BURDENED)
             or any(item.location is PcNetLocation.BOUND and item.bound_target_id==enemy.state.actor_id for item in bank)
             or Condition.BURDENED in (external_magic_conditions(state,enemy.state.actor_id)
                 | external_briarroot_conditions(state,enemy.state.actor_id)))

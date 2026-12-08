@@ -121,6 +121,7 @@ def _journal(state):
     bank, seen, consumed = {}, set(), set()
     pending = None
     replacement = None
+    from towr.domain.pc_stand_and_shoot_models import spent_stand_and_shoot_aim
     for proof in state.history:
         if pending is not None:
             if type(proof) is not PcNpcAimConsumptionProof or proof != pending:
@@ -135,6 +136,14 @@ def _journal(state):
             continue
         if type(proof) is PcNpcAimConsumptionProof:
             raise ValueError('NPC Aim consumption has no actual next action')
+        spent = spent_stand_and_shoot_aim(proof)
+        if spent is not None and spent.bonus.actor_id not in state.source.pc_activation_order:
+            actor = spent.bonus.actor_id
+            if bank.get(actor) != spent or spent.request_id in consumed:
+                raise ValueError('Stand and Shoot must spend its current NPC Aim once')
+            consumed.add(spent.request_id)
+            bank[actor] = None
+            continue
         receipt = _action(proof)
         if receipt is None:
             continue
@@ -207,6 +216,9 @@ def npc_needs_aim(state: PcMeleeState, actor: str) -> bool:
     target = _target(state, actor)
     if target is None:
         return False
+    from towr.domain.pc_stand_and_shoot_models import stand_and_shoot_ready_to_aim
+    if stand_and_shoot_ready_to_aim(state, actor):
+        return True
     if weapon is None or not ranged_weapon_is_loaded(weapon):
         return npc_careful_aim_action(state, actor) is CombatActionKind.AIM
     profile = ranged_weapon_combat_profile(weapon.weapon_id)

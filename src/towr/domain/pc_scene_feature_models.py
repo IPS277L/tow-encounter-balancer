@@ -97,6 +97,37 @@ class PcSceneAttackVisibility:
     modifiers: tuple[DiceModifier,...]
 
 
+def scene_sight_clear(state, observer, target):
+    """Check line of sight independently of the observer's awareness or Attack Skill."""
+    if observer == target:
+        return True
+    spec = state.source.battlefield
+    if spec is None:
+        return True
+    fact = next((row for row in spec.visibility if row.observer_id == observer
+        and row.target_id == target), None)
+    if fact is not None and not fact.visible:
+        return False
+    if not spec.darkness:
+        return True
+    from towr.domain.pc_battlefield_models import battlefield_range
+    distance = battlefield_range(state.battlefield, observer, target)
+    if distance is RangedWeaponRange.EXTREME:
+        return False
+    if distance is RangedWeaponRange.LONG:
+        from towr.domain.talent_actor_models import actor_has_talent
+        from towr.domain.talent_catalog import TalentId
+        return actor_has_talent(state, observer, TalentId.NIGHT_DWELLER)
+    return True
+
+
+def scene_target_hidden(state, observer, target):
+    from towr.domain.pc_perception_models import pc_perception_target_hidden
+    from towr.domain.pc_short_size_hiding import hidden_from_short_size
+    return (pc_perception_target_hidden(state, observer, target)
+        or hidden_from_short_size(state, target, observer))
+
+
 def scene_attack_visibility(state,actor,target,skill):
     """Read actual placements and source facts without changing awareness."""
     _id(actor);_id(target)
@@ -108,24 +139,16 @@ def scene_attack_visibility(state,actor,target,skill):
         raise ValueError('scene attack visibility requires two actual encounter actors')
     ranged=skill in (Skill.SHOOTING,Skill.THROWING)
     conditions=pc_actor_injury(state, actor).conditions
-    visible=not (ranged and conditions.has(Condition.BLINDED))
+    visible=(not (ranged and conditions.has(Condition.BLINDED))
+        and scene_sight_clear(state,actor,target) and not scene_target_hidden(state,actor,target))
     zone=None;cover=concealment=False
     spec=state.source.battlefield
     if spec is not None:
-        from towr.domain.pc_battlefield_models import battlefield_range
         battlefield=state.battlefield
         zone=battlefield.spatial.placement_for(target).zone_id
         feature=scene_zone_features(state,zone)
         cover=feature.cover if feature else False
         concealment=feature.concealment if feature else False
-        fact=next((fact for fact in spec.visibility
-            if fact.observer_id==actor and fact.target_id==target),None)
-        visible=visible and (fact is None or fact.visible)
-        if spec.darkness and battlefield_range(battlefield,actor,target) in (
-                RangedWeaponRange.LONG,RangedWeaponRange.EXTREME):
-            visible=False
-    from towr.domain.pc_perception_models import pc_perception_target_hidden
-    visible=visible and not pc_perception_target_hidden(state,actor,target)
     modifiers=(DiceModifier(SCENE_COVER_RULE_ID,-1),) if ranged and (cover or concealment) else ()
     return PcSceneAttackVisibility(actor,target,zone,visible,cover,concealment,modifiers)
 

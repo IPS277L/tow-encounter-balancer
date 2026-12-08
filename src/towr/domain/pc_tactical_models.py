@@ -214,7 +214,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
         return committed.intent
     from towr.domain.pc_talent_advice import (pc_has_combat_talent,pc_wild_eligible,
         pc_wild_test_variant,pc_test_distribution)
-    from towr.domain.pc_musician_effect_models import musician_defends_ties
+    from towr.domain.pc_musician_effect_models import pc_attack_defender_wins_tie
     unavailable = (*state.round_state.completed_turn_entity_ids, *state.round_state.excluded_turn_entity_ids)
     from towr.domain.pc_actor_models import pc_combatant_actor_ids
     from towr.domain.turn_models import CombatSide
@@ -283,6 +283,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             if enhancement is not None:
                 request = replace(request, profile=pc.melee_profile)
             request, _ = build_pc_test_help(state, actor, Skill.MELEE, request)
+            from towr.domain.pc_night_dweller_models import night_dweller_forecast_test
+            request = night_dweller_forecast_test(view,actor,enemy_id,Skill.MELEE,request,member.injury.conditions)
             if wild:
                 request = pc_wild_test_variant(request,weapon,member.injury.conditions,
                     weapon_use=use,talents=state.source.participant(actor).talents)
@@ -313,7 +315,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             value = _impact_value(pc_test_distribution(state,actor,Skill.MELEE,request), (1.0,) if defenceless else _distribution(protection),
                 base, resistance, damage.success_multiplier,
                 enemy.state.injury.conditions.has(Condition.STAGGERED), defenceless,stance,
-                defender_wins_ties=musician_defends_ties(view,enemy_id))
+                defender_wins_ties=pc_attack_defender_wins_tie(view,actor,enemy_id,Skill.MELEE,profile.skill))
             if best[1] is None or value > best[0]+1e-12:
                 best = (value, enemy_id)
         attacks[key] = best
@@ -406,7 +408,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     pc_test_distribution(forecast,target,skill,defender,include_policy=True),
                     base,resistance,impact.damage.success_multiplier,
                     target_conditions.has(Condition.STAGGERED),defenceless,
-                    defender_wins_ties=musician_defends_ties(forecast,target))
+                    defender_wins_ties=pc_attack_defender_wins_tie(forecast,enemy_id,target,attack.skill,skill))
                 continue
             from towr.domain.pc_generated_talents import wild_attack_available,WILD_ATTACK_RULE_ID
             from towr.domain.test_models import QualityModifier
@@ -478,7 +480,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact)),
                     resilience.total+int(enhancement=='toughness'),impact.damage.success_multiplier,
                     target_conditions.has(Condition.STAGGERED),target_conditions.has(Condition.DEFENCELESS),
-                    defender_wins_ties=musician_defends_ties(forecast,target))
+                    defender_wins_ties=pc_attack_defender_wins_tie(forecast,enemy_id,target,attack.skill,skill))
                 continue
             if damage is None:
                 if attack.skill is Skill.THROWING and npc_use is not None:
@@ -492,7 +494,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     value+=stagger_attack_value(_distribution(attacker),
                         (1.0,) if target_conditions.has(Condition.DEFENCELESS) else pc_test_distribution(forecast,target,skill,defender),
                         target_conditions.has(Condition.STAGGERED),
-                        defender_wins_ties=musician_defends_ties(forecast,target))
+                        defender_wins_ties=pc_attack_defender_wins_tie(forecast,enemy_id,target,attack.skill,skill))
                 continue
             resilience=pc_shield_resilience(forecast,target)
             from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
@@ -520,7 +522,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             value += _impact_value(_distribution(attacker), pc_test_distribution(forecast,target,skill,defender), base,
                 resistance+int(enhancement == 'toughness'), impact.damage.success_multiplier,
                 target_conditions.has(Condition.STAGGERED), defensive_stance=stance,
-                defender_wins_ties=musician_defends_ties(forecast,target))
+                defender_wins_ties=pc_attack_defender_wins_tie(forecast,enemy_id,target,attack.skill,skill))
         return value
 
     risk_memo = _IncomingRiskMemo(calculate_incoming_risk)
@@ -621,6 +623,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
         if state.source.battlefield is not None and not needs_recover:
             from towr.domain.pc_battlefield_manoeuvre_models import proposed_pc_battlefield_manoeuvre
             proposal=proposed_pc_battlefield_manoeuvre(state)
+            if proposal is not None and proposal.actor_id == actor and proposal.quick_throw:
+                choice = PcTacticalChoice(actor, CombatActionKind.MANOEUVRE, proposal.target_id, None,
+                    choice.utility, 'quick_throw_charge', manoeuvre=proposal.kind)
+                plans[actor] = choice
+                return choice
             if proposal is not None and proposal.actor_id == actor and choice.action is CombatActionKind.RECOVER:
                 choice=PcTacticalChoice(actor,CombatActionKind.MANOEUVRE,proposal.target_id,None,0.1,
                     'advance_to_usable_weapon_range',manoeuvre=proposal.kind)

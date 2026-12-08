@@ -7,7 +7,7 @@ from towr.domain.injury_models import ProfileInjuryState
 from towr.domain.resolution_models import StaggerImpactRequest,TargetInjuryPolicy
 
 
-def build_pc_prayer_stagger_request(state,target,identifier,*,can_leave_zone):
+def build_pc_prayer_stagger_request(state,target,identifier,*,can_leave_zone,require_choice=False):
     from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot,pc_companion
     from towr.domain.pc_npc_ability_models import pc_npc_stagger_defeat_spec
     from towr.domain.pc_flagellant_models import pc_flagellant_first_stagger_spec
@@ -33,8 +33,10 @@ def build_pc_prayer_stagger_request(state,target,identifier,*,can_leave_zone):
         if ledger is None or ledger.dead:raise ValueError('further Prayer harm needs its actual living profile source')
         permission=MorrProfileHarmPermission(ledger,identifier+':wound')
     return StaggerImpactRequest(identifier,target,policy,injury,can_leave_zone,
-        target in state.battlefield.spatial.gave_ground_entity_ids,
+        state.battlefield is not None and target in state.battlefield.spatial.gave_ground_entity_ids,
         wound_dice_modifiers=(hardy_wound_dice_modifiers(actor_acquired_talents(state,target))
             if policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION) else ()),
-        wound_negation_options=pc_oath_wound_options(state,target),minion_stagger_defeat=coward,
-        first_stagger_wound=first,living_profile_harm=permission)
+        wound_negation_options=pc_oath_wound_options(state,target),
+        minion_stagger_defeat=None if require_choice else coward,
+        first_stagger_wound=None if require_choice else first,
+        living_profile_harm=permission, require_choice=require_choice)

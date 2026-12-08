@@ -14,6 +14,7 @@ from towr.domain.injury_models import (
 )
 from towr.domain.pc_hit_condition_models import (
     expected_pc_hit_target, hit_condition_sources_from_attack, pc_pre_stagger_target,
+    pc_attack_wound_condition_effects, expected_pc_attack_wound_conditions,
 )
 from towr.domain.pc_melee_result_models import _enemy_update, _party_update, _test_result
 from towr.domain.pc_net_models import (
@@ -136,9 +137,14 @@ def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
     application=_unarmed_application(kernel,result.attack) if unarmed else None
     expected_replacement=None if application is None else ConditionImpactResult(application)
     _same(result.replacement_impact,expected_replacement,'primary Staggered changed its actual Condition receipt')
+    deferred = (pc_attack_wound_condition_effects(kernel) if result.pending_character_wound is not None
+        and result.pending_character_wound.wound_result.wound_accepted else ())
+    _same((result.deferred_wound_conditions,result.deferred_wound_condition_immunities),
+        (deferred,kernel.target_effect_immunities if result.pending_character_wound is not None
+            and result.pending_character_wound.wound_result.wound_accepted else ()),
+        'ordinary PC Attack changed its deferred Wound Condition sources')
     if (result.monstrosity_impact is not None
-            or result.wound_effect is not None or result.character_wound_completion is not None
-            or result.deferred_wound_conditions != () or result.deferred_wound_condition_immunities != ()):
+            or result.wound_effect is not None or result.character_wound_completion is not None):
         raise ValueError('ordinary PC Attack cannot carry foreign effect/secondary/completion branches')
     expected_stagger = None
     forced_minion = (kernel.minion_stagger_defeat is not None
@@ -312,12 +318,13 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
         followups=()
         if result.stagger.gave_ground:
             from towr.domain.resolution_models import GiveGroundRequest,ConditionAfterGiveGroundRequest
-            from towr.domain.attack_models import ConditionAfterGiveGroundSpec,ConditionOnGiveGroundOrWoundSpec
+            from towr.domain.attack_models import ConditionAfterGiveGroundSpec
             followups=(GiveGroundRequest(expected.kernel_request.id),*(ConditionAfterGiveGroundRequest(
                 resolution_id=expected.kernel_request.id,condition=effect.condition,rule_id=effect.rule_id,
                 classification=effect.classification,target_effect_immunities=expected.kernel_request.target_effect_immunities)
-                for effect in expected.kernel_request.attack.secondary_effects
-                if type(effect) in (ConditionAfterGiveGroundSpec,ConditionOnGiveGroundOrWoundSpec)))
+                for effect in (*tuple(row for row in expected.kernel_request.attack.secondary_effects
+                    if type(row) is ConditionAfterGiveGroundSpec),
+                    *pc_attack_wound_condition_effects(expected.kernel_request))))
     elif isinstance(before,CharacterInjuryState):
         if result.profile_wound is not None:
             raise ValueError('PLAYER Wound cannot carry a profile-NPC Wound branch')
@@ -391,7 +398,21 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
         if type(profile.request_id) is not str:
             raise TypeError('NPC profile Wound ID must be a string')
         followups = (change,)
-    target,applications,secondary_rules = expected_pc_hit_target(expected.kernel_request,result.attack.outcome,base_target)
+    kernel = expected.kernel_request
+    accepted_profile_wound = result.profile_wound is not None and result.profile_wound.wounds_inflicted > 0
+    stagger_wound_apps = ()
+    if accepted_profile_wound and result.stagger is not None:
+        base_target,stagger_wound_apps = expected_pc_attack_wound_conditions(kernel,base_target,stagger=True)
+    target,applications,secondary_rules = expected_pc_hit_target(kernel,result.attack.outcome,base_target)
+    if stagger_wound_apps:
+        applications = (*stagger_wound_apps,*applications)
+        secondary_rules = tuple(dict.fromkeys((*secondary_rules,
+            *(rule for item in stagger_wound_apps for rule in item.applied_rule_ids))))
+    elif accepted_profile_wound and result.stagger is None:
+        target,wound_apps = expected_pc_attack_wound_conditions(kernel,target)
+        applications = (*applications,*wound_apps)
+        secondary_rules = tuple(dict.fromkeys((*secondary_rules,
+            *(rule for item in wound_apps for rule in item.applied_rule_ids))))
     if unarmed and result.attack.outcome is AttackOutcome.HIT:
         application=_unarmed_application(replace(expected.kernel_request,target_state=before),result.attack)
         applications=(application,*applications)
@@ -411,9 +432,10 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
                 followups = (*followups,NearbyTargetsStaggerRequest(expected.kernel_request.id,effect.rule_id))
                 secondary_rules = (*secondary_rules,effect.rule_id)
     if result.stagger is not None and result.stagger.gave_ground:
-        from towr.domain.attack_models import ConditionAfterGiveGroundSpec,ConditionOnGiveGroundOrWoundSpec
-        secondary_rules=tuple(effect.rule_id for effect in expected.kernel_request.attack.secondary_effects
-            if type(effect) in (ConditionAfterGiveGroundSpec,ConditionOnGiveGroundOrWoundSpec))+secondary_rules
+        from towr.domain.attack_models import ConditionAfterGiveGroundSpec
+        secondary_rules=tuple(effect.rule_id for effect in kernel.attack.secondary_effects
+            if type(effect) is ConditionAfterGiveGroundSpec)+tuple(effect.rule_id
+            for effect in pc_attack_wound_condition_effects(kernel))+secondary_rules
     _same((result.target_state,result.condition_applications,result.applied_secondary_rule_ids),
         (target,applications,secondary_rules),'PC Attack changed its canonical on-hit Condition application or target')
     _same(result.follow_ups,followups,'PC Attack altered mandatory follow-up order')

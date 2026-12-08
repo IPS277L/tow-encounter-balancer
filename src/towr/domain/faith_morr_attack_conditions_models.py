@@ -46,9 +46,7 @@ def _character_wound_source(kernel,result):
             or result.deferred_wound_condition_immunities!=immunities):
         raise ValueError('Morr attack Conditions changed its actual deferred Wound effects')
     _exact(result.deferred_wound_conditions,deferred);_exact(result.deferred_wound_condition_immunities,immunities)
-    # The ordinary validator owns the Stagger/replacement branches. Deferred
-    # fields have just been checked explicitly against this actual source.
-    _ordinary_resolution(kernel,replace(result,deferred_wound_conditions=(),deferred_wound_condition_immunities=()))
+    _ordinary_resolution(kernel,result)
     followups=((ConsumeWoundNegationRequest(kernel.id,pending.wound_result.negated_by_rule_id),)
         if pending.wound_result.negated_by_rule_id is not None else ())
     first=(kernel.first_stagger_wound.rule_id,) if kernel.first_stagger_wound is not None and result.stagger is not None else ()

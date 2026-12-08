@@ -59,7 +59,6 @@ from towr.domain.pc_melee_result_models import (
     PcRecoverProof,
     build_pc_melee_attack,
     build_pc_melee_recover,
-    pc_attack_skill,
     pc_is_casting_action,
     pc_melee_briarroot_recovery,
     pc_melee_briarroot_weapon_recovery,
@@ -129,6 +128,21 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
         raise ValueError('action execution requires an unexecuted reserved slot')
     actor = turn.actor_id
+    if turn.action_slots[-1].declaration.manoeuvre is ManoeuvreKind.MOVE_QUIETLY:
+        from towr.engine.pc_short_size_execution import execute_short_size_hiding
+        proof = execute_short_size_hiding(state, rng, decisions)
+        if proof is None:
+            raise ValueError('reserved Move Quietly requires its available Short Size spot')
+        return proof
+    if turn.action_slots[-1].quick_throw is not None:
+        from towr.domain.pc_npc_shield_models import expected_npc_shield_drop
+        from towr.domain.pc_npc_weapon_inventory import expected_npc_weapon_equip
+        from towr.domain.pc_shield_models import expected_pc_shield_release
+        from towr.domain.pc_weapon_inventory import expected_pc_weapon_swap
+        return (expected_npc_shield_drop(state) or expected_pc_shield_release(state)
+            or expected_pc_weapon_swap(state) or expected_npc_weapon_equip(state)
+            or expected_wild_attack(state)
+            or _resolve_attack_step(state, rng, decisions))
     from towr.domain.pc_golden_voice_models import build_pc_golden_voice
     voice=build_pc_golden_voice(state)
     if voice is not None:return voice
@@ -539,7 +553,8 @@ def _resolve_attack_step(state, rng, decisions):
     attack_request = request.kernel_request.attack
     if actor == pc_actor:
         from towr.domain.pc_oath_models import attack_has_area_followups
-        attacker, decline, glorious, effective = _resolve_pc_test(state, pc_actor, Skill.MELEE if mount_attack is not None else pc_attack_skill(state, pc_actor), pc_test, rng, decisions, area_attack=attack_has_area_followups(attack_request))
+        skill = Skill.MELEE if mount_attack is not None else weapon_intent.attack_skill
+        attacker, decline, glorious, effective = _resolve_pc_test(state, pc_actor, skill, pc_test, rng, decisions, area_attack=attack_has_area_followups(attack_request))
         attack_request = replace(attack_request, attacker_test=effective)
         if request.target_id in scenario.pc_activation_order and attack_request.defender_test is not None:
             defender,defender_decline,defender_glorious,effective_defender=_resolve_pc_test(state,
@@ -562,7 +577,7 @@ def _resolve_attack_step(state, rng, decisions):
     from towr.domain.pc_give_ground_models import pc_attack_decisions
     resolution = _resolve_kernel_attack_after_test(effective_kernel, attack, rng, decisions=pc_attack_decisions(state, request, decisions))
     execution = _complete_attack_action(replace(request, kernel_request=effective_kernel), resolution)
-    ranged_shot = complete_pc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor == pc_actor and (pc_attack_skill(state, actor) is Skill.SHOOTING) else None
+    ranged_shot = complete_pc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor == pc_actor and weapon_intent.attack_skill is Skill.SHOOTING else None
     npc_ranged_shot = complete_pc_npc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor != pc_actor and (weapon_intent.attack_skill is Skill.SHOOTING) else None
     proof = PcAttackProof(request, protection, execution, decline, glorious, pc_attack_help_applications(state, request.kernel_request.attack, mount_attack=mount_attack is not None, weapon_intent=weapon_intent), pc_npc_attack_help_applications(state, request.kernel_request.attack), npc_glorious_source=pc_bestigor_glorious_source(state, actor), ranged_shot=ranged_shot, npc_ranged_shot=npc_ranged_shot, mount_attack=mount_attack, weapon_intent=weapon_intent)
     proof=replace(proof,defender_fate_decline=defender_decline,defender_glorious=defender_glorious)

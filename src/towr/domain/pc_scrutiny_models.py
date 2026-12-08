@@ -152,7 +152,7 @@ def _social_test(state, actor, identifier, skill, focus, *, sight_required=True)
     return test
 
 
-def _scrutiny_tie_break(state, actor, target):
+def _scrutiny_tie_break(state, actor, target, *, initiator_skill=None, opponent_skill=None):
     from towr.domain.pc_musician_effect_models import active_music_sources
     from towr.domain.talent_tie_models import compose_talent_tie_break
     preferences = []
@@ -161,6 +161,13 @@ def _scrutiny_tie_break(state, actor, target):
             if participant in source.beneficiary_ids:
                 preferences.append(TieBreak('RULE-TALENT-002:battlefield-musician:'
                     +source.source_request.id+':'+participant, winner))
+    if opponent_skill is not None:
+        from towr.domain.pc_actor_models import pc_actor_side
+        from towr.domain.short_size_models import short_size_tie_preferences
+        from towr.domain.talent_actor_models import actor_acquired_talents
+        preferences.extend(short_size_tie_preferences(actor_acquired_talents(state, actor), initiator_skill,
+            actor_acquired_talents(state, target), opponent_skill,
+            enemy_action=pc_actor_side(state, actor) is not pc_actor_side(state, target)))
     return compose_talent_tie_break(TieBreak('RULE-TEST-002:initiator', OpposedSide.INITIATOR),
         tuple(preferences))
 

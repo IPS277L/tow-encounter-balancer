@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_companion_models import PcMountCompanionState
     from towr.domain.dispeller_countercasting_models import DispellerCountercastingResult, DispellerCountercastingProjection
     from towr.domain.fate_models import FateGloriousSpendResult
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeExecutionResult
 
 from towr.domain.magic_models import (
     CastingDecisionRequest,
@@ -44,6 +45,7 @@ class AttackActionExecutionRequest:
     # The rider owns movement/action slots; a natural strike uses the animal's
     # own Conditions (ADR-0141 C13), readmitted and bound to that same rider.
     mount_attacker: PcMountCompanionState | None = field(default=None,kw_only=True)
+    charge_reaction: PcImmediateStrikeExecutionResult | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "attack action execution id")
@@ -94,12 +96,30 @@ class AttackActionExecutionRequest:
             phase = replace(self.charge_movement)
             if (not phase.attack_allowed or phase.actor_id != self.actor_id
                     or phase.target_id != self.target_id or phase.slot_index != self.slot_index
-                    or not charge_movement_clock_matches(phase,self.state) or not self.kernel_request.attack.is_close_range
-                    or self.mount_attacker is None and self.kernel_request.attack.attacker_is_staggered
-                        is not phase.conditions.has(Condition.STAGGERED)):
+                    or not charge_movement_clock_matches(phase,self.state) or not self.kernel_request.attack.is_close_range):
                 raise ValueError('Charge attack is detached from its actual movement, actor, target or slot')
+            staggered = phase.conditions.has(Condition.STAGGERED)
+            if self.charge_reaction is not None:
+                from towr.domain.pc_immediate_attack_models import PcImmediateStrikeExecutionResult
+                from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant
+                if type(self.charge_reaction) is not PcImmediateStrikeExecutionResult:
+                    raise TypeError('Charge reaction requires its actual immediate Shooting result')
+                reaction = replace(self.charge_reaction)
+                grant = reaction.source_request.decision
+                if (type(grant) is not StandAndShootGrant or grant.charge.id != phase.source_request.id
+                        or grant.target_id != self.actor_id or grant.actor_id != self.target_id):
+                    raise ValueError('Charge reaction belongs to another actual route or participant')
+                staggered = reaction.resolution.target_state.conditions.has(Condition.STAGGERED)
+            if self.mount_attacker is None and self.kernel_request.attack.attacker_is_staggered is not staggered:
+                raise ValueError('Charge attack must retain current Staggered from its movement or reaction')
+        elif self.charge_reaction is not None:
+            raise ValueError('a Charge reaction requires the original completed movement')
         turn = self.state.active_turn
         if turn is not None and self.slot_index <= len(turn.action_slots):
+            quick_throw = turn.action_slots[self.slot_index - 1].quick_throw
+            if quick_throw is not None and (self.target_id != quick_throw.target_id
+                    or self.mount_attacker is not None or self.charge_movement is not None):
+                raise ValueError('Quick Throw action2 requires its granted rider or foot Melee target')
             grant = turn.action_slots[self.slot_index - 1].pin_and_tear
             if grant is not None:
                 from towr.domain.pc_summoned_attack_models import validate_summoned_pin_and_tear_attack
@@ -155,6 +175,10 @@ class AttackActionExecutionResult:
             from towr.rules.charge_action_execution import CHARGE_MELEE_BONUS_RULE_ID
             if CHARGE_MELEE_BONUS_RULE_ID in self.resolution.attack.attacker_test.trace.applied_rule_ids:
                 raise ValueError('Pin and Tear second Attack cannot inherit the Charge bonus')
+        if self.slot.quick_throw is not None:
+            replace(self.slot)
+            if self.target_id != self.slot.quick_throw.target_id or self.actor_id != self.slot.quick_throw.actor_id:
+                raise ValueError('Quick Throw result changed its actual actor or target')
         if self.slot.fight_as_one is not None:
             replace(self.slot);replace(self.previous_state);replace(self.state)
             grant=self.slot.fight_as_one

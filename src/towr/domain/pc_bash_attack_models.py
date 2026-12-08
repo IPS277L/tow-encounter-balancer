@@ -87,17 +87,22 @@ def expected_bash_pc_shield_release(state):
 
 def expected_bash_npc_shield_drop(state):
     decision=pending_bash_decision(state)
+    if decision is None:
+        return None
+    return expected_strike_npc_shield_drop(state, decision.grant.actor_id, decision.selection)
+
+
+def expected_strike_npc_shield_drop(state, actor, selection):
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
-    if decision is None or decision.grant.actor_id not in pc_npc_actor_ids(state):return None
-    actor=decision.grant.actor_id
+    if actor not in pc_npc_actor_ids(state):return None
     enemy=state.enemy(actor)
-    if not decision.selection.release_shield or not enemy.state.holds_shield:return None
+    if not selection.release_shield or not enemy.state.holds_shield:return None
     from towr.domain.pc_npc_shield_models import (
         npc_shield_item,NpcShieldLocation,PcNpcShieldDropProof,_drop_position,_drop_id,_resilience_witness,_with_shield,
     )
     previous=npc_shield_item(state,actor)
     after=replace(previous,location=NpcShieldLocation.DROPPED,ground=_drop_position(state,actor))
-    weapon=enemy.state.weapon_inventory.item(decision.selection.use.primary_item_id)
+    weapon=enemy.state.weapon_inventory.item(selection.use.primary_item_id)
     witness=_resilience_witness(state,actor)
     return PcNpcShieldDropProof(_drop_id(state.source,actor,len(state.history)),len(state.history),
         previous,after,weapon,enemy,_with_shield(enemy,False,**witness),**witness)
@@ -136,6 +141,8 @@ def apply_bash_pc_swap(state,proof):
     from towr.domain.pc_heavy_wound_models import critical_for_incidental_hand_use
     from towr.domain.weapon_inventory_models import WeaponGrip
     member=replace_pc_member(state.participant(proof.actor_id),weapon_inventory=proof.state)
+    if not proof.changes_equipment:
+        return member
     touched={hand for before,after in zip(proof.previous.items,proof.state.items,strict=True)
         if (before.location,before.grip)!=(after.location,after.grip)
         for grip in (before.grip,after.grip) if grip is not None

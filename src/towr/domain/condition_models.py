@@ -227,6 +227,7 @@ class StaggerRequest:
     state: ConditionState
     can_leave_zone: bool
     has_given_ground_this_round: bool
+    require_choice: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str):
@@ -236,6 +237,7 @@ class StaggerRequest:
         if not isinstance(self.state, ConditionState):
             raise TypeError("state must be a ConditionState")
         _validate_bool(self.can_leave_zone, "can_leave_zone")
+        _validate_bool(self.require_choice, "require_choice")
         _validate_bool(
             self.has_given_ground_this_round,
             "has_given_ground_this_round",

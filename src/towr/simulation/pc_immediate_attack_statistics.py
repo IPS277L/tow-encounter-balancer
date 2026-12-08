@@ -1,8 +1,8 @@
 """Source-bound free strikes, separate from ordinary action observations.
 
-The finite producers are Bash Attack and Interceptor. Bash requires a real
-ordinary Brawn action; Interceptor owns its separate once-per-round reaction.
-These bounds do not define a budget for other reactive Talents.
+The finite producers are Bash Attack, Interceptor and Stand and Shoot.
+Bash requires a real ordinary Brawn action, Interceptor has its own round
+limit, and Stand and Shoot consumes the actor's Aim from its previous turn.
 The native replay owner, not these totals, proves and deduplicates each grant.
 """
 from dataclasses import dataclass, replace
@@ -28,7 +28,8 @@ class PcImmediateAttackCount:
 
 def immediate_attack_count_actors(scenario) -> tuple[str, ...]:
     """Actual free-strike owners in complete PC then NPC source order."""
-    def owner(talents):return any(has_talent(talents,id) for id in (TalentId.BASH_ATTACK,TalentId.INTERCEPTOR))
+    def owner(talents):return any(has_talent(talents,id) for id in (
+        TalentId.BASH_ATTACK,TalentId.INTERCEPTOR,TalentId.STAND_AND_SHOOT))
     return (tuple(member.actor_id for member in scenario.party
         if owner(member.talents))
         + tuple(enemy.state.actor_id for enemy in scenario.enemies
@@ -64,8 +65,9 @@ def validate_immediate_attack_counts(counts, scenario, *, started_rounds: int, a
     for row in counts:
         bash=has_talent(talents[row.actor_id],TalentId.BASH_ATTACK)
         interceptor=has_talent(talents[row.actor_id],TalentId.INTERCEPTOR)
-        if row.count>started_rounds*(int(bash)+int(interceptor)):
+        stand_and_shoot=has_talent(talents[row.actor_id],TalentId.STAND_AND_SHOOT)
+        if row.count>started_rounds*(int(bash)+int(interceptor)+int(stand_and_shoot)):
             raise ValueError('immediate Attack count exceeds its actual finite once-per-round permissions')
-        minimum_bash+=max(0,row.count-int(interceptor)*started_rounds)
+        minimum_bash+=max(0,row.count-(int(interceptor)+int(stand_and_shoot))*started_rounds)
     if minimum_bash > actions:
         raise ValueError('each Bash Attack requires a distinct actual ordinary Brawn action')

@@ -112,8 +112,15 @@ def _request(source, primary, order, injuries, approached, negations=None):
 
 def pc_blunderbuss_snapshot(state, attack):
     from towr.domain.pc_oath_models import pc_oath_wound_options
-    shot = attack.ranged_shot or attack.npc_ranged_shot
-    if (shot is None or shot.execution.previous_weapon_state.weapon_id is not RangedWeaponId.BLUNDERBUSS
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.weapon_catalog import WeaponKind
+    if type(attack) is PcImmediateStrikeProof:
+        use = attack.weapon_intent.attack_use
+        is_blunderbuss = use is not None and use.kind is WeaponKind.BLUNDERBUSS
+    else:
+        shot = attack.ranged_shot or attack.npc_ranged_shot
+        is_blunderbuss = shot is not None and shot.execution.previous_weapon_state.weapon_id is RangedWeaponId.BLUNDERBUSS
+    if (not is_blunderbuss
             or attack.execution.resolution.attack.outcome is not AttackOutcome.HIT):
         return None
     if state.battlefield is not None:
@@ -418,11 +425,11 @@ BATTLEFIELD_NEARBY_PROOFS = (PcBlunderbussTargetProof,PcBlunderbussProfileProof,
 
 
 def current_pc_blunderbuss_wave(state):
-    from towr.domain.pc_melee_result_models import PcAttackProof
+    from towr.domain.pc_demigryph_models import pc_kernel_attack_types
     from towr.domain.pc_interceptor_models import interceptor_suspends_phase
     closed={proof.resolution_id for proof in state.history if type(proof) is PcBlunderbussEndProof}
     for proof in reversed(state.history):
-        if (type(proof) is PcAttackProof and proof.nearby_snapshot is not None
+        if (type(proof) in pc_kernel_attack_types() and getattr(proof, 'nearby_snapshot', None) is not None
                 and type(proof.nearby_snapshot.cluster) is PcBattlefieldNearbySource
                 and proof.request.kernel_request.id not in closed and not interceptor_suspends_phase(state,proof)):
             return proof
@@ -576,6 +583,8 @@ def project_pc_battlefield_nearby_updates(state,proof):
 def validate_pc_battlefield_blunderbuss_history(state):
     """Retain the spatial HIT source and ordered per-target lifecycle cursors."""
     from towr.domain.pc_melee_result_models import PcAttackProof
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.weapon_catalog import WeaponKind
     from towr.domain.pc_battlefield_models import build_pc_battlefield
     from towr.domain.pc_battlefield_movement_models import pc_battlefield_after_proof
     spatial=build_pc_battlefield(state.source.battlefield,state.source.player_activation_order,
@@ -584,12 +593,16 @@ def validate_pc_battlefield_blunderbuss_history(state):
     completed=[]
     for proof in state.history:
         spatial=pc_battlefield_after_proof(spatial,proof)
-        if type(proof) is PcAttackProof:
+        if type(proof) in (PcAttackProof, PcImmediateStrikeProof):
             if opened is not None:
                 raise ValueError('another Attack skipped the open nearby wave')
             snapshot=proof.nearby_snapshot
-            shot=proof.ranged_shot or proof.npc_ranged_shot
-            blunderbuss=(shot is not None and shot.execution.previous_weapon_state.weapon_id is RangedWeaponId.BLUNDERBUSS)
+            if type(proof) is PcImmediateStrikeProof:
+                use = proof.weapon_intent.attack_use
+                blunderbuss = use is not None and use.kind is WeaponKind.BLUNDERBUSS
+            else:
+                shot=proof.ranged_shot or proof.npc_ranged_shot
+                blunderbuss=(shot is not None and shot.execution.previous_weapon_state.weapon_id is RangedWeaponId.BLUNDERBUSS)
             hit=proof.execution.resolution.attack.outcome is AttackOutcome.HIT
             if snapshot is None:
                 if blunderbuss and hit:

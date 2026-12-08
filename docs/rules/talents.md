@@ -44,25 +44,25 @@ Talent выбирается при создании персонажа либо 
 | 77 | Interceptor | 4 / Ag 5+ | Раз/round перехватывает Give Ground в/из своей Zone: перемещение Close и немедленная Melee; есть запреты | нет |
 | 77 | Iron Gut | 2 / не High/Wood Elf | Пища/вода не вызывают болезнь; ingested poison Tests Glorious | нет |
 | 78 | Keen Eyed | 2 / I 4+ | Расширенные зрительные Awareness и lip-reading, если не Blinded | нет |
-| 78 | Lightning Reflexes | 3 / I 5+ | Если не Defenceless, всегда Athletics opposition; первый ход раньше врагов даже в ambush | нет |
+| 78 | Lightning Reflexes | 3 / I 5+ | Если не Defenceless, всегда Athletics opposition; первый ход раньше врагов даже в ambush | да |
 | 78 | Longbeard | 3 / Dwarf, только creation | `+1d` к снятию conditions; задаёт social expectations среди Dwarfs | нет |
 | 78 | Lucky | 4 / — | Первый Fate/session бесплатен даже при Fate 0; gambling Tests Glorious | реализовано: free-first funding для трёх общих spends и proof-bound gambling Test preparation; Drained удаляет Talent Glorious |
 | 78 | Magic Resistance | 3 / — | Затрагивающий spell получает Potency `-1`; при 0 нет эффекта | target-scoped primitive и generated NPC против двух PC Elementalism spells реализованы; не сопротивление Miscast |
 | 79 | Mighty Blow | 3 / S 4+ | Игнорирует dice penalties самого two-handed weapon на Melee | PC/generated NPC: actual2H Attack, Melee Help/Protection; внешние штрафы сохраняются |
-| 79 | Night Dweller | 2 / — | Видит Long в темноте; `+1d` против не видящей цели и Broken при Wound/Give Ground | нет |
+| 79 | Night Dweller | 2 / — | Видит Long в темноте; `+1d` против не видящей цели и Broken при Wound/Give Ground | да |
 | 79 | Polymath | 2 / Re 4+ | Несколько Lore bonus dice можно все обменять на Glorious | нет |
 | 79 | The Questing Vow | 3 / Blessings of the Lady | Honour Bound к quest; Distracted immunity; Fate/Honour Bound снимает Broken и сохраняет blessing | нет |
 | 79 | Quick Change | 3 / Grooming Kit | Минута+Dexterity для маскировки личности и временного Status | нет |
-| 79 | Quick Throw | 4 / WS 4+, BS 4+ | Charge с throwing attack разрешает второй action Melee | нет |
+| 79 | Quick Throw | 4 / WS 4+, BS 4+ | Charge с throwing attack разрешает второй action Melee | да |
 | 79 | Rapid Reload | 3 / BS 4+ | Успешный Dexterity reload разрешает сразу Aim/Attack; запрещено при Staggered/движении | PC/generated NPC: actual Reload→slot2 Aim/Attack, same item/target/mode, partial Aim, максимум2actions; source/replay/statistics/current JSON проверены |
 | 79 | Resistance to Corruption | 4 / — | Willpower против Chaos exposure всегда Glorious | нет |
 | 79 | Resolute | 3 / Re 4+ | Give Ground может уйти на Short; Broken от входа во вражескую Zone только при Close к врагу | да |
-| 79 | Riposte | 4 / WS 5+ | Раз/round успешная Defence opposition заставляет атакующего выбрать Give Ground, Prone или Wound | нет |
+| 79 | Riposte | 4 / WS 5+ | Раз/round успешная Defence opposition заставляет атакующего выбрать Give Ground, Prone или Wound | да |
 | 80 | Secret Bloodline | 3 / только creation | Наследие задаёт social expectations после раскрытия | нет |
-| 80 | Short Size | 2 / только creation | Побеждает равенство Agility opposition, проигрывает Strength tie с Marginal Success цели; особая Stealth; two-handed даёт Burdened | нет |
+| 80 | Short Size | 2 / только creation | Побеждает равенство Agility opposition, проигрывает Strength tie с Marginal Success цели; особая Stealth; two-handed даёт Burdened | да |
 | 80 | Snake Charmer | 3 / — | Против Distracted цели Oppose тем же Skill; против beast/monster opposition Glorious | нет |
 | 80 | Spiteseer | 3 / Wood Elf | Чувствует spites Medium, Awareness против illusion, Persuade с обязательной странной платой | нет |
-| 80 | Stand and Shoot | 3 / I 4+ | Против Charge от ранее Aimed цели делает Shooting до её attack с Aim dice и выбирает момент range | нет |
+| 80 | Stand and Shoot | 3 / I 4+ | Против Charge от ранее Aimed цели делает Shooting до её attack с Aim dice и выбирает момент range | да |
 | 80 | Steer Clear | 3 / — | Успешное управление в Manoeuvre снимает Staggered с одного пассажира | нет |
 | 80 | Taunter | 4 / — | Distracted вами враг делает Grim attack по другой цели | нет |
 | 81 | Thirst for Knowledge | 2 / Re 4+ | Lore dice работают при Drained; Drained/Distracted penalties игнорируются для Insights; Clue снимает оба | нет |
@@ -73,6 +73,27 @@ Talent выбирается при создании персонажа либо 
 | 81 | Vouch For Them | 3 / Silver/Gold, Fel 4+ | NPC применяет ожидания вашего Status к представленному союзнику; disgrace отражается на вас | нет |
 | 81 | Wild Attack | 3 / S 4+ | Если не Staggered, делает следующую Melee Glorious ценой Staggered до броска | generated NPC и automatic melee PC Attack/Melee Help: source-bound цена, committed intent и one-use Glorious; PC сравнивает пользу/риск/Fate |
 | 81 | Wizard | 4 / не Dwarf/Halfling, Magic Lore | Разрешает improvised/memorised/formalised spells; до четырёх покупок задают Wizard Level | частично: PC/generated NPC обеих сторон, общие ownership/Reason/Willpower/Wizard1–4 и две memorised Elementalism spells, actual Casting/Miscasts/Recover без NPC Fate. Остальные formal/improvised spell effects ещё не исполнены |
+
+### Житель ночи (Night Dweller)
+
+Обладатель видит в темноте до Дальней дистанции (Long). Фактическое препятствие, Ослеплён (Blinded) и действующее укрытие продолжают ограничивать зрение. В тёмной сцене атака получает `+1d`, когда обладатель ясно видит цель, а она его не видит. Видимость проверяется в обе стороны из положения в момент атаки, независимо от возможности противостоять ей. Истощение (Drained) подавляет бонусный куб по общему правилу.
+
+Такой удар вызывает Сломлен (Broken) после принятой раны (Wound) по основной цели или завершённого вынужденного Отступления (Give Ground). Пошатывание (Staggered), добровольное Притворное бегство (Feigned Flight) и отменённая рана сами по себе не запускают эффект. При взрыве Заряда (Blasting Charge) учитывается фактическая рана цели успешного броска. Остальные пострадавшие и последующее горение рассчитываются своими правилами. Действующие иммунитеты сохраняются. Player’s Guide 1.4, гл. III, с. 79, гл. IV, с. 96, гл. V, с. 115, 119, 122–123.
+
+### Молниеносные рефлексы и Малый рост
+
+- Молниеносные рефлексы (Lightning Reflexes) допускают противостояние Атлетикой (Athletics) при атаке на застигнутого врасплох обладателя. Беспомощность (Defenceless) лишает его противостояния. В первом раунде обладатели ходят раньше остальных. Внутри обеих групп сохраняется согласованный порядок сторон. При Засаде (Ambush) сторона засады ходит первой внутри каждой группы и сохраняет первый ход в последующих раундах. Запрет противостояния для застигнутой стороны действует только в первом раунде. Player’s Guide 1.4, гл. III, с. 78, гл. V, с. 112, 118. [Решение о порядке](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#первый-раунд-с-молниеносными-рефлексами-lightning-reflexes).
+- Малый рост (Short Size) при равных ненулевых успехах выигрывает проверку Ловкости (Agility), когда её используют для противостояния действию врага, и уступает ничью сопернику в любой встречной проверке Силы (Strength) с его Маргинальным успехом (Marginal Success). Встречные особые предпочтения отменяют друг друга по C2. При 0:0 обе стороны проваливают проверку. Player’s Guide 1.4, гл. III, с. 69, 71, 80, гл. V, с. 109.
+- Подтверждённый узкий проход задаёт участок между соседними наземными зонами (Zones). Действие «Двигаться тихо» (Move Quietly) в указанной зоне использует настоящие Скрытность (Stealth) и Бдительность (Awareness) подтверждённого крупного противника. Успех тратит свободное движение и даёт возможность одной атаки из укрытия. Перемещение участника из этой позиции или атака исчерпывает возможность, следующая попытка требует другого места. Player’s Guide 1.4, гл. III, с. 80, гл. V, с. 117–118. [Формат сцены](../examples/dynamic/README.md#засада-и-факты-малого-роста).
+- Обременение (Burdened) возникает от переносимого оружия книжной категории двуручного ближнего боя (Two-Handed Melee), включая предметы вне готового хвата. Для оружия, которое книга относит к одноручному (One-Handed), действует его печатная категория. Потеря предмета снимает эту причину с учётом остальных источников Обременения (Burdened). Player’s Guide 1.4, гл. III, с. 80, гл. IV, с. 92–93.
+
+### Быстрый бросок, Ответный выпад и Стоять и стрелять
+
+- Быстрый бросок (Quick Throw) после исполненной метательной атаки (Throwing) в Натиске (Charge) разрешает второе действие ближнего боя (Melee). Сначала расходуется метательный предмет и завершаются последствия первой атаки. Для второго действия требуется законная цель на Близкой дистанции (Close) и готовое либо доступное для извлечения оружие. Бонус Натиска применяется к первой атаке.
+- Ответный выпад (Riposte) срабатывает раз за раунд после успешного противостояния Защитой (Defence) атаке ближнего боя (Melee). Сначала завершаются обычные последствия атаки и Оборонительная стойка (Defensive Stance). Атакующий выбирает законное Отступление (Give Ground), падение (Prone) или рану (Wound). Результат проходит через обычного владельца движения, состояния или раны.
+- Стоять и стрелять (Stand and Shoot) использует точную цель Прицеливания (Aim) с прошлого хода. Реакция возможна с готовым стрелковым оружием и расходует Прицеливание и заряд согласно профилю оружия. Автоматический выбор предпочитает первую допустимую точку на Оптимальной дистанции (Optimum Range). Проверка Атлетики (Athletics) дальнего Натиска (Long Charge) определяет достигнутый маршрут. Неудачный Натиск позволяет выстрелить на достигнутых точках вплоть до промежуточной зоны (Zone). Последствия выстрела завершаются перед остатком движения или входящей атакой.
+
+Источники — Player’s Guide 1.4, гл. III, с. 79–80, гл. IV, с. 94, 96, гл. V, с. 116–119. Порядок окон и согласованная трактовка дальнего Натиска (Long Charge) записаны в [ADR-0141](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#b-реакции-действия-и-однократность--принято).
 
 ### Три таланта generated NPC
 

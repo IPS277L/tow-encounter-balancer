@@ -119,6 +119,10 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
     from towr.engine.pc_hold_line_execution import resolve_pc_hold_line
     hold_line=resolve_pc_hold_line(state,rng,decisions)
     if hold_line is not None:return hold_line
+    from towr.domain.pc_riposte_models import expected_riposte_profile_ack, resolve_pc_riposte
+    riposte = expected_riposte_profile_ack(state) or resolve_pc_riposte(state, rng, decisions)
+    if riposte is not None:
+        return riposte
     unsupported = pc_melee_unsupported(state)
     if unsupported is not None:
         return PcEncounterStop(PcMeleeOutcome.UNSUPPORTED_PATH, unsupported)

@@ -525,6 +525,10 @@ def expected_pc_weapon_swap(state):
     from towr.domain.pc_bash_attack_models import expected_bash_pc_swap
     bash=expected_bash_pc_swap(state)
     if bash is not None:return bash
+    from towr.domain.pc_quick_throw_models import expected_quick_throw_pc_swap
+    quick_throw = expected_quick_throw_pc_swap(state)
+    if quick_throw is not None:
+        return quick_throw
     from towr.domain.pc_melee_models import PcMeleePolicy,PC_RANGED_WEAPONS,PC_THROWING_WEAPONS
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     from towr.domain.pc_tactical_models import select_pc_tactic
@@ -595,7 +599,7 @@ def apply_pc_weapon_swap(state,proof):
     if expected is None or proof!=expected:
         raise ValueError('weapon swap changed its actual source, item, hand or committed intent')
     validate_pc_melee_source_types(proof,expected)
-    if proof.intent.reason=='bash_immediate':
+    if proof.intent.reason in ('bash_immediate', 'quick_throw'):
         from towr.domain.pc_bash_attack_models import apply_bash_pc_swap
         return apply_bash_pc_swap(state,proof)
     member=_swapped_member(state,proof.actor_id,proof.state.active_item_id,forecast=False,for_reload=proof.intent.ranged_reload)

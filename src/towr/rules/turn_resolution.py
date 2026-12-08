@@ -43,8 +43,8 @@ def start_combat_turn(
         raise ValueError("the participant has already completed this round")
     if request.actor_id in state.excluded_turn_entity_ids:
         raise ValueError("the participant is excluded from this round")
-    if participant.side is not state.next_side:
-        raise ValueError("the participant does not belong to the current side")
+    if participant.entity_id not in state.next_turn_entity_ids:
+        raise ValueError("the participant does not belong to the current initiative group or side")
 
     turn = CombatTurnState(
         actor_id=participant.entity_id,
@@ -67,7 +67,7 @@ def reserve_combat_action_slot(
     """Validate and reserve an action slot without executing the action."""
     if (request.enduring_strength is not None or request.crown_of_antlers is not None
             or request.duellist_blades is not None or request.rapid_reload is not None
-            or request.pin_and_tear is not None or request.fight_as_one is not None):
+            or request.pin_and_tear is not None or request.fight_as_one is not None or request.quick_throw is not None):
         replace(request)
     turn = request.state.active_turn
     if turn is None:
@@ -107,6 +107,7 @@ def reserve_combat_action_slot(
                     "repeated Improvise actions require different approaches"
                 )
         if (previous.produces_attack and current.produces_attack
+                and request.quick_throw is None
                 and request.enduring_strength is None and request.crown_of_antlers is None
                 and request.duellist_blades is None and request.pin_and_tear is None and request.fight_as_one is None):
             raise ValueError("a combat turn cannot contain a second attack")
@@ -122,6 +123,7 @@ def reserve_combat_action_slot(
         rapid_reload=request.rapid_reload,
         pin_and_tear=request.pin_and_tear,
         fight_as_one=request.fight_as_one,
+        quick_throw=request.quick_throw,
     )
     updated_turn = replace(turn, action_slots=(*turn.action_slots, slot))
     updated_state = replace(request.state, active_turn=updated_turn)

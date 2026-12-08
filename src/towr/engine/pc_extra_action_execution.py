@@ -13,6 +13,7 @@ from towr.domain.pc_generated_talents import expected_wild_attack
 from towr.domain.pc_melee_result_models import PcMeleeState
 from towr.domain.pc_net_models import expected_pc_npc_net_draw
 from towr.domain.pc_npc_extra_attack_models import build_pc_npc_extra_attack_slot
+from towr.domain.pc_quick_throw_models import build_pc_quick_throw_slot
 from towr.domain.pc_npc_shield_models import expected_npc_shield_drop
 from towr.domain.pc_shield_models import expected_pc_shield_release
 from towr.domain.pc_weapon_inventory import expected_pc_weapon_swap
@@ -55,7 +56,9 @@ def resolve_pc_extra_step(state: PcMeleeState, rng: RandomSource, decisions: Tes
     from towr.domain.pc_duellist_models import build_pc_duellist_second_action
     from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
     from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
-    extra_slot = build_pc_npc_extra_attack_slot(state) or build_pc_fight_as_one_slot(state) or build_pc_duellist_second_action(state) or build_pc_rapid_reload_second_action(state)
+    extra_slot = (build_pc_quick_throw_slot(state) or build_pc_npc_extra_attack_slot(state)
+        or build_pc_fight_as_one_slot(state) or build_pc_duellist_second_action(state)
+        or build_pc_rapid_reload_second_action(state))
     if extra_slot is not None:
         return reserve_combat_action_slot(extra_slot)
     return None

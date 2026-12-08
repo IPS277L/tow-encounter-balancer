@@ -1796,6 +1796,12 @@
     "scene": {
       "type": "object",
       "properties": {
+        "short_size_passages": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/short_size_passages"
+        },
+        "short_size_hiding": {
+          "$ref": "urn:towr:pc-melee:common:1#/$defs/short_size_hiding"
+        },
         "water": {
           "$ref": "urn:towr:water-scene:common:1#/$defs/scene"
         },
@@ -1812,7 +1818,7 @@
           ]
         },
         "ambush": {
-          "const": "none"
+          "enum": ["none", "players_and_allies", "opposition"]
         },
         "terrain": {
           "const": "open"

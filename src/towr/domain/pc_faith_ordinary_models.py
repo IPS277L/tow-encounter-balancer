@@ -102,6 +102,10 @@ def faith_ordinary_proof_id(proof:FaithOrdinaryProof,source)->str:
     if kind is PcOngoingMiscastProof:return proof.preparation.request_id
     if kind is PcOngoingBattleEndProof:return source.source.id+':ongoing-battle-end'
     if kind is PcNpcWeaponEquipProof:
+        from towr.domain.pc_quick_throw_models import pending_quick_throw
+        quick_throw = pending_quick_throw(source)
+        if quick_throw is not None and quick_throw.actor_id == proof.actor_id:
+            return quick_throw.slot_request_id + ':npc-weapon-equip'
         return pc_melee_action_id(source,proof.transition.actor_id)+':npc-weapon-equip'
     if kind is PcMinionStaggerDefeatProof:return proof.source.attack_id+':minion-stagger-defeat'
     if kind is PcHandSwapProof:

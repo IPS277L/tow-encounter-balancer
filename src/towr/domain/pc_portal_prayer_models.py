@@ -166,6 +166,7 @@ class PortalMovementPlan:
     local_from_side:PortalSide|None=None
     local_to_side:PortalSide|None=None
     physical_path_ids:tuple[str,...]=field(default=(),kw_only=True)
+    stand_and_shoot_stop: tuple[str, bool] | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         _id(self.actor_id)
@@ -194,6 +195,13 @@ class PortalMovementPlan:
         if type(self.physical_path_ids) is not tuple:
             raise TypeError('selected physical paths require their exact ordered tuple')
         for identifier in self.physical_path_ids:_id(identifier)
+        if self.stand_and_shoot_stop is not None:
+            zone, at_close = self.stand_and_shoot_stop
+            if (self.budget not in (PortalMovementBudget.MANOEUVRE, PortalMovementBudget.WATER_CONTINUATION)
+                    or type(at_close) is not bool
+                    or zone not in (origin, *self.traversed_zone_ids)
+                    or at_close and (not self.close_to_ids or zone != last)):
+                raise ValueError('Stand and Shoot must stop at a point on the actual Charge route')
         edge_count=(1 if self.local_boundary_id is not None or not self.traversed_zone_ids
             and (self.close_to_ids or self.physical_path_ids) else len(self.traversed_zone_ids))
         if self.physical_path_ids and len(self.physical_path_ids)!=edge_count:
@@ -597,6 +605,7 @@ class PortalRouteSegmentResult:
     blocked:bool=field(init=False)
     interrupted:bool=field(init=False)
     paused_water:bool=field(init=False)
+    paused_stand_and_shoot: bool = field(init=False)
     remaining_zone_ids:tuple[str,...]=field(init=False)
     updates:dict=field(init=False,repr=False,compare=False)
 
@@ -774,6 +783,8 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
     changes={'morr_protections':before.morr_protections,'battlefield':before.battlefield}
     actualcross=[];actualtests=[];actualwater=[];orderedtests=[];crossindex=0;testindex=0;waterindex=0
     completed=[];blocked=False;moved=False;interrupted=False;water_attempted=False;paused_water=False
+    origin = plan.previous.spatial.placement_for(actor).zone_id
+    paused_stand_and_shoot = plan.stand_and_shoot_stop == (origin, False)
     def view():return PortalPhysicalView(MorrPhysicalView(before,dict(changes)),tuple(histories.values()),tuple(sides.values()))
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     def movement_price():
@@ -806,6 +817,8 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
         actualtests.append(receipt);orderedtests.append(receipt);testindex+=1
         return receipt.result
     for edge_index,(original,last,path) in enumerate(_segment_paths(request)):
+        if paused_stand_and_shoot:
+            break
         from towr.domain.pc_water_movement_models import (
             water_swimming_subjects,PcWaterSwimmingRequest,PcWaterSwimmingProof,validate_pc_water_swimming,
         )
@@ -932,18 +945,24 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
         from towr.domain.pc_water_movement_models import water_crossing_hazards_present
         if original!=last and water_crossing_hazards_present(view(),actor,original,last):
             paused_water=True
+            paused_stand_and_shoot = plan.stand_and_shoot_stop == (last, False)
+            break
+        if plan.stand_and_shoot_stop == (last, False):
+            paused_stand_and_shoot = True
             break
     field=view().battlefield
-    if not blocked and not interrupted and not paused_water and plan.close_to_ids:
+    if not blocked and not interrupted and not paused_water and not paused_stand_and_shoot and plan.close_to_ids:
         positioned=with_actor_placement(field,actor,field.spatial.placement_for(actor).zone_id,
             close_to_ids=plan.close_to_ids)
         moved=moved or positioned!=field
         field=positioned
+        paused_stand_and_shoot = plan.stand_and_shoot_stop == (
+            field.spatial.placement_for(actor).zone_id, True)
     if moved or water_attempted:
         if plan.budget is PortalMovementBudget.FREE:
             used=field.spatial.free_move_used_entity_ids
             if actor not in used:field=replace(field,spatial=replace(field.spatial,free_move_used_entity_ids=(*used,actor)))
-        if not blocked and not interrupted and not paused_water and not plan.close_to_ids:
+        if not blocked and not interrupted and not paused_water and not paused_stand_and_shoot and not plan.close_to_ids:
             field=with_actor_placement(field,actor,field.spatial.placement_for(actor).zone_id,close_to_ids=plan.close_to_ids)
         changes['battlefield']=field
         movement_price()
@@ -952,7 +971,8 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
         raise ValueError('Portal retains no unused/replayed crossing or Test/Fate receipts')
     values=dict(histories=tuple(histories.values()),sides=tuple(sides.values()),battlefield=changes['battlefield'],
         completed_zone_ids=tuple(completed),blocked=blocked,interrupted=interrupted,updates=changes,
-        paused_water=paused_water,remaining_zone_ids=plan.traversed_zone_ids[len(completed):] if paused_water else (),
+        paused_water=paused_water,paused_stand_and_shoot=paused_stand_and_shoot,
+        remaining_zone_ids=plan.traversed_zone_ids[len(completed):] if paused_water or paused_stand_and_shoot else (),
         ordered_test_fates=tuple(orderedtests))
     if roll is not None:return values,tuple(actualcross),tuple(actualtests),tuple(actualwater)
     return values

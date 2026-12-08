@@ -5,7 +5,7 @@ from dataclasses import dataclass,replace
 from typing import TYPE_CHECKING
 
 from towr.domain.attack_models import (AttackOutcome,ConditionOnHitSpec,ProneBeforeGiveGroundSpec,
-    NearbyTargetsStaggerSpec,ConditionAfterGiveGroundSpec)
+    NearbyTargetsStaggerSpec,ConditionAfterGiveGroundSpec,ConditionOnGiveGroundOrWoundSpec)
 from towr.domain.condition_models import Condition,ConditionApplicationResult,ConditionState,EffectClassification
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.pc_mount_models import (HORSE_NOBLE_STEED_RULE_ID,PEGASUS_KNIGHTS_RULE_ID,
@@ -68,6 +68,12 @@ def _primary_hit_effects(effects):
                 raise ValueError('after-Give-Ground Condition lost its actual creature ability')
             # This conditional reaction is validated against the actual
             # Stagger receipt; it is not an unconditional on-hit effect.
+        elif type(effect) is ConditionOnGiveGroundOrWoundSpec:
+            from towr.domain.pc_night_dweller_models import NIGHT_DWELLER_RULE_ID
+            replace(effect)
+            if effect != ConditionOnGiveGroundOrWoundSpec(Condition.BROKEN, NIGHT_DWELLER_RULE_ID,
+                    EffectClassification.PSYCHOLOGICAL):
+                raise ValueError('conditional Wound or retreat effect lost its actual Night Dweller source')
         else:
             primary.append(effect)
     result=tuple(primary)
@@ -127,6 +133,88 @@ def expected_pc_hit_target(kernel: KernelAttackRequest,outcome: AttackOutcome,ba
     return replace(base,conditions=conditions),tuple(applications),tuple(rules)
 
 
+def pc_attack_wound_condition_effects(kernel):
+    return tuple(effect for effect in kernel.attack.secondary_effects
+        if type(effect) is ConditionOnGiveGroundOrWoundSpec)
+
+
+def expected_pc_attack_wound_conditions(kernel, base, *, stagger=False):
+    from towr.domain.condition_models import ConditionApplicationRequest
+    from towr.rules.condition_effect_resolution import resolve_condition_application
+    applications = []
+    suffix = 'condition' if stagger else 'outcome-condition'
+    for effect in pc_attack_wound_condition_effects(kernel):
+        application = resolve_condition_application(ConditionApplicationRequest(
+            f'{kernel.id}:{effect.rule_id}:{suffix}', base.conditions, effect.condition,
+            effect.rule_id, classification=effect.classification, immunities=kernel.target_effect_immunities))
+        applications.append(application)
+        base = replace(base, conditions=application.state)
+    return base, tuple(applications)
+
+
+def pc_committed_attack_wound_source(state, roll):
+    """Find the direct strike for this roll, without borrowing a transferred or Hazard Wound."""
+    from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
+    from towr.domain.pc_martyr_models import PcMartyrWoundProof
+    obligation = None
+    for proof in reversed(state.history):
+        if type(proof) is PcMartyrWoundProof and proof.result == roll:
+            if proof.target_id != proof.obligation.target_id:
+                return None
+            obligation = proof.obligation
+        if type(proof) in pc_kernel_attack_types():
+            result = pc_kernel_resolution(proof)
+            if (result.pending_character_wound == roll
+                    or obligation is not None and result.deferred_character_wound == obligation):
+                if not result.deferred_wound_conditions:
+                    return None
+                kernel = proof.request.kernel_request
+                attack = kernel.attack
+                for spend in (proof.glorious, getattr(proof,'defender_glorious',None)):
+                    if spend is not None:
+                        field = 'attacker_test' if spend.previous_state.actor_id == proof.request.actor_id else 'defender_test'
+                        attack = replace(attack,**{field:spend.test})
+                return replace(kernel,attack=attack), result
+    return None
+
+
+def pc_committed_wound_injury(state, completion):
+    from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleOutcome
+    if completion.outcome is not CharacterWoundLifecycleOutcome.ACCEPTED:
+        return completion.state
+    roll = completion.source_request.roll
+    source = pc_committed_attack_wound_source(state, roll)
+    blast = None if source is not None else pc_blast_wound_source(state,roll)
+    kernel = source[0] if source is not None else blast[1] if blast is not None else None
+    if kernel is None:
+        return completion.state
+    return expected_pc_attack_wound_conditions(kernel, completion.state)[0]
+
+
+def pc_blast_wound_source(state, roll):
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof, weapon_hazard_attack_wound_source
+    from towr.domain.pc_martyr_models import PcMartyrWoundProof
+    obligation = None
+    for proof in reversed(state.history):
+        if type(proof) is PcMartyrWoundProof and proof.result == roll:
+            if proof.target_id != proof.obligation.target_id:
+                return None
+            obligation = proof.obligation
+        if type(proof) is PcWeaponHazardProof and (proof.result.pending_character_wound == roll
+                or obligation is not None and proof.result.deferred_character_wound == obligation):
+            kernel = weapon_hazard_attack_wound_source(state,proof)
+            return (proof,kernel) if kernel is not None else None
+    return None
+
+
+def morr_attack_wound_sources(state, roll):
+    attack = pc_committed_attack_wound_source(state,roll)
+    if attack is not None:
+        return {'attack_source':attack}
+    blast = pc_blast_wound_source(state,roll)
+    return {'blast_source':(state,blast[0])} if blast is not None else {}
+
+
 def hit_condition_sources_from_attack(request: AttackActionExecutionRequest,result: ResolutionResult
         ) -> tuple[PcHitConditionSource,...]:
     from towr.domain.pc_net_models import is_net_impact
@@ -138,7 +226,13 @@ def hit_condition_sources_from_attack(request: AttackActionExecutionRequest,resu
         # The primary application is authenticated by the impact owner; it is
         # not an additional ongoing Drained source or a second application.
         result=replace(result,condition_applications=result.condition_applications[1:])
-    effects = _primary_hit_effects(request.kernel_request.attack.secondary_effects)
+    kernel = request.kernel_request
+    effects = _primary_hit_effects(kernel.attack.secondary_effects)
+    if result.profile_wound is not None and result.profile_wound.wounds_inflicted:
+        wound_rules = {effect.rule_id for effect in pc_attack_wound_condition_effects(kernel)}
+        if wound_rules:
+            result = replace(result,condition_applications=tuple(item for item in result.condition_applications
+                if item.source_rule_id not in wound_rules))
     if result.attack.outcome is not AttackOutcome.HIT or not effects:
         if result.condition_applications:
             raise ValueError('no successful source hit can invent a Condition application')

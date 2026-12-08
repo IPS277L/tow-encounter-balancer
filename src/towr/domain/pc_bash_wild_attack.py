@@ -1,4 +1,4 @@
-"""Wild Attack for the committed immediate Bash Melee Test (PG73/81).
+"""Wild Attack for a committed Melee Test from Bash or Quick Throw.
 
 The optional price neither reserves an action nor selects another weapon or
 target. PC advice compares finite prepared Tests and a small current exposure
@@ -15,7 +15,7 @@ from towr.domain.turn_models import CombatActionKind
 def expected_bash_wild_attack(state):
     from towr.domain.pc_bash_attack_models import pending_bash_decision, build_pc_bash_strike
     from towr.domain.pc_generated_talents import (
-        PcWildAttackProof, actor_conditions, actor_has_combat_talent, pending_wild_attack,pending_wild_glorious,
+        actor_conditions, actor_has_combat_talent, pending_wild_attack,pending_wild_glorious,
     )
     turn = state.round_state.active_turn
     if (turn is None or not actor_has_combat_talent(state, turn.actor_id, TalentId.WILD_ATTACK)
@@ -37,12 +37,19 @@ def expected_bash_wild_attack(state):
     intent = request.weapon_intent
     if intent.attack_skill is not Skill.MELEE or intent.attack_use is None:
         return None
-    utility = decision.selection.utility
+    return committed_melee_wild_attack(state, intent, request.kernel_request,
+        decision.selection.utility, 'bash_wild_attack')
+
+
+def committed_melee_wild_attack(state, intent, kernel, utility, reason):
+    from towr.domain.pc_generated_talents import PcWildAttackProof, actor_conditions
+    actor = intent.actor_id
+    conditions = actor_conditions(state, actor)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_talent_advice import pc_test_distribution, pc_wild_test_variant
         from towr.domain.pc_tactical_models import _distribution, _impact_value
         source = state.source.participant(actor)
-        attack = request.kernel_request.attack
+        attack = kernel.attack
         impact = attack.impact_spec
         if type(impact) is not DamageImpactSpec:
             return None
@@ -54,13 +61,13 @@ def expected_bash_wild_attack(state):
         damage = impact.damage.base + sum(modifier.amount for modifier in effective_damage_modifiers(impact))
         resilience = (impact.resilience.without_armour if effective_ignores_armour(impact)
             else impact.resilience.total) + sum(modifier.amount for modifier in impact.resilience_modifiers)
-        injury = request.kernel_request.target_state
+        injury = kernel.target_state
 
         def value(distribution):
             return _impact_value(distribution, protection, damage, resilience,
                 impact.damage.success_multiplier, injury.conditions.has(Condition.STAGGERED),
                 injury.conditions.has(Condition.DEFENCELESS),
-                defender_wins_ties=musician_defends_ties(state,request.target_id))
+                defender_wins_ties=musician_defends_ties(state,intent.target_id))
 
         before, after = value(normal), value(wild)
         combat = state.round_state
@@ -72,8 +79,8 @@ def expected_bash_wild_attack(state):
             return None
         utility = after - risk
     from towr.domain.pc_tactical_models import PcTacticalChoice
-    tactic = PcTacticalChoice(actor, CombatActionKind.ATTACK, request.target_id, None,
-        float(utility), 'bash_wild_attack', wild_attack=True,
+    tactic = PcTacticalChoice(actor, CombatActionKind.ATTACK, intent.target_id, None,
+        float(utility), reason, wild_attack=True,
         weapon_item_id=intent.attack_use.primary_item_id)
-    return PcWildAttackProof(actor, decision.grant.id, intent=tactic,
+    return PcWildAttackProof(actor, intent.action_id, intent=tactic,
         attack_weapon_intent=intent)

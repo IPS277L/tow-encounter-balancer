@@ -293,6 +293,7 @@ def _confirmed_death_source(history,actor):
     )
     from towr.domain.pc_last_rites_models import PcLastRitesMinionAck,PcLastRitesProfileAck,PcLastRitesPrayerEffect
     from towr.domain.pc_bitter_stagger_models import PcBitterProfileAck,PcBitterStaggerProof,_paid_for_impact
+    from towr.domain.pc_riposte_models import PcRiposteProfileAck
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.injury_models import ProfileInjuryState,injury_is_defeated
     first=current_life_start(history,actor)
@@ -322,6 +323,9 @@ def _confirmed_death_source(history,actor):
             if (proof.change.defeated and result.wounds_inflicted
                     and proof.disposition is NpcDefeatDisposition.KILLED):
                 return proof.id+':defeat'
+        if (type(proof) is PcRiposteProfileAck and proof.target_id == actor and proof.decision is not None
+                and proof.decision.disposition is NpcDefeatDisposition.KILLED):
+            return proof.id + ':defeat'
         if type(proof) in (PcLastRitesMinionAck,PcLastRitesProfileAck) and proof.target_id==actor:
             from towr.domain.faith_prayer_test_models import _same
             from towr.domain.pc_last_rites_models import validate_pc_last_rites_ack

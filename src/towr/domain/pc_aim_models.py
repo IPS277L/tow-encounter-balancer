@@ -117,6 +117,7 @@ def _journal(state):
     bank, consumed = {}, set()
     pending = None
     replacement = None
+    from towr.domain.pc_stand_and_shoot_models import spent_stand_and_shoot_aim
     for proof in state.history:
         if pending is not None:
             if type(proof) is not PcAimConsumptionProof or proof != pending:
@@ -131,6 +132,14 @@ def _journal(state):
             continue
         if type(proof) is PcAimConsumptionProof:
             raise ValueError('Aim consumption has no actual next action')
+        spent = spent_stand_and_shoot_aim(proof)
+        if spent is not None and spent.bonus.actor_id in state.source.pc_activation_order:
+            actor = spent.bonus.actor_id
+            if bank.get(actor) != spent or spent.request_id in consumed:
+                raise ValueError('Stand and Shoot must spend its current PC Aim once')
+            consumed.add(spent.request_id)
+            bank[actor] = None
+            continue
         receipt = _action(proof)
         if receipt is None or receipt.actor_id not in state.source.pc_activation_order:
             continue

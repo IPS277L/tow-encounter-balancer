@@ -189,7 +189,8 @@ def interceptor_aftermath_pending(state):
     from towr.domain.pc_cleaving_blow_models import current_cleaving_wave,expected_cleaving_start
     if current_cleaving_wave(state) is not None or expected_cleaving_start(state) is not None:return True
     from towr.domain.pc_feigned_flight_models import feigned_flight_trigger
-    return feigned_flight_trigger(state) is not None
+    from towr.domain.pc_riposte_models import pending_riposte
+    return feigned_flight_trigger(state) is not None or pending_riposte(state) is not None
 
 
 def interceptor_body_pending(state):

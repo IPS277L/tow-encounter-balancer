@@ -20,6 +20,7 @@ from towr.rules.wound_effect_resolution import resolve_wound_endurance_test,reso
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeParticipantState,PcHandDropProof,PcBodyConsequenceProof
     from towr.domain.pc_npc_champion_models import NpcChampionBody
+    from towr.domain.talent_models import AcquiredTalent
 
 
 def _identity(value):
@@ -27,7 +28,7 @@ def _identity(value):
         raise TypeError('Morr Wound follow-up requires its exact nonempty identifier')
 
 
-def _body_after_carrying(before,after,strength,independent_conditions):
+def _body_after_carrying(before,after,strength,independent_conditions,talents):
     from towr.domain.pc_heavy_wound_models import has_ongoing_condition
     from towr.domain.weapon_inventory_models import carrying_burden_rule_ids
     from towr.domain.carrying_condition_models import carrying_conditions_after_change
@@ -37,8 +38,8 @@ def _body_after_carrying(before,after,strength,independent_conditions):
             value is not Condition.BURDENED for value in independent_conditions):
         raise TypeError('Morr anatomy retains exact independent Carrying causes')
     injury=replace(after.injury,conditions=carrying_conditions_after_change(after.injury.conditions,
-        previously_overloaded=bool(carrying_burden_rule_ids(before.weapon_inventory,strength)),
-        overloaded=bool(carrying_burden_rule_ids(after.weapon_inventory,strength)),
+        previously_overloaded=bool(carrying_burden_rule_ids(before.weapon_inventory,strength,talents=talents)),
+        overloaded=bool(carrying_burden_rule_ids(after.weapon_inventory,strength,talents=talents)),
         independent_burdened=has_ongoing_condition(after.injury,Condition.BURDENED)
             or Condition.BURDENED in independent_conditions))
     return replace(after,injury=injury)
@@ -103,6 +104,7 @@ class MorrBodyConsequence:
     proof:PcHandDropProof|PcBodyConsequenceProof
     strength:int
     independent_conditions:frozenset[Condition]=frozenset()
+    talents: tuple[AcquiredTalent, ...] = field(default=(), kw_only=True)
     after:PcMeleeParticipantState|NpcChampionBody=field(init=False)
     state:CharacterInjuryState=field(init=False)
 
@@ -122,7 +124,7 @@ class MorrBodyConsequence:
             if type(self.proof) is PcHandDropProof else self.proof)
         after=body_consequence(self.body,proof)
         injury=self.body.injury if type(self.proof) is PcHandDropProof else after.injury
-        after=_body_after_carrying(self.body,replace(after,injury=injury),self.strength,self.independent_conditions)
+        after=_body_after_carrying(self.body,replace(after,injury=injury),self.strength,self.independent_conditions,self.talents)
         object.__setattr__(self,'after',after)
         object.__setattr__(self,'state',after.injury)
 
@@ -150,6 +152,7 @@ class MorrTerminalClutch:
     body:PcMeleeParticipantState|NpcChampionBody
     strength:int
     independent_conditions:frozenset[Condition]=frozenset()
+    talents: tuple[AcquiredTalent, ...] = field(default=(), kw_only=True)
     after:PcMeleeParticipantState|NpcChampionBody=field(init=False)
 
     def __post_init__(self):
@@ -162,7 +165,7 @@ class MorrTerminalClutch:
         canonical=reconcile_clutch(self.body)
         if canonical==self.body:
             raise ValueError('terminal clutch cannot invent a hand change or repeat its reconciliation')
-        object.__setattr__(self,'after',_body_after_carrying(self.body,canonical,self.strength,self.independent_conditions))
+        object.__setattr__(self,'after',_body_after_carrying(self.body,canonical,self.strength,self.independent_conditions,self.talents))
 
     @property
     def source_id(self):

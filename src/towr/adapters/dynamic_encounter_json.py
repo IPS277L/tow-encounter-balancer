@@ -313,7 +313,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 path='/ongoing_spells',error_type=DynamicEncounterInputError),
             player_side_activation_order=(None if document.get('player_side_activation_order') is None
                 else tuple(document['player_side_activation_order'])), facts=PcMeleeFacts('arena', battlefield.initial_range is RangedWeaponRange.CLOSE, True, True, True,
-                True, True, True, True, True, True,
+                True, True, True, battlefield.ambushing_side is None, True, True,
                 daylight_confirmed=True if any(member.wizard is not None for member in party) else None),
             day_id=document['request_id'] + ':day', space=space,battlefield=battlefield,
             surgery_risk=parse_surgery_risk(document['scene'].get('surgery_risk'),

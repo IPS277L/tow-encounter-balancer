@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from towr.domain.pc_bash_weapon_models import BashWeaponSelection
 from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
+from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant, STAND_AND_SHOOT_RULE_ID
 from towr.domain.talent_bash_attack_models import BashAttackGrant,BASH_ATTACK_RULE_ID
 from towr.domain.talent_armour_bane_models import ArmourBaneApplication
 from towr.domain.protection_models import ProtectionPreparationResult
@@ -24,6 +25,7 @@ from towr.domain.test_models import Skill
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcFateDecline
     from towr.domain.fate_models import FateGloriousSpendResult
+    from towr.domain.pc_blunderbuss_models import PcBlunderbussSnapshot
 
 
 IMMEDIATE_ATTACK_RULE_ID='RULE-COMBAT-004:immediate-attack-execution'
@@ -55,18 +57,28 @@ class PcBashDecisionProof:
 
 @dataclass(frozen=True,slots=True)
 class PcImmediateStrikeRequest:
-    decision:PcBashDecisionProof | PcInterceptorDecisionProof
+    decision:PcBashDecisionProof | PcInterceptorDecisionProof | StandAndShootGrant
     source_round:CombatRoundState
     kernel_request:KernelAttackRequest
     weapon_intent:PcAttackWeaponIntent
 
     def __post_init__(self):
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
-        if (type(self.decision) not in (PcBashDecisionProof,PcInterceptorDecisionProof) or type(self.source_round) is not CombatRoundState
+        if (type(self.decision) not in (PcBashDecisionProof,PcInterceptorDecisionProof,StandAndShootGrant) or type(self.source_round) is not CombatRoundState
                 or type(self.kernel_request) is not KernelAttackRequest
                 or type(self.weapon_intent) is not PcAttackWeaponIntent):
             raise TypeError('immediate strike requires its exact permission, clock, K1 and weapon intent')
         for value in (self.decision,self.source_round,self.kernel_request,self.weapon_intent):replace(value)
+        if type(self.decision) is StandAndShootGrant:
+            intent = self.weapon_intent
+            if (self.source_round.active_turn is None or self.source_round.active_turn.actor_id != self.target_id
+                    or self.source_round.round_number != self.grant.charge.round_state.round_number
+                    or (intent.action_id,intent.actor_id,intent.target_id,intent.attack_skill,intent.attack_use) != (
+                        self.id,self.actor_id,self.target_id,Skill.SHOOTING,self.grant.use)
+                    or intent.mount_attack or self.kernel_request.id != self.id + ':kernel'
+                    or self.kernel_request.target_id != self.target_id):
+                raise ValueError('Stand and Shoot strike changed its Charge window, weapon or target')
+            return
         if type(self.decision) is PcInterceptorDecisionProof:
             if self.decision.grant is None:
                 raise ValueError('a declined Interceptor permission cannot strike')
@@ -103,7 +115,7 @@ class PcImmediateStrikeRequest:
             raise ValueError('immediate strike changed its granted target or committed Melee implements')
 
     @property
-    def grant(self):return self.decision.grant
+    def grant(self):return self.decision if type(self.decision) is StandAndShootGrant else self.decision.grant
     @property
     def id(self):
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
@@ -118,7 +130,7 @@ class PcImmediateStrikeRequest:
     def slot_index(self):
         """Existing parent slot for follow-up provenance; never a fresh slot."""
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
-        return None if type(self.decision) is PcInterceptorDecisionProof else self.grant.source_execution.slot_index
+        return self.grant.source_execution.slot_index if type(self.decision) is PcBashDecisionProof else None
 
 
 @dataclass(frozen=True,slots=True)
@@ -146,7 +158,10 @@ class PcImmediateStrikeExecutionResult:
     def applied_rule_ids(self):
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
         from towr.domain.talent_interceptor_models import INTERCEPTOR_RULE_ID
-        return (INTERCEPTOR_RULE_ID if type(self.source_request.decision) is PcInterceptorDecisionProof else BASH_ATTACK_RULE_ID,IMMEDIATE_ATTACK_RULE_ID)
+        decision = self.source_request.decision
+        if type(decision) is StandAndShootGrant:
+            return (STAND_AND_SHOOT_RULE_ID, IMMEDIATE_ATTACK_RULE_ID)
+        return (INTERCEPTOR_RULE_ID if type(decision) is PcInterceptorDecisionProof else BASH_ATTACK_RULE_ID,IMMEDIATE_ATTACK_RULE_ID)
 
 
 @dataclass(frozen=True,slots=True)
@@ -160,6 +175,7 @@ class PcImmediateStrikeProof:
     npc_help_applications:tuple[AutomaticHelpBonusApplicationResult,...]=()
     magic_weapon:PcMagicWeaponAttackReceipt|None=field(default=None,kw_only=True)
     armour_bane:ArmourBaneApplication|None=field(default=None,kw_only=True)
+    nearby_snapshot: PcBlunderbussSnapshot | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         if (type(self.request) is not PcImmediateStrikeRequest

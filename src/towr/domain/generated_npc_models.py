@@ -196,8 +196,10 @@ class GeneratedAbility(str, Enum):
 
 def generated_talent_acquisition(talent: TalentId) -> AcquiredTalent:
     """The generator declares a paid acquisition; it never invents a waiver."""
-    return AcquiredTalent(talent,(TalentAcquisition(TalentAcquisitionPhase.ADVANCEMENT,
-        TalentFunding.XP),))
+    from towr.domain.talent_catalog import talent_definition
+    phase = (TalentAcquisitionPhase.CREATION if talent_definition(talent).creation_only
+        else TalentAcquisitionPhase.ADVANCEMENT)
+    return AcquiredTalent(talent, (TalentAcquisition(phase, TalentFunding.XP),))
 
 
 def generated_talent_requirements_met(talent: TalentId, *, weapon_skill: int,

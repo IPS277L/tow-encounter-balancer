@@ -14,7 +14,7 @@ from towr.domain.pc_melee_models import PcMeleeWeapon
 from towr.domain.pc_weapon_models import (
     pc_weapon_test_modifiers, pc_weapon_attack_modifiers, pc_weapon_damage_modifiers,
 )
-from towr.domain.test_models import DiceModifier,Skill,TestRequest,TestQuality,_expected_initial_roll_parameters
+from towr.domain.test_models import DiceModifier,InlineProfile,Skill,TestRequest,TestQuality,_expected_initial_roll_parameters
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
@@ -54,6 +54,21 @@ def generated_damage_modifiers(definition: NpcDefinition,
             enchanted_item_ids=enchanted_item_ids).modifiers
     return (() if components is None else
         pc_weapon_damage_modifiers(PcMeleeWeapon(components.weapon.value),target_resilience))
+
+
+def npc_reflex_athletics_profile(state: PcMeleeState, defender_id: str) -> NpcProtectionProfile:
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    from towr.domain.pc_opening_models import LIGHTNING_REFLEXES_RULE_ID
+    definition = state.enemy(defender_id).definition
+    for option in definition.protection:
+        if option.skill is Skill.ATHLETICS:
+            return option
+    creature = pc_npc_creature_source(state, defender_id)
+    if type(creature) is not FullCreatureSource:
+        raise ValueError('Lightning Reflexes requires an actual NPC Athletics source')
+    return NpcProtectionProfile(LIGHTNING_REFLEXES_RULE_ID, Skill.ATHLETICS,
+        InlineProfile(creature.characteristic_for_skill(Skill.ATHLETICS), creature.skill_rating(Skill.ATHLETICS)))
 
 
 def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str, test_id: str,
@@ -108,8 +123,10 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
     creature=pc_npc_creature_source(state,defender_id)
     from towr.domain.pc_npc_weapon_inventory import npc_has_working_shield
     working_shield=npc_has_working_shield(state,defender_id)
+    from towr.domain.pc_opening_models import pc_reflex_athletics
+    reflex = pc_reflex_athletics(state, defender_id, injury.conditions)
     profiles = ((profile,) if profile is not None else enemy.definition.protection
-        if creature is not None else enemy.definition.protection[:1])
+        if creature is not None or reflex else enemy.definition.protection[:1])
     if attack_skill is Skill.BRAWN:
         profiles=tuple(option for option in (enemy.definition.protection if profile is None else (profile,))
             if option.skill in (Skill.ATHLETICS,Skill.ENDURANCE))
@@ -118,7 +135,6 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
     if profile is None and components is not None and attack_skill in (Skill.SHOOTING,Skill.THROWING):
         from towr.domain.pc_short_opening_models import pc_enemy_range
         from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-        from towr.domain.test_models import InlineProfile
         from towr.domain.generated_npc_models import generated_npc_combat_ratings
         weapon_skill,melee_rating,_=generated_npc_combat_ratings(components)
         melee=NpcProtectionProfile('RULE-EQUIPMENT-004:generated-close-melee',Skill.MELEE,
@@ -129,11 +145,12 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
     elif profile is None and creature is not None and attack_skill in (Skill.SHOOTING,Skill.THROWING):
         from towr.domain.pc_short_opening_models import pc_enemy_range
         from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-        from towr.domain.test_models import InlineProfile
         profiles=tuple(option for option in profiles if option.skill is not Skill.DEFENCE or working_shield)
         if pc_enemy_range(state,attacker_id,defender_id) is RangedWeaponRange.CLOSE:
             profiles=(*profiles,NpcProtectionProfile('RULE-EQUIPMENT-004:creature-close-melee',Skill.MELEE,
                 InlineProfile(creature.characteristics.weapon_skill,creature.skills.melee)))
+    if profile is None and reflex and not any(option.skill is Skill.ATHLETICS for option in profiles):
+        profiles = (*profiles, npc_reflex_athletics_profile(state, defender_id))
     profiles=tuple(option for option in profiles if option.skill is not Skill.DEFENCE
         or working_shield or attack_skill not in (Skill.SHOOTING,Skill.THROWING) and enemy.state.wields_weapon)
     tests = []

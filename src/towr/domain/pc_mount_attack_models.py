@@ -288,20 +288,27 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
     attacker = pc_mounted_attack_test(state, actor, target, identifier+':attack',
         extra_qualities=extra_qualities, is_charge=is_charge,mount_weapon=ability,retained=retained)
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
+    from towr.domain.pc_opening_models import pc_attack_surprises, pc_reflex_athletics
+    conditions = pc_actor_injury(state, target).conditions
+    surprised = pc_attack_surprises(state, actor, target)
+    reflex = pc_reflex_athletics(state, target, conditions)
+    cannot_oppose = conditions.has(Condition.DEFENCELESS) or surprised and not reflex
     target_is_pc = target in state.source.pc_activation_order
     immunities=()
     if not target_is_pc:
-        from towr.domain.pc_generated_equipment import npc_protection_test
+        from towr.domain.pc_generated_equipment import npc_protection_test, npc_reflex_athletics_profile
         from towr.domain.pc_npc_ability_models import pc_npc_stagger_defeat_spec
         from towr.domain.pc_flagellant_models import pc_flagellant_first_stagger_spec
         enemy = pc_actor_npc_snapshot(state,target)
-        if weapon_intent is None:
-            profile, defender = npc_protection_test(state, target, actor, identifier+':protection', attack_skill=attack_skill)
-            skill = profile.skill
-        elif weapon_intent.protection_skill is None:
-            if not enemy.state.injury.conditions.has(Condition.DEFENCELESS):
+        if cannot_oppose or weapon_intent is not None and weapon_intent.protection_skill is None:
+            if not cannot_oppose:
                 raise ValueError('a living capable defender cannot lose its committed Protection')
             skill, defender = None, None
+        elif weapon_intent is None:
+            profile = npc_reflex_athletics_profile(state, target) if surprised else None
+            profile, defender = npc_protection_test(state, target, actor, identifier+':protection',
+                profile, attack_skill=attack_skill)
+            skill = profile.skill
         else:
             profile, defender = npc_protection_test(state, target, actor, identifier+':protection',
                 weapon_intent.npc_protection, attack_skill=attack_skill,
@@ -328,22 +335,28 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
         from towr.domain.pc_shield_models import pc_has_working_shield, pc_protection_hand, pc_shield_resilience
         from towr.domain.pc_help_models import build_pc_test_help
         member = state.participant(target)
-        skill = (pc_protection_skill(member, attack_skill) if weapon_intent is None
-            else weapon_intent.protection_skill)
+        if weapon_intent is not None:
+            skill = weapon_intent.protection_skill
+        elif cannot_oppose:
+            skill = None
+        elif surprised:
+            skill = Skill.ATHLETICS
+        else:
+            skill = pc_protection_skill(member, attack_skill)
         if skill is None:
-            if not member.injury.conditions.has(Condition.DEFENCELESS):
+            if not cannot_oppose:
                 raise ValueError('a living capable defender cannot lose its committed Protection')
             defender = None
         else:
             options = {} if weapon_intent is None else {'weapon_use': weapon_intent.protection_use}
             defender = _pc_test(state, target, identifier+':protection', skill, oppose_attack=True,
                 incoming_attack_skill=attack_skill, focus_actor_id=actor, **options)
-        if not member.injury.conditions.has(Condition.DEFENCELESS):
+        if defender is not None and not member.injury.conditions.has(Condition.DEFENCELESS):
             defender, _ = build_pc_test_help(state, target, skill, defender)
         from towr.domain.pc_weapon_intent_models import weapon_use_hand
-        hand = (pc_protection_hand(member, attack_skill, skill) if weapon_intent is None
-            else weapon_use_hand(weapon_intent.protection_use))
-        target_injury = (member.injury if member.injury.conditions.has(Condition.DEFENCELESS)
+        hand = None if skill is None else (pc_protection_hand(member, attack_skill, skill)
+            if weapon_intent is None else weapon_use_hand(weapon_intent.protection_use))
+        target_injury = (member.injury if defender is None or member.injury.conditions.has(Condition.DEFENCELESS)
             else pc_after_test(state, target, critical_for_hand(member, hand)))
         resilience = pc_shield_resilience(state, target)
         from towr.domain.pc_weapon_inventory import pc_protection_weapon_use
@@ -363,12 +376,14 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
     attack = AttackRequest(identifier+':attack-request', attacker, None,
         DamageImpactSpec(pc_mount_attack_profile(kind,ability)[2], resilience), True,
         actor_injury.conditions.has(Condition.STAGGERED),
-        tie_break=pc_attack_tie_break(state,actor,target),
+        tie_break=pc_attack_tie_break(state,actor,target,attack_skill=attack_skill,protection_skill=skill),
         secondary_effects=effects)
     defenceless = target_injury.conditions.has(Condition.DEFENCELESS)
+    from towr.domain.pc_opening_models import pc_protection_aware
+    aware = pc_protection_aware(state, actor, target, skill)
     protection = ProtectionPreparationRequest(identifier+':prepare-protection', target, attack,
-        attack_skill, True, defenceless, armed, shield, None if defenceless else skill,
-        () if defenceless else (ProtectionTestOption(target, skill, defender),), halfling_stealth_permission=permission)
+        attack_skill, aware, defenceless, armed, shield, skill if aware and not defenceless else None,
+        (ProtectionTestOption(target, skill, defender),) if aware and not defenceless else (), halfling_stealth_permission=permission)
     from towr.domain.pc_briarroot_models import briarroot_allows_give_ground
     from towr.domain.pc_give_ground_models import pc_give_ground_context
     ground=pc_give_ground_context(state,target,actor)
@@ -486,6 +501,9 @@ def pc_npc_mount_primary_selected(state, actor):
 def pc_uses_mount_attack(state, actor=None):
     turn = state.round_state.active_turn
     actor = actor or (None if turn is None else turn.actor_id)
+    if (turn is not None and actor == turn.actor_id and turn.action_slots
+            and not turn.action_slots[-1].closed and turn.action_slots[-1].quick_throw is not None):
+        return False
     from towr.domain.pc_actor_models import pc_companion
     if actor is not None and pc_companion(state,actor) is not None:return False
     if actor is None or available_pc_attack_mount(state, actor) is None:

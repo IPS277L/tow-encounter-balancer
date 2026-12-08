@@ -118,6 +118,8 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
         if enhancement is not None and skill in (Skill.MELEE,Skill.BRAWN):
             request=replace(request,profile=pc.brawn_profile if skill is Skill.BRAWN else pc.melee_profile)
         request,_=build_pc_test_help(state,actor,skill,request)
+        from towr.domain.pc_night_dweller_models import night_dweller_forecast_test
+        request=night_dweller_forecast_test(state,actor,target,skill,request,member.injury.conditions)
         if wild and not shooting:request=pc_wild_test_variant(request,weapon,member.injury.conditions)
         protection_profile,protection=npc_protection_test(state,target,actor,'tactics:protection',attack_skill=skill)
         defenceless=enemy.state.injury.conditions.has(Condition.DEFENCELESS)

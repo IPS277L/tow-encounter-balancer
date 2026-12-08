@@ -57,15 +57,28 @@ def musician_defends_ties(state, target_id: str) -> bool:
     return any(target_id in source.beneficiary_ids for source in active_music_sources(state))
 
 
-def pc_attack_tie_break(state, attacker_id: str, target_id: str) -> TieBreak | None:
+def pc_attack_tie_break(state, attacker_id: str, target_id: str, *, attack_skill=None,
+        protection_skill=None) -> TieBreak | None:
+    from towr.domain.short_size_models import AGILITY_SKILLS, STRENGTH_SKILLS, short_size_tie_preferences
     sources = tuple(source for source in active_music_sources(state) if target_id in source.beneficiary_ids)
-    if not sources:
-        return None
     ordinary = TieBreak(ATTACK_TIE_RULE_ID, OpposedSide.INITIATOR)
     preferences = tuple(TieBreak('RULE-TALENT-002:battlefield-musician:'
         + str(len(source.source_request.id)) + ':' + source.source_request.id,
         OpposedSide.OPPONENT) for source in sources)
-    return compose_talent_tie_break(ordinary, preferences)
+    if protection_skill is not None and (attack_skill in STRENGTH_SKILLS
+            or protection_skill in (*AGILITY_SKILLS, *STRENGTH_SKILLS)):
+        from towr.domain.pc_actor_models import pc_actor_side
+        from towr.domain.talent_actor_models import actor_acquired_talents
+        preferences += short_size_tie_preferences(actor_acquired_talents(state, attacker_id), attack_skill,
+            actor_acquired_talents(state, target_id), protection_skill,
+            enemy_action=pc_actor_side(state, attacker_id) is not pc_actor_side(state, target_id))
+    return compose_talent_tie_break(ordinary, preferences) if preferences else None
+
+
+def pc_attack_defender_wins_tie(state, attacker, defender, attack_skill, protection_skill) -> bool:
+    source = pc_attack_tie_break(state, attacker, defender, attack_skill=attack_skill,
+        protection_skill=protection_skill)
+    return source is not None and source.winner is OpposedSide.OPPONENT
 
 
 def pc_attack_success_wins(state, attacker_id: str, target_id: str,

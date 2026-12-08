@@ -52,9 +52,10 @@ def validate_npc_ally_counts(counts,scenario,*,trials,started_rounds,actions):
         mounted=(components is not None and components.mount is CombatMount.DEMIGRYPH)
         bash=has_talent(npc_definition_acquired_talents(source.definition),TalentId.BASH_ATTACK)
         interceptor=has_talent(npc_definition_acquired_talents(source.definition),TalentId.INTERCEPTOR)
+        stand_and_shoot=has_talent(npc_definition_acquired_talents(source.definition),TalentId.STAND_AND_SHOOT)
         # A paired mount strike belongs to each real Attack action, including
         # a legal second action; it is not limited to one per round.
-        free_budget=int(mounted)*row.actions+(int(bash)+int(interceptor))*started_rounds
+        free_budget=int(mounted)*row.actions+(int(bash)+int(interceptor)+int(stand_and_shoot))*started_rounds
         if row.attacks+row.recover_actions>row.actions+free_budget:
             raise ValueError('NPC ally attacks require actual action or free-strike capacity')
         if type(source.state.injury) is not CharacterInjuryState and row.wounds>source.state.injury.wound_limit*trials:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from towr.domain.condition_models import ConditionState
@@ -10,6 +10,7 @@ from towr.domain.movement_models import (
     MovementSpeed,
 )
 from towr.domain.spatial_models import SpatialBattleState
+from towr.domain.short_size_models import ShortSizeHidingPermission
 from towr.domain.test_models import (
     BasicOutcome,
     OpposedOutcome,
@@ -114,6 +115,7 @@ class MoveQuietlyActionExecutionRequest:
     used_hiding_position_ids: tuple[str, ...] = ()
     stealth_skill: Skill = Skill.STEALTH
     rule_id: str = MOVE_QUIETLY_RULE_ID
+    short_size_hiding: ShortSizeHidingPermission | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Move Quietly request id")
@@ -190,10 +192,18 @@ class MoveQuietlyActionExecutionRequest:
 
         movement = self.free_movement
         if self.hiding_choice is MoveQuietlyHidingChoice.DECLINE:
-            if movement is not None or self.hiding_position_id is not None:
+            if movement is not None or self.hiding_position_id is not None or self.short_size_hiding is not None:
                 raise ValueError("declined hiding cannot include movement or position")
             return
-        if not self.has_cover_or_concealment:
+        if self.short_size_hiding is not None:
+            permission = self.short_size_hiding
+            if (type(permission) is not ShortSizeHidingPermission or permission.actor_id != self.actor_id
+                    or permission.position_id != self.hiding_position_id
+                    or observer_ids != (permission.larger_observer_id,)
+                    or self.hiding_choice is not MoveQuietlyHidingChoice.HIDE_IN_CURRENT_ZONE):
+                raise ValueError('Short Size hiding requires its confirmed spot and larger observer')
+            replace(permission)
+        if not self.has_cover_or_concealment and self.short_size_hiding is None:
             raise ValueError("Move Quietly cannot hide without cover or concealment")
         if self.hiding_position_id is None:
             raise ValueError("conditional movement requires a hiding position ID")

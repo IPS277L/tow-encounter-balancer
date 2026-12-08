@@ -114,7 +114,8 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
         if proof.completion.outcome is not CharacterWoundLifecycleOutcome.ACCEPTED:
             raise ValueError('selected Fate refusal cannot silently negate or burn a Wound')
         _canonical_wound_effect(proof.completion)
-        injury = proof.completion.state
+        from towr.domain.pc_hit_condition_models import pc_committed_wound_injury
+        injury = pc_committed_wound_injury(state,proof.completion)
         new_timed = tuple(PcTimedWound(e,proof.completion.request_id,
             combat.round_number+int(pc_actor in combat.completed_turn_entity_ids))
             for e in injury.active_wound_effects if isinstance(e,WoundConditionEffect)
@@ -269,6 +270,7 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
         dropped = replace(enemy,state=replace(enemy.state,wields_weapon=False,available_attack_ids=()))
         updated = combat
         if (target in tuple(p.entity_id for p in combat.participants)
+                and (combat.active_turn is None or combat.active_turn.actor_id != target)
                 and target not in (*combat.completed_turn_entity_ids,*combat.excluded_turn_entity_ids)):
             updated = replace(combat,excluded_turn_entity_ids=(*combat.excluded_turn_entity_ids,target))
         return finish(**pc_actor_npc_update(state,target,snapshot=dropped),
@@ -319,6 +321,7 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
                     distractions=ordered_npc_distractions(scenario,(*distractions,cause),state=state)
             updated=combat
             if (proof.source.defeated and target in tuple(row.entity_id for row in combat.participants)
+                    and (combat.active_turn is None or combat.active_turn.actor_id != target)
                     and target not in (*combat.completed_turn_entity_ids,*combat.excluded_turn_entity_ids)):
                 updated=replace(combat,excluded_turn_entity_ids=(*combat.excluded_turn_entity_ids,target))
             return finish(round_state=updated,pending=state.pending[1:],npc_distractions=distractions,
@@ -329,6 +332,7 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
                 'companion defeat cannot invent a caller/GM decision or omit mandatory death')
             updated = combat
             if (proof.source.defeated and target in tuple(p.entity_id for p in combat.participants)
+                    and (combat.active_turn is None or combat.active_turn.actor_id != target)
                     and target not in (*combat.completed_turn_entity_ids,*combat.excluded_turn_entity_ids)):
                 updated = replace(combat,excluded_turn_entity_ids=(*combat.excluded_turn_entity_ids,target))
             from towr.domain.pc_companion_effect_models import companion_profile_wound_injury
@@ -359,7 +363,8 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
         _same(proof.decision,pc_profile_wound_decision(state,attack),
             'NPC disposition differs from actual mandatory death or caller/GM decision')
         updated = combat
-        if target not in (*combat.completed_turn_entity_ids,*combat.excluded_turn_entity_ids):
+        if ((combat.active_turn is None or combat.active_turn.actor_id != target)
+                and target not in (*combat.completed_turn_entity_ids,*combat.excluded_turn_entity_ids)):
             updated = replace(combat,excluded_turn_entity_ids=(*combat.excluded_turn_entity_ids,target))
         return finish(round_state=updated,pending=state.pending[1:])
     return None

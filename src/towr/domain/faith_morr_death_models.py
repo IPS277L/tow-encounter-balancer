@@ -6,6 +6,12 @@ mortal cause on release. It neither rolls again nor heals/resurrects a target.
 These explicit source families do not claim every possible death/healing path.
 """
 from dataclasses import dataclass,field,replace
+from typing import TYPE_CHECKING
+from towr.domain.resolution_models import KernelAttackRequest, ResolutionResult
+
+if TYPE_CHECKING:
+    from towr.domain.pc_melee_result_models import PcMeleeState
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof
 
 from towr.domain.condition_models import Condition,ConditionState
 from towr.domain.critical_injury_models import CriticalInjuryTestResult
@@ -36,6 +42,7 @@ from towr.domain.faith_morr_npc_effect_models import (
 from towr.domain.faith_morr_ailment_models import MorrAilmentConditions,MorrAilmentRetention
 from towr.domain.faith_morr_bitter_models import MorrBitterStaggerConditions,MorrBitterProfileWound,BitterNpcDefeatSource
 from towr.domain.faith_morr_hatred_models import MorrHatredConditions
+from towr.domain.pc_riposte_models import MorrRiposteConditions
 from towr.domain.faith_morr_sigmar_models import MorrSigmarRecovery
 from towr.domain.faith_morr_hold_line_models import MorrHoldLineRecovery
 from towr.domain.faith_morr_interceptor_models import MorrInterceptorTerrain
@@ -136,6 +143,9 @@ def _injury(state):
 @dataclass(frozen=True,slots=True)
 class MorrCharacterWound:
     completion:CharacterWoundLifecycleCompletionResult
+    attack_source:tuple[KernelAttackRequest,ResolutionResult]|None=field(default=None,kw_only=True)
+    blast_source:'tuple[PcMeleeState,PcWeaponHazardProof]|None'=field(default=None,kw_only=True,repr=False)
+    state:CharacterInjuryState=field(init=False)
 
     def __post_init__(self):
         if type(self.completion) is not CharacterWoundLifecycleCompletionResult:
@@ -148,6 +158,43 @@ class MorrCharacterWound:
         replace(source)
         if replace(self.completion)!=self.completion or complete_character_wound_lifecycle(source)!=self.completion:
             raise ValueError('Morr mortal Wound changed its actual canonical lifecycle')
+        after=self.completion.state
+        if self.attack_source is not None and self.blast_source is not None:
+            raise ValueError('Morr Wound retains only its actual direct or blast source')
+        if self.attack_source is not None:
+            if (type(self.attack_source) is not tuple or len(self.attack_source)!=2
+                    or type(self.attack_source[0]) is not KernelAttackRequest
+                    or type(self.attack_source[1]) is not ResolutionResult):
+                raise TypeError('Morr Wound retains its exact Attack source and result')
+            kernel,result=self.attack_source
+            direct=result.pending_character_wound==source.roll
+            deferred=result.deferred_character_wound
+            retained=(deferred is not None and deferred.source_request==source.roll.source_request)
+            if kernel.target_id!=self.target_id or not (direct or retained):
+                raise ValueError('Morr Wound conditions belong to another actual Attack')
+            if direct:
+                from towr.domain.faith_morr_attack_conditions_models import _wound_source
+                _wound_source(kernel,result)
+            else:
+                from towr.domain.pc_martyr_models import canonical_pc_deferred_kernel
+                canonical_pc_deferred_kernel(kernel,result)
+            from towr.domain.pc_hit_condition_models import expected_pc_attack_wound_conditions
+            if self.completion.outcome is CharacterWoundLifecycleOutcome.ACCEPTED:
+                after=expected_pc_attack_wound_conditions(kernel,after)[0]
+        if self.blast_source is not None:
+            before,proof=self.blast_source
+            from towr.domain.pc_melee_result_models import PcMeleeState
+            from towr.domain.pc_weapon_area_models import PcWeaponHazardProof, weapon_hazard_attack_wound_source
+            from towr.domain.pc_hit_condition_models import pc_blast_wound_source, expected_pc_attack_wound_conditions
+            if type(before) is not PcMeleeState or type(proof) is not PcWeaponHazardProof:
+                raise ValueError('Morr blast Wound needs its actual preceding Hazard proof')
+            kernel=weapon_hazard_attack_wound_source(before,proof)
+            actual=pc_blast_wound_source(before,source.roll)
+            if kernel is None or actual is None or actual[0]!=proof:
+                raise ValueError('Morr blast Wound changed its actual primary attack and roll')
+            if self.completion.outcome is CharacterWoundLifecycleOutcome.ACCEPTED:
+                after=expected_pc_attack_wound_conditions(kernel,after)[0]
+        object.__setattr__(self,'state',after)
         _injury(self.previous_state);_injury(self.state)
         if self.previous_state.dead:
             raise ValueError('Morr requires the actual Wound transition of a previously living target')
@@ -156,8 +203,6 @@ class MorrCharacterWound:
     def target_id(self):return self.completion.source_request.roll.source_request.target_id
     @property
     def previous_state(self):return self.completion.source_request.roll.source_request.wound.state
-    @property
-    def state(self):return self.completion.state
     @property
     def cause_key(self):return ('wound',self.completion.source_request.roll.source_request.wound.id)
     @property
@@ -244,6 +289,8 @@ class MorrProfileWound:
     request:ProfileWoundRequest
     result:ProfileWoundResult
     decision:MinionDefeatDecision|None=None
+    blast_source:'tuple[PcMeleeState,PcWeaponHazardProof]|None'=field(default=None,kw_only=True,repr=False)
+    state:ProfileInjuryState=field(init=False)
 
     def __post_init__(self):
         _id(self.target_id,'Morr Profile Wound target')
@@ -268,13 +315,26 @@ class MorrProfileWound:
                 raise ValueError('actual profile Decapitation cannot change its target or become a nonlethal defeat')
         elif self.decision is not None:
             raise ValueError('an undefeated profile cannot carry an invented defeat disposition')
+        after=self.result.state
+        if self.blast_source is not None:
+            before,proof=self.blast_source
+            from towr.domain.pc_melee_result_models import PcMeleeState
+            from towr.domain.pc_weapon_area_models import PcWeaponHazardProof, weapon_hazard_attack_wound_source
+            from towr.domain.pc_hit_condition_models import expected_pc_attack_wound_conditions
+            if (type(before) is not PcMeleeState or type(proof) is not PcWeaponHazardProof
+                    or proof.request.actor_id!=self.target_id
+                    or proof.result.profile_wound!=self.result or self.result.request_id!=proof.request.id+':wound'):
+                raise ValueError('Morr blast Wound must retain its actual primary Hazard result')
+            kernel=weapon_hazard_attack_wound_source(before,proof)
+            if kernel is None or not self.result.wounds_inflicted:
+                raise ValueError('Morr blast effect needs an accepted primary Wound')
+            after=expected_pc_attack_wound_conditions(kernel,after)[0]
+        object.__setattr__(self,'state',after)
 
     @property
     def previous_state(self):
         permission=self.request.living_profile_harm
         return permission.ledger.state if permission is not None else self.request.state
-    @property
-    def state(self):return self.result.state
     @property
     def cause_key(self):return ('profile',self.request.id)
     @property
@@ -554,7 +614,7 @@ class MorrMortalityLedger:
                     MorrPortalAthletics,MorrPortalGiveGroundConditions,MorrPortalGiveGroundProfileWound,MorrFallingConditions,MorrBitterGiveGroundConditions,
                     MorrPortalGiveGroundCompletion,MorrPortalGiveGroundProfileAftermath,
                     MorrTerminalClutch,MorrConsciousnessChange,MorrAttackConditions,MorrProfileAcknowledgement,MorrBeaconConditionChange,MorrJusticeDefenceless,MorrHoarfrostCondition,MorrCleavingConditions,MorrCleavingMinionDefeat,
-                    MorrBlazingApplication,MorrBlazingExpiry,MorrDrownedConditions,MorrDrownedOngoing,MorrDrownedExpiry,MorrDrownedProfileAftermath,MorrDrownedMinionDefeat,MorrDrownedDistractionExpiry,MorrBitterStaggerConditions,MorrBitterProfileWound,MorrMartyrProfileWound,*MORR_WOUND_FOLLOW_UPS,*MORR_HAZARD_INJURIES,*MORR_HAZARD_CONDITIONS,*MORR_MARTYR_CONDITIONS,*MORR_NPC_EFFECT_INJURIES,*MORR_NPC_EFFECT_CONDITIONS):
+                    MorrBlazingApplication,MorrBlazingExpiry,MorrDrownedConditions,MorrDrownedOngoing,MorrDrownedExpiry,MorrDrownedProfileAftermath,MorrDrownedMinionDefeat,MorrDrownedDistractionExpiry,MorrBitterStaggerConditions,MorrBitterProfileWound,MorrMartyrProfileWound,MorrRiposteConditions,*MORR_WOUND_FOLLOW_UPS,*MORR_HAZARD_INJURIES,*MORR_HAZARD_CONDITIONS,*MORR_MARTYR_CONDITIONS,*MORR_NPC_EFFECT_INJURIES,*MORR_NPC_EFFECT_CONDITIONS):
                 raise TypeError('Morr mortality accepts only connected canonical mortal/healing sources')
             if type(entry) in (*MORR_NPC_EFFECT_INJURIES,*MORR_NPC_EFFECT_CONDITIONS):
                 validate_npc_effect_prefix(self,entry_index,entry)
@@ -766,7 +826,7 @@ class MorrMortalityLedger:
                     raise ValueError('terminal Carrying cannot refill or replace its observed physical inventory')
                 carrying_inventory=entry.inventory
                 current=entry.state
-            elif type(entry) in (MorrToolRecover,MorrMedicalSuppression,MorrStandardRecover,MorrFireRecovery,MorrMissStagger,MorrWildAttackPrice,MorrWoundEffectExpiry,MorrActionlessWoundExpiry,MorrTestConsumption,MorrBodyUse,MorrAlliesInArms,MorrNpcShieldRecovery,MorrAttackConditions,MorrProfileAcknowledgement,MorrBeaconConditionChange,MorrBlazingApplication,MorrBlazingExpiry,MorrDrownedConditions,MorrDrownedOngoing,MorrDrownedExpiry,MorrDrownedProfileAftermath,MorrDrownedDistractionExpiry,MorrLastRitesProfileAftermath,MorrNpcDistractionExpiry,MorrMagicConditions,MorrAilmentConditions,MorrAilmentRetention,MorrJusticeDefenceless,MorrSigmarRecovery,MorrHoldLineRecovery,MorrInterceptorTerrain,MorrQuestingRecovery,MorrValourRecovery,MorrHatredConditions,MorrGiveGroundConditions,MorrTerrainTraversal,MorrBattlefieldAction,MorrBitterStaggerConditions,MorrPortalConditionChange,MorrCleavingConditions,MorrPortalAthletics,MorrPortalGiveGroundConditions,MorrFallingConditions,MorrBitterGiveGroundConditions,MorrPortalGiveGroundCompletion,MorrPortalGiveGroundProfileAftermath,*MORR_HAZARD_CONDITIONS,*MORR_MARTYR_CONDITIONS,*MORR_NPC_EFFECT_CONDITIONS):
+            elif type(entry) in (MorrToolRecover,MorrMedicalSuppression,MorrStandardRecover,MorrFireRecovery,MorrMissStagger,MorrWildAttackPrice,MorrWoundEffectExpiry,MorrActionlessWoundExpiry,MorrTestConsumption,MorrBodyUse,MorrAlliesInArms,MorrNpcShieldRecovery,MorrAttackConditions,MorrProfileAcknowledgement,MorrBeaconConditionChange,MorrBlazingApplication,MorrBlazingExpiry,MorrDrownedConditions,MorrDrownedOngoing,MorrDrownedExpiry,MorrDrownedProfileAftermath,MorrDrownedDistractionExpiry,MorrLastRitesProfileAftermath,MorrNpcDistractionExpiry,MorrMagicConditions,MorrAilmentConditions,MorrAilmentRetention,MorrJusticeDefenceless,MorrSigmarRecovery,MorrHoldLineRecovery,MorrInterceptorTerrain,MorrQuestingRecovery,MorrValourRecovery,MorrHatredConditions,MorrGiveGroundConditions,MorrTerrainTraversal,MorrBattlefieldAction,MorrBitterStaggerConditions,MorrPortalConditionChange,MorrCleavingConditions,MorrPortalAthletics,MorrPortalGiveGroundConditions,MorrFallingConditions,MorrBitterGiveGroundConditions,MorrPortalGiveGroundCompletion,MorrPortalGiveGroundProfileAftermath,MorrRiposteConditions,*MORR_HAZARD_CONDITIONS,*MORR_MARTYR_CONDITIONS,*MORR_NPC_EFFECT_CONDITIONS):
                 # These real condition/expiry benefits update the body source;
                 # neither is treatment or healing of a mortal cause.
                 if type(entry) is MorrFallingConditions:

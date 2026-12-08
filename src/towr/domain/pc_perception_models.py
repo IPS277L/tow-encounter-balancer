@@ -119,22 +119,9 @@ def pc_perception_target_hidden(state, observer, target):
 def _independent_sight_available(state, actor, target):
     """Detecting a hidden creature never grants sight through a wall or darkness."""
     from towr.domain.pc_actor_models import pc_actor_injury
-    if pc_actor_injury(state,actor).conditions.has(Condition.BLINDED):
-        return False
-    if actor==target:
-        return True
-    spec=state.source.battlefield
-    if spec is None:
-        return True
-    fact=next((row for row in spec.visibility if row.observer_id==actor and row.target_id==target),None)
-    if fact is not None and not fact.visible:
-        return False
-    if spec.darkness:
-        from towr.domain.pc_battlefield_models import battlefield_range
-        from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-        if battlefield_range(state.battlefield,actor,target) in (RangedWeaponRange.LONG,RangedWeaponRange.EXTREME):
-            return False
-    return True
+    from towr.domain.pc_scene_feature_models import scene_sight_clear
+    return (not pc_actor_injury(state,actor).conditions.has(Condition.BLINDED)
+        and scene_sight_clear(state,actor,target))
 
 
 def selected_pc_perception(state, actor=None, cost=None):
@@ -224,7 +211,8 @@ def prepare_pc_perception(state, *, incidental=False):
         if opportunity.opposed and not target_conditions.has(Condition.DEFENCELESS) else None)
     return PerceptionRequest(identifier,actor,next(row for row in owner.talents if row.id is TalentId.KEEN_EYED),
         source.known_languages,opportunity,actor_conditions,target_conditions,test,opposition,
-        tie_break=_scrutiny_tie_break(state,actor,opportunity.target_id))
+        tie_break=_scrutiny_tie_break(state,actor,opportunity.target_id,
+            initiator_skill=Skill.AWARENESS, opponent_skill=Skill.STEALTH if opposition is not None else None))
 
 
 @dataclass(frozen=True, slots=True)

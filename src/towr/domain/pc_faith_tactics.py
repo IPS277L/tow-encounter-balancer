@@ -32,10 +32,9 @@ def _actor(state,*,ordinary=True):
         actor=turn.actor_id
     else:
         if state.round_state.round_complete:return None
-        unavailable=(*state.round_state.completed_turn_entity_ids,*state.round_state.excluded_turn_entity_ids)
-        roster={row.entity_id for row in state.round_state.participants}
+        eligible = state.round_state.next_turn_entity_ids
         actor=next((name for name in pc_active_actor_ids(state,state.round_state.next_side)
-            if name in roster and name not in unavailable),None)
+            if name in eligible),None)
         if actor is None:return None
     if actor in state.source.pc_activation_order and state.source.participant(actor).policy is not PcMeleePolicy.AUTOMATIC_COMBAT:
         return None

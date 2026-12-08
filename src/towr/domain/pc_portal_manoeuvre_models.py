@@ -129,6 +129,10 @@ def _prospective_route(before,intent):
 
 
 def _touches(before,intent):
+    if type(intent) is ChargeMovementRequest:
+        from towr.domain.pc_stand_and_shoot_models import stand_and_shoot_aim
+        if stand_and_shoot_aim(before, intent.target_id, intent.actor_id) is not None:
+            return True
     return pc_portal_touches_route(before,_parts(intent)[0],_prospective_route(before,intent))
 
 
@@ -311,13 +315,13 @@ def _calculate(request,segments,athletics_fates,*,roll_segment=None,roll_athleti
         if receipt.glorious is not None:spends.append(receipt.glorious)
         if receipt.result.honour_bound is not None:spends.append(receipt.result.honour_bound.activation)
         return receipt,effective
-    def one_segment(route,close=(),*,budget=PortalMovementBudget.MANOEUVRE):
+    def one_segment(route,close=(),*,budget=PortalMovementBudget.MANOEUVRE,shooting_stop=None):
         nonlocal histories,sides,segmentindex
         current=view()
         plan=PortalMovementPlan(actor,current.round_state,current.battlefield,
             pc_actor_injury(current,actor).conditions,
             intent.free_movement.speed if careful else intent.request.speed if type(intent) in (PcBrokenMoveProof,PcBrokenRunProof) else intent.speed,
-            route,close,budget)
+            route,close,budget,stand_and_shoot_stop=shooting_stop)
         prepared=PortalRouteSegmentRequest(request.id+':portal-phase:'+str(segmentindex),current,plan)
         if roll_segment is None:
             if segmentindex>=len(segments):raise ValueError('Portal manoeuvre omitted its actual route phase')
@@ -369,8 +373,10 @@ def _calculate(request,segments,athletics_fates,*,roll_segment=None,roll_athleti
         if not allowance.attack_allowed:
             stagger(effective,test)
             path=(intent.intermediate_zone_id,)
-        result=segment(path,(target,) if allowance.attack_allowed else ())
-        if result.paused_water:
+        from towr.domain.pc_stand_and_shoot_models import stand_and_shoot_stop
+        stop = stand_and_shoot_stop(view(), intent, path, reaches_close=allowance.attack_allowed)
+        result=one_segment(path,(target,) if allowance.attack_allowed else (),shooting_stop=stop)
+        if result.paused_water or result.paused_stand_and_shoot:
             pass  # The same Attack slot stays open until the retained route settles.
         elif allowance.attack_allowed and not result.blocked and can_continue() and target_available():
             if not _same(result.battlefield.spatial,allowance.spatial_state):
@@ -492,7 +498,7 @@ def pc_portal_current_charge(state,actor):
     turn=state.round_state.active_turn
     if turn is None or turn.actor_id!=actor or not turn.action_slots or turn.action_slots[-1].closed:return None
     from towr.domain.pc_actor_models import pc_actor_injury
-    if any(pc_actor_injury(state,actor).conditions.has(condition) for condition in (Condition.PRONE,Condition.DEFENCELESS,Condition.BROKEN)):
+    if any(pc_actor_injury(state,actor).conditions.has(condition) for condition in (Condition.PRONE,Condition.DEFENCELESS,Condition.BROKEN,Condition.BURDENED)):
         return None
     from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
     proof=next((row for row in reversed(state.history) if type(row) in (PcPortalManoeuvreProof,PcWaterManoeuvreCompletionProof) and row.actor_id==actor),None)

@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 from itertools import combinations
 
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+from towr.domain.turn_models import CombatSide
+from towr.domain.short_size_models import ShortSizePassage, ShortSizeHidingSpot
 from towr.domain.pc_companion_policy_models import DismountedMountPolicy
 from towr.domain.pc_scene_feature_models import (PcZoneFeatures,PcVisibilityFact,validate_scene_feature_source)
 from towr.domain.faith_scene_models import FaithSceneContext
@@ -104,8 +106,13 @@ class PcBattlefieldSpec:
     faith_context: FaithSceneContext|None = field(default=None,kw_only=True)
     water: WaterScene|None = field(default=None,kw_only=True)
     toxin_exposures: tuple[ToxinExposure,...] = field(default=(),kw_only=True)
+    ambushing_side: CombatSide | None = field(default=None, kw_only=True)
+    short_size_passages: tuple[ShortSizePassage, ...] = field(default=(), kw_only=True)
+    short_size_hiding: tuple[ShortSizeHidingSpot, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.ambushing_side is not None and type(self.ambushing_side) is not CombatSide:
+            raise TypeError('Ambush requires its actual side')
         if type(self.toxin_exposures) is not tuple:
             raise TypeError('toxin exposures retain their exact immutable GM source bank')
         if self.toxin_exposures:
@@ -139,6 +146,17 @@ class PcBattlefieldSpec:
         if self.two_handed_max_range is RangedWeaponRange.CLOSE:
             raise ValueError('two-handed shooting maximum must be Short or further')
         validate_scene_feature_source(self.zone_features,self.visibility,self.darkness,self.initial_range)
+        for rows, kind in ((self.short_size_passages, ShortSizePassage), (self.short_size_hiding, ShortSizeHidingSpot)):
+            if type(rows) is not tuple or any(type(row) is not kind for row in rows):
+                raise TypeError('Short Size scene facts require exact immutable typed rows')
+            for row in rows:
+                replace(row)
+        offset = _INITIAL_ZONE_OFFSETS[self.initial_range]
+        if (len(set(self.short_size_passages)) != len(self.short_size_passages)
+                or len({row.id for row in self.short_size_hiding}) != len(self.short_size_hiding)
+                or any(not -3 <= row.first_zone < row.second_zone <= offset + 3 for row in self.short_size_passages)
+                or any(not -3 <= row.zone <= offset + 3 for row in self.short_size_hiding)):
+            raise ValueError('Short Size scene facts require unique reachable ground zones')
         if self.airspace is not None:
             if type(self.airspace) is not PcAirspaceSpec:
                 raise TypeError('airspace requires its exact typed scene premise or None')

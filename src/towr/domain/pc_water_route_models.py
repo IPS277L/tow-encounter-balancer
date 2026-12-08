@@ -20,7 +20,8 @@ if TYPE_CHECKING:
 
 def _paused_segments(proof):
     from towr.domain.pc_water_hazard_models import _movement_segments
-    return tuple(row for row in _movement_segments(proof) if row.paused_water and not row.blocked and not row.interrupted)
+    return tuple(row for row in _movement_segments(proof)
+        if (row.paused_water or row.paused_stand_and_shoot) and not row.blocked and not row.interrupted)
 
 
 def pending_pc_water_route(state):
@@ -29,7 +30,8 @@ def pending_pc_water_route(state):
     for index,proof in enumerate(state.history):
         if index in used:continue
         if type(proof) is PcWaterRouteContinuationProof:
-            if proof.result is not None and proof.result.paused_water and not proof.result.blocked and not proof.result.interrupted:
+            if (proof.result is not None and (proof.result.paused_water or proof.result.paused_stand_and_shoot)
+                    and not proof.result.blocked and not proof.result.interrupted):
                 return index,proof.result
         else:
             segments=_paused_segments(proof)
@@ -73,6 +75,7 @@ def _cancelled(state,segment,producer_index):
     if _confirmed_dead(state,actor,injury):return True
     if segment.request.plan.budget is not PortalMovementBudget.FORCED:
         if injury.conditions.has(Condition.DEFENCELESS) or injury.conditions.has(Condition.PRONE):return True
+        if segment.paused_stand_and_shoot and injury.conditions.has(Condition.BURDENED):return True
         if not water_mounted_body_can_continue(state,actor):return True
         if injury.conditions.has(Condition.BROKEN):
             from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
@@ -117,9 +120,11 @@ def _prepared(source,index,segment):
     remaining=segment.remaining_zone_ids
     path_ids=plan.physical_path_ids[len(segment.completed_zone_ids):] if plan.physical_path_ids else ()
     budget=PortalMovementBudget.FORCED if plan.budget is PortalMovementBudget.FORCED else PortalMovementBudget.WATER_CONTINUATION
+    shooting_stop = None if segment.paused_stand_and_shoot else plan.stand_and_shoot_stop
     continuation=PortalMovementPlan(actor,source.round_state,source.battlefield,
         pc_actor_injury(source,actor).conditions,pc_battlefield_actor_speed(source,actor),
-        remaining,plan.close_to_ids,budget,physical_path_ids=path_ids)
+        remaining,plan.close_to_ids,budget,physical_path_ids=path_ids,
+        stand_and_shoot_stop=shooting_stop)
     return PortalRouteSegmentRequest(source.source.id+':water-resume:'+str(index)+':'+str(len(source.history)),
         pc_portal_segment_view(source),continuation)
 
@@ -140,6 +145,10 @@ class PcWaterRouteContinuationProof:
         if pending is None or pending[0]!=self.producer_index:
             raise ValueError('water continuation is detached, reordered or already consumed')
         segment=pending[1];cancelled=_cancelled(self.source,segment,self.producer_index)
+        if segment.paused_stand_and_shoot:
+            from towr.domain.pc_stand_and_shoot_models import build_stand_and_shoot
+            if build_stand_and_shoot(self.source) is not None:
+                raise ValueError('the actual reaction shot precedes the remaining Charge route')
         if cancelled:
             if self.result is not None:raise ValueError('an unavailable body cannot execute or teleport a retained water route')
         else:
@@ -176,9 +185,22 @@ class PcWaterRouteContinuationProof:
 
 def execute_pc_water_continuation(source,rng,decisions=None):
     from towr.domain.pc_portal_prayer_models import execute_pc_portal_segment
+    if source.pending or source.pending_wound is not None or source.magic_pending is not None:
+        return None
     pending=pending_pc_water_route(source)
     if pending is None:return None
     index,segment=pending
+    if segment.paused_stand_and_shoot:
+        from towr.domain.pc_blunderbuss_models import current_pc_blunderbuss_wave
+        from towr.domain.pc_cleaving_blow_models import current_cleaving_wave, expected_cleaving_start
+        if (current_pc_blunderbuss_wave(source) is not None or current_cleaving_wave(source) is not None
+                or expected_cleaving_start(source) is not None):
+            return None
+        from towr.domain.pc_stand_and_shoot_models import build_stand_and_shoot
+        from towr.engine.pc_free_strike_execution import execute_immediate_strike
+        shot = build_stand_and_shoot(source)
+        if shot is not None:
+            return execute_immediate_strike(source, *shot, rng, decisions)
     if _cancelled(source,segment,index):return PcWaterRouteContinuationProof(source,index)
     prepared=_prepared(source,index,segment)
     return PcWaterRouteContinuationProof(source,index,execute_pc_portal_segment(prepared,rng,decisions))

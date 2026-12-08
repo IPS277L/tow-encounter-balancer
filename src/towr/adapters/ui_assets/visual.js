@@ -149,7 +149,7 @@ function renderRequestVisual(data){
  renderNpcAllies(root,data);
  const scene=card('Сцена'),sceneGrid=node('div',undefined,'visual-fields');
  const ranges={close:'Ближняя (Close)',short:'Короткая (Short)',medium:'Средняя (Medium)',long:'Дальняя (Long)',extreme:'Предельная (Extreme)'};
- for(const [key,title,choices] of [['range','Начальная дистанция (Range)',ranges],['two_handed_max_range','Предел стрельбы 2H (Maximum Range)',Object.fromEntries(Object.entries(ranges).filter(([key])=>key!=='close'))],['ambush','Засада (Ambush)',{none:'Нет — засады пока не поддержаны'}],['terrain','Местность (Terrain)',{open:'Открытая по умолчанию'}]])inputField(sceneGrid,title,['scene',key],data.scene?.[key],choices);
+ for(const [key,title,choices] of [['range','Начальная дистанция (Range)',ranges],['two_handed_max_range','Предел стрельбы 2H (Maximum Range)',Object.fromEntries(Object.entries(ranges).filter(([key])=>key!=='close'))],['ambush','Засада (Ambush)',{none:'Нет',players_and_allies:'Со стороны игроков и союзников',opposition:'Со стороны противников'}],['terrain','Местность (Terrain)',{open:'Открытая по умолчанию'}]])inputField(sceneGrid,title,['scene',key],data.scene?.[key],choices);
  inputField(sceneGrid,'Воздушное пространство (Airspace)',['scene','airspace'],data.scene?.airspace?'open':'none',{none:'Только наземные зоны',open:'Открытое небо'},value=>editRequest(['scene','airspace'],value==='open'?{open_sky_confirmed:true,fall_hazard_rating:2}:null));
  if(data.scene?.airspace)inputField(sceneGrid,'Опасность падения (Hazard Rating)',['scene','airspace','fall_hazard_rating'],data.scene.airspace.fall_hazard_rating).min='1';
  const blocking=node('div',undefined,'scene-blocking'),blockingInput=inputField(blocking,'Враги перекрывают проходы',['scene','enemy_zone_blocking'],data.scene?.enemy_zone_blocking??false);
@@ -180,7 +180,10 @@ function renderRequestVisual(data){
  const medicalAllowed=!!data.search_space?.allowed_medical_sources?.length;
  const retreatTalents=data.search_space?.allowed_talents||[];
  const valourAllowed=retreatTalents.includes('valour_of_ages');
+ const standAndShootAllowed=retreatTalents.includes('stand_and_shoot');
  const rangeDefaults={...(data.search_space?.allowed_magic_sources?.length||valourAllowed?{reason:[3,4,5],willpower:[3,4,5]}:{}),...(medicalAllowed?{reason:[3,4,5],recall:[3,4,5],initiative:[2,3,4],dexterity:[3,4,5]}:{}),...((musicAllowed||holdLineAllowed)?{fellowship:[2,3,4],leadership:[3,4,5]}:{}),...(retreatTalents.some(id=>id==='careful_aim'||id==='resolute')?{reason:[3,4,5]}:{}),...((data.search_space?.allowed_talents||[]).includes('exceptional_hearing')?{initiative:[2,3,4]}:{})};
+ if(retreatTalents.includes('lightning_reflexes'))rangeDefaults.initiative??=[3,4,5];
+ if(standAndShootAllowed){rangeDefaults.initiative??=[2,3,4];rangeDefaults.awareness=[3,4,5];}
  for(const key of ['weapon_skill','ballistic_skill','strength','toughness','initiative','agility','reason','fellowship','melee','defence','shooting','throwing','brawn','dexterity','recall','awareness','athletics','endurance','leadership','charm','stealth','willpower','weapon_count'])if(Array.isArray(data.search_space?.[key]||rangeDefaults[key])){
   const label=node('label',key==='weapon_count'?'Количество оружия (Weapons)':statLabels[key]),input=node('input');label.title=key==='weapon_count'?'Допустимое число отдельных предметов у каждого противника; 0 — безоружный бой (Unarmed)':statFullNames[key]||statLabels[key];input.title=label.title;input.type='text';input.dataset.path='search_space/'+key;
   input.value=(data.search_space[key]||rangeDefaults[key]).join(', ');

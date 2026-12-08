@@ -518,7 +518,8 @@ def _project_npc_champion_step(state,proof,materialize):
         from towr.rules.wound_lifecycle_resolution import complete_character_wound_lifecycle
         expected=complete_character_wound_lifecycle(npc_champion_wound_completion(state))
         same(proof.completion,expected)
-        injury=expected.state
+        from towr.domain.pc_hit_condition_models import pc_committed_wound_injury
+        injury=pc_committed_wound_injury(state,expected)
         new_timed=tuple(PcTimedWound(e,expected.request_id,combat.round_number+int(actor in combat.completed_turn_entity_ids))
             for e in injury.active_wound_effects if type(e) is WoundConditionEffect
             and e.duration is WoundEffectDuration.END_OF_NEXT_TURN and e not in body.injury.active_wound_effects)

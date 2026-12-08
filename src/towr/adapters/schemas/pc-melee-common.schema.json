@@ -1601,7 +1601,7 @@
           "const": true
         },
         "no_ambush": {
-          "const": true
+          "type": "boolean"
         },
         "outnumbering_bonus_approved": {
           "type": "boolean"
@@ -6827,7 +6827,16 @@
         "hold_the_line",
         "interceptor",
         "iron_gut",
-        "keen_eyed"
+        "keen_eyed",
+        "resolute",
+        "unbreakable",
+        "valour_of_ages",
+        "quick_throw",
+        "riposte",
+        "stand_and_shoot",
+        "lightning_reflexes",
+        "short_size",
+        "night_dweller"
       ]
     },
     "generated_ranged_facts": {
@@ -7436,6 +7445,15 @@
     "battlefield": {
       "type": "object",
       "properties": {
+        "short_size_passages": {
+          "$ref": "#/$defs/short_size_passages"
+        },
+        "short_size_hiding": {
+          "$ref": "#/$defs/short_size_hiding"
+        },
+        "ambush": {
+          "enum": ["none", "players_and_allies", "opposition"]
+        },
         "water": {
           "$ref": "urn:towr:water-scene:common:1#/$defs/scene"
         },
@@ -8471,6 +8489,33 @@
         }
       },
       "additionalProperties": false
+    },
+    "short_size_passages": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["first_zone", "second_zone"],
+        "properties": {
+          "first_zone": {"type": "integer"},
+          "second_zone": {"type": "integer"}
+        }
+      }
+    },
+    "short_size_hiding": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "zone", "larger_observer_id"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "zone": {"type": "integer"},
+          "larger_observer_id": {"type": "string", "minLength": 1}
+        }
+      }
     },
     "zone_features": {
       "type": "object",

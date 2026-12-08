@@ -100,6 +100,21 @@ def pc_brawn_protection(state,target_id,test_id):
     return skill,request
 
 
+def pc_reflex_melee_protection(state, target, attacker, test_id):
+    from towr.domain.pc_melee_result_models import _pc_test
+    from towr.domain.pc_help_models import build_pc_test_help
+    from towr.domain.pc_talent_advice import pc_test_distribution
+
+    def value(skill):
+        test = _pc_test(state, target, test_id, skill, oppose_attack=True,
+            incoming_attack_skill=Skill.MELEE, focus_actor_id=attacker)
+        test, _ = build_pc_test_help(state, target, skill, test)
+        distribution = pc_test_distribution(state, target, skill, test, include_policy=True)
+        return sum(successes * chance for successes, chance in enumerate(distribution))
+
+    return max((Skill.DEFENCE, Skill.ATHLETICS), key=value)
+
+
 @lru_cache(maxsize=4096)
 def _repeater_choice(ordinary_value, bonus_value, reload_distribution, horizon,
         required_successes=3, rapid_reload=False, future_ordinary_value=None, future_bonus_value=None,

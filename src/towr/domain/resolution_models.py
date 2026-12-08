@@ -1270,8 +1270,12 @@ class StaggerImpactRequest:
     first_stagger_wound: FirstStaggerWoundSpec | None = field(default=None, kw_only=True)
     fixed_character_wound: FixedWoundSelection | None = field(default=None, kw_only=True)
     living_profile_harm: MorrProfileHarmPermission | None = field(default=None, kw_only=True)
+    require_choice: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_bool(self.require_choice, 'require_choice')
+        if self.require_choice and (self.minion_stagger_defeat is not None or self.first_stagger_wound is not None):
+            raise ValueError('an explicit retreat/prone/wound choice does not apply Staggered')
         if self.living_profile_harm is not None:
             from towr.domain.morr_profile_harm_models import validate_living_profile_harm
             validate_living_profile_harm(self.living_profile_harm,target_id=self.target_id,

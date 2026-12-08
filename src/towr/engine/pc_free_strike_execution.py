@@ -34,7 +34,7 @@ def _execute_free_strike(state, request, protection_request, rng, decisions, *, 
     decline = glorious = None
     if actor == pc_actor:
         from towr.domain.pc_oath_models import attack_has_area_followups
-        attacker, decline, glorious, effective = _resolve_pc_test(state, pc_actor, Skill.MELEE, attack_request.attacker_test, rng, decisions, area_attack=attack_has_area_followups(attack_request))
+        attacker, decline, glorious, effective = _resolve_pc_test(state, pc_actor, weapon_intent.attack_skill, attack_request.attacker_test, rng, decisions, area_attack=attack_has_area_followups(attack_request))
         defender = None if attack_request.defender_test is None else resolve_test(attack_request.defender_test, rng, decisions=decisions)
         attack_request = replace(attack_request, attacker_test=effective)
     else:
@@ -56,4 +56,7 @@ def _execute_free_strike(state, request, protection_request, rng, decisions, *, 
     from towr.domain.pc_magic_weapon_models import prepare_magic_weapon_attack
     from towr.domain.pc_armour_bane_models import build_armour_bane_application
     proof = PcImmediateStrikeProof(request, protection, resolution, decline, glorious, help_applications=pc_attack_help_applications(state, request.kernel_request.attack, weapon_intent=weapon_intent), npc_help_applications=pc_npc_attack_help_applications(state, request.kernel_request.attack,actor_id=request.actor_id))
-    return replace(proof, magic_weapon=prepare_magic_weapon_attack(state, request, proof.execution, weapon_intent), armour_bane=build_armour_bane_application(state, request, proof.execution, weapon_intent.attack_use))
+    from towr.domain.pc_blunderbuss_models import pc_blunderbuss_snapshot
+    return replace(proof, magic_weapon=prepare_magic_weapon_attack(state, request, proof.execution, weapon_intent),
+        armour_bane=build_armour_bane_application(state, request, proof.execution, weapon_intent.attack_use),
+        nearby_snapshot=pc_blunderbuss_snapshot(state, proof))

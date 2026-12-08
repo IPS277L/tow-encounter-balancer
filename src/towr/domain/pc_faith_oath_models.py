@@ -10,6 +10,8 @@ def faith_oath_tests(proof):
     """
     from towr.domain.pc_perception_models import PcPerceptionProof,perception_test_participants
     if type(proof) is PcPerceptionProof:return perception_test_participants(proof)
+    from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
+    if type(proof) is PcShortSizeHidingProof:return proof.tests
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.pc_prayer_test_fate_models import pc_prayer_effect_tests
     from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof

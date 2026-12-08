@@ -174,6 +174,13 @@ def expected_pc_shield_release(state: PcMeleeState) -> PcShieldReleaseProof | No
     from towr.domain.pc_bash_attack_models import expected_bash_pc_shield_release
     bash=expected_bash_pc_shield_release(state)
     if bash is not None:return bash
+    from towr.domain.pc_quick_throw_models import pending_quick_throw
+    quick_throw = pending_quick_throw(state)
+    if (quick_throw is not None and quick_throw.actor_id in state.source.pc_activation_order
+            and quick_throw.selection.release_shield):
+        member = state.participant(quick_throw.actor_id)
+        if member.weapon_inventory.shield_hand is not None:
+            return PcShieldReleaseProof(quick_throw.actor_id, quick_throw.slot_request_id + ':shield:release', member.shield.hand)
     if state.pending or state.pending_wound is not None:
         return None
     turn = state.round_state.active_turn

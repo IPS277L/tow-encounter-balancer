@@ -43,6 +43,7 @@ class PcBattlefieldManoeuvreProposal:
     actor_id: str
     target_id: str
     kind: ManoeuvreKind
+    quick_throw: bool = False
 
     def __post_init__(self):
         if (any(type(value) is not str or not value.strip() for value in (self.actor_id,self.target_id))
@@ -230,6 +231,25 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
         if not mount_attack and weapon is not None and not ranged_weapon_is_loaded(weapon):
             return None
     targets = _enemies(state,actor)
+    attack_skill = _attack_skill(state,actor)
+    can_charge = attack_skill in (Skill.MELEE,Skill.BRAWN,Skill.THROWING) and not _began_close(state,actor)
+    if can_charge and attack_skill is Skill.THROWING:
+        from towr.domain.talent_actor_models import actor_has_talent
+        from towr.domain.talent_catalog import TalentId
+        if actor_has_talent(state, actor, TalentId.QUICK_THROW):
+            from towr.domain.pc_magic_weapon_models import actor_inventory
+            from towr.domain.weapon_catalog import weapon_profile
+            from towr.domain.weapon_inventory_models import WeaponItemLocation
+            inventory = actor_inventory(state, actor)
+            melee_available = inventory is not None and any(
+                item.location in (WeaponItemLocation.HELD, WeaponItemLocation.CARRIED)
+                and weapon_profile(item.kind).skill is Skill.MELEE for item in inventory.items)
+            if melee_available:
+                for target in targets:
+                    if (battlefield_range(state.battlefield, actor, target) in (
+                            RangedWeaponRange.SHORT, RangedWeaponRange.MEDIUM)
+                            and _charge_route(state, actor, target) is not None):
+                        return PcBattlefieldManoeuvreProposal(actor,target,ManoeuvreKind.CHARGE,quick_throw=True)
     if not targets or any(pc_battlefield_attack_available(state,actor,target) for target in targets):
         return None
     free_available = actor not in state.battlefield.spatial.free_move_used_entity_ids
@@ -237,7 +257,6 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
         for target in targets:
             if _careful_route(state,actor,target,actual_speed) is not None and _careful_is_useful(state,actor):
                 return PcBattlefieldManoeuvreProposal(actor,target,ManoeuvreKind.MOVE_CAREFULLY)
-    can_charge = _attack_skill(state,actor) in (Skill.MELEE,Skill.BRAWN,Skill.THROWING) and not _began_close(state,actor)
     if can_charge:
         for target in targets:
             distance = battlefield_range(state.battlefield,actor,target)
@@ -569,11 +588,15 @@ def project_pc_battlefield_manoeuvre(state: PcMeleeState,proof) -> dict:
     target = proof.request.target_id if type(proof) is PcBattlefieldChargeProof else proof.target_id
     proposal = proposed_pc_battlefield_manoeuvre(state)
     kind = ManoeuvreKind.CHARGE if type(proof) is PcBattlefieldChargeProof else ManoeuvreKind.RUN
-    if proposal is None or proposal != PcBattlefieldManoeuvreProposal(actor,target,kind):
+    if proposal is None or (proposal.actor_id, proposal.target_id, proposal.kind) != (actor, target, kind):
         raise ValueError('Manoeuvre must follow the actual deterministic positioning proposal')
     same(proof.previous,state.battlefield)
     request = (build_pc_battlefield_charge(state,target) if kind is ManoeuvreKind.CHARGE
         else build_pc_battlefield_run(state,target))
+    if kind is ManoeuvreKind.CHARGE:
+        from towr.domain.pc_stand_and_shoot_models import stand_and_shoot_aim
+        if stand_and_shoot_aim(state, target, actor) is not None:
+            raise ValueError('Charge must offer its actual aimed reaction along the route')
     same(proof.request,request)
     test_request = request.athletics_test if kind is ManoeuvreKind.CHARGE else None
     test = proof.result.athletics_test_result if kind is ManoeuvreKind.CHARGE else None

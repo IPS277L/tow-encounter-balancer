@@ -413,6 +413,22 @@ def _with_injury(state, actor, injury, *, fate=None):
     return pc_actor_npc_update(state,actor,injury=injury)
 
 
+def weapon_hazard_attack_wound_source(state, proof):
+    """The successful primary blast victim can receive the attack's Wound effects."""
+    if proof.request.exposure.rule_id != BLAST_IMPACT_RULE_ID:
+        return None
+    from towr.domain.pc_melee_result_models import PcAttackProof
+    from towr.domain.pc_hit_condition_models import pc_attack_wound_condition_effects
+    attack = next((row for row in reversed(state.history) if type(row) is PcAttackProof
+        and row.weapon_area is not None and row.weapon_area.hit
+        and row.weapon_area.action_id == proof.request.event_id
+        and row.request.target_id == proof.request.actor_id), None)
+    if attack is None:
+        return None
+    kernel = attack.request.kernel_request
+    return kernel if pc_attack_wound_condition_effects(kernel) else None
+
+
 def project_weapon_area_step(state, proof):
     if type(proof) is PcWeaponHazardCompletionProof:
         expected = weapon_hazard_completion(state)
@@ -449,6 +465,11 @@ def project_weapon_area_step(state, proof):
     from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
     validate_pc_martyr_hazard_interception(state,proof.result)
     injury = proof.result.state
+    if proof.result.profile_wound is not None and proof.result.profile_wound.wounds_inflicted > 0:
+        kernel = weapon_hazard_attack_wound_source(state,proof)
+        if kernel is not None:
+            from towr.domain.pc_hit_condition_models import expected_pc_attack_wound_conditions
+            injury = expected_pc_attack_wound_conditions(kernel,injury)[0]
     if pc_companion(state, actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_profile, companion_wound_band_injury
         injury = companion_wound_band_injury(companion_profile(state, actor), injury)

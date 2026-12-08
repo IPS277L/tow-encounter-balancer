@@ -101,7 +101,7 @@ def observe_pc_journal_step(totals, ranged_actors, step):
     if isinstance(proof,PcAttackProof):
         actor=proof.request.actor_id
         slot=proof.execution.slot
-        if (proof.execution.slot_index==2 and slot.rapid_reload is None
+        if (proof.execution.slot_index==2 and slot.rapid_reload is None and slot.quick_throw is None
                 and type(slot.fight_as_one) not in (FightAsOneGrant,FightAsOneThirdActionGrant)
                 and type(slot.crown_of_antlers) is not MountedCrownGrant):
             totals.npc_extra[actor]+=1

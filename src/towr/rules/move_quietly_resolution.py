@@ -35,6 +35,12 @@ def execute_move_quietly_action(
     decisions: TestDecisionProvider | None = None,
 ) -> MoveQuietlyActionExecutionResult:
     """Resolve Stealth versus the most vigilant enemy and optional hiding."""
+    slot, prepared_movement = prepare_move_quietly(request)
+    opposed = resolve_opposed_test(request.opposed_test, rng, decisions=decisions)
+    return complete_move_quietly(request, opposed, slot, prepared_movement)
+
+
+def prepare_move_quietly(request):
     if request.rule_id != MOVE_QUIETLY_RULE_ID:
         raise ValueError("Move Quietly request uses an unknown source rule")
     turn = request.round_state.active_turn
@@ -69,11 +75,11 @@ def execute_move_quietly_action(
     elif request.free_movement is not None:
         prepared_movement = resolve_free_movement(request.free_movement)
 
-    opposed = resolve_opposed_test(
-        request.opposed_test,
-        rng,
-        decisions=decisions,
-    )
+    return slot, prepared_movement
+
+
+def complete_move_quietly(request, opposed, slot, prepared_movement):
+    turn = request.round_state.active_turn
     contest_won = opposed.winner is OpposedSide.INITIATOR
     hiding_requested = (
         request.hiding_choice is not MoveQuietlyHidingChoice.DECLINE

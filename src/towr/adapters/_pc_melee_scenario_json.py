@@ -368,7 +368,7 @@ def _parse_battlefield(data, *, path_prefix, error_type):
         return None
     path = path_prefix + '/battlefield'
     if (type(raw) is not dict or not {'initial_range','two_handed_max_range'} <= raw.keys()
-            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures'}):
+            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','ambush','short_size_passages','short_size_hiding'}):
         raise error_type(Code.INVALID_INPUT, 'Battlefield requires its complete scene ranges', path=path)
     return build_value(error_type, path, PcBattlefieldSpec,
         RangedWeaponRange(raw['initial_range']), RangedWeaponRange(raw['two_handed_max_range']),
@@ -388,11 +388,17 @@ def parse_music_acoustics(raw, *, path, error_type):
 
 
 def parse_scene_features(raw,*,path,error_type):
+    from towr.domain.short_size_models import ShortSizePassage, ShortSizeHidingSpot
     return dict(zone_features=tuple(build_value(error_type,f'{path}/zone_features/{index}',
             PcZoneFeatures,**feature) for index,feature in enumerate(raw.get('zone_features',()))),
         visibility=tuple(build_value(error_type,f'{path}/visibility/{index}',PcVisibilityFact,**fact)
             for index,fact in enumerate(raw.get('visibility',()))),darkness=raw.get('darkness',False),
         enemy_zone_blocking=raw.get('enemy_zone_blocking',False),
+        ambushing_side=None if raw.get('ambush','none') == 'none' else CombatSide(raw['ambush']),
+        short_size_passages=tuple(build_value(error_type,f'{path}/short_size_passages/{index}',
+            ShortSizePassage,**row) for index,row in enumerate(raw.get('short_size_passages',()))),
+        short_size_hiding=tuple(build_value(error_type,f'{path}/short_size_hiding/{index}',
+            ShortSizeHidingSpot,**row) for index,row in enumerate(raw.get('short_size_hiding',()))),
         dismounted_mount_policy=DismountedMountPolicy(raw.get('dismounted_mount_policy','wait_and_recover')),
         dismounted_mounts_are_combatants=raw.get('dismounted_mounts_are_combatants',False),
         faith_context=build_value(error_type,path+'/faith_context',parse_faith_scene_context,raw.get('faith_context')),
@@ -1025,6 +1031,12 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         document['short_range_opening'] = asdict(scenario.short_range_opening)
     if scenario.battlefield is not None:
         document['battlefield'] = _plain(asdict(scenario.battlefield))
+        ambushing_side = document['battlefield'].pop('ambushing_side')
+        if ambushing_side is not None:
+            document['battlefield']['ambush'] = ambushing_side
+        for key in ('short_size_passages', 'short_size_hiding'):
+            if not document['battlefield'][key]:
+                del document['battlefield'][key]
         if scenario.battlefield.water is None:
             del document['battlefield']['water']
         else:

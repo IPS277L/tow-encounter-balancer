@@ -445,16 +445,13 @@ class AttackRequest:
         rule_ids = tuple(item.rule_id for item in effects)
         if len(set(rule_ids)) != len(rule_ids):
             raise ValueError("secondary effect rule_ids must be unique")
-        damage_only_effects = (
-            ConditionOnHitSpec,
-            ConditionOnGiveGroundOrWoundSpec,
-        )
-        if any(
-            isinstance(item, damage_only_effects) for item in effects
-        ) and not isinstance(self.impact_spec, DamageImpactSpec):
-            raise ValueError(
-                "on-hit/outcome Conditions require a normal DamageImpactSpec"
-            )
+        if not isinstance(self.impact_spec, DamageImpactSpec):
+            if any(isinstance(item, ConditionOnHitSpec) for item in effects):
+                raise ValueError("on-hit Conditions require a normal DamageImpactSpec")
+            if any(isinstance(item, ConditionOnGiveGroundOrWoundSpec) for item in effects):
+                from towr.domain.weapon_impact_preparation import is_blast_impact, is_stagger_weapon_impact
+                if not (is_stagger_weapon_impact(self.impact_spec) or is_blast_impact(self.impact_spec)):
+                    raise ValueError("outcome Conditions require an impact that can cause a Wound or Give Ground")
         object.__setattr__(self, "secondary_effects", effects)
 
 

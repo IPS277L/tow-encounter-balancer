@@ -509,7 +509,7 @@ class PcMeleeFacts:
         ):
             value = getattr(self, name)
             _typed(value, bool, name)
-            if name not in ("all_opponents_close", "outnumbering_bonus_approved", "can_leave_zone", "unmounted") and not value:
+            if name not in ("all_opponents_close", "outnumbering_bonus_approved", "can_leave_zone", "unmounted", "no_ambush") and not value:
                 raise ValueError(f"unsupported PC melee fact: {name}")
 
 
@@ -1030,6 +1030,8 @@ class PcMeleeScenario:
         elif self.blunderbuss_nearby is not None:
             raise ValueError('Blunderbuss nearby source requires a Blunderbuss PC')
         _validate_short_range_opening(self)
+        if self.facts.no_ambush != (self.battlefield is None or self.battlefield.ambushing_side is None):
+            raise ValueError('Ambush facts require the actual battlefield and its ambushing side')
         context=None if self.battlefield is None else self.battlefield.faith_context
         if context is not None and context.portal_scene is not None:
             from towr.domain.pc_battlefield_models import build_pc_battlefield
@@ -1100,6 +1102,9 @@ def _validate_short_range_opening(scenario: PcMeleeScenario) -> None:
     if scenario.battlefield is not None:
         _typed(scenario.battlefield, PcBattlefieldSpec, 'battlefield source')
         replace(scenario.battlefield)
+        present = {*scenario.player_activation_order, *scenario.enemy_activation_order}
+        if any(spot.larger_observer_id not in present for spot in scenario.battlefield.short_size_hiding):
+            raise ValueError('Short Size hiding requires a declared actual larger observer')
         if scenario.short_range_opening is not None:
             raise ValueError('battlefield and legacy Short opening are different explicit scene sources')
         if scenario.facts.all_opponents_close != (scenario.battlefield.initial_range is RangedWeaponRange.CLOSE):

@@ -364,8 +364,8 @@ def initial_weapon_inventory(initial_actor_id: str, sources: tuple[WeaponItemSou
     return inventory
 
 
-def carrying_burden_rule_ids(inventory: WeaponInventoryState, strength: int) -> tuple[str, ...]:
-    """Return only independent PG92 carrying causes, without changing Conditions."""
+def carrying_burden_rule_ids(inventory: WeaponInventoryState, strength: int, *, talents=()) -> tuple[str, ...]:
+    """Return independent printed carrying causes, without changing Conditions."""
     if type(inventory) is not WeaponInventoryState:
         raise TypeError('carrying requires the actual typed inventory state')
     replace(inventory)
@@ -377,4 +377,8 @@ def carrying_burden_rule_ids(inventory: WeaponInventoryState, strength: int) -> 
         sources.append(WEAPON_COUNT_BURDEN_RULE_ID)
     if sum(weapon_profile(item.kind).hands is RangedWeaponHands.TWO_HANDED for item in carried) > 1:
         sources.append(TWO_HANDED_COUNT_BURDEN_RULE_ID)
+    if talents:
+        from towr.domain.short_size_models import SHORT_SIZE_RULE_ID, short_size_weapon_burden
+        if short_size_weapon_burden(inventory, talents):
+            sources.append(SHORT_SIZE_RULE_ID+':carrying')
     return tuple(sources)

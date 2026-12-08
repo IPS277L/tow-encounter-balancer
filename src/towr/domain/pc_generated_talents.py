@@ -174,8 +174,10 @@ def pending_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
     from towr.domain.pc_bash_attack_models import pending_bash_decision
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
     bash = pending_bash_decision(state)
+    slot = turn.action_slots[-1] if turn.action_slots else None
+    quick_throw = slot is not None and slot.quick_throw is not None
     action_id = (bash.grant.id if bash is not None and bash.grant.actor_id == turn.actor_id
-        else pc_melee_action_id(state,turn.actor_id))
+        else pc_melee_action_id(state,turn.actor_id) + (f':attack{slot.index}' if quick_throw else ''))
     for proof in reversed(state.history):
         from towr.domain.pc_hoarfrost_wild_models import PcHoarfrostWildInterruptionProof
         if type(proof) is PcHoarfrostWildInterruptionProof and proof.actor_id==turn.actor_id:
@@ -211,6 +213,23 @@ def expected_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
             or turn.action_slots[-1].declaration.kind not in (CombatActionKind.ATTACK,CombatActionKind.HELP)):
         return None
     if not actor_has_combat_talent(state,turn.actor_id,TalentId.WILD_ATTACK):return None
+    from towr.domain.pc_quick_throw_models import pending_quick_throw
+    quick_throw = pending_quick_throw(state)
+    if quick_throw is not None:
+        from towr.domain.pc_bash_wild_attack import committed_melee_wild_attack
+        from towr.domain.pc_magic_weapon_models import actor_inventory
+        from towr.domain.pc_melee_result_models import prepare_pc_weapon_kernel
+        from towr.domain.pc_weapon_intent_models import build_pc_attack_weapon_intent
+        from towr.domain.weapon_inventory_models import WeaponItemLocation
+        conditions = actor_conditions(state, turn.actor_id)
+        inventory = actor_inventory(state, turn.actor_id)
+        if (conditions.has(Condition.STAGGERED) or conditions.has(Condition.DRAINED)
+                or inventory is None or inventory.active_item_id != quick_throw.selection.use.primary_item_id
+                or inventory.active.location is not WeaponItemLocation.HELD):
+            return None
+        intent = build_pc_attack_weapon_intent(state)
+        kernel, _ = prepare_pc_weapon_kernel(state, intent, intent.action_id)
+        return committed_melee_wild_attack(state, intent, kernel, quick_throw.selection.utility, 'quick_throw')
     if turn.actor_id in state.source.pc_activation_order:
         member=state.participant(turn.actor_id)
         conditions=member.injury.conditions

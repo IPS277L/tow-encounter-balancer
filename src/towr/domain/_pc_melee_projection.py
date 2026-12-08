@@ -123,6 +123,10 @@ def _project_pc_step(state,proof,materialize,delegate):
     if intercepted is not None:return materialize(history=(*state.history,proof),**intercepted)
     intercepted=project_interceptor_strike(state,proof)
     if intercepted is not None:return materialize(history=(*state.history,proof),**intercepted)
+    from towr.domain.pc_stand_and_shoot_models import project_stand_and_shoot
+    stand_and_shoot = project_stand_and_shoot(state, proof)
+    if stand_and_shoot is not None:
+        return materialize(history=(*state.history,proof), **stand_and_shoot)
     validate_interceptor_clock_order(state,proof)
     from towr.domain.pc_ingestion_models import INGESTION_PROOFS,project_pc_ingestion,ingestion_ordinary_preparation
     if type(proof) in INGESTION_PROOFS:
@@ -146,6 +150,9 @@ def _project_pc_step(state,proof,materialize,delegate):
             PcPortalGiveGroundProfileAck:apply_pc_portal_give_ground_profile_ack}[type(proof)](state,proof,updates)
         return materialize(history=(*state.history,proof),**updates)
     from towr.domain.pc_perception_models import PcPerceptionProof,project_pc_perception
+    from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof, project_short_size_hiding
+    if type(proof) is PcShortSizeHidingProof:
+        return materialize(history=(*state.history,proof), **project_short_size_hiding(state, proof))
     if type(proof) is PcPerceptionProof:
         from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
         validate_pc_ingestion_order(state,proof)
@@ -276,6 +283,17 @@ def _project_pc_step(state,proof,materialize,delegate):
     if not state.pending and state.pending_wound is None and (
             current_cleaving_wave(state) is not None or expected_cleaving_start(state) is not None):
         raise ValueError('the actual Cleaving Blow wave must precede ordinary continuation')
+    from towr.domain.pc_riposte_models import (
+        PcRiposteProof, PcRiposteProfileAck, expected_riposte_profile_ack, pending_riposte, project_riposte,
+    )
+    if type(proof) in (PcRiposteProof, PcRiposteProfileAck):
+        return materialize(history=(*state.history,proof), **project_riposte(state, proof))
+    if expected_riposte_profile_ack(state) is not None:
+        raise ValueError('Riposte must acknowledge its actual profile Wound before continuation')
+    from towr.domain.turn_models import CombatActionSlotResult
+    if (type(proof) in (PcAttackProof, PcTurnEndProof, PcIncapacitatedTurnEndProof, CombatActionSlotResult)
+            and pending_riposte(state) is not None):
+        raise ValueError('Riposte must settle its actual victorious Defence before continuing the turn')
     from towr.domain.pc_npc_champion_models import project_npc_champion_step
     from towr.domain.pc_golden_voice_models import PcGoldenVoiceProof,project_pc_golden_voice
     if type(proof) is PcGoldenVoiceProof:
@@ -365,10 +383,12 @@ def _project_pc_step(state,proof,materialize,delegate):
                 and (combat.active_turn.action_slots[-1].enduring_strength is not None
                     or combat.active_turn.action_slots[-1].crown_of_antlers is not None
                     or combat.active_turn.action_slots[-1].duellist_blades is not None
+                    or combat.active_turn.action_slots[-1].quick_throw is not None
                     or combat.active_turn.action_slots[-1].fight_as_one is not None)):
             pc_actor = (combat.active_turn.action_slots[-1].enduring_strength
                 or combat.active_turn.action_slots[-1].crown_of_antlers
                 or combat.active_turn.action_slots[-1].duellist_blades
+                or combat.active_turn.action_slots[-1].quick_throw
                 or combat.active_turn.action_slots[-1].fight_as_one).target_id
         elif (combat.active_turn.action_slots and combat.active_turn.action_slots[0].executed
                 and combat.active_turn.action_slots[0].declaration.kind is CombatActionKind.ATTACK):

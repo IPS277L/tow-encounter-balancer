@@ -51,9 +51,11 @@ def _end_phase_ready(state):
         from towr.domain.pc_duellist_models import build_pc_duellist_second_action
         from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
         from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
+        from towr.domain.pc_quick_throw_models import build_pc_quick_throw_slot
         if any(value is not None for value in (build_pc_demigryph_strike(state),build_pc_aim_second_action(state),
                 build_pc_npc_extra_attack_slot(state),build_pc_duellist_second_action(state),
-                build_pc_rapid_reload_second_action(state),build_pc_fight_as_one_slot(state))):return False
+                build_pc_rapid_reload_second_action(state),build_pc_fight_as_one_slot(state),
+                build_pc_quick_throw_slot(state))):return False
     return True
 
 

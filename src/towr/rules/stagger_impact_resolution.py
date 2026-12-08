@@ -101,6 +101,7 @@ def resolve_stagger_impact(
             has_given_ground_this_round=(
                 request.target_has_given_ground_this_round
             ),
+            require_choice=request.require_choice,
         ),
         decisions=decisions,
     )

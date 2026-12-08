@@ -146,7 +146,9 @@ class FullCreatureSource:
         from towr.domain.talent_catalog import TalentId
         from towr.domain.talent_models import TalentOwnerFacts,validate_acquired_talents
         requirements={TalentId.HOLD_THE_LINE:'fellowship',TalentId.INTENSE_SCRUTINY:'initiative',
-            TalentId.KEEN_EYED:'initiative',TalentId.INTERCEPTOR:'agility'}
+            TalentId.KEEN_EYED:'initiative',TalentId.INTERCEPTOR:'agility',
+            TalentId.STAND_AND_SHOOT:'initiative',TalentId.RIPOSTE:'weapon_skill',
+            TalentId.LIGHTNING_REFLEXES:'initiative'}
         facts=self.definition.talent_facts or TalentOwnerFacts()
         updates={}
         for talent in self.definition.talents:
@@ -157,6 +159,13 @@ class FullCreatureSource:
             if declared is not None and declared!=actual:
                 raise ValueError('social Talent prerequisites differ from actual creature '+name)
             updates[name]=actual if actual>0 else None
+        if any(talent.id is TalentId.QUICK_THROW for talent in self.definition.talents):
+            for name in ('weapon_skill', 'ballistic_skill'):
+                actual = getattr(self.characteristics, name)
+                declared = getattr(facts, name)
+                if declared is not None and declared != actual:
+                    raise ValueError('Quick Throw prerequisites differ from actual creature ' + name)
+                updates[name] = actual if actual > 0 else None
         if updates:validate_acquired_talents(self.definition.talents,replace(facts,**updates))
         if self.definition.generated_components is not None:
             raise ValueError('generated creatures retain their actual GeneratedNpc source directly')
@@ -258,7 +267,8 @@ class FullCreatureSource:
         inventory=self._initial_inventory(actor_id)
         from towr.domain.talent_vow_models import actor_condition_immunities
         conditions=ConditionState(immunities=actor_condition_immunities(self.definition.talents,self.definition))
-        if armour_burden_sources(self.armour,self.characteristics.strength) or carrying_burden_rule_ids(inventory,self.characteristics.strength):
+        if armour_burden_sources(self.armour,self.characteristics.strength) or carrying_burden_rule_ids(
+                inventory,self.characteristics.strength,talents=self.definition.talents):
             conditions=conditions.with_condition(Condition.BURDENED)
         champion=self.definition.injury_policy is TargetInjuryPolicy.CHAMPION
         injury=(CharacterInjuryState(conditions=conditions) if champion else
@@ -287,7 +297,8 @@ def initial_creature_snapshot(source,actor_id,side):
     snapshot=source.participant(actor_id,side=side)
     inventory=generated_initial_weapon_inventory(source,actor_id)
     conditions=snapshot.state.injury.conditions
-    if carrying_burden_rule_ids(inventory,source.strength):conditions=conditions.with_condition(Condition.BURDENED)
+    if carrying_burden_rule_ids(inventory,source.strength,talents=source.talents):
+        conditions=conditions.with_condition(Condition.BURDENED)
     return replace(snapshot,state=replace(snapshot.state,weapon_inventory=inventory,
         injury=replace(snapshot.state.injury,conditions=conditions)))
 

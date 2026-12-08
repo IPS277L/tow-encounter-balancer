@@ -31,7 +31,7 @@ def pending_pc_water_manoeuvre(state):
     done={row.producer_index for row in state.history if type(row) is PcWaterManoeuvreCompletionProof}
     for index,row in enumerate(state.history):
         if (type(row) is PcPortalManoeuvreProof and index not in done
-                and any(segment.paused_water for segment in row.segments)):
+                and any(segment.paused_water or segment.paused_stand_and_shoot for segment in row.segments)):
             return index,row
     return None
 
@@ -133,6 +133,7 @@ def _calculate(source,index,athletics,segment):
     if type(intent) is ChargeMovementRequest:
         allowance=_charge(original)
         if (_able(source,actor) and not pc_actor_injury(source,actor).conditions.has(Condition.BROKEN)
+                and not pc_actor_injury(source,actor).conditions.has(Condition.BURDENED)
                 and allowance.attack_allowed and allowance.target_id in _enemies(source,actor)
                 and battlefield_range(source.battlefield,actor,allowance.target_id) is RangedWeaponRange.CLOSE):
             charge=allowance

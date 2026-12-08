@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from towr.domain.talent_action_grant_models import RapidReloadGrant
     from towr.domain.talent_fight_as_one_models import FightAsOneGrant,FightAsOneThirdActionGrant,MountedCrownGrant
     from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
+    from towr.domain.pc_quick_throw_models import QuickThrowGrant
 
 
 ACTION_BUDGET_RULE_ID = "RULE-COMBAT-002:action-budget"
@@ -16,6 +17,7 @@ ENDURING_STRENGTH_RULE_ID = "RULE-PROFILE-CREATURE-010:enduring-strength"
 CROWN_OF_ANTLERS_RULE_ID = "RULE-PROFILE-MONSTER-002:crown-of-antlers"
 DUELLIST_BLADES_RULE_ID = "RULE-MAGIC-ITEM-003:duellist-second-attack"
 PIN_AND_TEAR_RULE_ID = 'BOOK-GM-GUIDE:1.1:p136:white_wolf:pin-and-tear'
+QUICK_THROW_RULE_ID = 'RULE-TALENT-002:quick-throw'
 
 
 class CombatSide(str, Enum):
@@ -327,6 +329,7 @@ class CombatActionSlot:
     rapid_reload: RapidReloadGrant | None = field(default=None, kw_only=True)
     pin_and_tear: SummonedPinAndTearGrant | None = field(default=None, kw_only=True)
     fight_as_one: FightAsOneGrant | FightAsOneThirdActionGrant | None = field(default=None,kw_only=True)
+    quick_throw: QuickThrowGrant | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.index, int) or isinstance(self.index, bool):
@@ -351,6 +354,19 @@ class CombatActionSlot:
             _validate_non_empty_string(self.grant_rule_id, "grant_rule_id")
         elif self.grant_rule_id is not None:
             raise ValueError("only an Ability action grant may name a Rule ID")
+        if self.quick_throw is not None:
+            from towr.domain.pc_quick_throw_models import QuickThrowGrant
+            if type(self.quick_throw) is not QuickThrowGrant:
+                raise TypeError('Quick Throw requires its complete actual grant')
+            replace(self.quick_throw)
+            if (self.index != 2 or self.grant is not ActionSlotGrant.ABILITY
+                    or self.grant_rule_id != QUICK_THROW_RULE_ID
+                    or self.declaration != CombatActionDeclaration(CombatActionKind.ATTACK)
+                    or any(value is not None for value in (self.enduring_strength, self.crown_of_antlers,
+                        self.duellist_blades, self.rapid_reload, self.pin_and_tear, self.fight_as_one))):
+                raise ValueError('Quick Throw grants one uncombined Ability Attack action2')
+        elif self.grant_rule_id == QUICK_THROW_RULE_ID:
+            raise ValueError('Quick Throw Rule ID alone cannot authorize an action')
         from towr.domain.talent_fight_as_one_models import FightAsOneGrant,FightAsOneThirdActionGrant,MountedCrownGrant,FIGHT_AS_ONE_RULE_ID,FIGHT_AS_ONE_THIRD_RULE_ID
         if self.fight_as_one is not None:
             if type(self.fight_as_one) not in (FightAsOneGrant,FightAsOneThirdActionGrant):
@@ -489,6 +505,11 @@ class CombatTurnState:
         repeated_attack = False
         for slot in slots:
             replace(slot)
+            if slot.quick_throw is not None:
+                grant = slot.quick_throw
+                if grant.actor_id != self.actor_id or slots[0].execution != grant.first_execution:
+                    raise ValueError('Quick Throw belongs to another actual first Charge')
+                repeated_attack = True
             if slot.fight_as_one is not None:
                 grant=slot.fight_as_one
                 third=type(grant) is FightAsOneThirdActionGrant
@@ -575,6 +596,7 @@ class CombatRoundState:
     completed_turn_entity_ids: tuple[str, ...] = field(default_factory=tuple)
     active_turn: CombatTurnState | None = None
     excluded_turn_entity_ids: tuple[str, ...] = field(default_factory=tuple)
+    opening_priority_entity_ids: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.round_number, int) or isinstance(
@@ -608,6 +630,11 @@ class CombatRoundState:
             raise ValueError("excluded turn references an unknown participant")
         if set(excluded) & set(completed):
             raise ValueError("excluded participants cannot have completed turns")
+        priority = self.opening_priority_entity_ids
+        if (type(priority) is not tuple or any(type(actor) is not str for actor in priority)
+                or len(set(priority)) != len(priority) or not set(priority) <= participant_ids
+                or priority and self.round_number != 1):
+            raise ValueError("opening priority requires distinct first-round participants")
 
         if self.active_turn is not None:
             if not isinstance(self.active_turn, CombatTurnState):
@@ -628,9 +655,8 @@ class CombatRoundState:
                 raise ValueError("completed participant cannot have an active turn")
             if participant.entity_id in excluded:
                 raise ValueError("excluded participant cannot have an active turn")
-            expected_side = _next_side(participants, side_order, (*completed, *excluded))
-            if participant.side is not expected_side:
-                raise ValueError("active turn belongs to the wrong side")
+            if participant.entity_id not in self.next_turn_entity_ids:
+                raise ValueError("active turn belongs to the wrong initiative group or side")
             if any(
                 slot.execution is not None
                 and slot.execution.round_number != self.round_number
@@ -660,6 +686,9 @@ class CombatRoundState:
                     and slot.pin_and_tear.round_number != self.round_number
                     for slot in self.active_turn.action_slots):
                 raise ValueError('Pin and Tear grant belongs to another round')
+            if any(slot.quick_throw is not None and slot.quick_throw.round_number != self.round_number
+                    for slot in self.active_turn.action_slots):
+                raise ValueError('Quick Throw grant belongs to another round')
             for slot in self.active_turn.action_slots:
                 if slot.duellist_blades is not None:
                     target = _participant_for(participants, slot.duellist_blades.target_id)
@@ -677,11 +706,20 @@ class CombatRoundState:
 
     @property
     def next_side(self) -> CombatSide | None:
-        return _next_side(
-            self.participants,
-            self.side_order,
-            (*self.completed_turn_entity_ids, *self.excluded_turn_entity_ids),
-        )
+        candidates = self.next_turn_entity_ids
+        return self.participant_for(candidates[0]).side if candidates else None
+
+    @property
+    def next_turn_entity_ids(self) -> tuple[str, ...]:
+        unavailable = {*self.completed_turn_entity_ids, *self.excluded_turn_entity_ids}
+        remaining = tuple(row for row in self.participants if row.entity_id not in unavailable)
+        priority = tuple(row for row in remaining if row.entity_id in self.opening_priority_entity_ids)
+        candidates = priority or remaining
+        for side in self.side_order:
+            actors = tuple(row.entity_id for row in candidates if row.side is side)
+            if actors:
+                return actors
+        return ()
 
     def participant_for(self, entity_id: str) -> CombatTurnParticipant:
         return _participant_for(self.participants, entity_id)
@@ -723,6 +761,7 @@ class CombatActionSlotRequest:
     rapid_reload: RapidReloadGrant | None = field(default=None, kw_only=True)
     pin_and_tear: SummonedPinAndTearGrant | None = field(default=None, kw_only=True)
     fight_as_one: FightAsOneGrant | FightAsOneThirdActionGrant | None = field(default=None,kw_only=True)
+    quick_throw: QuickThrowGrant | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "action slot request id")
@@ -741,6 +780,22 @@ class CombatActionSlotRequest:
             raise ValueError("only an Ability action grant may name a Rule ID")
         if not isinstance(self.allows_second_improvise, bool):
             raise TypeError("allows_second_improvise must be a boolean")
+        if self.quick_throw is not None:
+            from towr.domain.pc_quick_throw_models import QuickThrowGrant
+            if type(self.quick_throw) is not QuickThrowGrant:
+                raise TypeError('Quick Throw reservation requires its complete actual grant')
+            grant = self.quick_throw
+            turn = self.state.active_turn
+            if (turn is None or turn.actor_id != self.actor_id or grant.actor_id != self.actor_id
+                    or grant.round_number != self.state.round_number or grant.slot_request_id != self.id
+                    or len(turn.action_slots) != 1 or turn.action_slots[0].execution != grant.first_execution):
+                raise ValueError('Quick Throw reservation changed its actual first Charge')
+            CombatActionSlot(2, self.declaration, self.grant, self.grant_rule_id,
+                enduring_strength=self.enduring_strength, crown_of_antlers=self.crown_of_antlers,
+                duellist_blades=self.duellist_blades, rapid_reload=self.rapid_reload,
+                pin_and_tear=self.pin_and_tear, fight_as_one=self.fight_as_one, quick_throw=grant)
+        elif self.grant_rule_id == QUICK_THROW_RULE_ID:
+            raise ValueError('Quick Throw Rule ID alone cannot reserve an action')
         from towr.domain.talent_fight_as_one_models import FightAsOneGrant,FightAsOneThirdActionGrant,MountedCrownGrant,FIGHT_AS_ONE_RULE_ID,FIGHT_AS_ONE_THIRD_RULE_ID
         if self.fight_as_one is not None:
             if type(self.fight_as_one) not in (FightAsOneGrant,FightAsOneThirdActionGrant):
@@ -937,22 +992,6 @@ def _participant_for(
         if participant.entity_id == entity_id:
             return participant
     raise ValueError(f"unknown combat participant: {entity_id}")
-
-
-def _next_side(
-    participants: tuple[CombatTurnParticipant, ...],
-    side_order: tuple[CombatSide, CombatSide],
-    completed_turn_entity_ids: tuple[str, ...],
-) -> CombatSide | None:
-    completed = set(completed_turn_entity_ids)
-    for side in side_order:
-        if any(
-            participant.side is side
-            and participant.entity_id not in completed
-            for participant in participants
-        ):
-            return side
-    return None
 
 
 def _validate_non_empty_string(value: str, name: str) -> None:

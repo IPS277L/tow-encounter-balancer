@@ -187,7 +187,9 @@ def _portal_movement_scope(state,proof):
 
 def _water_action_scope(state,proof,record=None):
     """Mandatory actual water consequences precede another action or move."""
-    if state.source.battlefield is None or state.source.battlefield.water is None:return
+    if state.source.battlefield is None:return
+    from towr.domain.pc_water_route_models import pending_pc_water_route
+    if state.source.battlefield.water is None and pending_pc_water_route(state) is None:return
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:return
     if type(proof) in (*WATER_HAZARD_PROOFS,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof):return
     from towr.domain.pc_melee_result_models import pc_proof_executes_action,PcTurnEndProof,PcIncapacitatedTurnEndProof,PcMeleeState
@@ -792,12 +794,15 @@ def _actual_profile_disposition(state,target):
     from towr.domain.pc_melee_result_models import PcProfileWoundProof
     from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof,cleaving_wave_receipt
     from towr.domain.pc_npc_distraction_models import _confirmed_death_source
+    from towr.domain.pc_riposte_models import PcRiposteProfileAck
     from towr.domain.faith_prayer_test_models import _same
     if _confirmed_death_source(state.history,target) is not None:
         raise ValueError('Morr cannot resurrect a confirmed dead Profile through an older nonlethal disposition')
     from towr.domain.pc_miracle_life_models import current_life_start
     for index in range(len(state.history)-1,current_life_start(state.history,target)-1,-1):
         proof=state.history[index]
+        if type(proof) is PcRiposteProfileAck and proof.target_id == target and proof.decision is not None:
+            return proof.decision
         if hazard_profile_outcome_at(state.history,index,target) is not None:
             return HazardNpcDefeatSource(state,index,target)
         if type(proof) is PcCleavingProfileProof and proof.target_id==target and proof.decision is not None:
