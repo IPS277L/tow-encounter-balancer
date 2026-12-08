@@ -44,6 +44,15 @@ $env:PYTHONPATH = 'src'
 .venv/Scripts/python.exe -m towr ui
 ```
 
+В VS Code: установите расширения Python и Python Debugger и подготовьте `.venv` на Python3.12+ с зависимостями проекта. На macOS/Linux:
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e .
+```
+
+На Windows: `py -3.12 -m venv .venv`, затем `.venv/Scripts/python.exe -m pip install -e .`. В разделе Run and Debug выберите `TOWR: UI` и нажмите `Ctrl+F5` (запуск) или `F5` (отладка), затем откройте `http://127.0.0.1:8765/`. Общая [конфигурация запуска](.vscode/launch.json) явно использует Python из `.venv` и исходники `src`, без привязки к пути на конкретном компьютере. Для редактора также выберите `.venv` через `Python: Select Interpreter`.
+
 ```powershell
 $env:PYTHONPATH = 'src'
 .venv/Scripts/python.exe -m towr generate-encounter docs/examples/dynamic/search.request.json

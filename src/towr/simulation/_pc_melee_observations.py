@@ -17,6 +17,7 @@ from towr.domain.pc_flagellant_models import PcNpcRecoverProof
 from towr.domain.pc_npc_champion_models import PcNpcChampionRecoverProof
 from towr.domain.pc_medical_models import PcMedicalTreatmentProof
 from towr.domain.pc_medical_equipment_models import PcMedicalToolRecoverProof
+from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof
 from towr.domain.pc_extinguish_models import PcExtinguishProof
 from towr.domain.pc_npc_shield_models import PcNpcShieldRecoverProof
 from towr.domain.pc_briarroot_models import PcBriarrootReleaseProof
@@ -61,7 +62,7 @@ class PcJournalCounts:
 
 
 _NPC_RECOVER_PROOFS=(PcMedicalToolRecoverProof,PcNpcChampionRecoverProof,PcMedicalTreatmentProof,
-    PcNpcRecoverProof,PcNpcMagicRecoverProof,PcExtinguishProof,PcBattlefieldRecoverProof,
+    PcNpcRecoverProof,PcNpcMagicRecoverProof,PcExtinguishProof,PcValourRecoverProof,PcBattlefieldRecoverProof,
     PcNetReleaseProof,PcNetPickupProof,PcNpcShieldRecoverProof,PcBriarrootReleaseProof,
     PcBriarrootWeaponPickupProof,PcScarabHealingProof,PcHammerRetrievalProof)
 

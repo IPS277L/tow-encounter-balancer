@@ -150,7 +150,7 @@ Evidence: [PC tags/admission](../src/towr/application/encounter_character.py), [
 | Быстрый бросок (Quick Throw),79 | WS/BS, настоящее Throwing в Charge/Optimum и второй Melee action, реальные руки/запас и цель |
 | Быстрая перезарядка (Rapid Reload),79 | PC/generated NPC: успешный отдельный Dexterity Test, partial Aim/loaded Shoot, same item/target/mode, movement/Staggered и максимум2actions; forecast/counters/JSON/spawn проверены |
 | Сопротивление порче (Resistance to Corruption),79 | Настоящий Chaos exposure/Willpower контекст GM1.1, source Glorious, без общего иммунитета |
-| Стойкий (Resolute),79 | Give Ground на Short и Broken только при фактическом Close к врагу; route/once ledger сохраняются |
+| Стойкий (Resolute),79 | Подключён для PC, союзников, динамических NPC и фактических подкреплений. Короткое (Short) Отступление (Give Ground) меняет реальную дистанцию и расходует лимит раунда. Географический Сломленный дух (Broken) при входе во вражескую зону (Zone) зависит от Близкой дистанции (Close) до врага. |
 | Ответный выпад (Riposte),79 | Реальная успешная Defence, once/round и порядок окна, выбор атакующим Give Ground/Prone/Wound с полноценным продолжением |
 | Тайная родословная (Secret Bloodline),80 | Creation-only, подтверждённая GM история/раскрытие/ожидания в social context; не менять Damage за тег |
 | Малый рост (Short Size),80 | Реальные Ag/Strength opposed ties,0v0/конфликты, Stealth context и Burdened именно от переносимого2HMelee |
@@ -161,8 +161,8 @@ Evidence: [PC tags/admission](../src/towr/application/encounter_character.py), [
 | Провокатор (Taunter),80 | Владелец/Skill Distracted, чужая цель атаки и Grim по реальному focus; смерть/снятие независимой причины |
 | Жажда знаний (Thirst for Knowledge),81 | Lore dice при Drained, Insight-specific исключения, настоящее открытие Clue и снятие допустимых причин |
 | Прикосновение Ветров (Touched by the Winds),81 | Origin, выбранная даже ещё не изученная Magic Lore, Petty Improvised Casting, perception/item context и Study modifiers |
-| Несокрушимый (Unbreakable),81 | Resolute prerequisite и общий Broken immunity независимо от канала наложения; не только psychological effect filter |
-| Доблесть веков (Valour of Ages),81 | High Elf, actual ally/Zone при Give Ground и Broken Recover, не источник выдуманного союзника |
+| Несокрушимый (Unbreakable),81 | Подключён для PC, союзников, динамических NPC и фактических подкреплений. Приобретение требует Стойкого (Resolute), общий иммунитет к Сломленному духу (Broken) сохраняет источник и действует при любом применимом наложении. |
+| Доблесть веков (Valour of Ages),81 | Подключён для PC, союзников, динамических NPC и фактических подкреплений. Приобретение проверяет происхождение Высший эльф (High Elf Origin). Фактический союзник в зоне (Zone) защищает от географического Сломленного духа (Broken) при Отступлении (Give Ground) и разрешает Восстановление (Recover). Снятие состояния использует настоящую проверку Воли (Willpower). |
 | Авангард (Vanguard),81 | Настоящие Move Quietly/Carefully tests и дополнительный переход в соседнюю Zone в том же Manoeuvre |
 | Поручиться за них (Vouch For Them),81 | Silver/Gold/Fellowship, знакомство/Status expectations и GM disgrace context; не бесплатный боевой success |
 | Дикая атака (Wild Attack),81 | Сохранить existing price/committed Attack-or-Help, однократность Glorious и автоматическую оценку пользы/риска |

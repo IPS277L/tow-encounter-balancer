@@ -116,7 +116,7 @@ from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
 from towr.domain.pc_give_ground_models import PcGiveGroundProof,PcAfterGiveGroundProof
 from towr.domain.pc_brawn_displacement_models import PcBrawnShoveProof
 from towr.domain.brawn_impact_models import BrawnDisplacementRequest
-from towr.domain.pc_broken_battlefield_models import (PcBrokenMoveProof,PcBrokenRunProof,PcBrokenBlockedProof,
+from towr.domain.pc_broken_battlefield_models import (PcBrokenMoveProof,PcBrokenRunProof,PcBrokenBlockedProof,PcValourRecoverProof,
     expected_pc_broken_battlefield_step)
 from towr.domain.pc_mount_attack_models import (PcMountedAttackIntent,pc_uses_mount_attack,
     build_pc_mounted_attack_intent,prepare_pc_mounted_attack)
@@ -550,7 +550,7 @@ class _PcMeleeFrame:
             for proof in self.history:
                 from towr.domain.pc_ranald_luck_models import pc_ranald_fate_after_proof
                 expected_fate=pc_ranald_fate_after_proof(member.actor_id,expected_fate,proof)
-                glorious = (proof.glorious if isinstance(proof,(PcMedicalTreatmentProof,PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMusicianActionProof,PcHoldLineProof,PcIngestionProof,PcInterceptorTerrainProof,PcAttackProof,PcDemigryphStrikeProof,PcImmediateStrikeProof,PcFallingProof,PcWeaponHazardProof,PcWaterHazardProof,PcExtinguishProof,PcTerrainTraversalProof,PcHammerRetrievalProof,PcEnduranceProof,PcHelpProof,PcRangedReloadProof,PcAimProof,PcCastingProof,PcCastingTestProof,PcCountercastingProof,PcOngoingDispelTestProof,PcOngoingMaintenanceProof,PcBattlefieldChargeProof,PcBattlefieldRunProof,PcNetReleaseProof,PcBriarrootReleaseProof)) else
+                glorious = (proof.glorious if isinstance(proof,(PcMedicalTreatmentProof,PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMusicianActionProof,PcHoldLineProof,PcIngestionProof,PcInterceptorTerrainProof,PcAttackProof,PcDemigryphStrikeProof,PcImmediateStrikeProof,PcFallingProof,PcWeaponHazardProof,PcWaterHazardProof,PcExtinguishProof,PcValourRecoverProof,PcTerrainTraversalProof,PcHammerRetrievalProof,PcEnduranceProof,PcHelpProof,PcRangedReloadProof,PcAimProof,PcCastingProof,PcCastingTestProof,PcCountercastingProof,PcOngoingDispelTestProof,PcOngoingMaintenanceProof,PcBattlefieldChargeProof,PcBattlefieldRunProof,PcNetReleaseProof,PcBriarrootReleaseProof)) else
                     proof.glorious if isinstance(proof,PcHoarfrostReactionProof) else
                     proof.critical.glorious if isinstance(proof,(PcTurnEndProof,PcIncapacitatedTurnEndProof,PcBeastTurnEndProof))
                     and proof.critical is not None else None)
@@ -764,7 +764,7 @@ def _prepared_pc_melee_state(source: PcMeleeScenario) -> PcMeleeState:
     from towr.domain.talent_vow_models import initial_vow_conditions
     from towr.domain.talent_actor_models import npc_definition_acquired_talents
     values['enemies']=tuple(replace(row,state=replace(row.state,injury=replace(row.state.injury,
-        conditions=initial_vow_conditions(row.state.injury.conditions,npc_definition_acquired_talents(row.definition)))))
+        conditions=initial_vow_conditions(row.state.injury.conditions,npc_definition_acquired_talents(row.definition),row.definition))))
         for row in values['enemies'])
     return PcMeleeState(**values)
 
@@ -1003,7 +1003,7 @@ PcMeleeProof = (
     PcMedicalIntentProof | PcMedicalEquipmentProof | PcMedicalToolRecoverProof | PcGrimoireEquipmentProof | PcGrimoireRecoverProof |
     PcMedicalTreatmentProof | PcMedicalTreatmentApplicationProof | PcMedicalSuppressionProof | PcMedicalSurgeryProof | PcMedicalRiskProof |
     PcScarabChargeProof | PcScarabHealingProof | PcTerrainTraversalProof | PcHammerRetrievalProof | PcGiveGroundProof | PcAfterGiveGroundProof | PcBrokenMoveProof | PcBrokenRunProof | PcBrokenBlockedProof | PcBrawnShoveProof |
-    PcWeaponAreaConditionProof | PcWeaponAreaEndProof | PcWeaponHazardProof | PcWeaponHazardCompletionProof | PcExtinguishProof |
+    PcWeaponAreaConditionProof | PcWeaponAreaEndProof | PcWeaponHazardProof | PcWeaponHazardCompletionProof | PcExtinguishProof | PcValourRecoverProof |
     CombatTurnStartResult | CombatActionSlotResult | PcAttackProof | PcDemigryphIntentProof | PcDemigryphStrikeProof | PcBashDecisionProof | PcImmediateStrikeProof | PcFallingProof | PcFallingAcknowledgementProof | PcWoundCompletionProof | PcNpcBloodRageProof
     | PcNpcRecoverProof | PcFlagellantMissWoundProof | PcWildAttackProof | PcDefensiveStanceProof
     | PcCleavingStartProof | PcCleavingTargetProof | PcCleavingProfileProof
@@ -1151,7 +1151,7 @@ def pc_proof_executes_action(proof):
     if type(proof) is PcBeastMovementProof:return proof.intent.run
     if type(proof) in (PcPrayerEffectProof,PcInitialMorrPrayerResult,PcMorrPrayerResult):return True
     if type(proof) is PcMiracleProof:return proof.offer.cost is MiracleCost.ACTION
-    return (isinstance(proof, (PcMedicalTreatmentProof,PcMedicalSurgeryProof,PcMedicalToolRecoverProof,PcLadyPrayerProof, PcMusicianActionProof, PcMusicianRecoverProof, PcAimProof, PcNpcAimProof, PcAttackProof, PcCastingProof, PcCastingTestProof, PcOngoingDispelCommitProof, PcNpcMagicRecoverProof, PcRecoverProof, PcExtinguishProof, PcPotionRecoverProof, PcScarabHealingProof, PcHammerRetrievalProof, PcHelpProof, PcNpcHelpProof, PcNpcRecoverProof, PcRangedReloadProof, PcNpcRangedReloadProof, PcBattlefieldRecoverProof,PcNpcChampionRecoverProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof,PcBrokenRunProof,PcNetReleaseProof,PcNetPickupProof,PcNpcShieldRecoverProof,PcBriarrootReleaseProof,PcBriarrootWeaponPickupProof))
+    return (isinstance(proof, (PcMedicalTreatmentProof,PcMedicalSurgeryProof,PcMedicalToolRecoverProof,PcLadyPrayerProof, PcMusicianActionProof, PcMusicianRecoverProof, PcAimProof, PcNpcAimProof, PcAttackProof, PcCastingProof, PcCastingTestProof, PcOngoingDispelCommitProof, PcNpcMagicRecoverProof, PcRecoverProof, PcExtinguishProof,PcValourRecoverProof, PcPotionRecoverProof, PcScarabHealingProof, PcHammerRetrievalProof, PcHelpProof, PcNpcHelpProof, PcNpcRecoverProof, PcRangedReloadProof, PcNpcRangedReloadProof, PcBattlefieldRecoverProof,PcNpcChampionRecoverProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof,PcBrokenRunProof,PcNetReleaseProof,PcNetPickupProof,PcNpcShieldRecoverProof,PcBriarrootReleaseProof,PcBriarrootWeaponPickupProof))
             or type(proof) is PcBattlefieldChargeProof and not proof.result.attack_allowed)
 
 
@@ -1481,6 +1481,11 @@ def pc_melee_briarroot_weapon_recovery(state):
 
 
 def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
+    turn = state.round_state.active_turn
+    # A reserved action is already committed, including a Talent's extra Attack.
+    # Losing a thrown weapon cannot turn that slot into an ordinary Recover.
+    if turn is not None and turn.action_slots and not turn.action_slots[-1].executed:
+        return turn.action_slots[-1].declaration.kind
     from towr.domain.pc_beast_command_models import pc_beast_selected_action
     beast=pc_beast_selected_action(state)
     if beast is not None:return beast
@@ -1525,10 +1530,7 @@ def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
         return CombatActionKind.RECOVER
     if pc_melee_briarroot_recovery(state) is not None or pc_melee_briarroot_weapon_recovery(state) is not None:
         return CombatActionKind.RECOVER
-    turn = state.round_state.active_turn
     actor_id = turn.actor_id
-    if turn.action_slots and not turn.action_slots[-1].executed:
-        return turn.action_slots[-1].declaration.kind
     from towr.domain.pc_back_in_saddle_models import available_remount
     if available_remount(state, actor_id) is not None:
         return CombatActionKind.RECOVER
@@ -2350,9 +2352,11 @@ def build_pc_melee_recover(state: PcMeleeState) -> RecoverActionExecutionRequest
             action_id+':scarab-heal',actor,scarab.item_id,True))
     from towr.domain.pc_back_in_saddle_models import configure_back_in_saddle_recover
     choice = configure_back_in_saddle_recover(state, actor, action_id, choice)
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    enemy_in_zone, valour = recover_enemy_zone_source(state, actor, member.injury.conditions,
+        pc_has_close_enemy(state, actor) if state.battlefield is not None else bool(state.live_enemies))
     return RecoverActionExecutionRequest(action_id + ':execute',state.round_state,actor,member.injury.conditions,
-        pc_has_close_enemy(state,actor) if state.battlefield is not None else bool(state.live_enemies),
-        1,RecoverMode.STANDARD,choice,healing_potion=healing)
+        enemy_in_zone, 1,RecoverMode.STANDARD,choice,healing_potion=healing,valour=valour)
 
 
 def build_pc_wound_completion(state: PcMeleeState) -> CharacterWoundLifecycleCompletionRequest:

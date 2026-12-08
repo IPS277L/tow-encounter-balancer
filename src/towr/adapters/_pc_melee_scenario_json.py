@@ -825,7 +825,7 @@ def _parse_scenario(data, *, path_prefix, error_type):
             if generated is not None and armour_burden_sources(generated.armour,generated.strength)
             else frozenset())
         from towr.domain.talent_vow_models import initial_vow_conditions
-        initial_conditions=initial_vow_conditions(initial_conditions,definition.talents)
+        initial_conditions=initial_vow_conditions(initial_conditions,definition.talents,definition)
         from towr.domain.injury_models import CharacterInjuryState
         initial_injury=(CharacterInjuryState(conditions=initial_conditions)
             if definition.injury_policy is TargetInjuryPolicy.CHAMPION else

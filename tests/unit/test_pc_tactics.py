@@ -26,6 +26,30 @@ def conditions(state, actor, *values):
 
 
 class AutomaticMeleeTacticsTests(unittest.TestCase):
+    def test_inventory_forecast_keeps_the_actual_detached_opposing_mount(self):
+        from copy import deepcopy
+        from tests.support.pc_companion_attack_views import prepared_companion_attack
+        from tests.unit.test_pc_mount_companion_owner import source as mount_source
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        from towr.domain.pc_combat_equipment_models import PcWeaponItem, PcItemLocation
+        from towr.domain.pc_melee_models import PcMeleeWeapon
+        original = mount_source()
+        member = original.party[0]
+        member = replace(member, combat_equipment=(
+            PcWeaponItem('staff', member.pc.weapon, PcItemLocation.HELD, member.initial_weapon_hand),
+            PcWeaponItem('dagger', PcMeleeWeapon.DAGGER, PcItemLocation.CARRIED, None)))
+        state, actor, mount = prepared_companion_attack(npc_actor=False,
+            source=replace(original, party=(member,)))
+        before = deepcopy(state)
+        with patch('random.Random', side_effect=AssertionError('advice must not create RNG')):
+            choice = select_pc_tactic(state, actor)
+            self.assertEqual(select_pc_tactic(state, actor), choice)
+        self.assertIs(choice.action, CombatActionKind.ATTACK)
+        self.assertEqual(choice.target_id, mount)
+        self.assertEqual(state, before)
+        self.assertEqual(pc_actor_npc_snapshot(state, mount),
+            next(row.snapshot for row in state.companions if row.snapshot.state.actor_id == mount))
+
     def test_probability_inputs_use_canonical_minimum_cap_and_quality(self):
         normal = TestRequest('normal', TestProfile(2,5))
         self.assertEqual(_distribution(normal), (0.25,0.5,0.25))

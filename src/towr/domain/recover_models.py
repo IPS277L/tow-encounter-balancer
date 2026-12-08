@@ -15,6 +15,8 @@ from towr.domain.injury_models import (
     WoundRestrictionEffect,
 )
 from towr.domain.magic_models import WizardMagicState
+from towr.domain.spatial_models import SpatialBattleState
+from towr.domain.talent_models import AcquiredTalent
 from towr.domain.test_models import Skill, TestRequest, TestResult
 from towr.domain.talent_back_in_saddle_models import (
     BACK_IN_SADDLE_RULE_ID, BackInSaddleSource, validate_back_in_saddle_source,
@@ -36,6 +38,7 @@ END_BATTLE_WOUND_TREATMENT_RULE_ID = (
     "RULE-HEALTH-005:end-battle-treatment"
 )
 RECOVER_CONDITION_RULE_ID = "RULE-HEALTH-007:recover-condition-removal"
+VALOUR_RECOVER_RULE_ID = 'RULE-TALENT-002:valour-of-ages-recover'
 
 
 class RecoverMode(str, Enum):
@@ -269,6 +272,30 @@ RecoverChoice = (
 
 
 @dataclass(frozen=True, slots=True)
+class ValourRecoverSource:
+    actor_id: str
+    talent: AcquiredTalent
+    spatial: SpatialBattleState
+    ally_ids: tuple[str, ...]
+
+    def __post_init__(self):
+        from towr.domain.talent_catalog import TalentId
+        if type(self.talent) is not AcquiredTalent or self.talent.id is not TalentId.VALOUR_OF_AGES:
+            raise TypeError('Valour Recover requires its actual acquired Talent')
+        replace(self.talent)
+        if type(self.spatial) is not SpatialBattleState:
+            raise TypeError('Valour Recover requires the exact spatial state')
+        replace(self.spatial)
+        mover = self.spatial.placement_for(self.actor_id)
+        if type(self.ally_ids) is not tuple or not self.ally_ids or len(set(self.ally_ids)) != len(self.ally_ids):
+            raise ValueError('Valour Recover requires actual distinct allies')
+        for actor in self.ally_ids:
+            placement = self.spatial.placement_for(actor)
+            if actor == self.actor_id or (placement.zone_id, placement.side_id) != (mover.zone_id, mover.side_id):
+                raise ValueError('Valour Recover needs another allied body in its actual Zone')
+
+
+@dataclass(frozen=True, slots=True)
 class RecoverActionExecutionRequest:
     id: str
     round_state: CombatRoundState
@@ -280,6 +307,7 @@ class RecoverActionExecutionRequest:
     choice: RecoverChoice
     rule_id: str = RECOVER_ACTION_RULE_ID
     healing_potion: HealingPotionRecoverSource | None = field(default=None, kw_only=True)
+    valour: ValourRecoverSource | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Recover request id")
@@ -290,6 +318,12 @@ class RecoverActionExecutionRequest:
             raise TypeError("actor_conditions must be a ConditionState")
         replace(self.actor_conditions)
         _validate_bool(self.actor_has_enemy_in_zone, "actor_has_enemy_in_zone")
+        if self.valour is not None:
+            if type(self.valour) is not ValourRecoverSource:
+                raise TypeError('Recover requires its exact Valour source')
+            replace(self.valour)
+            if self.valour.actor_id != self.actor_id or self.valour.spatial.round_number != self.round_state.round_number:
+                raise ValueError('Valour Recover belongs to this actor and round')
         _validate_slot_index(self.slot_index)
         if not isinstance(self.mode, RecoverMode):
             raise TypeError("mode must be a RecoverMode")
@@ -639,6 +673,8 @@ class RecoverActionExecutionResult:
             if source.mode is RecoverMode.STANDARD else None)
         if rule_ids.count(BACK_IN_SADDLE_RULE_ID) != int(saddle_source is not None):
             raise ValueError('Recover trace lost, invented or duplicated Back in the Saddle provenance')
+        if rule_ids.count(VALOUR_RECOVER_RULE_ID) != int(source.valour is not None):
+            raise ValueError('Recover trace differs from its actual Valour permission')
         required = {self.rule_id}
         if isinstance(self.resolution, RecoverTreatWoundResult):
             required.add(self.resolution.source.rule_id)
@@ -1070,7 +1106,7 @@ def _validate_recover_action(request: RecoverActionExecutionRequest) -> None:
     if request.actor_conditions.has(Condition.DEFENCELESS) and (
             request.slot_index != 1 or len(turn.action_slots) != 1):
         raise ValueError('Defenceless Healing Potion must be the only action of its turn')
-    if request.actor_conditions.has(Condition.BROKEN) and request.actor_has_enemy_in_zone:
+    if request.actor_conditions.has(Condition.BROKEN) and request.actor_has_enemy_in_zone and request.valour is None:
         raise ValueError("Broken characters can Recover only in a safe Zone")
 
 
@@ -1106,6 +1142,8 @@ def _expected_recover_execution(
         values.append(BACK_IN_SADDLE_RULE_ID)
     if request.healing_potion is not None:
         values.append(HEALING_POTION_RULE_ID)
+    if request.valour is not None:
+        values.append(VALOUR_RECOVER_RULE_ID)
     if isinstance(resolution, RecoverTreatWoundResult):
         values.append(resolution.source.rule_id)
         if resolution.test_result is not None:

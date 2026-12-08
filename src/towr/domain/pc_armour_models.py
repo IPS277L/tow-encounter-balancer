@@ -98,10 +98,10 @@ def advised_weapon_damage_modifiers(weapon,resilience):
 
 def initial_pc_armour_injury(source):
     burdened=source.armour is not None and armour_burden_sources(source.armour,source.pc.strength)
-    from towr.domain.talent_vow_models import vow_condition_immunities
+    from towr.domain.talent_vow_models import actor_condition_immunities
     return CharacterInjuryState(conditions=ConditionState(
         frozenset((Condition.BURDENED,)) if burdened else frozenset(),
-        immunities=vow_condition_immunities(source.talents)))
+        immunities=actor_condition_immunities(source.talents)))
 
 
 def external_armour_conditions(state,actor):

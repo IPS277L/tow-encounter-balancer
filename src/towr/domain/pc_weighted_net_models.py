@@ -407,8 +407,11 @@ def build_weighted_net_release(state,target_id,item_id):
     target = RecoverConditionTarget(target_id,_conditions(state,target_id),None if actor == target_id else True)
     choice = RecoverConditionRemovalChoice(target,Condition.BURDENED,
         _brawn_test(state,actor,action+':brawn'),Skill.BRAWN,True)
-    return RecoverActionExecutionRequest(action,state.round_state,actor,_conditions(state,actor),
-        _has_close_enemy(state,actor),slot,RecoverMode.REMOVE_CONDITION,choice)
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    conditions=_conditions(state,actor)
+    occupied,valour=recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))
+    return RecoverActionExecutionRequest(action,state.round_state,actor,conditions,
+        occupied,slot,RecoverMode.REMOVE_CONDITION,choice,valour=valour)
 
 
 def _pickup_hands(state,actor):
@@ -443,8 +446,10 @@ def build_weighted_net_pickup(state,item_id):
     choice = RecoverStandardChoice(magic if magic is not None else WizardMagicState(),
         staggered_target=self_target(Condition.STAGGERED),prone_target=self_target(Condition.PRONE),
         object_interaction=RecoverObjectInteractionFollowUp(action+':object',actor,item_id,True))
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    occupied,valour=recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))
     return RecoverActionExecutionRequest(action,state.round_state,actor,conditions,
-        _has_close_enemy(state,actor),slot,RecoverMode.STANDARD,choice)
+        occupied,slot,RecoverMode.STANDARD,choice,valour=valour)
 
 
 @dataclass(frozen=True,slots=True)

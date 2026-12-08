@@ -137,6 +137,8 @@ def selected_pc_hold_line(state):
     if pending_pc_hold_line_intent(state) is not None:return True
     actor=turn.actor_id
     if _talent(state,actor) is None or not _can_command(state,actor):return False
+    from towr.domain.pc_broken_battlefield_models import pc_broken_standard_recover_selected,valour_recover_source
+    if pc_broken_standard_recover_selected(state) and valour_recover_source(state,actor) is not None:return False
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:return False
     from towr.domain.pc_oath_models import lady_prayer_selected
     if lady_prayer_selected(state):return False

@@ -256,7 +256,8 @@ class FullCreatureSource:
         if type(side) is not CombatSide:raise TypeError('reinforcement needs its actual CombatSide')
         if not _same(self,replace(self)):raise ValueError('creature source changed its canonical full body')
         inventory=self._initial_inventory(actor_id)
-        conditions=ConditionState()
+        from towr.domain.talent_vow_models import actor_condition_immunities
+        conditions=ConditionState(immunities=actor_condition_immunities(self.definition.talents,self.definition))
         if armour_burden_sources(self.armour,self.characteristics.strength) or carrying_burden_rule_ids(inventory,self.characteristics.strength):
             conditions=conditions.with_condition(Condition.BURDENED)
         champion=self.definition.injury_policy is TargetInjuryPolicy.CHAMPION

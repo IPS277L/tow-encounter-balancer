@@ -853,9 +853,10 @@ def build_pc_battlefield_npc_recover(state: PcMeleeState) -> RecoverActionExecut
         staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)), prone_target=target(Condition.PRONE))
     from towr.domain.pc_back_in_saddle_models import configure_back_in_saddle_recover
     choice = configure_back_in_saddle_recover(state, actor, pc_melee_action_id(state, actor), choice)
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    enemy_in_zone,valour = recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))
     return RecoverActionExecutionRequest(pc_melee_action_id(state, actor)+':battlefield:recover',
-        state.round_state, actor, conditions, _has_close_enemy(state, actor), 1,
-        RecoverMode.STANDARD, choice)
+        state.round_state, actor, conditions, enemy_in_zone, 1, RecoverMode.STANDARD, choice,valour=valour)
 
 
 def battlefield_recovered_injury(before, result):

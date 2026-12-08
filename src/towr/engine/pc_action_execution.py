@@ -356,9 +356,22 @@ def _resolve_reload_step(state, rng, decisions):
 
 
 def _resolve_recover_step(state, rng, decisions):
-    """Route existing Recover variants unchanged; do not apply the proof."""
+    """Resolve the selected Recover variant before projecting its proof."""
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_broken_battlefield_models import build_valour_broken_recover, PcValourRecoverProof
+    valour = build_valour_broken_recover(state)
+    if valour is not None:
+        test = valour.choice.test
+        decline = glorious = None
+        if actor in scenario.pc_activation_order:
+            result, decline, glorious, test = _resolve_pc_test(state, actor, Skill.WILLPOWER, test, rng, decisions)
+        else:
+            result = resolve_test(test, rng, decisions=decisions)
+        choice = replace(valour.choice, test=test)
+        completed = _expected_recover_execution(replace(valour, choice=choice),
+            _complete_condition_removal_after_test(choice, result))
+        return PcValourRecoverProof(valour, completed, decline, glorious)
     from towr.domain.pc_summoned_attack_models import pc_wolf_current_body
     natural_wolf=pc_wolf_current_body(state,actor)
     from towr.domain.pc_magic_weapon_models import pc_hammer_retrieval_selected
@@ -439,7 +452,8 @@ def _resolve_recover_step(state, rng, decisions):
         before = state.enemy(actor).state.injury
         actual = execute_recover_action(request, rng)
         return PcBattlefieldRecoverProof(request, actual, before, battlefield_recovered_injury(before, actual))
-    if actor in scenario.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor in pc_npc_actor_ids(state):
         from towr.domain.pc_npc_champion_models import is_npc_champion, npc_champion_recover_request, npc_champion_body, PcNpcChampionRecoverProof
         if is_npc_champion(state, actor):
             from towr.domain.pc_heavy_wound_models import critical_for_action

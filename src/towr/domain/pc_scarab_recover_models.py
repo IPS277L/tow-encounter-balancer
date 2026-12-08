@@ -87,8 +87,10 @@ def build_scarab_healing(state):
         choice=RecoverStandardChoice(WizardMagicState(),staggered_target=target(Condition.STAGGERED),
             prone_target=target(Condition.PRONE),object_interaction=RecoverObjectInteractionFollowUp(
                 pc_melee_action_id(state,actor)+':scarab-heal',actor,selection.item_id,True))
+        from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+        occupied,valour=recover_enemy_zone_source(state,actor,conditions,pc_has_close_enemy(state,actor))
         request=RecoverActionExecutionRequest(identifier,state.round_state,actor,conditions,
-            pc_has_close_enemy(state,actor),1,RecoverMode.STANDARD,choice)
+            occupied,1,RecoverMode.STANDARD,choice,valour=valour)
     return PcScarabHealingProof(selection,request,expected_pc_standard_recover(request),_resources(state,actor,selection))
 
 

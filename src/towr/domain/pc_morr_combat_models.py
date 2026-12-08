@@ -47,6 +47,8 @@ def validate_morr_combat_scope(state,proof):
     support_voluntary=support_voluntary or type(proof) is PcScrutinyProof
     from towr.domain.pc_perception_models import PcPerceptionProof
     support_voluntary=support_voluntary or type(proof) is PcPerceptionProof
+    from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof
+    support_voluntary=support_voluntary or type(proof) is PcValourRecoverProof
     from towr.domain.faith_morr_ranged_action_models import ranged_action_types
     support_voluntary=support_voluntary or type(proof) in ranged_action_types()
     from towr.domain.faith_morr_inventory_preparation_models import inventory_preparation_types
@@ -123,6 +125,12 @@ def validate_morr_combat_scope(state,proof):
 
 
 def project_morr_combat_updates(state,proof,updates):
+    from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof
+    if type(proof) is PcValourRecoverProof:
+        from towr.domain.faith_morr_vow_models import MorrValourRecovery
+        updates['morr_protections'] = tuple(append_morr_mortality(before, MorrValourRecovery(state, proof))
+            if not before.dead and before.target_id == proof.actor_id else before for before in state.morr_protections)
+        return updates
     from towr.domain.pc_interceptor_models import INTERCEPTOR_PROOFS
     from towr.domain.pc_interceptor_movement_models import INTERCEPTOR_MOVEMENT_PROOFS
     if type(proof) in (*INTERCEPTOR_PROOFS,*INTERCEPTOR_MOVEMENT_PROOFS):return updates

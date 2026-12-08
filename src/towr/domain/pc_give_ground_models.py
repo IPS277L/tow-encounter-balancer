@@ -67,6 +67,40 @@ def _enemies(state,actor):
     return pc_opponent_ids(state, actor)
 
 
+def give_ground_allies_in_zone(state, actor, zone):
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids, pc_actor_side
+    spatial = state.battlefield.spatial
+    return tuple(other for other in pc_combatant_actor_ids(state, pc_actor_side(state, actor))
+        if other != actor and spatial.placement_for(other).zone_id == zone)
+
+
+def give_ground_request(state, source, actor, attacker, destination):
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids
+    from towr.domain.talent_actor_models import actor_acquired_talents
+    from towr.domain.talent_catalog import TalentId
+    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+    talents = {row.id: row for row in actor_acquired_talents(state, actor)}
+    resolute = talents.get(TalentId.RESOLUTE)
+    valour = talents.get(TalentId.VALOUR_OF_AGES)
+    spatial = state.battlefield.spatial
+    origin = spatial.placement_for(actor).zone_id
+    path = () if destination == origin else (destination,)
+    close = tuple(other for other in pc_combatant_actor_ids(state)
+        if other != actor and battlefield_range(state.battlefield, actor, other)
+        is RangedWeaponRange.CLOSE) if resolute is not None and not path else ()
+    return GiveGroundResolutionRequest(source, spatial, actor, destination, _injury(state, actor).conditions,
+        away_from_entity_id=None if actor == attacker else attacker,
+        enemy_entity_ids=_enemies(state, actor), acrobatic=actor_acrobatic_source(state, actor),
+        path_entity_ids=pc_enemy_path_blockers(state, actor, path), resolute=resolute, valour=valour,
+        close_before=close, ally_entity_ids=give_ground_allies_in_zone(state, actor, destination)
+        if valour is not None else ())
+
+
+def give_ground_path(request):
+    return () if request.within_zone else (request.destination_zone_id,)
+
+
 @dataclass(frozen=True,slots=True)
 class PcGiveGroundContext:
     actor_id: str
@@ -86,7 +120,7 @@ class PcGiveGroundContext:
 
 
 def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
-    """Choose a real adjacent destination, preferring an enemy-free Zone.
+    """Choose a real destination, preferring to avoid entering enemy Zones.
 
     The secondary-impact owner may retain a friendly/self source. A self
     impact has no distinct actor to move away from; it invents no substitute.
@@ -98,7 +132,7 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
     blocked=PcGiveGroundContext(actor,attacker,False,given,None)
     from towr.domain.pc_drowned_prayer_models import pc_drowned_give_ground_prohibited
     if pc_drowned_give_ground_prohibited(state,actor):return blocked
-    if before is None or state.source.battlefield is None:
+    if before is None or state.source.battlefield is None or given:
         return blocked
     injury=_injury(state,actor)
     from towr.domain.pc_undead_minion_models import pc_undead_minion_source
@@ -122,19 +156,22 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
     origin=before.spatial.placement_for(actor).zone_id
     source=GiveGroundRequest(state.source.id+':give-ground-query:'+actor+':'+(attacker or 'environment'))
     candidates=[]
-    for destination in before.spatial.graph.adjacent_zone_ids(origin):
-        if not battlefield_path_available(state,actor,(destination,)):
+    from towr.domain.talent_actor_models import actor_has_talent
+    from towr.domain.talent_catalog import TalentId
+    adjacent = before.spatial.graph.adjacent_zone_ids(origin)
+    destinations = (*adjacent, origin) if actor_has_talent(state, actor, TalentId.RESOLUTE) else adjacent
+    for destination in destinations:
+        path = () if destination == origin else (destination,)
+        if not battlefield_path_available(state,actor,path):
             continue
         from towr.domain.pc_portal_give_ground_models import portal_give_ground_route_unavailable
         if portal_give_ground_route_unavailable(state,actor,destination):
             continue
         flying=any(battlefield_is_midair(before,zone,zone=True) for zone in (origin,destination))
-        if difficult_terrain_crossed(state,actor,before,(destination,),moved=True,flying=flying):
+        if difficult_terrain_crossed(state,actor,before,path,moved=True,flying=flying):
             continue
-        request=GiveGroundResolutionRequest(source,before.spatial,actor,destination,injury.conditions,
-            away_from_entity_id=None if actor==attacker else attacker,
-            enemy_entity_ids=_enemies(state,actor),acrobatic=actor_acrobatic_source(state,actor),path_entity_ids=pc_enemy_path_blockers(state,actor,(destination,)))
         try:
+            request=give_ground_request(state,source,actor,attacker,destination)
             actual=resolve_give_ground(request)
         except ValueError:
             continue
@@ -147,7 +184,7 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
         return blocked
     from towr.domain.pc_fight_as_one_models import pc_crown_give_ground_destination
     selected=pc_crown_give_ground_destination(state,actor,attacker,candidates)
-    destination=min(candidates)[1] if selected is None else selected
+    destination = min(candidates, key=lambda row: (row[0], row[1] != origin, row[1]))[1] if selected is None else selected
     return PcGiveGroundContext(actor,attacker,True,given,destination)
 
 
@@ -295,9 +332,8 @@ def expected_pc_give_ground(state):
         return PcAfterGiveGroundProof(index,attack,source,injury,resolve_condition_after_give_ground(source,injury))
     context=pc_give_ground_context(state,actor,attacker)
     if not context.can_leave:
-        raise ValueError('the chosen Give Ground has no actual legal adjacent route')
-    request=GiveGroundResolutionRequest(source,state.battlefield.spatial,actor,context.destination_zone_id,
-        _injury(state,actor).conditions,away_from_entity_id=attacker,enemy_entity_ids=_enemies(state,actor),acrobatic=actor_acrobatic_source(state,actor),path_entity_ids=pc_enemy_path_blockers(state,actor,(context.destination_zone_id,)))
+        raise ValueError('the chosen Give Ground has no actual legal route')
+    request=give_ground_request(state,source,actor,attacker,context.destination_zone_id)
     actual=resolve_give_ground(request)
     following=with_actor_placement(state.battlefield,actor,request.destination_zone_id)
     following=replace(following,spatial=actual.state)

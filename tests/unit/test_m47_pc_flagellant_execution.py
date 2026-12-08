@@ -213,7 +213,7 @@ class PcFlagellantExecutionTests(unittest.TestCase):
         state=pure_active(scene(selected=False),'flagellant_flails1')
         enemy=state.enemy('flagellant_flails1')
         changed=replace(enemy,state=replace(enemy.state,injury=replace(enemy.state.injury,
-            conditions=ConditionState(frozenset({Condition.STAGGERED,Condition.DRAINED})))))
+            conditions=enemy.state.injury.conditions.replacing({Condition.STAGGERED,Condition.DRAINED}))))
         state=replace(state,enemies=(changed,))
         request,_=build_pc_melee_attack(state)
         self.assertEqual(request.kernel_request.attack.attacker_test.dice_modifiers,(DiceModifier(FLAILS_STAGGERED_RULE_ID,-2),))

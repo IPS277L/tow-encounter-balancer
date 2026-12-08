@@ -472,10 +472,10 @@ class GeneratedNpc:
             'authored:generated-champion' if champion else 'authored:generated-minion',self.injury_policy,
             None if champion else 1, resilience, attacks, protection, generated_components=self,
             talents=self.talents, talent_facts=self.talent_facts,groups=self.groups,scrutiny=self.scrutiny,perception=self.perception)
-        from towr.domain.talent_vow_models import vow_condition_immunities
+        from towr.domain.talent_vow_models import actor_condition_immunities
         conditions=ConditionState(frozenset((Condition.BURDENED,))
             if armour_burden_sources(self.armour,self.strength) else frozenset(),
-            immunities=vow_condition_immunities(self.talents))
+            immunities=actor_condition_immunities(self.talents))
         armed = any(item.initial_location is WeaponItemLocation.HELD for item in self.weapons)
         injury = CharacterInjuryState(conditions=conditions) if champion else ProfileInjuryState(0,1,conditions)
         state = NpcParticipantState(actor_id, definition_id, side,

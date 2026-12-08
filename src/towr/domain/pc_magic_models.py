@@ -215,10 +215,12 @@ def npc_magic_recover_request(state):
     def target(condition):
         return RecoverConditionTarget(actor,injury.conditions,None) if injury.conditions.has(condition) else None
     from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    occupied,valour=recover_enemy_zone_source(state,actor,injury.conditions,close)
     return RecoverActionExecutionRequest(pc_melee_action_id(state,actor)+':magic:recover',state.round_state,
-        actor,injury.conditions,close,1,RecoverMode.STANDARD,
+        actor,injury.conditions,occupied,1,RecoverMode.STANDARD,
         RecoverStandardChoice(actor_magic_state(state,actor),staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)),
-            prone_target=target(Condition.PRONE)))
+            prone_target=target(Condition.PRONE)),valour=valour)
 
 
 def _npc_magic_recovered_injury(injury,execution):

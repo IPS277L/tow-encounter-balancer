@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any
+from towr.domain.talent_catalog import TalentId
+from towr.domain.talent_models import AcquiredTalent
 from towr.domain.talent_acrobatic_models import (
     AcrobaticSource, AcrobaticFallReduction, validate_acrobatic_source, validate_acrobatic_trace,
 )
@@ -164,6 +166,11 @@ class GiveGroundResolutionRequest:
     crosses_difficult_terrain: bool = False
     enemy_entity_ids: tuple[str,...] | None = field(default=None,kw_only=True)
     acrobatic: AcrobaticSource | None = field(default=None,kw_only=True)
+    resolute: AcquiredTalent | None = field(default=None, kw_only=True)
+    valour: AcquiredTalent | None = field(default=None, kw_only=True)
+    close_before: tuple[str, ...] = field(default=(), kw_only=True)
+    close_after: tuple[str, ...] = field(default=(), kw_only=True)
+    ally_entity_ids: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         validate_acrobatic_source(self.acrobatic,self.mover_id)
@@ -210,6 +217,34 @@ class GiveGroundResolutionRequest:
                 placement=self.state.placement_for(entity_id)
                 if entity_id==self.mover_id or placement.side_id==mover.side_id:
                     raise ValueError('Give Ground enemy entities must belong to an opposing side')
+        for talent, identifier in ((self.resolute, TalentId.RESOLUTE), (self.valour, TalentId.VALOUR_OF_AGES)):
+            if talent is not None:
+                if type(talent) is not AcquiredTalent or talent.id is not identifier:
+                    raise TypeError('Give Ground requires its exact acquired Talent')
+                replace(talent)
+        mover = self.state.placement_for(self.mover_id)
+        for ids, zone in ((self.close_before, mover.zone_id), (self.close_after, self.destination_zone_id),
+                          (self.ally_entity_ids, self.destination_zone_id)):
+            if type(ids) is not tuple or len(set(ids)) != len(ids):
+                raise ValueError('Give Ground position witnesses must be distinct ordered IDs')
+            for actor in ids:
+                _validate_non_empty_string(actor, 'Give Ground position witness')
+                if actor == self.mover_id or self.state.placement_for(actor).zone_id != zone:
+                    raise ValueError('Give Ground position witness must belong to its actual Zone')
+        if any(self.state.placement_for(actor).side_id != mover.side_id for actor in self.ally_entity_ids):
+            raise ValueError('Give Ground allies must belong to the same side')
+        if self.within_zone and (self.resolute is None or not self.close_before or self.close_after
+                or self.away_from_entity_id is not None and self.away_from_entity_id not in self.close_before):
+            raise ValueError('within-Zone Give Ground needs Resolute and actual retreat from Close to Short')
+
+    @property
+    def within_zone(self) -> bool:
+        return self.state.placement_for(self.mover_id).zone_id == self.destination_zone_id
+
+    @property
+    def prevents_zone_broken(self) -> bool:
+        return ((self.resolute is not None and not any(self.is_enemy_entity(actor) for actor in self.close_after))
+                or (self.valour is not None and bool(self.ally_entity_ids)))
 
     def is_enemy_entity(self,entity_id: str) -> bool:
         """Explicit live creatures, or the generic all-foreign-sides assumption."""
@@ -247,8 +282,10 @@ class GiveGroundResolutionResult:
             self.destination_zone_id,
             "destination_zone_id",
         )
-        if self.origin_zone_id == self.destination_zone_id:
-            raise ValueError("Give Ground must change Zone")
+        within_zone = self.origin_zone_id == self.destination_zone_id
+        if within_zone and (type(self.source_request) is not GiveGroundResolutionRequest
+                or not self.source_request.within_zone or self.source_request.resolute is None):
+            raise ValueError('within-Zone Give Ground requires its complete Resolute request')
         if not isinstance(self.previous_state, SpatialBattleState):
             raise TypeError("previous_state must be a SpatialBattleState")
         if not isinstance(self.state, SpatialBattleState):
@@ -261,7 +298,7 @@ class GiveGroundResolutionResult:
             raise ValueError("result origin is not in the Zone graph")
         if not self.state.graph.contains(self.destination_zone_id):
             raise ValueError("result destination is not in the Zone graph")
-        if not self.state.graph.are_adjacent(
+        if not within_zone and not self.state.graph.are_adjacent(
             self.origin_zone_id,
             self.destination_zone_id,
         ):
@@ -318,7 +355,7 @@ class GiveGroundResolutionResult:
                     "condition application does not match result conditions"
                 )
         _validate_bool(self.entered_enemy_zone, "entered_enemy_zone")
-        actual_enemy_zone = any(
+        actual_enemy_zone = not within_zone and any(
             (self.source_request.is_enemy_entity(placement.entity_id)
                 if type(self.source_request) is GiveGroundResolutionRequest else
                 placement.entity_id != self.mover_id and placement.side_id != mover.side_id)
@@ -330,7 +367,9 @@ class GiveGroundResolutionResult:
             raise ValueError(
                 "enemy-Zone flag does not match result placement state"
             )
-        if self.entered_enemy_zone != (self.condition_application is not None):
+        apply_broken = self.entered_enemy_zone and (self.source_request is None
+            or not self.source_request.prevents_zone_broken)
+        if apply_broken != (self.condition_application is not None):
             raise ValueError(
                 "enemy-Zone flag must match Broken condition application"
             )
@@ -352,17 +391,18 @@ class GiveGroundResolutionResult:
                     or request.acrobatic != self.acrobatic):
                 raise ValueError("Give Ground result differs from its source request")
             expected_conditions = (request.mover_conditions.with_condition(Condition.BROKEN)
-                                   if self.entered_enemy_zone else request.mover_conditions)
+                                   if apply_broken else request.mover_conditions)
             if self.conditions != expected_conditions:
                 raise ValueError("Give Ground result changed unrelated source Conditions")
             application = self.condition_application
-            if application is not None and (
-                application.request_id != f"{self.source.resolution_id}:{self.mover_id}:enemy-zone-broken"
-                or application.source_rule_id != "RULE-COMBAT-015:give-ground"
-                or application.was_already_present != request.mover_conditions.has(Condition.BROKEN)
-                or application.blocked or application.blocked_by_rule_id is not None
-            ):
-                raise ValueError("Give Ground Broken application differs from source")
+            if application is not None:
+                from towr.domain.condition_models import ConditionApplicationRequest
+                from towr.rules.condition_effect_resolution import resolve_condition_application
+                expected = resolve_condition_application(ConditionApplicationRequest(
+                    f'{self.source.resolution_id}:{self.mover_id}:enemy-zone-broken',
+                    request.mover_conditions, Condition.BROKEN, 'RULE-COMBAT-015:give-ground'))
+                if application != expected:
+                    raise ValueError('Give Ground Broken application differs from source')
 
 
 @dataclass(frozen=True, slots=True)

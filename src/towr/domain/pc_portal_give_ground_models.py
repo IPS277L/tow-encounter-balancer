@@ -57,12 +57,15 @@ def _actual_toxin_producer(proof):
 
 
 def _admitted_retreat(state,proof):
-    return bool(getattr(state,'faith_actors',())) or _actual_toxin_producer(proof.request.pending.producer)
+    from towr.domain.pc_water_movement_models import water_scene
+    return (bool(getattr(state,'faith_actors',())) or water_scene(state) is not None
+        or _actual_toxin_producer(proof.request.pending.producer))
 
 
 def pending_pc_portal_give_ground(state):
     """Finite actual producers; neither an actor name nor a raw flag is proof."""
-    faith=bool(getattr(state,'faith_actors',()))
+    from towr.domain.pc_water_movement_models import water_scene
+    physical_routes=bool(getattr(state,'faith_actors',())) or water_scene(state) is not None
     if state.pending_wound is not None or not state.pending or type(state.pending[0]) is not GiveGroundRequest:
         return None
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
@@ -75,7 +78,7 @@ def pending_pc_portal_give_ground(state):
     wanted = state.pending[0]
     for index in range(len(state.history)-1, -1, -1):
         proof = state.history[index]
-        if not faith and not _actual_toxin_producer(proof):continue
+        if not physical_routes and not _actual_toxin_producer(proof):continue
         owner = None
         friendly = False
         if type(proof) in pc_kernel_attack_types():
@@ -120,33 +123,27 @@ def pending_pc_portal_give_ground(state):
         if impact.target_id != state.pending_actor_id or wanted not in result.follow_ups:
             raise ValueError('Portal retreat changed its actual pending target or selected price')
         return PendingPortalGiveGround(index, proof, impact, result.stagger, owner, friendly)
-    if faith:raise ValueError('Portal retreat has no connected actual Give Ground producer')
+    if physical_routes:raise ValueError('Portal retreat has no connected actual Give Ground producer')
     return None
 
 
 def _ground_request(state, pending):
-    from towr.domain.pc_give_ground_models import pc_give_ground_context, _enemies
-    from towr.domain.pc_actor_models import pc_actor_injury
-    from towr.domain.pc_acrobatic_models import actor_acrobatic_source
-    from towr.domain.pc_movement_block_models import pc_enemy_path_blockers
+    from towr.domain.pc_give_ground_models import pc_give_ground_context, give_ground_request
     actor = pending.actor_id
     context = pc_give_ground_context(state, actor, pending.inflictor_id,
         allow_friendly_source=pending.friendly_source)
     if not context.can_leave:
-        raise ValueError('the selected Portal retreat requires its actual legal adjacent route')
-    path = (context.destination_zone_id,)
-    return GiveGroundResolutionRequest(state.pending[0], state.battlefield.spatial, actor, path[0],
-        pc_actor_injury(state, actor).conditions,
-        away_from_entity_id=None if actor == pending.inflictor_id else pending.inflictor_id,
-        enemy_entity_ids=_enemies(state, actor), acrobatic=actor_acrobatic_source(state, actor),
-        path_entity_ids=pc_enemy_path_blockers(state, actor, path))
+        raise ValueError('the selected Portal retreat requires its actual legal route')
+    return give_ground_request(state, state.pending[0], actor, pending.inflictor_id,
+        context.destination_zone_id)
 
 
 def portal_give_ground_route_unavailable(state, actor, destination):
     """Reject unproved routes and known bans without testing a future outcome."""
     from towr.domain.pc_portal_prayer_models import (pc_portal_touches_route,
         _segment_paths, _current_source, _portal_creature, pc_portal_physical_subjects)
-    if not pc_portal_touches_route(state, actor, (destination,)): return False
+    path = () if state.battlefield.spatial.placement_for(actor).zone_id == destination else (destination,)
+    if not pc_portal_touches_route(state, actor, path): return False
     from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.faith_portal_scene_models import PortalRouteRelation
@@ -154,7 +151,7 @@ def portal_give_ground_route_unavailable(state, actor, destination):
     view = pc_portal_segment_view(state)
     plan = PortalMovementPlan(actor, state.round_state, state.battlefield,
         pc_actor_injury(state, actor).conditions, pc_battlefield_actor_speed(state, actor),
-        (destination,), (), PortalMovementBudget.GIVE_GROUND)
+        path, (), PortalMovementBudget.GIVE_GROUND)
     segment = PortalRouteSegmentRequest('query:portal-give-ground:' + actor, view, plan)
     try:
         paths = _segment_paths(segment)
@@ -196,30 +193,31 @@ class PcPortalGiveGroundRequest:
 
 
 def _request_values(state):
+    from towr.domain.pc_give_ground_models import give_ground_path
     from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_portal_prayer_models import pc_portal_touches_route
     pending = pending_pc_portal_give_ground(state)
     if pending is None: raise ValueError('Portal retreat requires its actual still-unpaid Give Ground')
     ground = _ground_request(state, pending)
-    from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
-    if (not pc_portal_touches_route(state, pending.actor_id, (ground.destination_zone_id,))
+    path = give_ground_path(ground)
+    if (not pc_portal_touches_route(state, pending.actor_id, path)
             and not _physical_retreat_owner(state,pending)):
         raise ValueError('ordinary retreat needs no Portal phase')
     identifier = state.source.id + ':portal-give-ground:' + str(len(state.history)) + ':' + pending.impact.id
     plan = PortalMovementPlan(pending.actor_id, state.round_state, state.battlefield,
         pc_actor_injury(state, pending.actor_id).conditions, pc_battlefield_actor_speed(state, pending.actor_id),
-        (ground.destination_zone_id,), (), PortalMovementBudget.GIVE_GROUND)
+        path, (), PortalMovementBudget.GIVE_GROUND)
     return pending, ground, PortalRouteSegmentRequest(identifier, pc_portal_segment_view(state), plan)
 
 
 def build_pc_portal_give_ground(state):
+    from towr.domain.pc_give_ground_models import give_ground_path
     pending = pending_pc_portal_give_ground(state)
     if pending is None: return None
     from towr.domain.pc_portal_prayer_models import pc_portal_touches_route
     ground = _ground_request(state, pending)
-    from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
-    if (not pc_portal_touches_route(state, pending.actor_id, (ground.destination_zone_id,))
+    if (not pc_portal_touches_route(state, pending.actor_id, give_ground_path(ground))
             and not _physical_retreat_owner(state,pending)):
         return None
     return PcPortalGiveGroundRequest(state, *_request_values(state))
@@ -281,7 +279,13 @@ def _fallback_request(request, segment):
 
 
 def _completed(request, segment):
-    return segment.battlefield.spatial.placement_for(request.actor_id).zone_id == request.ground.destination_zone_id
+    return give_ground_segment_completed(request.ground, segment)
+
+
+def give_ground_segment_completed(ground, segment):
+    if ground.within_zone and (segment.blocked or segment.interrupted or segment.paused_water):
+        return False
+    return segment.battlefield.spatial.placement_for(ground.mover_id).zone_id == ground.destination_zone_id
 
 
 @dataclass(frozen=True, slots=True)

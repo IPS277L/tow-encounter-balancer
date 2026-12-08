@@ -1,24 +1,24 @@
-"""Native ground foundation, with the unfinished public Talent cap kept closed.
-
-Only fixture admission is widened. Attack, injury, dismount, retention,
-ordinary Recover, remount and every replay step use the actual owners.
-"""
+"""Actual ground dismount, retention, Recover and remount through shared owners."""
 from dataclasses import replace
+import json
 import unittest
-from unittest.mock import patch
 
 from tests.support.pc_melee_fixtures import make_pc_melee_party_scenario
 from tests.support.pc_melee_scripted import ScriptedD10
 from tests.support.talent_sources import paid_talent
 from tests.support.generated_weapon_sources import initial_generated_weapons
-from towr.domain import talent_actor_models
 from towr.domain.armour_models import ArmourLoadout
 from towr.domain.condition_models import Condition
 from towr.domain.generated_npc_models import GeneratedNpc, GeneratedWeapon
 from towr.domain.pc_back_in_saddle_models import PcBackInSaddleRecoverProof, PcBackInSaddleMoveProof
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
 from towr.domain.pc_battlefield_movement_models import PcBattlefieldRecoverProof
-from towr.domain.pc_melee_models import PcMeleePolicy
+from towr.domain.pc_melee_models import PcMeleePolicy, PcMeleeWeapon
+from towr.domain.pc_combat_equipment_models import PcWeaponItem, PcItemLocation
+from towr.adapters._pc_melee_scenario_json import scenario_document
+from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
+from towr.simulation.pc_melee_process import PcMeleeProcessSession
+from towr.simulation.pc_melee_simulation import run_pc_melee_simulation
 from towr.domain.pc_melee_result_models import (
     PcMeleeStep, PcAttackProof, PcRecoverProof, initial_pc_melee_state,
 )
@@ -54,12 +54,51 @@ def npc_ground_source():
             can_leave_zone=True, outnumbering_bonus_approved=False))
 
 
+def npc_inventory_ground_source():
+    original = npc_ground_source()
+    member = original.party[0]
+    member = replace(member, combat_equipment=(
+        PcWeaponItem('staff', member.pc.weapon, PcItemLocation.HELD, member.initial_weapon_hand),
+        PcWeaponItem('dagger', PcMeleeWeapon.DAGGER, PcItemLocation.CARRIED, None)))
+    return replace(original, party=(member,))
+
+
+def ground_charge_rng(seed):
+    return ScriptedD10([1] * 8)
+
+
 class BackInSaddleGroundNativeTests(unittest.TestCase):
-    def setUp(self):
-        # Explicit foundation-only admission, not a public/runtime capability claim.
-        for name in ('PC_EXECUTABLE_TALENTS', 'NPC_EXECUTABLE_TALENTS'):
-            self.enterContext(patch.object(talent_actor_models, name,
-                getattr(talent_actor_models, name) | {TalentId.BACK_IN_THE_SADDLE}))
+    def test_inventory_forecast_after_real_enemy_dismount_preserves_the_turn_and_replays(self):
+        source = npc_inventory_ground_source()
+        rng = ground_charge_rng(42)
+        result = run_pc_melee_scenario(source, rng)
+        rng.assert_exhausted()
+        retained, = (step for step in result.steps if type(step.proof) is PcMountRetentionProof)
+        remount, = (step for step in result.steps if type(step.proof) is PcBackInSaddleRecoverProof)
+        self.assertEqual(retained.proof.state.snapshot.state.actor_id, 'minion1:mount')
+        self.assertLess(result.steps.index(retained), result.steps.index(remount))
+        self.assertEqual(result.executed_actions, 2)
+        self.assertIsNone(result.unsupported)
+        replay = initial_pc_melee_state(source)
+        for step in result.steps:
+            replay = apply_pc_melee_step(replay, step)
+        self.assertEqual(replay, result.state)
+        with self.assertRaises((ValueError, TypeError)):
+            PcMeleeStep(retained.state, retained.proof)
+
+    def test_inventory_forecast_after_enemy_dismount_matches_json_sequential_and_process(self):
+        source = npc_inventory_ground_source()
+        document = dict(schema_version='1', kind='pc_melee_simulation',
+            request_id='detached-mount:inventory', ruleset='towr-pg1.4-gmg1.1',
+            scenario=scenario_document(source), simulation=dict(master_seed='42', trials=1),
+            execution=dict(mode='process', workers=2, batch_size=1))
+        command = parse_pc_melee_simulation_request(json.dumps(document))
+        self.assertEqual(command.request.scenario, source)
+        sequential = run_pc_melee_simulation(command.request, rng_factory=ground_charge_rng)
+        with PcMeleeProcessSession(workers=2, batch_size=1) as session:
+            parallel = session.run(command.request, rng_factory=ground_charge_rng)
+        self.assertEqual(parallel, sequential)
+        self.assertEqual(sequential.records[0].executed_actions, 2)
 
     def test_pc_real_prone_dismount_then_paid_recover_remount_preserves_wound_and_replays(self):
         source = pc_ground_source()

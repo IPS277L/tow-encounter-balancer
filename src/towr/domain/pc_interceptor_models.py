@@ -147,7 +147,7 @@ def new_interceptor_trigger(state):
     used={row.trigger.history_index for entry in state.history if type(row:=_event(entry)) is PcInterceptorOpenProof}
     for index in range(len(state.history)-1,-1,-1):
         result=_ground(_event(state.history[index]))
-        if result is None:continue
+        if result is None or result.origin_zone_id == result.destination_zone_id:continue
         if index in used:continue
         if result.state.round_number!=state.round_state.round_number:return None
         # A water crossing's real exposure belongs to the completed retreat,

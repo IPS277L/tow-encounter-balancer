@@ -35,7 +35,7 @@ def resolve_give_ground(
     mover = state.placement_for(request.mover_id)
     if not state.graph.contains(request.destination_zone_id):
         raise ValueError("Give Ground destination is not in the Zone graph")
-    if not state.graph.are_adjacent(
+    if not request.within_zone and not state.graph.are_adjacent(
         mover.zone_id,
         request.destination_zone_id,
     ):
@@ -56,7 +56,7 @@ def resolve_give_ground(
         if request.is_enemy_entity(crossed.entity_id) and not validate_acrobatic_source(request.acrobatic,request.mover_id):
             raise ValueError("Give Ground cannot move through an enemy")
 
-    if request.away_from_entity_id is not None:
+    if request.away_from_entity_id is not None and not request.within_zone:
         pursuer = state.placement_for(request.away_from_entity_id)
         origin_distance = _zone_distance(
             state.graph,
@@ -92,13 +92,13 @@ def resolve_give_ground(
         ),
     )
 
-    entered_enemy_zone = any(
+    entered_enemy_zone = not request.within_zone and any(
         request.is_enemy_entity(placement.entity_id)
         for placement in state.placements_in(request.destination_zone_id)
     )
     condition_application = None
     conditions = request.mover_conditions
-    if entered_enemy_zone:
+    if entered_enemy_zone and not request.prevents_zone_broken:
         condition_application = resolve_condition_application(
             ConditionApplicationRequest(
                 id=(
@@ -131,6 +131,10 @@ def resolve_give_ground(
                     ZONE_GRAPH_RULE_ID,
                     GIVE_GROUND_MOVEMENT_RULE_ID,
                     *acrobatic_rule_ids(request.acrobatic,request.mover_id),
+                    *(("RULE-TALENT-002:resolute",) if request.resolute is not None
+                        and (request.within_zone or entered_enemy_zone) else ()),
+                    *(("RULE-TALENT-002:valour-of-ages",) if request.valour is not None
+                        and entered_enemy_zone and request.ally_entity_ids else ()),
                     *(
                         condition_application.applied_rule_ids
                         if condition_application is not None

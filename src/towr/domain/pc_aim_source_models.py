@@ -14,6 +14,7 @@ def other_aim_action_receipt(proof):
     from towr.domain.pc_scarab_recover_models import PcScarabHealingProof
     from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
     from towr.domain.pc_extinguish_models import PcExtinguishProof
+    from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof
     from towr.domain.pc_briarroot_models import PcBriarrootReleaseProof
     from towr.domain.pc_briarroot_weapon_models import PcBriarrootWeaponPickupProof
     from towr.domain.pc_npc_shield_models import PcNpcShieldRecoverProof
@@ -22,7 +23,7 @@ def other_aim_action_receipt(proof):
     from towr.domain.pc_medical_equipment_models import PcMedicalToolRecoverProof
     if type(proof) is PcMedicalTreatmentProof:
         return proof.execution.slot.execution
-    if type(proof) in (PcScarabHealingProof, PcHammerRetrievalProof, PcExtinguishProof,
+    if type(proof) in (PcScarabHealingProof, PcHammerRetrievalProof, PcExtinguishProof, PcValourRecoverProof,
             PcBriarrootReleaseProof, PcBriarrootWeaponPickupProof, PcNpcShieldRecoverProof,
             PcNpcChampionRecoverProof,PcMedicalSurgeryProof,PcMedicalToolRecoverProof):
         return proof.result.slot.execution

@@ -65,24 +65,21 @@ def feigned_flight_trigger(state):
 
 
 def _ground(state,index,attack):
-    from towr.domain.pc_actor_models import pc_actor_injury
-    from towr.domain.pc_acrobatic_models import actor_acrobatic_source
-    from towr.domain.pc_movement_block_models import pc_enemy_path_blockers
+    from towr.domain.pc_give_ground_models import give_ground_request
     actor=attack.request.target_id
     context=pc_give_ground_context(state,actor,attack.request.actor_id)
     if not context.can_leave:return None
-    return GiveGroundResolutionRequest(GiveGroundRequest(attack.request.kernel_request.id+':feigned-flight'),
-        state.battlefield.spatial,actor,context.destination_zone_id,pc_actor_injury(state,actor).conditions,
-        away_from_entity_id=attack.request.actor_id,enemy_entity_ids=_enemies(state,actor),
-        acrobatic=actor_acrobatic_source(state,actor),path_entity_ids=pc_enemy_path_blockers(state,actor,(context.destination_zone_id,)))
+    return give_ground_request(state, GiveGroundRequest(attack.request.kernel_request.id+':feigned-flight'),
+        actor, attack.request.actor_id, context.destination_zone_id)
 
 
 def _segment_request(state,index,attack):
+    from towr.domain.pc_give_ground_models import give_ground_path
     from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
     ground=_ground(state,index,attack)
     if ground is None:return None
     plan=PortalMovementPlan(ground.mover_id,state.round_state,state.battlefield,ground.mover_conditions,
-        pc_battlefield_actor_speed(state,ground.mover_id),(ground.destination_zone_id,),(),PortalMovementBudget.GIVE_GROUND)
+        pc_battlefield_actor_speed(state,ground.mover_id),give_ground_path(ground),(),PortalMovementBudget.GIVE_GROUND)
     return PortalRouteSegmentRequest(ground.source.resolution_id+':route',pc_portal_segment_view(state),plan)
 
 
@@ -137,7 +134,8 @@ class PcFeignedFlightProof:
                     or not _same(self.segment.request,expected)):
                 raise ValueError('Feigned Flight changed its actual physical route or Portal/water evidence')
             field_value=self.segment.battlefield
-            if field_value.spatial.placement_for(self.actor_id).zone_id==ground.destination_zone_id:
+            from towr.domain.pc_portal_give_ground_models import give_ground_segment_completed
+            if give_ground_segment_completed(ground, self.segment):
                 from towr.domain.pc_morr_body_models import MorrPhysicalView
                 from towr.domain.pc_actor_models import pc_actor_injury
                 view=MorrPhysicalView(self.source,self.segment.updates)

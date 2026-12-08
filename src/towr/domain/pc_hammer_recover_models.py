@@ -119,8 +119,10 @@ def build_pc_hammer_retrieval(state):
     conditions = actor_injury(state, actor).conditions
     choice = RecoverHammerRetrievalChoice(RecoverConditionTarget(actor, conditions, None),
         item_id, _test(state, actor, action + ':brawn'))
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    occupied,valour=recover_enemy_zone_source(state,actor,conditions,_enemy_in_zone(state,actor))
     return RecoverActionExecutionRequest(action, state.round_state, actor, conditions,
-        _enemy_in_zone(state, actor), len(turn.action_slots), RecoverMode.RETRIEVE_HAMMER, choice)
+        occupied, len(turn.action_slots), RecoverMode.RETRIEVE_HAMMER, choice,valour=valour)
 
 
 @dataclass(frozen=True, slots=True)

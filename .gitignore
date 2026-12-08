@@ -201,8 +201,9 @@ cython_debug/
 #   Visual Studio Code specific template is maintained in a separate VisualStudioCode.gitignore 
 #   that can be found at https://github.com/github/gitignore/blob/main/Global/VisualStudioCode.gitignore
 #   and can be added to the global gitignore or merged into this file. However, if you prefer, 
-# Local VS Code configuration, workspaces and extension test files
-.vscode/
+# Local VS Code configuration, except the shared UI launcher
+.vscode/*
+!.vscode/launch.json
 *.code-workspace
 .vscode-test/
 # Temporary file for partial code execution

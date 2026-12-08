@@ -530,8 +530,11 @@ def build_briarroot_release(state,binding_id):
     action=pc_melee_action_id(state,actor)+':briarroot:release:'+binding_id
     choice=RecoverConditionRemovalChoice(RecoverConditionTarget(target,_injury(state,target).conditions,
         None if actor==target else True),Condition.BURDENED,_brawn_test(state,actor,action+':brawn'),Skill.BRAWN,True)
-    return RecoverActionExecutionRequest(action,state.round_state,actor,_injury(state,actor).conditions,
-        _has_close_enemy(state,actor),slot,RecoverMode.REMOVE_CONDITION,choice)
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    conditions=_injury(state,actor).conditions
+    occupied,valour=recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))
+    return RecoverActionExecutionRequest(action,state.round_state,actor,conditions,
+        occupied,slot,RecoverMode.REMOVE_CONDITION,choice,valour=valour)
 
 
 def briarroot_recovery_options(state,actor):

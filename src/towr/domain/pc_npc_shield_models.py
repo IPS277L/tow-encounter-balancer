@@ -662,10 +662,12 @@ def build_npc_shield_pickup(state):
             and state.battlefield.spatial.placement_for(pc).zone_id == state.battlefield.spatial.placement_for(actor).zone_id
             for pc in state.source.pc_activation_order))
     from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    in_zone,valour=recover_enemy_zone_source(state,actor,conditions,in_zone)
     return RecoverActionExecutionRequest(action, state.round_state, actor, conditions, in_zone,
         1, RecoverMode.STANDARD, RecoverStandardChoice(WizardMagicState(),
             staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)), prone_target=target(Condition.PRONE),
-            object_interaction=RecoverObjectInteractionFollowUp(action+':pickup', actor, item.item_id, True)))
+            object_interaction=RecoverObjectInteractionFollowUp(action+':pickup', actor, item.item_id, True)),valour=valour)
 
 
 def complete_npc_shield_pickup(state, request, result):

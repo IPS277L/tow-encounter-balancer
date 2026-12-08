@@ -54,7 +54,8 @@ def portal_retreat_source(*, lines=2, mind=UndeadMind.SENTIENT, fate=0, first_cr
     return replace(source, battlefield=replace(source.battlefield, faith_context=context)), destination
 
 
-def paid_portal_retreat(*, lines=2, mind=UndeadMind.SENTIENT, fate=0, first_crossing_at_origin=False, extra_enemy=False):
+def paid_portal_retreat(*, lines=2, mind=UndeadMind.SENTIENT, fate=0, first_crossing_at_origin=False,
+        extra_enemy=False, source_transform=None):
     from tests.integration.test_pc_morr_combat import finish_turn
     from towr.domain.pc_melee_result_models import prepare_pc_melee_state, PcMeleeStep
     from towr.domain.pc_prayer_action_models import build_pc_prayer_action, execute_pc_prayer_action
@@ -62,6 +63,8 @@ def paid_portal_retreat(*, lines=2, mind=UndeadMind.SENTIENT, fate=0, first_cros
     from towr.domain.pc_portal_prayer_models import prepare_pc_portal_effect
     source, destination = portal_retreat_source(lines=lines, mind=mind, fate=fate,
         first_crossing_at_origin=first_crossing_at_origin,extra_enemy=extra_enemy)
+    if source_transform is not None:
+        source = source_transform(source)
     state = prepare_pc_melee_state(source)
     activations = (('ally', 'line:1'), ('pc', 'line:2')) if lines == 2 else (('ally', 'line:1'),)
     for actor, boundary in activations:

@@ -317,8 +317,10 @@ def build_grimoire_recover(state):
     magic=actor_magic_state(state,actor) or WizardMagicState()
     choice=RecoverStandardChoice(magic,staggered_target=target(Condition.STAGGERED),prone_target=target(Condition.PRONE),
         object_interaction=RecoverObjectInteractionFollowUp(identifier+':pickup-grimoire',actor,planned.equipment.item_id,True))
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    occupied,valour=recover_enemy_zone_source(state,actor,body.injury.conditions,_enemy_in_zone(state,actor))
     return RecoverActionExecutionRequest(identifier,state.round_state,actor,body.injury.conditions,
-        _enemy_in_zone(state,actor),len(state.round_state.active_turn.action_slots),RecoverMode.STANDARD,choice)
+        occupied,len(state.round_state.active_turn.action_slots),RecoverMode.STANDARD,choice,valour=valour)
 
 
 def complete_grimoire_recover(state,result):

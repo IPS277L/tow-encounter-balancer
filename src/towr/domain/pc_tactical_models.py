@@ -348,7 +348,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
         for enemy_id in incoming:
             if not pc_battlefield_attack_available(forecast,enemy_id,target):
                 continue
-            enemy = forecast.enemy(enemy_id)
+            enemy = pc_actor_npc_snapshot(forecast, enemy_id)
             attack = pc_selected_npc_attack_profile(forecast,enemy_id)
             if attack.skill is Skill.SHOOTING:
                 from towr.domain.pc_generated_ranged_advice import (
@@ -536,8 +536,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             return plans[actor]
         member = medical_effective_body(state,actor)
         if state.battlefield is not None and member.injury.conditions.has(Condition.BROKEN):
-            from towr.domain.pc_broken_battlefield_models import pc_broken_has_enemy_in_zone
-            unsafe=pc_broken_has_enemy_in_zone(state,actor)
+            from towr.domain.pc_broken_battlefield_models import pc_broken_must_leave_zone
+            unsafe=pc_broken_must_leave_zone(state,actor)
             choice=PcTacticalChoice(actor,CombatActionKind.MANOEUVRE if unsafe else CombatActionKind.RECOVER,
                 actor,None,0.0,'broken_move_to_safety' if unsafe else 'broken_recover_in_safe_zone',
                 manoeuvre=ManoeuvreKind.RUN if unsafe else None)

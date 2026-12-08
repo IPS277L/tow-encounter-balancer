@@ -229,9 +229,10 @@ def npc_champion_updates(state,actor,*,body=None,injury=None,daily_wounds=None,t
 def npc_champion_test_modifiers(state,actor,skill,*,attack=False,oppose_attack=False):
     """Shared NPC Blind context, plus actual Champion-only Wound effects."""
     from towr.domain.pc_medical_models import effective_medical_injury
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
     from towr.domain.exceptional_hearing_models import exceptional_hearing_ignores_blinded
     injury=effective_medical_injury(state,actor)
-    talents=state.enemy(actor).definition.talents
+    talents=pc_actor_npc_snapshot(state,actor).definition.talents
     qualities=[]
     if (skill not in (Skill.ENDURANCE,Skill.WILLPOWER) and injury.conditions.has(Condition.BLINDED)
             and not exceptional_hearing_ignores_blinded(talents,injury.conditions,skill=skill,
@@ -407,9 +408,12 @@ def npc_champion_recover_request(state):
     from towr.domain.pc_magic_actor_models import source_actor_magic_capable,actor_magic_state
     magic=(actor_magic_state(state,actor) if source_actor_magic_capable(state.source,actor) else WizardMagicState())
     from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    enemy_in_zone,valour = recover_enemy_zone_source(state,actor,body.injury.conditions,close)
     return RecoverActionExecutionRequest(pc_melee_action_id(state,actor)+':champion:recover',state.round_state,
-        actor,body.injury.conditions,close,1,RecoverMode.STANDARD,
-        RecoverStandardChoice(magic,staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)),prone_target=target(Condition.PRONE)))
+        actor,body.injury.conditions,enemy_in_zone,1,RecoverMode.STANDARD,
+        RecoverStandardChoice(magic,staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)),prone_target=target(Condition.PRONE)),
+        valour=valour)
 
 
 def npc_champion_aftermath(state,after,proof):

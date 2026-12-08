@@ -716,12 +716,12 @@ def validate_native_oath_resources(state):
     if state.oaths != expected:
         raise ValueError('native Oath bank must preserve its complete actual source and receipt history')
     validate_pc_melee_source_types(state.oaths,expected)
-    from towr.domain.talent_vow_models import vow_condition_immunities
+    from towr.domain.talent_vow_models import actor_condition_immunities
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.pc_actor_models import pc_actor_injury
     for row in state.oaths:
         actual=pc_actor_injury(state,row.actor_id).conditions.immunities
-        expected_immunities=vow_condition_immunities(actor_acquired_talents(state,row.actor_id))
+        expected_immunities=actor_condition_immunities(actor_acquired_talents(state,row.actor_id))
         if actual!=expected_immunities:
             raise ValueError('native Vow immunity must retain its actual actor acquisition source')
 

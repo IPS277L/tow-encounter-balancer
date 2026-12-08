@@ -103,24 +103,38 @@ class StaggerOutcome(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class ConditionImmunity:
-    """One specific immunity from its complete, actually acquired Vow."""
+    """One specific immunity from a complete acquisition or printed profile."""
     condition: Condition
-    source_talent: object
+    source_talent: object = None
+    source_profile: object = field(default=None, kw_only=True)
 
     def __post_init__(self):
         from towr.domain.talent_catalog import TalentId
         from towr.domain.talent_models import AcquiredTalent
         from dataclasses import replace
+        if self.source_profile is not None:
+            from towr.domain.npc_roster_models import NpcDefinition
+            from towr.domain.pc_flagellant_policy_models import FLAGELLANT_DEFINITION_IDS
+            from towr.domain.pc_npc_catalog import validate_pc_book_npc_definition
+            if (self.source_talent is not None or type(self.source_profile) is not NpcDefinition
+                    or self.source_profile.id not in FLAGELLANT_DEFINITION_IDS or self.condition is not Condition.BROKEN):
+                raise ValueError('printed immunity requires its exact Flagellant definition')
+            validate_pc_book_npc_definition(self.source_profile)
+            return
         if type(self.source_talent) is not AcquiredTalent:
             raise TypeError('Condition immunity retains its complete acquired Talent')
         replace(self.source_talent)
         expected = {TalentId.QUESTING_VOW: Condition.DISTRACTED,
-                    TalentId.GRAIL_VOW: Condition.BROKEN}
+                    TalentId.GRAIL_VOW: Condition.BROKEN,
+                    TalentId.UNBREAKABLE: Condition.BROKEN}
         if type(self.condition) is not Condition or expected.get(self.source_talent.id) is not self.condition:
-            raise ValueError('Vow immunity must match its printed specific Condition')
+            raise ValueError('Talent immunity must match its printed specific Condition')
 
     @property
     def rule_id(self):
+        if self.source_profile is not None:
+            from towr.domain.pc_flagellant_policy_models import UNBREAKABLE_RULE_ID
+            return UNBREAKABLE_RULE_ID
         return 'RULE-TALENT-002:' + self.source_talent.id.value + '-immunity'
 
 

@@ -624,7 +624,8 @@ def _segment_paths(request):
     subjects=tuple(identifier for identifier,_ in pc_portal_physical_subjects(request.view,actor))
     origin=plan.previous.spatial.placement_for(actor).zone_id
     edges=tuple(zip((origin,*plan.traversed_zone_ids[:-1]),plan.traversed_zone_ids))
-    if plan.local_boundary_id is not None or not edges and (plan.close_to_ids or plan.physical_path_ids):
+    if plan.local_boundary_id is not None or not edges and (plan.close_to_ids or plan.physical_path_ids
+            or plan.budget is PortalMovementBudget.GIVE_GROUND):
         edges=((origin,origin),)
     selected=[]
     for edge_index,(first,last) in enumerate(edges):
@@ -916,7 +917,10 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
                 physical_prefix('crossing:'+str(len(actualcross)))
                 if interrupted:break
         if blocked or interrupted:break
-        changes['battlefield']=with_actor_placement(view().battlefield,actor,last)
+        positioned = with_actor_placement(view().battlefield,actor,last)
+        if original == last and plan.budget is PortalMovementBudget.GIVE_GROUND:
+            moved = moved or positioned != view().battlefield
+        changes['battlefield']=positioned
         if original!=last:
             if not completed or completed[-1]!=last:completed.append(last)
             moved=True

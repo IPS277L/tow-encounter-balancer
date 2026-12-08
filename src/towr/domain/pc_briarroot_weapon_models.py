@@ -606,10 +606,12 @@ def build_briarroot_weapon_pickup(state,actor,weapon_id):
     action=pc_melee_action_id(state,actor)+':briarroot:weapon-pickup:'+weapon_id
     conditions=_injury(state,actor).conditions
     target=lambda condition:RecoverConditionTarget(actor,conditions,None) if conditions.has(condition) else None
-    return RecoverActionExecutionRequest(action,state.round_state,actor,conditions,_has_close_enemy(state,actor),
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    occupied,valour=recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))
+    return RecoverActionExecutionRequest(action,state.round_state,actor,conditions,occupied,
         len(turn.action_slots),RecoverMode.STANDARD,RecoverStandardChoice(WizardMagicState(),
             staggered_target=target(Condition.STAGGERED),prone_target=target(Condition.PRONE),
-            object_interaction=RecoverObjectInteractionFollowUp(action+':object',actor,weapon_id,True)))
+            object_interaction=RecoverObjectInteractionFollowUp(action+':object',actor,weapon_id,True)),valour=valour)
 
 
 def complete_briarroot_weapon_pickup(state,request,result,weapon_id):

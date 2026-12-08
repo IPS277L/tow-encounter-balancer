@@ -80,6 +80,7 @@ class InterceptorEligibility:
 
         object.__setattr__(self, 'eligible', (
             self.actor_side is not self.target_side
+            and ground.origin_zone_id != ground.destination_zone_id
             and actor.zone_id in (ground.origin_zone_id, ground.destination_zone_id)
             and not self.actor_conditions.has(Condition.STAGGERED)
             and not self.close_enemy_ids

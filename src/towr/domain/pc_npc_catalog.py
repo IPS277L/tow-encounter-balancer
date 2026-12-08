@@ -1087,8 +1087,10 @@ def create_pc_book_npc(profile_id: PcBookNpcProfile, actor_id: str) -> NpcPartic
     if type(actor_id) is not str:
         raise TypeError('book NPC actor ID must be an exact string')
     definition = _definition(profile_id)
+    from towr.domain.condition_models import ConditionState
+    from towr.domain.talent_vow_models import initial_vow_conditions
     state = NpcParticipantState(actor_id,definition.id,CombatSide.OPPOSITION,
-        ProfileInjuryState(0,definition.wound_limit),
+        ProfileInjuryState(0,definition.wound_limit,initial_vow_conditions(ConditionState(),definition.talents,definition)),
         tuple(attack.id for attack in definition.attacks),
         ResilienceProfile(definition.resilience.toughness,definition.resilience.bonus,
             armoured=definition.resilience.armoured),

@@ -186,10 +186,7 @@ def apply_pc_bitter_profile_ack(before,proof,updates):
 
 
 def _bitter_give_ground_values(state,stagger_id):
-    from towr.domain.pc_give_ground_models import pc_give_ground_context,_enemies
-    from towr.domain.pc_acrobatic_models import actor_acrobatic_source
-    from towr.domain.pc_movement_block_models import pc_enemy_path_blockers
-    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_give_ground_models import pc_give_ground_context,give_ground_request
     from towr.rules.spatial_resolution import resolve_give_ground
     impact=_pending_impact(state,stagger_id);actor=impact.request.target_id
     pending=state.pending[0]
@@ -197,9 +194,7 @@ def _bitter_give_ground_values(state,stagger_id):
         raise ValueError('Bitter Give Ground lacks its actual selected K1 price')
     context=pc_give_ground_context(state,actor,actor,allow_friendly_source=True)
     if not context.can_leave:raise ValueError('Bitter Give Ground needs an actual legal route')
-    request=GiveGroundResolutionRequest(pending,state.battlefield.spatial,actor,context.destination_zone_id,
-        pc_actor_injury(state,actor).conditions,away_from_entity_id=None,enemy_entity_ids=_enemies(state,actor),
-        acrobatic=actor_acrobatic_source(state,actor),path_entity_ids=pc_enemy_path_blockers(state,actor,(context.destination_zone_id,)))
+    request=give_ground_request(state,pending,actor,actor,context.destination_zone_id)
     result=resolve_give_ground(request)
     after=replace(with_actor_placement(state.battlefield,actor,request.destination_zone_id),spatial=result.state)
     return request,result,after

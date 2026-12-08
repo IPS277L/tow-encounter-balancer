@@ -56,7 +56,7 @@ Talent выбирается при создании персонажа либо 
 | 79 | Quick Throw | 4 / WS 4+, BS 4+ | Charge с throwing attack разрешает второй action Melee | нет |
 | 79 | Rapid Reload | 3 / BS 4+ | Успешный Dexterity reload разрешает сразу Aim/Attack; запрещено при Staggered/движении | PC/generated NPC: actual Reload→slot2 Aim/Attack, same item/target/mode, partial Aim, максимум2actions; source/replay/statistics/current JSON проверены |
 | 79 | Resistance to Corruption | 4 / — | Willpower против Chaos exposure всегда Glorious | нет |
-| 79 | Resolute | 3 / Re 4+ | Give Ground может уйти на Short; Broken от входа во вражескую Zone только при Close к врагу | нет |
+| 79 | Resolute | 3 / Re 4+ | Give Ground может уйти на Short; Broken от входа во вражескую Zone только при Close к врагу | да |
 | 79 | Riposte | 4 / WS 5+ | Раз/round успешная Defence opposition заставляет атакующего выбрать Give Ground, Prone или Wound | нет |
 | 80 | Secret Bloodline | 3 / только creation | Наследие задаёт social expectations после раскрытия | нет |
 | 80 | Short Size | 2 / только creation | Побеждает равенство Agility opposition, проигрывает Strength tie с Marginal Success цели; особая Stealth; two-handed даёт Burdened | нет |
@@ -67,8 +67,8 @@ Talent выбирается при создании персонажа либо 
 | 80 | Taunter | 4 / — | Distracted вами враг делает Grim attack по другой цели | нет |
 | 81 | Thirst for Knowledge | 2 / Re 4+ | Lore dice работают при Drained; Drained/Distracted penalties игнорируются для Insights; Clue снимает оба | нет |
 | 81 | Touched by the Winds | 2 / не Dwarf/Halfling | Чувствует magic, определяет item; Petty improvised выбранной Lore; Wizard дешевле, Study Lore `+2d` | нет |
-| 81 | Unbreakable | 3 / Resolute | Broken immunity | нет |
-| 81 | Valour of Ages | 3 / High Elf | Союзник во вражеской Zone предотвращает Broken от Give Ground и разрешает Recover там | нет |
+| 81 | Unbreakable | 3 / Resolute | Broken immunity | да |
+| 81 | Valour of Ages | 3 / High Elf | Союзник во вражеской Zone предотвращает Broken от Give Ground и разрешает Recover там | да |
 | 81 | Vanguard | 3 / Ag 4+ | Move Quietly/Carefully в Manoeuvre также перемещает в соседнюю Zone | нет |
 | 81 | Vouch For Them | 3 / Silver/Gold, Fel 4+ | NPC применяет ожидания вашего Status к представленному союзнику; disgrace отражается на вас | нет |
 | 81 | Wild Attack | 3 / S 4+ | Если не Staggered, делает следующую Melee Glorious ценой Staggered до броска | generated NPC и automatic melee PC Attack/Melee Help: source-bound цена, committed intent и one-use Glorious; PC сравнивает пользу/риск/Fate |
@@ -315,6 +315,8 @@ PG1.4 III74 требует дополнительно уничтожить фи�
 Устрашающий (Frightening) накладывает Сломлен (Broken) после фактического отступления врага от своей атаки Ближнего боя (Melee) или Мощи (Brawn). Существо с действительной способностью Fearsome имеет иммунитет; сам талант такой способности не даёт. По принятому C63 это действует и после успешной защиты с последующим Притворным бегством; заблокированный маршрут и добровольный отказ эффект не вызывают. Отдельная способность Fearsome маунта сохраняет собственную книжную область действия. Независимые причины состояний и иммунитеты не удаляются.
 
 
+Исполнение сохраняет уже зарезервированный вид действия до его завершения. В частности, после броска последнего копья (Throwing Spear) отдельная атака маунта по Fight As One остаётся атакой (Attack): лежащий предмет не переключает этот слот на Восстановление (Recover). Предмет сохраняет своё фактическое место; подбор требует отдельного законного Recover и прежнего полного источника.
+
 ## Голос и рыцарские обеты: Golden Voice, The Questing Vow, The Grail Vow
 
 Источники: Player’s Guide1.4, III73–79/82/88, II66, V112/116; взаимодействие с Доспехом из метеоритного железа (Armour of Meteoric Iron) — Gamemaster’s Guide1.1, VI85. Трактовки и публичный источник приняты в [C64](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#c64-голос-и-последовательность-обетов-грааля--принято).
@@ -349,3 +351,13 @@ PG1.4 III74 требует дополнительно уничтожить фи�
 
 
 C66 подключён общими исполнителями: фактический Interceptor приостанавливает и восстанавливает исходную очередь последствий без расхода обычного действия; `scene.toxin_exposures` различает физическую опасность (Hazard) и чистое приобретение болезни через настоящий Test; `perception` хранит подтверждённые возможности/языки с отдельными Awareness/Stealth и собственным обнаружением. `allowed_perception_sources`, `allowed_origins` и настоящие optional Skill ratings доступны текущему JSON/динамическому генератору; Requirements и независимые источники состояний сохраняются. Полная область59талантов ещё не завершена; конкретные команды и ограничения находятся в [статусе](../project-status.md#завершённый-блок-перехватчик-железный-желудок-и-зоркий).
+
+## Стойкий, Несокрушимый и Доблесть веков
+
+Стойкий (Resolute) позволяет отступить (Give Ground) на Короткую дистанцию (Short). В симуляторе это перемещение внутри зоны (Zone) с изменением Близкой дистанции (Close) до источника атаки на Короткую (Short). Сохраняются лимит раз за раунд, физические запреты, подтверждённый маршрут и цена движения. При входе во вражескую зону (Zone) Сломленный дух (Broken) от самого Отступления (Give Ground) возникает, если конечная позиция находится на Близкой дистанции (Close) к врагу. Вход и выход определяются сменой зоны (Zone), в том числе для Перехватчика (Interceptor). Player’s Guide 1.4, гл. III, с. 77, 79 и гл. V, с. 119, 124.
+
+Несокрушимый (Unbreakable) даёт иммунитет к Сломленному духу (Broken) через общий механизм состояний. Он сохраняет источник блокировки для наложения из боя, страха и других применимых каналов. Напечатанный иммунитет Флагелланта (Flagellant) использует тот же механизм. Player’s Guide 1.4, гл. III, с. 81 и Gamemaster’s Guide 1.1, гл. VII, с. 122.
+
+Доблесть веков (Valour of Ages) предотвращает Сломленный дух (Broken) от входа при Отступлении (Give Ground) в зону с врагом и фактическим союзником. Этот союзник также позволяет потратить действие на Восстановление (Recover) при Сломленном духе (Broken) в занятой врагом зоне (Zone). Для снятия состояния используется проверка Воли (Willpower) из профиля бойца. Провал оставляет состояние. Если профиль не содержит проверки или причина действует, применяются доступные эффекты Восстановления (Recover). Независимые причины Сломленного духа (Broken) продолжают действовать. Player’s Guide 1.4, гл. III, с. 81 и гл. V, с. 122.
+
+В текущем JSON для генерации доступны `allowed_talents`, `allowed_origins`, `reason`, `willpower`. Оплаченное приобретение Стойкого (Resolute) требует Рассудок (Reason) 4+, Несокрушимого (Unbreakable) — Стойкого (Resolute), Доблести веков (Valour of Ages) — происхождение Высший эльф (High Elf Origin). [Трассировка и тесты](../rule-traceability.md).

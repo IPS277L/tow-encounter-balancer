@@ -649,27 +649,16 @@ class NpcSearchSpace:
             talent_facts=merge_oath_facts(talent_facts,perception_source.talent_facts or TalentOwnerFacts())
         if selected_origin is not None:
             talent_facts=merge_oath_facts(talent_facts,TalentOwnerFacts(origin=selected_origin))
-        initial_reason=None
-        if TalentId.CAREFUL_AIM in self.allowed_talents:
-            declared_reason=next((source.talent_facts.reason for source in (oath,faith_source)
-                if source is not None and source.talent_facts.reason is not None),None)
-            initial_reason=declared_reason if declared_reason is not None else rng.choice(self.reason)
-            talent_facts=replace(talent_facts or TalentOwnerFacts(),reason=initial_reason)
-        if oath is not None:
-            talent_facts=merge_oath_facts(talent_facts,oath.talent_facts)
-            if oath.talent_facts.reason is not None:
-                initial_reason=oath.talent_facts.reason
-        if familiar_source is not None:
-            talent_facts=merge_oath_facts(talent_facts,familiar_source.talent_facts)
-        if magic_source is not None:
-            talent_facts=merge_oath_facts(talent_facts,magic_source.talent_facts)
+        for source in (oath, familiar_source, magic_source, faith_source):
+            if source is not None:
+                talent_facts=merge_oath_facts(talent_facts,source.talent_facts)
+        initial_reason=None if talent_facts is None else talent_facts.reason
+        if set(self.allowed_talents) & {TalentId.CAREFUL_AIM, TalentId.RESOLUTE, TalentId.VALOUR_OF_AGES}:
             if initial_reason is None:
                 initial_reason=rng.choice(self.reason)
-            talent_facts=replace(talent_facts,reason=initial_reason)
-        if faith_source is not None:
-            talent_facts=merge_oath_facts(talent_facts,faith_source.talent_facts)
-            initial_reason=(faith_source.talent_facts.reason if faith_source.talent_facts.reason is not None
-                else initial_reason if initial_reason is not None else rng.choice(self.reason))
+            talent_facts=replace(talent_facts or TalentOwnerFacts(),reason=initial_reason)
+        elif initial_reason is None and (magic_source is not None or faith_source is not None):
+            initial_reason=rng.choice(self.reason)
             talent_facts=replace(talent_facts,reason=initial_reason)
         if medical is not None and medical.anatomy_lore:
             actual=talent_facts or TalentOwnerFacts()
@@ -700,10 +689,13 @@ class NpcSearchSpace:
                 reason=None if talent_facts is None else talent_facts.reason,
                 initiative=initial_initiative,
                 acquired_talents=acquired_prerequisites,talent_facts=prerequisite_facts)
-        talents=tuple(generated_talent_acquisition(t) for t in self.allowed_talents
+        talents=tuple(generated_talent_acquisition(t) for t in self.allowed_talents if t is not TalentId.UNBREAKABLE
             if (t is TalentId.BATTLEFIELD_MUSICIAN and selected_music)
             or (t is not TalentId.BATTLEFIELD_MUSICIAN and not (t is TalentId.KEEN_EYED and perception_source is not None)
                 and requirements_met(t) and rng.randrange(2)))
+        if (TalentId.UNBREAKABLE in self.allowed_talents and any(t.id is TalentId.RESOLUTE for t in talents)
+                and rng.randrange(2)):
+            talents=(*talents,generated_talent_acquisition(TalentId.UNBREAKABLE))
         music=(self._musician_bundle(weapons,tools=medical_tools,talent_facts=talent_facts,rng=rng)
             if selected_music else dict(talent_facts=talent_facts,tools=medical_tools))
         talents=(*talents,*(oath.talents if oath is not None else ()),
@@ -746,7 +738,8 @@ class NpcSearchSpace:
             familiar=None if familiar_source is None else familiar_source.familiar,
             voice=None if voice_source is None else voice_source.voice,
             wizard=None if magic_source is None else magic_source.wizard,
-            willpower=None if magic_source is None and faith_source is None else rng.choice(self.willpower),
+            willpower=(rng.choice(self.willpower) if magic_source is not None or faith_source is not None
+                or any(t.id is TalentId.VALOUR_OF_AGES for t in talents) else None),
             oath_context=None if oath is None else oath.context,
             throwing=rng.choice(self.throwing) if self._has_throwing(weapons) else None,
             ballistic_skill=(ranged_values.get('ballistic_skill',next((source.talent_facts.ballistic_skill
@@ -956,7 +949,18 @@ class NpcSearchSpace:
                     npc.talent_facts.initiative if name=='initiative' and npc.talent_facts is not None
                     and npc.talent_facts.initiative is not None else getattr(self,name)[0])
                     for name in self._common_test_names(npc.weapons,selected)}
-                if (talent in (TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED) and talent not in owned and npc.initiative is None
+                if talent in (TalentId.RESOLUTE,TalentId.VALOUR_OF_AGES) and talent not in owned:
+                    reason = npc.reason if npc.reason is not None else getattr(npc.talent_facts,'reason',None)
+                    reasons = self.reason if reason is None else (reason,)
+                    for rating in reasons:
+                        changes = common | {'reason': rating}
+                        if talent is TalentId.VALOUR_OF_AGES and npc.willpower is None:
+                            changes['willpower'] = self.willpower[0]
+                        try:
+                            variable.append(replace(npc,talents=selected,**music,**changes))
+                        except (ValueError,TypeError):
+                            pass
+                elif (talent in (TalentId.EXCEPTIONAL_HEARING,TalentId.KEEN_EYED) and talent not in owned and npc.initiative is None
                         and (npc.talent_facts is None or npc.talent_facts.initiative is None)):
                     for value in self.initiative:
                         try:

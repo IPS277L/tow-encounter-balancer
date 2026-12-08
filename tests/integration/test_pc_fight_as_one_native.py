@@ -1,12 +1,17 @@
 """Real shared-loop mounted Talent actions retain their sources and clocks."""
 from copy import deepcopy
 from dataclasses import replace
+import json
 from unittest import TestCase
 
 from tests.support.pc_tactics_fixtures import automatic_source
+from tests.support.generated_weapon_sources import initial_generated_weapons
 from tests.support.talent_sources import paid_talent
 from tests.unit.test_talent_actor_source import npc
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
+from towr.adapters._pc_melee_scenario_json import scenario_document
+from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
+from towr.domain.generated_npc_models import GeneratedWeapon
 from towr.domain.pc_faith_combat_models import PcFaithCombatProof
 from towr.domain.pc_melee_result_models import prepare_pc_melee_state,PcMeleeStep,PcAttackProof
 from towr.domain.pc_mount_models import CombatMount,RiderKind
@@ -15,12 +20,18 @@ from towr.domain.talent_catalog import TalentId
 from towr.domain.turn_models import CombatSide
 from towr.domain.minion_defeat_models import MinionDefeatDecision,NpcDefeatDisposition
 from towr.engine.pc_melee_runner import _run_pc_melee_loop,complete_pc_melee_step
+from towr.simulation.pc_melee_process import PcMeleeProcessSession
+from towr.simulation.pc_melee_simulation import run_pc_melee_simulation
 
 
 class Ones:
     def randint(self,low,high):
         if (low,high)!=(1,10):raise AssertionError('only actual d10 Tests expected')
         return 1
+
+
+def ones_for_seed(seed):
+    return Ones()
 
 
 def raw(step):return step.proof.proof if type(step.proof) is PcFaithCombatProof else step.proof
@@ -53,6 +64,18 @@ def source(*,role='pc',mount=CombatMount.HORSE,enemies=2):
         facts=replace(base.facts,can_leave_zone=True,unmounted=False,outnumbering_bonus_approved=False))
 
 
+def throwing_source(role='enemy'):
+    description = source(role=role, mount=CombatMount.BRETONNIAN_WARHORSE)
+    bank = description.enemies if role == 'enemy' else description.npc_allies
+    before = bank[0]
+    thrower = replace(before.definition.generated_components,
+        weapons=initial_generated_weapons(GeneratedWeapon.THROWING_SPEAR),
+        ballistic_skill=6, throwing=6)
+    participant = thrower.participant(before.state.actor_id, side=before.state.side)
+    return replace(description, **{
+        'enemies' if role == 'enemy' else 'npc_allies': (participant, *bank[1:])})
+
+
 class _Reached(Exception):pass
 
 
@@ -75,6 +98,45 @@ def prefix(description,rng=None,*,index=2):
 
 
 class FightAsOneNativeTests(TestCase):
+    def test_thrown_last_weapon_cannot_replace_the_reserved_mount_attack_with_pickup(self):
+        for role in ('enemy', 'ally'):
+            with self.subTest(role=role):
+                description = throwing_source(role)
+                actor = 'minion1' if role == 'enemy' else 'ally'
+                rows = prefix(description)
+                step = rows[-1]
+                proof = raw(step)
+                first, = (raw(row) for row in rows if type(raw(row)) is PcAttackProof
+                    and raw(row).request.actor_id == actor and raw(row).execution.slot.index == 1)
+                self.assertIsNone(first.mount_attack)
+                self.assertIsNotNone(first.throwing_inventory)
+                self.assertIsNotNone(proof.mount_attack)
+                self.assertEqual(proof.request.actor_id, actor)
+                self.assertNotEqual(proof.request.target_id, first.request.target_id)
+                self.assertEqual(proof.execution.slot.index, 2)
+                self.assertIsNotNone(proof.execution.slot.fight_as_one)
+                item, = (item for item in step.state.briarroot_dropped_weapons if item.owner_id == actor)
+                self.assertIsNotNone(item.ground)
+                self.assertFalse(step.state.enemy(actor).state.wields_weapon)
+                self.assertTrue(all(slot.executed for slot in step.state.round_state.active_turn.action_slots))
+                self.assertEqual(PcMeleeStep(deepcopy(step.source), deepcopy(step.proof)).state, step.state)
+                with self.assertRaises((ValueError, TypeError)):
+                    complete_pc_melee_step(step.state, step.proof)
+
+    def test_thrown_weapon_and_mount_attack_complete_from_json_in_sequential_and_process(self):
+        description = throwing_source()
+        document = dict(schema_version='1', kind='pc_melee_simulation',
+            request_id='fight-as-one:throwing', ruleset='towr-pg1.4-gmg1.1',
+            scenario=scenario_document(description), simulation=dict(master_seed='42', trials=1),
+            execution=dict(mode='process', workers=2, batch_size=1))
+        command = parse_pc_melee_simulation_request(json.dumps(document))
+        self.assertEqual(command.request.scenario, description)
+        sequential = run_pc_melee_simulation(command.request, rng_factory=ones_for_seed)
+        with PcMeleeProcessSession(workers=command.execution.workers, batch_size=1) as session:
+            parallel = session.run(command.request, rng_factory=ones_for_seed)
+        self.assertEqual(parallel, sequential)
+        self.assertEqual(sequential.records[0].executed_actions, 4)
+
     def test_pc_uses_a_separate_actual_mount_attack_against_another_enemy(self):
         rows=prefix(source());step=rows[-1];proof=raw(step)
         grant=proof.execution.slot.fight_as_one

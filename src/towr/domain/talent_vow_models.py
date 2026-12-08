@@ -16,15 +16,21 @@ def vow_talent(talents, identifier):
     return next((row for row in talents if row.id is identifier), None)
 
 
-def vow_condition_immunities(talents):
-    return tuple(ConditionImmunity(condition, row) for identifier, condition in (
-        (TalentId.QUESTING_VOW, Condition.DISTRACTED), (TalentId.GRAIL_VOW, Condition.BROKEN))
-        if (row := vow_talent(talents, identifier)) is not None)
+def actor_condition_immunities(talents, definition=None):
+    distracted = vow_talent(talents, TalentId.QUESTING_VOW)
+    broken = vow_talent(talents, TalentId.GRAIL_VOW) or vow_talent(talents, TalentId.UNBREAKABLE)
+    immunities = tuple(ConditionImmunity(condition, row) for condition, row in (
+        (Condition.DISTRACTED, distracted), (Condition.BROKEN, broken)) if row is not None)
+    if definition is not None and broken is None:
+        from towr.domain.pc_flagellant_policy_models import FLAGELLANT_DEFINITION_IDS
+        if definition.id in FLAGELLANT_DEFINITION_IDS:
+            immunities += (ConditionImmunity(Condition.BROKEN, source_profile=definition),)
+    return immunities
 
 
-def initial_vow_conditions(conditions, talents):
+def initial_vow_conditions(conditions, talents, definition=None):
     """Derive immunity solely from the actual actor's acquired source."""
-    expected = vow_condition_immunities(talents)
+    expected = actor_condition_immunities(talents, definition)
     if conditions.immunities and conditions.immunities != expected:
         raise ValueError('initial Condition immunity replaced its actual acquired actor source')
     return ConditionState(conditions.conditions, immunities=expected)
@@ -93,12 +99,12 @@ def characteristic_maxima(origin, talents=()):
 
 def validate_native_vow_immunities(state):
     """Current bodies must retain precisely their own immutable source grants."""
-    bodies=[(row.injury.conditions,state.source.participant(row.actor_id).talents) for row in state.party]
+    bodies=[(row.injury.conditions,state.source.participant(row.actor_id).talents,None) for row in state.party]
     sources=(*state.source.npc_sources,*(row.source.initial_snapshot for row in state.reinforcements))
-    bodies.extend((state.enemy(row.state.actor_id).state.injury.conditions,row.definition.talents) for row in sources)
-    bodies.extend((row.snapshot.state.injury.conditions,row.snapshot.definition.talents) for row in state.companions)
-    bodies.extend((row.snapshot.state.injury.conditions,row.snapshot.definition.talents) for row in state.summons)
-    for conditions,talents in bodies:
+    bodies.extend((state.enemy(row.state.actor_id).state.injury.conditions,row.definition.talents,row.definition) for row in sources)
+    bodies.extend((row.snapshot.state.injury.conditions,row.snapshot.definition.talents,row.snapshot.definition)
+        for row in (*state.companions, *state.summons))
+    for conditions,talents,definition in bodies:
         replace(conditions)
-        if conditions.immunities != vow_condition_immunities(talents):
+        if conditions.immunities != actor_condition_immunities(talents, definition):
             raise ValueError('native Condition immunity must match this actual actor acquisition source')

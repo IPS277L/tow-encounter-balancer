@@ -63,8 +63,11 @@ def _enemy_in_zone(state,actor):
 
 def _can_extinguish(state,actor):
     injury=_injury(state,actor)
-    if (not injury.conditions.has(Condition.ABLAZE) or injury.conditions.has(Condition.DEFENCELESS)
-            or injury.conditions.has(Condition.BROKEN) and _enemy_in_zone(state,actor)):
+    if not injury.conditions.has(Condition.ABLAZE) or injury.conditions.has(Condition.DEFENCELESS):
+        return False
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    occupied,valour=recover_enemy_zone_source(state,actor,injury.conditions,_enemy_in_zone(state,actor))
+    if injury.conditions.has(Condition.BROKEN) and occupied and valour is None:
         return False
     from towr.domain.pc_ailment_prayer_models import pc_ailment_conditions
     if Condition.ABLAZE in pc_ailment_conditions(state,actor):
@@ -136,8 +139,10 @@ def build_pc_extinguish(state: PcMeleeState) -> RecoverActionExecutionRequest:
     conditions=_injury(state,actor).conditions
     choice=RecoverConditionRemovalChoice(RecoverConditionTarget(actor,conditions,None),Condition.ABLAZE,
         _extinguish_test(state,actor,action_id+':athletics',Skill.ATHLETICS),Skill.ATHLETICS,True)
+    from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
+    occupied,valour=recover_enemy_zone_source(state,actor,conditions,_enemy_in_zone(state,actor))
     return RecoverActionExecutionRequest(action_id,state.round_state,actor,conditions,
-        _enemy_in_zone(state,actor),len(turn.action_slots),RecoverMode.REMOVE_CONDITION,choice)
+        occupied,len(turn.action_slots),RecoverMode.REMOVE_CONDITION,choice,valour=valour)
 
 
 def project_pc_extinguish(state: PcMeleeState,proof: PcExtinguishProof) -> dict:
