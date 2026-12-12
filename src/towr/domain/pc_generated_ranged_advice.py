@@ -206,6 +206,7 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
     profile = ranged_weapon_combat_profile(weapon_id)
     from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
     from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+    from towr.domain.pc_rust_models import rust_weapon_impact
     from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
     from towr.domain.weapon_effect_preparation import weapon_damage_preparation
     from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
@@ -216,6 +217,7 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
     impact=pc_faith_weapon_impact(state,use,target_id,DamageImpactSpec(prepared.damage,resilience,
         ignores_armour=prepared.ignores_armour,damage_modifiers=prepared.modifiers,
         magical_source=prepared.magical_source))
+    impact=rust_weapon_impact(state,use,impact)
     resistance = resilience.without_armour if effective_ignores_armour(impact) else resilience.total
     protection = ((1.0,) if defender is None else _distribution(defender) if defender_skill is None or not is_pc
         else pc_test_distribution(state,target_id,defender_skill,defender,include_policy=True))

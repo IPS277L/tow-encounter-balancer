@@ -801,6 +801,9 @@ def validate_pc_battlefield_history(state: PcMeleeState) -> None:
 
 def pc_battlefield_after_history_entry(state,current,index,proof,terminal_equipment):
     current=pc_battlefield_after_proof(current,proof)
+    if state.source.battlefield is not None and state.source.battlefield.rust_objects:
+        from towr.domain.pc_rust_models import field_after_rust
+        current=field_after_rust(state,current,proof)
     if not terminal_equipment:
         return current
     from towr.domain.pc_miracle_models import PcMiracleProof

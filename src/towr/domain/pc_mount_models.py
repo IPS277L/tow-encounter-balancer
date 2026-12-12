@@ -222,12 +222,16 @@ def mount_resilience_bonus(state: PcMeleeState, actor: str) -> int:
     if mount is None:
         return 0
     from towr.domain.armour_models import ArmourLoadout
-    armour = getattr(_rider_source(state, actor), 'armour', None)
+    from towr.domain.pc_armour_models import actor_armour
+    from towr.domain.pc_rust_models import armour_rust_damage, RustObjectKind, RustDamage
+    armour = actor_armour(state,actor)
     if armour is not None:
         if type(armour) is not ArmourLoadout:
             raise TypeError('mounted armour requires its exact typed equipment source')
         replace(armour)
-    return mount_source_resilience_bonus(mount) + int(armour is not None and armour.barding)
+    barding = (armour is not None and armour.barding
+        and armour_rust_damage(state,actor,RustObjectKind.BARDING) is not RustDamage.RUSTED)
+    return mount_source_resilience_bonus(mount) + int(barding)
 
 
 def mounted_armour_test_exemptions(state: PcMeleeState, actor: str, skill: Skill,

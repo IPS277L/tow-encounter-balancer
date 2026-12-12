@@ -223,6 +223,7 @@ def extinguish_value(state: PcMeleeState,actor: str) -> float:
     else:
         distribution=_distribution(athletics)
     success=sum(chance for successes,chance in enumerate(distribution) if successes>0)
-    rating=_injury(state,actor).conditions.ablaze_rating
+    from towr.domain.pc_fire_spell_models import exposed_fire_rating
+    rating=exposed_fire_rating(state,actor,_injury(state,actor).conditions)
     shortfall=sum(max(0,rating-successes)*chance for successes,chance in enumerate(_distribution(endurance)))
     return success*shortfall*2

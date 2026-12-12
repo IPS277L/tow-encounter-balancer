@@ -75,10 +75,8 @@ def companion_profile(state, actor: str) -> MountCompanionProfile:
     replace(current[0])
     if current[0].mount is not original.mount:
         raise ValueError('companion profile changed its actual mount kind')
-    rider = (state.source.participant(companion.rider_id)
-        if companion.rider_id in state.source.pc_activation_order
-        else pc_npc_source(state,companion.rider_id).definition.generated_components)
-    armour = rider.armour
+    from towr.domain.pc_armour_models import actor_armour
+    armour = actor_armour(state,companion.rider_id)
     barding = armour is not None and armour.barding
     return mount_companion_profile(original.mount, barding=barding)
 

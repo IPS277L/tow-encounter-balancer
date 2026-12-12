@@ -103,19 +103,25 @@ def _prior_damage(state):
 
 
 def blocked_scene_objects(state):
-    if not state.source.battlefield.smash_objects:
-        return set()
-    return {target for target, damage in _prior_damage(state).items() if damage is PcSmashDamage.DESTROYED}
+    from towr.domain.pc_earth_spirit_models import destroyed_earth_spirit_objects
+    destroyed = destroyed_earth_spirit_objects(state)
+    if state.source.battlefield.smash_objects:
+        destroyed.update(target for target, damage in _prior_damage(state).items()
+            if damage is PcSmashDamage.DESTROYED)
+    return destroyed
 
 
 def smash_scene_object_disabled(state, object_id):
-    return bool(state.source.battlefield.smash_objects) and object_id in _prior_damage(state)
+    from towr.domain.pc_earth_spirit_models import destroyed_earth_spirit_objects
+    return (object_id in destroyed_earth_spirit_objects(state)
+        or bool(state.source.battlefield.smash_objects) and object_id in _prior_damage(state))
 
 
 def _reachable(state, target):
     if state.battlefield is None:
         return False
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_inventory
+    from towr.domain.pc_rust_models import rust_rows, rust_damage, RustDamage
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.pc_formal_spell_scene_models import ground_zone_id
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -124,7 +130,8 @@ def _reachable(state, target):
         return False
     if target.zone is not None:
         spatial = state.battlefield.spatial
-        return spatial.placement_for(target.caster_id).zone_id == ground_zone_id(state, target.zone)
+        return (rust_damage(state).get(target.id) is not RustDamage.DESTROYED
+            and spatial.placement_for(target.caster_id).zone_id == ground_zone_id(state, target.zone))
     if (target.owner_id not in pc_active_actor_ids(state)
             or battlefield_range(state.battlefield,target.caster_id,target.owner_id) is not RangedWeaponRange.CLOSE):
         return False
@@ -133,22 +140,30 @@ def _reachable(state, target):
         and item.kind not in MAGIC_WEAPON_KINDS and item.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED)
         for item in inventory.items):
         return False
-    if any(binding.weapon_id == target.weapon_id for binding in state.briarroot_bindings):
-        return False
+    return not weapon_temporarily_magical(state,target.weapon_id)
+
+
+def weapon_temporarily_magical(state, weapon_id):
+    from towr.domain.pc_formal_buff_models import active_formal_effects
+    from towr.domain.pc_magic_source_models import PcSpellId
+    if active_formal_effects(state,PcSpellId.FLAMING_SWORD,weapon_id):
+        return True
+    if any(binding.weapon_id == weapon_id for binding in state.briarroot_bindings):
+        return True
     from towr.domain.pc_ongoing_spell_models import _spell_ended_ids
-    if any(row.bound_object is not None and row.instance.bound_object.item_id == target.weapon_id
+    if any(row.bound_object is not None and row.instance.bound_object.item_id == weapon_id
             and row.instance.id not in _spell_ended_ids(state.source,state.history)
             for row in state.source.ongoing_spells):
-        return False
+        return True
     if getattr(state,'faith_actors',()):
         from towr.domain.faith_catalog import PrayerId
         from towr.domain.pc_prayer_effect_models import pc_active_prayer_sources
         if any(source.active and source.activation.prayer_id in (PrayerId.WINTERS_BITE,PrayerId.HAMMER_OF_SIGMAR)
                 and source.activation.weapon_use is not None
-                and source.activation.weapon_use.primary_item_id == target.weapon_id
+                and source.activation.weapon_use.primary_item_id == weapon_id
                 for source in pc_active_prayer_sources(state)):
-            return False
-    return True
+            return True
+    return False
 
 
 def smash_plan(state, actor, potency, targets):
@@ -157,9 +172,10 @@ def smash_plan(state, actor, potency, targets):
     if state.battlefield is None or not state.source.battlefield.smash_objects:
         return SpellChoice()
     previous = _prior_damage(state)
+    destroyed = blocked_scene_objects(state)
     for target in state.source.battlefield.smash_objects:
         if (target.caster_id == actor and (targets is None or target.id in targets)
-                and previous.get(target.id) is not PcSmashDamage.DESTROYED
+                and target.id not in destroyed
                 and _damage(target,potency) not in (None,previous.get(target.id))
                 and _reachable(state,target)):
             return SpellChoice(PcSpellId.SMASH,(target.id,),.65 if target.zone is not None else 1.4)
@@ -177,11 +193,14 @@ def resolve_smash_effect(state,task):
 def smash_effect_updates(state,effect):
     if effect.target.weapon_id is None:
         return {}
+    return disable_held_or_carried_weapon(state,effect.target.owner_id,effect.target.weapon_id)
+
+
+def disable_held_or_carried_weapon(state,owner,weapon_id):
     from towr.domain.pc_actor_models import pc_actor_inventory
     from towr.domain.pc_magic_weapon_models import replace_actor_inventory
-    owner = effect.target.owner_id
     inventory = pc_actor_inventory(state,owner)
-    item = inventory.item(effect.target.weapon_id)
+    item = inventory.item(weapon_id)
     destroyed = replace(item,location=WeaponItemLocation.SPENT,grip=None)
     inventory = inventory.with_item(destroyed)
     if inventory.active_item_id == item.id:

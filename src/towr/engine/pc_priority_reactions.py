@@ -404,6 +404,8 @@ def _resolve_magic_reaction(state, rng, decisions):
                         row.target_id == task.target_id and not row.dead for row in state.morr_protections):
                     return build_magic_effect(state,rng)
                 test = magic_hazard_test(state,task)
+                if test is None:
+                    return PcMagicEffectProof(task)
                 if task.target_id in state.source.pc_activation_order:
                     roll,decline,glorious,_ = _resolve_pc_test(state,task.target_id,
                         task.spell_hazard.avoidance_skill,test,rng,decisions,allow_honour=False)
@@ -477,6 +479,10 @@ def _resolve_magic_reaction(state, rng, decisions):
     battle_spell_end = expected_ongoing_battle_end(state)
     if battle_spell_end is not None:
         return battle_spell_end
+    from towr.domain.pc_earth_spirit_models import expected_free_earth_spirit_order
+    spirit_order = expected_free_earth_spirit_order(state)
+    if spirit_order is not None:
+        return spirit_order
     grudge_encounter = expected_pc_npc_grudge_encounter(state)
     if grudge_encounter is not None:
         return grudge_encounter

@@ -242,11 +242,10 @@ def pc_beast_selected_action(state):
                 if is_pc:
                     from towr.domain.pc_medical_models import medical_effective_body
                     from towr.domain.pc_heavy_wound_models import usable_hands
-                    from towr.domain.pc_shield_models import PcShieldLocation
                     from towr.domain.weapon_inventory_models import WeaponItemLocation
                     member=medical_effective_body(state,actor)
                     if (len(usable_hands(member))!=2 or member.tool_inventory.occupied_hands
-                            or member.shield is not None and member.shield.location is not PcShieldLocation.DROPPED
+                            or member.shield is not None and member.shield.hand is not None
                             or any(item.location is WeaponItemLocation.HELD and item.id!=ranged.weapon_instance_id
                                 for item in member.weapon_inventory.items)):
                         return CombatActionKind.RECOVER

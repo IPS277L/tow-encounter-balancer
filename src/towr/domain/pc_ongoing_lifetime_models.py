@@ -53,6 +53,7 @@ class PcCastSpellLifetime:
     caster_turns: int | None = None
     ended: bool = False
     accessible_actor_ids: tuple[str, ...] = ()
+    environment_expired: bool = False
 
     @property
     def instance(self):
@@ -64,7 +65,7 @@ class PcCastSpellLifetime:
 
     @property
     def active(self):
-        if self.ended or self.caster_turns is not None and self.future_turn_ends >= self.caster_turns:
+        if self.ended or self.environment_expired or self.caster_turns is not None and self.future_turn_ends >= self.caster_turns:
             return False
         if self.instance.duration is SpellDuration.POTENCY_TURNS:
             return any(effect.potency > self.future_turn_ends for effect in self.instance.execution.follow_ups)
@@ -130,6 +131,7 @@ def pc_cast_spell_lifetimes(state):
     from towr.domain.pc_actor_models import pc_retained_activation_order
     from towr.domain.pc_countercasting_models import completed_casting_proofs
     from towr.domain.pc_improvised_spell_models import PcPettySpell
+    from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS
     from towr.domain.pc_ongoing_spell_models import _spell_ended_ids
     ended = _spell_ended_ids(state.source,state.history)
     scene = state.source.battlefield
@@ -147,6 +149,12 @@ def pc_cast_spell_lifetimes(state):
             else formal_access.get((origin.instance.caster_id, spell), ()))
         if origin.instance.battle_id != state.source.id:
             raise ValueError('live spell lifetime belongs to a foreign battle')
+        if spell in ENVIRONMENT_SPELLS:
+            from towr.domain.pc_elemental_weather_models import environment_expired
+            expired = environment_expired(state,spell,origin.creation_round)
+            rows.append(PcCastSpellLifetime(origin,index,(),None,origin.instance.id in ended,access,
+                environment_expired=expired))
+            continue
         retained = origin.activation_order
         boundaries = []
         last_round = origin.creation_round

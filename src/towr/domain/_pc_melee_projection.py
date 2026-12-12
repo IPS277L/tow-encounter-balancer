@@ -141,9 +141,15 @@ def _project_pc_step(state,proof,materialize,delegate):
         turn = state.round_state.active_turn
         if any(slot.declaration == PIT_ESCAPE for slot in turn.action_slots):
             raise ValueError('escape from the Pit consumes the Monstrosity turn')
-    if spec is not None and (spec.petty_spells or spec.combustible_objects):
+    if spec is not None and (spec.petty_spells or spec.combustible_objects or spec.fire_zones
+            or spec.weather_hazards or spec.water_needs or spec.earth_spirit_orders):
         from towr.domain.pc_petty_hazard_models import validate_petty_hazard_order
         validate_petty_hazard_order(state,proof)
+    if spec is not None and spec.earth_spirit_orders:
+        from towr.domain.pc_earth_spirit_models import expected_free_earth_spirit_order
+        if type(proof) in (CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof):
+            if expected_free_earth_spirit_order(state) is not None:
+                raise ValueError('settle the actual free Earth Spirit order before voluntary continuation')
     if spec is not None and spec.quick_changes:
         from towr.domain.pc_social_identity_models import PcQuickChangeProof, expected_quick_change, project_pc_quick_change
         from towr.domain.turn_models import CombatTurnStartResult
@@ -377,6 +383,9 @@ def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof, project_group_distract
     if type(proof) is PcGroupDistractProof:
         return materialize(history=(*state.history,proof),**project_group_distract(state,proof))
+    from towr.domain.pc_earth_spirit_models import PcEarthSpiritOrderProof, project_earth_spirit_order
+    if type(proof) is PcEarthSpiritOrderProof:
+        return materialize(history=(*state.history,proof),**project_earth_spirit_order(state,proof))
     if type(proof) is PcDistractEnded:
         return materialize(history=(*state.history,proof),**project_distract_end(state,proof))
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,project_pc_scrutiny

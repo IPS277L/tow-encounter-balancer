@@ -403,7 +403,14 @@ def _affected_by_dispel(state,row,actor,alive):
             batch.recipient_id in alive and pc_actor_side(state,batch.recipient_id) is not pc_actor_side(state,actor)
             and ignite_missiles_remaining(state,batch,effect,row.creation_history_index) > 0
             for effect in row.active_effects for batch in (batches[effect.target_id],))
-    if cast.spell_id in (PcSpellId.FLEETFOOT,PcSpellId.RALLY,PcSpellId.HAMMERHAND):
+    if cast.spell_id is PcSpellId.FLAMING_SWORD:
+        from towr.domain.pc_fire_spell_models import live_flaming_weapon_holders
+        holders = live_flaming_weapon_holders(state,{effect.target_id for effect in row.active_effects},alive)
+        return sum(pc_actor_side(state,holder) is not pc_actor_side(state,actor) for holder in holders)
+    from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS
+    if cast.spell_id in (*ENVIRONMENT_SPELLS,PcSpellId.SUMMON_EARTH_SPIRIT):
+        return float(pc_actor_side(state,row.instance.caster_id) is not pc_actor_side(state,actor))
+    if cast.spell_id in (PcSpellId.FLEETFOOT,PcSpellId.RALLY,PcSpellId.HAMMERHAND,PcSpellId.FIERY_AEGIS):
         return sum(effect.target_id in alive and pc_actor_side(state,effect.target_id) is not pc_actor_side(state,actor)
             for effect in row.active_effects)
     if type(cast.spell_id) is PcPettySpell and cast.spell_id.effect is PettyEffect.HAZARD:
@@ -604,7 +611,8 @@ def expected_ongoing_battle_end(state):
     timed = scene is not None and any(spell.duration is not None and spell.duration.caster_turns is None
         for spell in scene.petty_spells)
     from towr.domain.pc_countercasting_models import completed_casting_proofs
-    timed = timed or any(cast.spell_id is PcSpellId.OAKEN_SHIELD for cast in completed_casting_proofs(state.history))
+    timed = timed or any(cast.spell_id in (PcSpellId.OAKEN_SHIELD,PcSpellId.FIERY_AEGIS,PcSpellId.SUMMON_EARTH_SPIRIT)
+        for cast in completed_casting_proofs(state.history))
     if not state.source.ongoing_spells and not timed:return None
     if (state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.ongoing_dispel_window is not None or state.casting_window is not None

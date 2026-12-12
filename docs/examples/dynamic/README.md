@@ -901,7 +901,89 @@ $env:PYTHONPATH = 'src'
 }
 ```
 
-Для этого поля также поддержаны `hammerhand`, `fleetfoot` и `rally`. При отсутствии объявления у сотворённого экземпляра пустой список доступа. [Правила и сроки](../../decisions/ADR-0146-formal-battle-buffs.md).
+Для этого поля также поддержаны `hammerhand`, `fleetfoot`, `rally`, `ignite_missiles`, `fiery_aegis` и `flaming_sword`. При отсутствии объявления у сотворённого экземпляра пустой список доступа. [Правила и сроки](../../decisions/ADR-0146-formal-battle-buffs.md).
+
+### Защита и зачарование огнём (Elementalism)
+
+У мага со Стихийной магией (Elementalism, `elementalism`) добавьте `fiery_aegis` или `flaming_sword` в `memorised_spells` либо физический гримуар (Grimoire). Пылающий меч (Flaming Sword) выбирает фактическое оружие ближнего боя из снаряжения. Для Рассеивания (Dispelling) укажите нужное заклинание в `runtime_dispel_access`.
+
+Ведущий может объявить обычный огонь или жар. Добавьте в `scene` следующую запись. В запросе повтора боя она попадает в `scenario.battlefield`.
+
+```json
+{
+  "fire_zones": [{
+    "id": "forge",
+    "zone": 0,
+    "gm_confirmation_id": "gm:forge-heat",
+    "hazard": {
+      "avoidance_skill": "endurance",
+      "rating": 2,
+      "inflicts_wound": true,
+      "triggers": ["entry", "turn_end"],
+      "profile_defeat_disposition": "knocked_out"
+    }
+  }]
+}
+```
+
+Для Малого импровизированного заклинания (Petty Improvised Spell) с `effect: "damage"` задайте `fire: true`, если его Урон (Damage) исходит от магического огня. [Огненные эффекты и границы](../../decisions/ADR-0150-elemental-fire.md).
+
+### Чума ржавчины (Plague of Rust)
+
+У мага со Стихийной магией (Elementalism, `elementalism`) добавьте `plague_of_rust` в `memorised_spells` или физический гримуар (Grimoire). В `scene.rust_objects` задайте обычные предметы, доступные в текущем составе. Повтор боя сохраняет эти записи в `scenario.battlefield.rust_objects`.
+
+```json
+{
+  "rust_objects": [
+    {"id": "blade", "kind": "weapon", "owner_id": "generated-npc:1", "weapon_source_id": "item:1", "gm_confirmation_id": "gm:blade"},
+    {"id": "gate", "kind": "mechanism", "zone": 1, "gm_confirmation_id": "gm:gate"}
+  ]
+}
+```
+
+Для нательной брони, шлема, щита и конской брони (Barding) используйте `body_armour`, `helmet`, `shield` или `barding` и ID владельца. У оружия из набора можно указать `unit_index` с отсчётом от нуля. Для обычного предмета без боевой функции используйте `object` и номер зоны. Чтобы учесть повреждение из предыдущего боя, установите `initially_rusted: true`. Если ремонт уже завершён, укажите также `repair_confirmation_id`. [Решение и источники](../../decisions/ADR-0151-plague-of-rust.md).
+
+### Погода и вода (Elementalism)
+
+Со Стихийной магией (Elementalism, `elementalism`) добавьте `comfort`, `create_spring` или `eye_of_the_storm` в список запомненных заклинаний (Memorised Spells) или в гримуар (Grimoire). В `scene` объявите доступные зоны, календарь и нужные воздействия. Повтор боя сохраняет те же поля в `scenario.battlefield`.
+
+```json
+{
+  "environment_zones": [
+    {"zone": 0, "comfort": "warm", "eye_of_the_storm": true, "gm_confirmation_id": "gm:shelter"}
+  ],
+  "environment_boundaries": [
+    {"id": "dawn", "round_number": 2, "moment": "dawn", "gm_confirmation_id": "gm:dawn"},
+    {"id": "rain", "round_number": 3, "moment": "rainfall", "area_id": "valley", "gm_confirmation_id": "gm:rain"}
+  ],
+  "spring_sites": [
+    {"area_id": "valley", "zone": 0, "downhill_zones": [1], "gm_confirmation_id": "gm:slope"}
+  ],
+  "water_needs": [
+    {"id": "camp", "zone": 1, "round_number": 1, "minimum_potency": 2, "gm_confirmation_id": "gm:camp"}
+  ]
+}
+```
+
+Для календаря также доступны `sunrise` и `sunset`. В `weather_hazards` укажите ID, зону, `kind` из `cold`, `heat`, `wind`, `rain`, `snow`, подтверждение ведущего и `hazard` с триггером `entry` или `turn_end`. Если холод возникает только от Комфорта (Comfort), добавьте `comfort_cold_only: true`. Для потребности в воде можно отдельно задать `hazard` с триггером `turn_end`. Доступ к Рассеиванию (Dispelling) объявляется через `runtime_dispel_access`. [Решение и источники](../../decisions/ADR-0152-elemental-weather.md).
+
+### Призыв духа земли (Summon Earth Spirit)
+
+Добавьте `summon_earth_spirit` в Запомненные заклинания (Memorised Spells) или Гримуар (Grimoire) Стихийной магии (Elementalism). В `scene` ведущий объявляет команды на конкретные ходы. При повторе боя они сохраняются в `scenario.battlefield.earth_spirit_orders`.
+
+```json
+{
+  "earth_spirit_orders": [
+    {"actor_id": "pc", "round_number": 2, "kind": "cover", "gm_confirmation_id": "gm:boulders"},
+    {"actor_id": "pc", "round_number": 3, "kind": "move", "destination_zone": 1, "rebellion_zone": 0,
+      "gm_confirmation_id": "gm:move"},
+    {"actor_id": "pc", "round_number": 4, "kind": "hazard", "hazard_triggers": ["appearance", "entry"],
+      "profile_defeat_disposition": "knocked_out", "gm_confirmation_id": "gm:shaking"}
+  ]
+}
+```
+
+Для Лидерства (Leadership) нужны указанные Общительность (Fellowship) и навык. Цель перехода должна быть смежной с фактической зоной духа. Для `knock_prone` и `destroy_object` укажите `target_id` бойца или объявленного стационарного предмета в зоне духа и `rebellion_zone`. Для Сложной местности (Difficult Terrain) используйте `difficult_terrain`. Команда применяется, когда призыв действует и выполнены её условия. [Решение и источники](../../decisions/ADR-0153-earth-spirit.md).
 
 ## Seed и воспроизводимость
 

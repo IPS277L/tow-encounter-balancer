@@ -30,9 +30,14 @@ if TYPE_CHECKING:
     from towr.domain.pc_spite_bargain_help_models import PcSpiteBargainHelp
     from towr.domain.pc_medical_tactics import PcSurgeryAttempt
     from towr.domain.pc_improvised_spell_models import PcPettySpell
-    from towr.domain.pc_formal_spell_scene_models import PcCombustibleObject, PcRuntimeDispelAccess, PcWindShelter
+    from towr.domain.pc_formal_spell_scene_models import PcCombustibleObject, PcFireZone, PcRuntimeDispelAccess, PcWindShelter
     from towr.domain.pc_ignite_missiles_models import PcIgniteMissilesBatch
     from towr.domain.pc_smash_models import PcSmashObject
+    from towr.domain.pc_rust_models import PcRustObject
+    from towr.domain.pc_elemental_weather_models import (
+        PcEnvironmentZone, PcEnvironmentBoundary, PcWeatherHazard, PcSpringSite, PcWaterNeed,
+    )
+    from towr.domain.pc_earth_spirit_models import PcEarthSpiritOrder
     from towr.domain.pc_aftermath_models import PcAftermathOpportunity
     from towr.domain.pc_social_expectation_models import PcSocialEncounter
     from towr.domain.pc_social_identity_models import PcQuickChangePreparation
@@ -147,8 +152,16 @@ class PcBattlefieldSpec:
     petty_spells: tuple[PcPettySpell, ...] = field(default=(), kw_only=True)
     wind_shelters: tuple[PcWindShelter, ...] = field(default=(), kw_only=True)
     combustible_objects: tuple[PcCombustibleObject, ...] = field(default=(), kw_only=True)
+    fire_zones: tuple[PcFireZone, ...] = field(default=(), kw_only=True)
     ignite_missiles: tuple[PcIgniteMissilesBatch, ...] = field(default=(), kw_only=True)
     smash_objects: tuple[PcSmashObject, ...] = field(default=(), kw_only=True)
+    rust_objects: tuple[PcRustObject, ...] = field(default=(), kw_only=True)
+    environment_zones: tuple[PcEnvironmentZone, ...] = field(default=(), kw_only=True)
+    environment_boundaries: tuple[PcEnvironmentBoundary, ...] = field(default=(), kw_only=True)
+    weather_hazards: tuple[PcWeatherHazard, ...] = field(default=(), kw_only=True)
+    earth_spirit_orders: tuple[PcEarthSpiritOrder, ...] = field(default=(), kw_only=True)
+    spring_sites: tuple[PcSpringSite, ...] = field(default=(), kw_only=True)
+    water_needs: tuple[PcWaterNeed, ...] = field(default=(), kw_only=True)
     pit_death_after_rounds: int | None = field(default=None,kw_only=True)
     runtime_dispel_access: tuple[PcRuntimeDispelAccess, ...] = field(default=(), kw_only=True)
     casting_help: tuple[PcCastingHelp, ...] = field(default=(), kw_only=True)
@@ -249,9 +262,16 @@ class PcBattlefieldSpec:
             raise ValueError('one declared chariot crossing per driver and round')
         offset = _INITIAL_ZONE_OFFSETS[self.initial_range]
         from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_scene
-        validate_formal_spell_scene(self.wind_shelters, self.combustible_objects, self.runtime_dispel_access, offset+3)
+        validate_formal_spell_scene(self.wind_shelters,self.combustible_objects,self.fire_zones,
+            self.runtime_dispel_access,offset+3)
         from towr.domain.pc_formal_spell_scene_models import validate_battle_object_spells
         validate_battle_object_spells(self.ignite_missiles,self.smash_objects,offset+3)
+        from towr.domain.pc_rust_models import validate_rust_objects
+        validate_rust_objects(self.rust_objects,offset+3)
+        from towr.domain.pc_elemental_weather_models import validate_elemental_weather
+        validate_elemental_weather(self,offset+3)
+        from towr.domain.pc_earth_spirit_models import validate_earth_spirit_orders
+        validate_earth_spirit_orders(self,offset+3)
         from towr.domain.pc_pit_of_despair_models import validate_pit_deadline
         validate_pit_deadline(self.pit_death_after_rounds)
         from towr.domain.pc_arcane_observation_models import validate_arcane_scene

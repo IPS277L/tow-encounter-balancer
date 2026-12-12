@@ -300,7 +300,10 @@ def pit_turn_declaration(state, actor):
     from towr.domain.golden_voice_models import GoldenVoiceCost
     from towr.domain.pc_golden_voice_models import golden_voice_declaration, selected_pc_golden_voice
     voice = selected_pc_golden_voice(state,actor,cost=GoldenVoiceCost.IMPROVISE)
-    return None if voice is None else golden_voice_declaration(voice)
+    if voice is not None:
+        return golden_voice_declaration(voice)
+    from towr.domain.pc_earth_spirit_models import EARTH_SPIRIT_COMMAND, selected_earth_spirit_order
+    return EARTH_SPIRIT_COMMAND if selected_earth_spirit_order(state,paid=True) is not None else None
 
 
 def pit_restricts_preparation(state,actor):

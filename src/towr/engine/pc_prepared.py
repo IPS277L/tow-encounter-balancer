@@ -94,7 +94,9 @@ def _requires_canonical_frame(template):
     source = template.source
     if source.battlefield is None:
         return False
-    if source.battlefield.ignite_missiles or source.battlefield.smash_objects:
+    from towr.domain.pc_elemental_weather_models import active_environment_scene
+    if (active_environment_scene(source.battlefield) or source.battlefield.ignite_missiles or source.battlefield.smash_objects
+            or source.battlefield.fire_zones or source.battlefield.rust_objects or source.battlefield.earth_spirit_orders):
         return True
     wizards = (*(row.wizard for row in source.party),
         *(row.definition.generated_components.wizard for row in source.npc_sources

@@ -593,6 +593,9 @@ def validate_pc_battlefield_blunderbuss_history(state):
     completed=[]
     for proof in state.history:
         spatial=pc_battlefield_after_proof(spatial,proof)
+        if state.source.battlefield.rust_objects:
+            from towr.domain.pc_rust_models import field_after_rust
+            spatial=field_after_rust(state,spatial,proof)
         if type(proof) in (PcAttackProof, PcImmediateStrikeProof):
             if opened is not None:
                 raise ValueError('another Attack skipped the open nearby wave')

@@ -35,6 +35,16 @@ class PcSpellId(str, Enum):
     IGNITE_MISSILES = 'ignite_missiles'
     SMASH = 'smash'
     PIT_OF_DESPAIR = 'pit_of_despair'
+    FIERY_AEGIS = 'fiery_aegis'
+    FLAMING_SWORD = 'flaming_sword'
+    PLAGUE_OF_RUST = 'plague_of_rust'
+    COMFORT = 'comfort'
+    CREATE_SPRING = 'create_spring'
+    EYE_OF_THE_STORM = 'eye_of_the_storm'
+    SUMMON_EARTH_SPIRIT = 'summon_earth_spirit'
+
+
+ENVIRONMENT_SPELLS = (PcSpellId.COMFORT,PcSpellId.CREATE_SPRING,PcSpellId.EYE_OF_THE_STORM)
 
 
 def _integer(value: int, name: str, minimum: int, maximum: int | None = None) -> None:
@@ -132,6 +142,25 @@ def pc_spell_definition(spell: PcSpellId) -> FormalSpellDefinition:
     if spell is PcSpellId.LIGHTNING_BLAST:
         return FormalSpellDefinition('RULE-SPELL-003:lightning-blast', ELEMENTALISM_LORE_ID,
             2, SpellTargetKind.CREATURE, SpellRange.LONG, SpellDuration.INSTANT)
+    if spell is PcSpellId.FIERY_AEGIS:
+        from towr.domain.pc_fire_spell_models import FIERY_AEGIS_RULE_ID
+        return FormalSpellDefinition(FIERY_AEGIS_RULE_ID,ELEMENTALISM_LORE_ID,
+            1,SpellTargetKind.CREATURE,SpellRange.CLOSE,SpellDuration.BATTLE)
+    if spell is PcSpellId.FLAMING_SWORD:
+        from towr.domain.pc_fire_spell_models import FLAMING_SWORD_RULE_ID
+        return FormalSpellDefinition(FLAMING_SWORD_RULE_ID,ELEMENTALISM_LORE_ID,
+            2,SpellTargetKind.OBJECT,SpellRange.SHORT,SpellDuration.POTENCY_TURNS)
+    if spell is PcSpellId.PLAGUE_OF_RUST:
+        from towr.domain.pc_rust_models import RUST_RULE_ID
+        return FormalSpellDefinition(RUST_RULE_ID,ELEMENTALISM_LORE_ID,
+            2,SpellTargetKind.ZONE,SpellRange.LONG,SpellDuration.PERMANENT)
+    if spell is PcSpellId.SUMMON_EARTH_SPIRIT:
+        return FormalSpellDefinition('RULE-SPELL-003:summon-earth-spirit', ELEMENTALISM_LORE_ID,
+            5, SpellTargetKind.ZONE, SpellRange.LONG, SpellDuration.BATTLE)
+    if spell in ENVIRONMENT_SPELLS:
+        return FormalSpellDefinition('RULE-SPELL-003:'+spell.value.replace('_','-'),ELEMENTALISM_LORE_ID,
+            2 if spell is PcSpellId.EYE_OF_THE_STORM else 1,SpellTargetKind.ZONE,
+            SpellRange.SHORT if spell is PcSpellId.CREATE_SPRING else SpellRange.MEDIUM,SpellDuration.OTHER)
     return FormalSpellDefinition('RULE-SPELL-003:fire-breath', ELEMENTALISM_LORE_ID,
         2, SpellTargetKind.ZONE, SpellRange.MEDIUM, SpellDuration.INSTANT)
 
@@ -145,10 +174,11 @@ def pc_spell_damage(spell: PcSpellId, potency: int, armoured: bool) -> int:
     if type(spell) is PcPettySpell and spell.effect is PettyEffect.DAMAGE:
         return 4 + potency
     _spell(spell)
-    if spell in (PcSpellId.HAMMERHAND,PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.WIND_BLAST,
+    if spell in (*ENVIRONMENT_SPELLS,PcSpellId.HAMMERHAND,PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.WIND_BLAST,
             PcSpellId.OAKEN_SHIELD,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
             PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.STAUNCH,PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH,
-            PcSpellId.PIT_OF_DESPAIR):
+            PcSpellId.PIT_OF_DESPAIR,PcSpellId.FIERY_AEGIS,PcSpellId.FLAMING_SWORD,PcSpellId.PLAGUE_OF_RUST,
+            PcSpellId.SUMMON_EARTH_SPIRIT):
         raise ValueError('this formal spell has no immediate Damage')
     if spell is PcSpellId.LIGHTNING_BLAST:
         return 4 + potency + int(armoured)

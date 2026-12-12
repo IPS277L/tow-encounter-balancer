@@ -4,6 +4,7 @@ from towr.domain.condition_models import (
     ConditionApplicationRequest,
     ConditionApplicationResult,
     EffectApplicationRequest,
+    magical_ignition,
 )
 from towr.domain.injury_models import CharacterInjuryState, ProfileInjuryState
 from towr.domain.resolution_models import (
@@ -22,11 +23,15 @@ def resolve_condition_application(
     if immunity is not None:
         return ConditionApplicationResult(request.id, request.state, request.condition,
             was_already_present, True, request.source_rule_id, immunity.rule_id, (immunity.rule_id,))
+    from towr.domain.condition_models import Condition, EffectClassification
+    magical_fire = magical_ignition(request.source_rule_id)
+    classification = (EffectClassification.MUNDANE_FIRE
+        if request.condition is Condition.ABLAZE and not magical_fire else request.classification)
     effect = resolve_effect_application(
         EffectApplicationRequest(
             id=request.id,
             source_rule_id=request.source_rule_id,
-            classification=request.classification,
+            classification=classification,
             immunities=request.immunities,
         )
     )
@@ -43,7 +48,8 @@ def resolve_condition_application(
         )
     return ConditionApplicationResult(
         request_id=request.id,
-        state=request.state.with_condition(request.condition,fire_hazard_rating=request.fire_hazard_rating),
+        state=request.state.with_condition(request.condition,fire_hazard_rating=request.fire_hazard_rating,
+            magical_fire=magical_fire),
         condition=request.condition,
         was_already_present=was_already_present,
         blocked=False,

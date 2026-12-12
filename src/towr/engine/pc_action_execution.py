@@ -128,6 +128,10 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
         raise ValueError('action execution requires an unexecuted reserved slot')
     actor = turn.actor_id
+    from towr.domain.pc_earth_spirit_models import EARTH_SPIRIT_COMMAND
+    if turn.action_slots[-1].declaration == EARTH_SPIRIT_COMMAND:
+        from towr.engine.pc_earth_spirit_execution import execute_earth_spirit_order
+        return execute_earth_spirit_order(state,rng,decisions)
     from towr.domain.pc_pit_of_despair_models import PIT_DIG, PIT_ESCAPE, PcPitRelease, pit_release_source
     if turn.action_slots[-1].declaration in (PIT_DIG,PIT_ESCAPE):
         source = pit_release_source(state)

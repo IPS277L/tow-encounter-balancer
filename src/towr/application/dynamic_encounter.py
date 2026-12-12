@@ -1510,6 +1510,8 @@ class DynamicEncounterRequest:
         validate_scene_visibility_actors(self.battlefield,guaranteed_ids)
         from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_actors
         validate_formal_spell_actors(self.battlefield,guaranteed_ids)
+        from towr.domain.pc_earth_spirit_models import validate_earth_spirit_actors
+        validate_earth_spirit_actors(self.battlefield,guaranteed_ids,self.max_rounds)
         from towr.domain.pc_cowardly_flight_models import validate_curse_profiles
         validate_curse_profiles(self.party, self.npc_allies, (),
             opposing_wizards=tuple(row.wizard for row in self.space.allowed_magic_sources))
@@ -1776,7 +1778,7 @@ class DynamicEncounterRequest:
         wizard_sources=(*(owner.wizard for owner in self.party),
             *(owner.wizard for owner in self.space.allowed_magic_sources),
             *(owner.definition.generated_components.wizard for owner in self.npc_allies))
-        fire_spells = [PcSpellId.SPONTANEOUS_COMBUSTION]
+        fire_spells = [PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.FLAMING_SWORD]
         if self.battlefield is not None and self.battlefield.ignite_missiles:
             fire_spells.append(PcSpellId.IGNITE_MISSILES)
         if any(wizard_knows_spell(wizard,spell) for wizard in wizard_sources for spell in fire_spells):
@@ -1817,7 +1819,11 @@ class DynamicEncounterRequest:
                 Skill.RECALL:('reason','recall'),Skill.DEXTERITY:('initiative','dexterity'),
                 Skill.AWARENESS:('initiative','awareness'),Skill.LEADERSHIP:('fellowship','leadership'),
                 Skill.BRAWN:('brawn',),Skill.STEALTH:('stealth',),Skill.CHARM:('fellowship','charm')}
-            for row in self.battlefield.combustible_objects:
+            if any(row.kind.requires_test and row.actor_id.startswith('generated-npc:')
+                    for row in self.battlefield.earth_spirit_orders):
+                needed.update(dependencies[Skill.LEADERSHIP])
+            for row in (*self.battlefield.combustible_objects,*self.battlefield.fire_zones,
+                    *self.battlefield.weather_hazards,*self.battlefield.water_needs):
                 if row.hazard is not None:
                     needed.update(dependencies.get(row.hazard.avoidance_skill,()))
                     if Condition.ABLAZE in row.hazard.failure_conditions:

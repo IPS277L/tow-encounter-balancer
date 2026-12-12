@@ -21,6 +21,18 @@ class Condition(str, Enum):
 class EffectClassification(str, Enum):
     UNCLASSIFIED = "unclassified"
     PSYCHOLOGICAL = "psychological"
+    MUNDANE_FIRE = "mundane_fire"
+
+
+_MAGICAL_IGNITION_RULES = frozenset((
+    'RULE-SPELL-002:ignite-missiles', 'RULE-SPELL-003:flaming-sword',
+    'RULE-SPELL-003:spontaneous-combustion', 'RULE-MAGIC-ITEM-003:dragon-fire-arrow',
+    'RULE-FAITH-003:hammer-of-sigmar-first-hit', 'RULE-SPELL-001:petty',
+))
+
+
+def magical_ignition(rule_id: str) -> bool:
+    return rule_id in _MAGICAL_IGNITION_RULES
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +155,8 @@ class ConditionState:
     conditions: frozenset[Condition] = field(default_factory=frozenset)
     immunities: tuple[ConditionImmunity, ...] = field(default=(), kw_only=True)
     fire_hazard_rating: int | None = field(default=None, kw_only=True)
+    magical_fire_hazard_rating: int = field(default=0, kw_only=True)
+    mundane_fire_hazard_rating: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         values = frozenset(self.conditions)
@@ -161,6 +175,11 @@ class ConditionState:
         if self.fire_hazard_rating is not None and (Condition.ABLAZE not in values
                 or type(self.fire_hazard_rating) is not int or self.fire_hazard_rating < 1):
             raise ValueError('a fire Hazard rating requires its actual Ablaze Condition')
+        magic, mundane = self.magical_fire_hazard_rating, self.mundane_fire_hazard_rating
+        if (type(magic) is not int or magic < 0 or bool(magic) != (mundane is not None)
+                or magic and (Condition.ABLAZE not in values or type(mundane) is not int or mundane < 0
+                    or max(magic,mundane) != (self.fire_hazard_rating or 2))):
+            raise ValueError('an identified magical flame must retain its independent fire ratings')
 
     def immunity(self, condition):
         return next((row for row in self.immunities if row.condition is condition), None)
@@ -169,7 +188,10 @@ class ConditionState:
         """Keep the actor's actual immunities when replacing physical causes."""
         values=frozenset(conditions)-frozenset(row.condition for row in self.immunities)
         rating=self.fire_hazard_rating if Condition.ABLAZE in values else None
-        return ConditionState(values,immunities=self.immunities,fire_hazard_rating=rating)
+        burning = Condition.ABLAZE in values
+        return ConditionState(values,immunities=self.immunities,fire_hazard_rating=rating,
+            magical_fire_hazard_rating=self.magical_fire_hazard_rating if burning else 0,
+            mundane_fire_hazard_rating=self.mundane_fire_hazard_rating if burning else None)
 
     def has(self, condition: Condition) -> bool:
         return condition in self.conditions
@@ -178,7 +200,12 @@ class ConditionState:
     def ablaze_rating(self) -> int:
         return (self.fire_hazard_rating or 2) if self.has(Condition.ABLAZE) else 0
 
-    def with_condition(self, condition: Condition, *, fire_hazard_rating: int | None = None) -> ConditionState:
+    @property
+    def ordinary_fire_rating(self) -> int:
+        return self.ablaze_rating if self.mundane_fire_hazard_rating is None else self.mundane_fire_hazard_rating
+
+    def with_condition(self, condition: Condition, *, fire_hazard_rating: int | None = None,
+                       magical_fire: bool = False) -> ConditionState:
         if not isinstance(condition, Condition):
             raise TypeError("condition must be a Condition")
         if fire_hazard_rating is not None and (condition is not Condition.ABLAZE
@@ -186,11 +213,18 @@ class ConditionState:
             raise ValueError('only Ablaze takes a positive fire Hazard rating')
         if self.immunity(condition) is not None:
             return self
-        rating=self.fire_hazard_rating
-        if condition is Condition.ABLAZE:
-            strongest=max(self.ablaze_rating,fire_hazard_rating or 2)
-            rating=None if strongest==2 else strongest
-        return ConditionState(self.conditions | {condition},immunities=self.immunities,fire_hazard_rating=rating)
+        if condition is not Condition.ABLAZE:
+            return self.replacing(self.conditions | {condition})
+        mundane = self.ordinary_fire_rating
+        magic = self.magical_fire_hazard_rating
+        if magical_fire:
+            magic = max(magic,fire_hazard_rating or 2)
+        else:
+            mundane = max(mundane,fire_hazard_rating or 2)
+        strongest = max(magic,mundane)
+        return ConditionState(self.conditions | {condition},immunities=self.immunities,
+            fire_hazard_rating=None if strongest == 2 else strongest, magical_fire_hazard_rating=magic,
+            mundane_fire_hazard_rating=mundane if magic else None)
 
     def without_condition(self, condition: Condition) -> ConditionState:
         if not isinstance(condition, Condition):

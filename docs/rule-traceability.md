@@ -1300,3 +1300,17 @@ RULE-SPELL-002:ignite-missiles и RULE-SPELL-002:smash, Player’s Guide 1.4, г
 ### Яма отчаяния (Pit of Despair)
 
 RULE-SPELL-002:pit-of-despair, Player’s Guide 1.4, гл. V, с. 108–110, 117–119 и гл. VIII, с. 163. [Погребение, раскопка и срок](../src/towr/domain/pc_pit_of_despair_models.py), [общая очередь заклинаний](../src/towr/domain/pc_magic_models.py), [проверки](../tests/integration/test_pit_of_despair.py).
+
+### Защита и зачарование огнём (Elementalism)
+
+RULE-SPELL-003:fiery-aegis, RULE-SPELL-003:flaming-sword и RULE-ENV-001:mundane-fire. Источники — Player’s Guide 1.4, гл. V, с. 115, 119 и 122, гл. VIII, с. 155–157 и 165. [Защита и выбор оружия](../src/towr/domain/pc_fire_spell_models.py), [сроки и рассеивание](../src/towr/domain/pc_ongoing_spell_models.py), [зональная опасность](../src/towr/domain/pc_petty_hazard_models.py), [ввод JSON1](examples/dynamic/README.md#защита-и-зачарование-огнём-elementalism), [исполняемые проверки](../tests/integration/test_elemental_fire_spells.py).
+
+### Чума ржавчины (Plague of Rust)
+
+RULE-SPELL-003:plague-of-rust, Player’s Guide 1.4, гл. IV, с. 92 и 97–98, гл. V, с. 125, гл. VIII, с. 155–157 и 166. [Предметы и повреждение](../src/towr/domain/pc_rust_models.py), [общая очередь заклинаний](../src/towr/domain/pc_magic_models.py), [Стойкость (Resilience) NPC](../src/towr/domain/pc_npc_resilience_models.py), [решение](decisions/ADR-0151-plague-of-rust.md), [проверки](../tests/integration/test_plague_of_rust.py).
+
+### Погода и вода (Elementalism)
+
+RULE-SPELL-003:comfort, RULE-SPELL-003:create-spring, RULE-SPELL-003:eye-of-the-storm и RULE-COMBAT-013:weather-hazard. Player’s Guide 1.4, гл. III, с. 74, гл. V, с. 115, гл. VIII, с. 155–157 и 165. [Сцена и календарь](../src/towr/domain/pc_elemental_weather_models.py), [сроки](../src/towr/domain/pc_ongoing_lifetime_models.py), [атакующая видимость](../src/towr/domain/pc_scene_feature_models.py), [очередь Опасностей (Hazards)](../src/towr/domain/pc_petty_hazard_models.py), [решение](decisions/ADR-0152-elemental-weather.md), [проверки](../tests/integration/test_elemental_weather_spells.py).
+
+RULE-SPELL-003:summon-earth-spirit. Player’s Guide 1.4, гл. III, с. 74 и 78, гл. V, с. 115–116, гл. VIII, с. 155–157 и 166. [Допуск и журнал духа](../src/towr/domain/pc_earth_spirit_models.py), [действие Лидерства (Leadership)](../src/towr/engine/pc_earth_spirit_execution.py), [зональные свойства](../src/towr/domain/pc_scene_feature_models.py), [оплачиваемые и бесплатные команды](decisions/ADR-0153-earth-spirit.md), [исполняемые проверки](../tests/integration/test_earth_spirit_spell.py).

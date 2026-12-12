@@ -83,7 +83,8 @@ def attainable_chariot_crossing(state, driver_id):
     if crossing is None:
         return None
     from towr.domain.pc_smash_models import smash_scene_object_disabled
-    if smash_scene_object_disabled(state,crossing.id):
+    from towr.domain.pc_rust_models import rust_object_disabled
+    if smash_scene_object_disabled(state,crossing.id) or rust_object_disabled(state,crossing.id):
         return None
     from towr.domain.pc_actor_models import pc_actor_injury, pc_active_actor_ids
     from towr.domain.pc_battlefield_movement_models import battlefield_path_available

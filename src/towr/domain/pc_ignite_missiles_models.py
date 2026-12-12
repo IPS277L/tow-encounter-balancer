@@ -99,7 +99,7 @@ def _shot_source(effect):
     return f'{IGNITE_MISSILES_RULE_ID}:shot:{effect.resolution_id}'
 
 
-def prepare_ignited_shot(state, use, impact, *, dragon_fire):
+def prepare_ignited_shot(state, use, impact, target, *, dragon_fire):
     """Debit by the authenticated Attack receipt, even when the shot misses."""
     scene = state.source.battlefield
     if scene is None or not scene.ignite_missiles or use is None or dragon_fire:
@@ -119,5 +119,9 @@ def prepare_ignited_shot(state, use, impact, *, dragon_fire):
                 batch = batches.get(effect.target_id)
                 if batch is not None and ignite_missiles_remaining(state, batch, effect, lifetime.creation_history_index) > 0:
                     damage = DamageModifier(_shot_source(effect), 1, magical_source=True)
-                    return replace(impact, damage_modifiers=(*impact.damage_modifiers, damage)), (IGNITE_MISSILES_ABLAZE,)
+                    from towr.domain.pc_fire_spell_models import FIERY_AEGIS_RULE_ID, fire_ward_potency
+                    modifiers = (*impact.damage_modifiers, damage)
+                    if fire_ward_potency(state,target):
+                        modifiers = (*modifiers, DamageModifier(FIERY_AEGIS_RULE_ID,-1,magical_source=True))
+                    return replace(impact, damage_modifiers=modifiers), (IGNITE_MISSILES_ABLAZE,)
     return impact, ()

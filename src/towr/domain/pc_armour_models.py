@@ -14,6 +14,11 @@ from towr.domain.test_models import Skill
 
 
 def actor_armour(state,actor: str) -> ArmourLoadout | None:
+    from towr.domain.pc_rust_models import rusted_armour
+    return rusted_armour(state,actor,_original_actor_armour(state,actor))
+
+
+def _original_actor_armour(state,actor):
     from towr.domain.pc_summon_registry_models import pc_summon
     if pc_summon(state,actor) is not None:return None
     if actor in state.source.pc_activation_order:

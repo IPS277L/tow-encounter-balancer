@@ -178,7 +178,7 @@ def project_faith_casting_mortality(state,proof,updates,protection):
     from towr.domain.pc_magic_models import PcMagicEffectProof
     if type(proof) is not PcMagicEffectProof or proof.task.target_id!=target:return protection
     from towr.domain.resolution_models import StaggerImpactResult
-    from towr.domain.condition_models import ConditionApplicationRequest,ConditionApplicationResult,Condition
+    from towr.domain.condition_models import ConditionApplicationResult,Condition
     from towr.domain.wound_lifecycle_models import FixedCharacterWoundLifecycleCompletionResult
     from towr.domain.injury_models import ProfileWoundResult
     from towr.domain.pc_magic_models import magic_effect_stagger_request,magic_effect_profile_wound_request
@@ -264,11 +264,8 @@ def project_faith_casting_mortality(state,proof,updates,protection):
     elif type(result) is FixedCharacterWoundLifecycleCompletionResult:
         protection=append_morr_mortality(protection,MorrFixedCharacterWound(result))
     elif type(result) is ConditionApplicationResult:
-        from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-        from towr.domain.undead_minion_models import undead_minion_effect_immunities
-        request=ConditionApplicationRequest(proof.task.id,protection.state.conditions,proof.task.applied_condition,
-            proof.task.condition_rule_id,immunities=undead_minion_effect_immunities(
-                pc_undead_minion_source(state,target),target),fire_hazard_rating=proof.task.fire_hazard_rating)
+        from towr.domain.pc_magic_models import magic_condition_request
+        request=magic_condition_request(state,proof.task,protection.state.conditions)
         protection=append_morr_mortality(protection,MorrMagicConditions(state.source.id,proof.task,
             protection.state,request,result,MorrMagicConditionPhase.WITHOUT_WOUND))
     elif proof.task.kind is PcMagicTaskKind.DEATH:

@@ -9,7 +9,8 @@ from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass, field, replace
 
 from towr.domain.attack_models import AttackOutcome, HazardImpactSpec
-from towr.domain.condition_models import Condition, ConditionApplicationResult
+from towr.domain.condition_models import Condition, ConditionApplicationRequest, ConditionApplicationResult
+from towr.rules.condition_effect_resolution import resolve_condition_application
 from towr.domain.injury_models import (
     CharacterInjuryState, CharacterWoundRequest, CharacterWoundType, ProfileInjuryState, WoundDiceModifier,
     ProfileNpcType, ProfileStateChangeRequest, ProfileWoundResult, WoundNegationOption,
@@ -50,8 +51,8 @@ def expected_area_primary_resolution(kernel, attack):
         return replace(result,applied_secondary_rule_ids=rules)
     if not is_oil_impact(kernel.attack.impact_spec):
         raise ValueError('area primary requires its exact Oil/Blast source')
-    application=ConditionApplicationResult(kernel.id+':condition-impact',target.conditions.with_condition(Condition.ABLAZE),
-        Condition.ABLAZE,target.conditions.has(Condition.ABLAZE),False,OIL_IMPACT_RULE_ID,None,(OIL_IMPACT_RULE_ID,))
+    application=resolve_condition_application(ConditionApplicationRequest(kernel.id+':condition-impact',
+        target.conditions,Condition.ABLAZE,OIL_IMPACT_RULE_ID,immunities=kernel.target_effect_immunities))
     return ResolutionResult(kernel.id,attack,ConditionImpactResult(application),
         replace(target,conditions=application.state),None,None,None,None,None,(),
         condition_applications=(application,),applied_secondary_rule_ids=rules)
@@ -272,13 +273,14 @@ def expected_weapon_area_step(state):
     if area.weapon is WeaponKind.BLASTING_CHARGE:
         return _hazard_request(state, actor, area.action_id, 3, BLAST_IMPACT_RULE_ID)
     injury = _injury(state, actor)
-    application = ConditionApplicationResult(area.action_id + ':nearby-ablaze:' + actor,
-        injury.conditions.with_condition(Condition.ABLAZE), Condition.ABLAZE,
-        injury.conditions.has(Condition.ABLAZE), False, OIL_IMPACT_RULE_ID, None, (OIL_IMPACT_RULE_ID,))
+    from towr.domain.pc_fire_spell_models import fire_immunities
+    application = resolve_condition_application(ConditionApplicationRequest(area.action_id + ':nearby-ablaze:' + actor,
+        injury.conditions,Condition.ABLAZE,OIL_IMPACT_RULE_ID,immunities=fire_immunities(state,actor)))
     return PcWeaponAreaConditionProof(area.action_id, actor, application)
 
 
 def expected_ablaze_hazard(state):
+    from towr.domain.pc_fire_spell_models import exposed_fire_rating
     from towr.domain.pc_water_hazard_models import _end_phase_ready
     if current_weapon_area(state) is not None or not _end_phase_ready(state):
         return None
@@ -295,7 +297,10 @@ def expected_ablaze_hazard(state):
         event = f'{state.source.id}:r{state.round_state.round_number}:{victim}:ablaze'
         if any(type(proof) is PcWeaponHazardProof and proof.request.event_id == event for proof in state.history):
             continue
-        rating = _injury(state,victim).conditions.ablaze_rating
+        conditions = _injury(state,victim).conditions
+        rating = exposed_fire_rating(state,victim,conditions)
+        if not rating:
+            continue
         request = _hazard_request(state, victim, event, rating, ABLAZE_HAZARD_RULE_ID)
         return replace(request, periodic_clock=state.round_state) if pc_companion(state, victim) is not None else request
     return None

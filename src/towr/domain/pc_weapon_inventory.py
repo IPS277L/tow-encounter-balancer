@@ -156,7 +156,7 @@ def replace_pc_member(member, **changes):
             WeaponItemLocation.DROPPED if selected.location is WeaponItemLocation.HELD else selected.location)
         items=[replace(item,grip=grip,location=location) if item.id==selected.id else item for item in items]
     shield=changes.get('shield',member.shield)
-    shield_hand=(None if shield is None or shield.location is PcShieldLocation.DROPPED else pc_grip(shield.hand))
+    shield_hand=(None if shield is None or shield.hand is None else pc_grip(shield.hand))
     inventory=WeaponInventoryState(tuple(items),inventory.active_item_id,shield_hand)
     return replace(member,weapon_inventory=inventory,**changes)
 
@@ -386,7 +386,7 @@ def _swapped_member(state,actor_id,item_id,*,forecast,allow_dropped=False,for_re
             return None
         return replace_pc_member(raw_member,weapon_inventory=replace(inventory,active_item_id=None))
     target=next((item for item in inventory.items if item.id==item_id),None)
-    if (target is None or target.location is WeaponItemLocation.DEPLOYED
+    if (target is None or target.location in (WeaponItemLocation.DEPLOYED,WeaponItemLocation.SPENT)
             or (target.location is WeaponItemLocation.DROPPED and not allow_dropped)):
         return None
     from towr.domain.pc_heavy_wound_models import usable_hands
@@ -423,7 +423,7 @@ def _swapped_member(state,actor_id,item_id,*,forecast,allow_dropped=False,for_re
                 item=replace(item,location=WeaponItemLocation.CARRIED,grip=None)
         items.append(item)
     result=replace_pc_member(raw_member,weapon_inventory=WeaponInventoryState(tuple(items),item_id,
-        None if shield is None or shield.location is PcShieldLocation.DROPPED else pc_grip(shield.hand)),shield=shield)
+        None if shield is None or shield.hand is None else pc_grip(shield.hand)),shield=shield)
     validate_pc_weapon_inventory(result,state.source.participant(actor_id))
     return result
 

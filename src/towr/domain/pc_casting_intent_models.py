@@ -7,7 +7,7 @@ from dataclasses import dataclass,field,replace
 
 from towr.domain.faith_catalog import PrayerId
 from towr.domain.magic_models import CastingTestRequest
-from towr.domain.pc_magic_source_models import PcSpellId,pc_spell_definition
+from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS,PcSpellId,pc_spell_definition
 from towr.domain.pc_improvised_spell_models import PcPettySpell, casting_spells
 
 
@@ -27,7 +27,7 @@ class PcCastingIntent:
                 or len(set(self.target_priority))!=len(self.target_priority)):
             raise ValueError('Casting intent retains its distinct actual targets in order')
         area = self.spell_id in (PcSpellId.FIRE_BREATH,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
-            PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.PIT_OF_DESPAIR) or (
+            PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.PIT_OF_DESPAIR,PcSpellId.PLAGUE_OF_RUST) or (
             type(self.spell_id) is PcPettySpell and self.spell_id.area_effect)
         if self.zone_id is not None and (not area
                 or type(self.zone_id) is not str or not self.zone_id.strip()):
@@ -73,6 +73,10 @@ def committed_spell_plan(state,actor,potency,intent,*,available_successes=None,m
         return spell_plan(state,actor,potency,only_spell=intent.spell_id,zone_id=intent.zone_id,
             available_successes=available_successes,lore_id=pc_spell_definition(intent.spell_id).lore_id,
             preparable=preparable)
+    if intent.spell_id is PcSpellId.PLAGUE_OF_RUST:
+        return spell_plan(state,actor,potency,only_spell=intent.spell_id,zone_id=intent.zone_id,
+            target_priority=targets,maximum_targets=maximum_targets,available_successes=available_successes,
+            lore_id=pc_spell_definition(intent.spell_id).lore_id,preparable=preparable)
     if intent.zone_id is not None:
         present={row.entity_id for row in state.battlefield.spatial.placements}
         if intent.spell_id is PcSpellId.CURSE_OF_COWARDLY_FLIGHT:
@@ -113,6 +117,9 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
         probe_potency = max(1,len(pc_active_actor_ids(state)))
         if spell in (PcSpellId.WIND_BLAST,PcSpellId.SPONTANEOUS_COMBUSTION):
             probe_potency = max(3,probe_potency)
+        if spell in ENVIRONMENT_SPELLS:
+            from towr.domain.pc_elemental_weather_models import environment_probe_potency
+            probe_potency = environment_probe_potency(state,spell)
         if spell is PcSpellId.SMASH and state.battlefield is not None:
             probe_potency = max((threshold.minimum_potency for row in state.source.battlefield.smash_objects
                 if row.caster_id == actor for threshold in row.thresholds), default=1)
@@ -134,13 +141,24 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
         if spell is PcSpellId.SPONTANEOUS_COMBUSTION and state.battlefield is not None:
             present={row.entity_id for row in state.battlefield.spatial.placements}
             affected=tuple(target for target in targets if target in present)
-        if spell in (PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH):
+        if spell in ENVIRONMENT_SPELLS:
+            from towr.domain.pc_elemental_weather_models import environment_affected_actors
+            affected = environment_affected_actors(state,spell,targets)
+        elif spell in (PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH,PcSpellId.FLAMING_SWORD,
+                PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT):
             affected = ()
+        elif spell is PcSpellId.FIERY_AEGIS and sources:
+            from towr.domain.pc_actor_models import pc_companion
+            present = {row.entity_id for row in state.battlefield.spatial.placements}
+            attached = pc_companion(state,targets[0]) if targets[0] not in present else None
+            if attached is not None:
+                affected = (attached.rider_id,)
         # A protected first target means every nonempty Potency-limited prefix
         # really encounters the ward. Never impose Grim for an untouched
         # protected actor merely present elsewhere in the scene.
-        if spell not in (PcSpellId.FIREBALL,PcSpellId.WIND_BLAST,PcSpellId.SPONTANEOUS_COMBUSTION,
-                PcSpellId.OAKEN_SHIELD,PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH):
+        if spell not in ENVIRONMENT_SPELLS and spell not in (PcSpellId.FIREBALL,PcSpellId.WIND_BLAST,PcSpellId.SPONTANEOUS_COMBUSTION,
+                PcSpellId.OAKEN_SHIELD,PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH,PcSpellId.FLAMING_SWORD,
+                PcSpellId.FIERY_AEGIS,PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT):
             targets=tuple(sorted(targets,key=lambda target:
                 not bool(_traits(state,actor,lore,test,(target,),sources))))
         zone = plan.zone_id

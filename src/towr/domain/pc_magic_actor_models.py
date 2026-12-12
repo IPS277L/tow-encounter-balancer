@@ -147,7 +147,7 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     if reason is None or willpower is None:
         raise ValueError('NPC Willpower needs its real common Reason/Willpower')
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
-    from towr.domain.pc_armour_models import actor_armour_test_modifiers
+    from towr.domain.pc_armour_models import actor_armour, actor_armour_test_modifiers
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     from towr.domain.pc_medical_models import effective_medical_injury
@@ -160,7 +160,7 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     if casting:
         from towr.domain.armour_models import armour_casting_grim
         from towr.domain.pc_npc_weapon_inventory import npc_has_working_shield
-        if armour_casting_grim(source.armour,working_shield=npc_has_working_shield(state,actor)):
+        if armour_casting_grim(actor_armour(state,actor),working_shield=npc_has_working_shield(state,actor)):
             qualities=(*qualities,QualityModifier('RULE-MAGIC-004:armoured-casting',TestQuality.GRIM))
     if effective_medical_injury(state,actor).conditions.has(Condition.DRAINED):
         dice=tuple(mod for mod in dice if mod.amount<=0)

@@ -27,6 +27,7 @@ class PcShieldLocation(str, Enum):
     HELD = 'held'
     DROPPED = 'dropped'
     UNAVAILABLE = 'unavailable'
+    DESTROYED = 'destroyed'
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +53,7 @@ class PcShieldState:
     def __post_init__(self):
         if type(self.location) is not PcShieldLocation:
             raise TypeError('shield location requires its exact typed value')
-        if self.location is PcShieldLocation.DROPPED:
+        if self.location in (PcShieldLocation.DROPPED,PcShieldLocation.DESTROYED):
             if self.hand is not None:
                 raise ValueError('a dropped shield has no held hand')
         elif type(self.hand) is not PcWeaponHand:
@@ -135,15 +136,20 @@ def pc_shield_resilience(state: PcMeleeState, actor: str) -> ResilienceProfile:
     from towr.domain.pc_medical_models import medical_effective_body
     shield = pc_has_working_shield(medical_effective_body(state,actor))
     from towr.domain.pc_mount_models import mount_resilience_bonus
-    bonus = pc.armour_bonus+int(shield)+mount_resilience_bonus(state,actor)
+    from towr.domain.pc_armour_models import actor_armour
+    from towr.domain.armour_models import body_resilience_bonus, helmet_resilience_bonus
+    from towr.domain.pc_rust_models import rust_resilience_loss
+    equipment = actor_armour(state,actor)
+    armour_bonus = pc.armour_bonus if equipment is None else body_resilience_bonus(equipment)+helmet_resilience_bonus(equipment)
+    bonus = armour_bonus+int(shield)+mount_resilience_bonus(state,actor)-rust_resilience_loss(state,actor,equipment,shield)
     # Positive Resilience bonuses already imply armour. Preserve a zero-bonus
     # worn item (e.g. Helmet) without adding imaginary Resilience.
     from towr.domain.armour_models import armour_is_worn
-    worn=(armour_is_worn(source.armour) if source.armour is not None else source.armour_worn is True)
+    worn=armour_is_worn(equipment) if equipment is not None else source.armour_worn is True
     base=ResilienceProfile(pc.toughness,bonus,
-        armoured=True if worn and bonus == 0 else None,
+        armoured=True if (worn or shield) and bonus == 0 else None,
         mundane_armour_ward=(source.armour is not None
-            and source.armour.benefit is BodyArmour.METEORIC_IRON))
+            and equipment.benefit is BodyArmour.METEORIC_IRON))
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_armour_bane_models import armour_bane_resilience
     from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
@@ -552,6 +558,11 @@ def validate_pc_shields(state):
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index, proof in enumerate(state.history):
+        if state.source.battlefield is not None and state.source.battlefield.rust_objects:
+            from towr.domain.pc_rust_models import destroyed_rust_object, RustObjectKind
+            rust = destroyed_rust_object(state.source,proof)
+            if rust is not None and rust.kind is RustObjectKind.SHIELD and rust.owner_id in expected:
+                expected[rust.owner_id] = None
         for actor,equipment in terminal.get(index,()):
             if actor not in expected:continue
             shield=equipment.member_updates.get('shield')

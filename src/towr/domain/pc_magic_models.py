@@ -160,20 +160,28 @@ class PcMagicCleanupProof:
 
 @dataclass(frozen=True, slots=True)
 class PcPettyHazardExposure:
-    cast_id: str
-    caster_id: str
+    cast_id: str | None
+    caster_id: str | None
     task: PcMagicTask
 
     def __post_init__(self):
-        if (type(self.cast_id) is not str or not self.cast_id.strip()
+        if type(self.task) is not PcMagicTask or self.task.kind is not PcMagicTaskKind.SPELL_HAZARD:
+            raise ValueError('standing Hazard exposure requires its actual typed subject task')
+        if self.task.ambient_hazard_id is not None:
+            if self.cast_id is not None or self.caster_id is not None:
+                raise ValueError('ambient Hazard has no caster')
+        elif (type(self.cast_id) is not str or not self.cast_id.strip()
                 or type(self.caster_id) is not str or not self.caster_id.strip()
-                or type(self.task) is not PcMagicTask or self.task.kind is not PcMagicTaskKind.SPELL_HAZARD
                 or self.task.hazard_cast_id != self.cast_id):
-            raise ValueError('Petty Hazard exposure requires its actual cast and typed subject task')
+            raise ValueError('spell Hazard exposure requires its actual cast')
 
     @property
     def id(self):
         return self.task.id
+
+    @property
+    def owner_id(self):
+        return self.caster_id or self.task.target_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -401,9 +409,19 @@ def spell_effect_potency(state,actor,definition,potency):
 def _damage_value(state, spell, target, potency):
     from towr.domain.pc_actor_models import pc_actor_injury
     resilience = _magic_resilience(state,target)
-    will_wound = (pc_spell_damage(spell,potency,resilience.is_armoured) > resilience.total
+    damage = _effective_spell_damage(state,spell,target,potency,armoured=resilience.is_armoured)
+    if not damage:
+        return 0.0
+    will_wound = (damage > resilience.total
         or pc_actor_injury(state,target).conditions.has(Condition.STAGGERED))
     return 1.0 if will_wound else 0.5
+
+
+def _effective_spell_damage(state,spell,target,potency,*,armoured=None):
+    from towr.domain.pc_fire_spell_models import spell_damage_after_fire_ward
+    if armoured is None:
+        armoured = _magic_resilience(state,target).is_armoured
+    return spell_damage_after_fire_ward(state,spell,target,pc_spell_damage(spell,potency,armoured))
 
 
 def _is_monstrosity(state, target):
@@ -465,6 +483,7 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
     if potency < 1:
         return SpellChoice()
     from towr.domain.pc_actor_models import pc_active_actor_ids
+    from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS
     from towr.domain.pc_magic_actor_models import actor_magic_state
     lore_id=lore_id or actor_magic_state(state,actor).casting_lore_id
     live = _spell_target_ids(state,actor)
@@ -513,6 +532,31 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
         if spell is PcSpellId.SMASH:
             from towr.domain.pc_smash_models import smash_plan
             choice = smash_plan(state,actor,potency,target_priority)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best = choice
+            continue
+        if spell is PcSpellId.PLAGUE_OF_RUST:
+            from towr.domain.pc_rust_models import rust_plan
+            choice = rust_plan(state,actor,potency,target_priority,zone_id,maximum_targets)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best = choice
+            continue
+        if spell is PcSpellId.SUMMON_EARTH_SPIRIT:
+            from towr.domain.pc_earth_spirit_models import earth_spirit_plan
+            choice = earth_spirit_plan(state,actor,target_priority,maximum_targets)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best = choice
+            continue
+        if spell in ENVIRONMENT_SPELLS:
+            from towr.domain.pc_elemental_weather_models import environment_plan
+            choice = environment_plan(state,actor,spell,potency,target_priority,maximum_targets)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best = choice
+            continue
+        if spell in (PcSpellId.FIERY_AEGIS,PcSpellId.FLAMING_SWORD):
+            from towr.domain.pc_fire_spell_models import fiery_aegis_plan, flaming_sword_plan
+            choice = (fiery_aegis_plan(state,actor,potency,target_priority) if spell is PcSpellId.FIERY_AEGIS
+                else flaming_sword_plan(state,actor,target_priority))
             if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
                 best = choice
             continue
@@ -637,7 +681,8 @@ def _combustion_plan(state, actor, enemies, definition, potency, target_priority
             continue
         effective = spell_effect_potency(state,target,definition,potency)
         conditions = pc_actor_injury(state,target).conditions
-        increase = effective-conditions.ablaze_rating if not conditions.immunity(Condition.ABLAZE) else 0
+        increase = (effective-conditions.magical_fire_hazard_rating
+            if not conditions.immunity(Condition.ABLAZE) else 0)
         if increase>0:
             candidates.append((target,0.5*increase))
     candidates.extend((row.id,0.25) for row in combustible_objects_in_range(state,actor,potency)
@@ -721,17 +766,19 @@ def complete_pc_casting(state, test, decline, glorious, *, request_override=None
     resolved = None
     origin = None
     if source is not None:
+        from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS
         definition = pc_spell_definition(spell)
         if spell is PcSpellId.SPONTANEOUS_COMBUSTION:
             object_ids = {row.id for row in state.source.battlefield.combustible_objects} if state.source.battlefield else set()
             kind = SpellTargetKind.OBJECT if targets[0] in object_ids else SpellTargetKind.CREATURE
             definition = replace(definition,target_kind=kind)
         affected = tuple(IdentifiedSpellTarget(target,() if definition.target_kind is SpellTargetKind.OBJECT
+            or spell in (PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT,*ENVIRONMENT_SPELLS)
             else _magic_potency_modifiers(state,target))
             for target in targets)
         if spell is PcSpellId.WIND_BLAST:
             subject = choice.wind_zones[0]
-        elif spell is PcSpellId.PIT_OF_DESPAIR:
+        elif spell in (PcSpellId.PIT_OF_DESPAIR,PcSpellId.PLAGUE_OF_RUST):
             subject = choice.zone_id
         elif type(spell) is PcPettySpell and spell.area_effect:
             subject = petty_spell_area(state,spell)[0]
@@ -744,7 +791,7 @@ def complete_pc_casting(state, test, decline, glorious, *, request_override=None
             definition,subject,definition.target_kind,True,affected)
         preflight = resolve_spell_target_preflight(preflight_request)
         resolved = resolve_spell_cast_targets(preflight.execution_request)
-        if definition.duration is not SpellDuration.INSTANT:
+        if definition.duration not in (SpellDuration.INSTANT,SpellDuration.PERMANENT):
             from towr.domain.ongoing_spell_models import OngoingSpellInstance
             from towr.domain.ongoing_spell_lifetime_models import OngoingSpellLifetimeOrigin
             clock = execution.state
@@ -775,6 +822,9 @@ def casting_pending(proof, state):
     elif proof.targets is not None and proof.spell_id is PcSpellId.SMASH:
         tasks = tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.SMASH_OBJECT,effect.target_id,effect.potency)
             for effect in proof.targets.follow_ups)
+    elif proof.targets is not None and proof.spell_id is PcSpellId.PLAGUE_OF_RUST:
+        tasks = tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.RUST_OBJECT,effect.target_id,effect.potency)
+            for effect in proof.targets.follow_ups)
     elif proof.targets is not None and proof.spell_id is PcSpellId.PIT_OF_DESPAIR:
         tasks = tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.PIT_RESISTANCE,effect.target_id,
             effect.potency,pit_caster_id=proof.actor_id,pit_round=state.round_state.round_number,
@@ -798,8 +848,8 @@ def casting_pending(proof, state):
         prone=tuple(PcMagicTask(effect.resolution_id+':prone',PcMagicTaskKind.SPELL_CONDITION,effect.target_id,
             spell_condition=Condition.PRONE,spell_condition_rule_id=effect.spell_rule_id)
             for effect in effects if not _is_monstrosity(state,effect.target_id))
-        damage=tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.DAMAGE,effect.target_id,
-            pc_spell_damage(PcSpellId.FIREBALL,effect.potency,False)) for effect in effects)
+        damage=tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.DAMAGE,effect.target_id,amount)
+            for effect in effects if (amount := _effective_spell_damage(state,proof.spell_id,effect.target_id,effect.potency)))
         tasks=(*prone,*damage)
     elif proof.targets is not None and type(proof.spell_id) is PcPettySpell and proof.spell_id.effect is PettyEffect.STAGGER:
         tasks = tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.STAGGER,effect.target_id)
@@ -817,10 +867,9 @@ def casting_pending(proof, state):
             for effect in proof.targets.follow_ups)
     elif proof.targets is not None and (type(proof.spell_id) is PcPettySpell and proof.spell_id.effect is PettyEffect.DAMAGE
             or proof.spell_id in (PcSpellId.LIGHTNING_BLAST,PcSpellId.FIRE_BREATH)):
-        tasks = tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.DAMAGE,effect.target_id,
-            pc_spell_damage(proof.spell_id,effect.potency,
-                _magic_resilience(state,effect.target_id).is_armoured))
-            for effect in proof.targets.follow_ups)
+        tasks = tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.DAMAGE,effect.target_id,amount)
+            for effect in proof.targets.follow_ups
+            if (amount := _effective_spell_damage(state,proof.spell_id,effect.target_id,effect.potency)))
     roll = next((value for value in spell_source if isinstance(value,MiscastRollRequest)),None)
     return PcMagicPending(proof.actor_id,proof.request.id,tasks,roll) if tasks or roll is not None else None
 
@@ -1078,9 +1127,36 @@ def _fireball_ground_context(state, task):
 
 def magic_hazard_test(state, task):
     from towr.domain.pc_falling_models import prepare_hazard_avoidance
+    from towr.domain.pc_fire_spell_models import MUNDANE_FIRE_HAZARD_RULE_ID, fire_ward_potency
     from towr.domain.pc_oath_models import filter_honour_test
+    if task.hazard_rule_id == MUNDANE_FIRE_HAZARD_RULE_ID and fire_ward_potency(state,task.target_id):
+        return None
+    if task.ambient_hazard_id is not None:
+        from towr.domain.pc_elemental_weather_models import (
+            WEATHER_HAZARD_RULE_ID, WATER_NEED_RULE_ID, weather_suppressed, water_need_met,
+        )
+        scene = state.source.battlefield
+        if task.hazard_rule_id == WEATHER_HAZARD_RULE_ID and weather_suppressed(state,
+                next(row for row in scene.weather_hazards if row.id == task.ambient_hazard_id)):
+            return None
+        if task.hazard_rule_id == WATER_NEED_RULE_ID and water_need_met(state,
+                next(row for row in scene.water_needs if row.id == task.ambient_hazard_id)):
+            return None
     return filter_honour_test(prepare_hazard_avoidance(state,task.target_id,
         task.hazard_exposure(),environmental=True))
+
+
+def magic_condition_request(state,task,conditions):
+    from towr.domain.condition_models import ConditionApplicationRequest
+    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
+    from towr.domain.undead_minion_models import undead_minion_effect_immunities
+    from towr.domain.pc_fire_spell_models import fire_immunities
+
+    immunities = undead_minion_effect_immunities(pc_undead_minion_source(state,task.target_id),task.target_id)
+    if task.applied_condition is Condition.ABLAZE:
+        immunities = (*immunities,*fire_immunities(state,task.target_id))
+    return ConditionApplicationRequest(task.id,conditions,task.applied_condition,task.condition_rule_id,
+        immunities=immunities,fire_hazard_rating=task.fire_hazard_rating)
 
 
 def build_magic_effect(state, rng):
@@ -1091,7 +1167,6 @@ def build_magic_effect(state, rng):
         FixedCharacterWoundLifecycleRequest, FixedCharacterWoundLifecycleCompletionRequest)
     from towr.rules.wound_lifecycle_resolution import (roll_character_wound_lifecycle,
         begin_fixed_character_wound_lifecycle,complete_fixed_character_wound_lifecycle)
-    from towr.domain.condition_models import ConditionApplicationRequest
     from towr.rules.condition_effect_resolution import resolve_condition_application
     from towr.domain.resolution_models import StaggerImpactRequest,TargetInjuryPolicy
     from towr.rules.stagger_impact_resolution import resolve_stagger_impact
@@ -1113,6 +1188,9 @@ def build_magic_effect(state, rng):
     if task.kind is PcMagicTaskKind.SMASH_OBJECT:
         from towr.domain.pc_smash_models import resolve_smash_effect
         return PcMagicEffectProof(task,resolve_smash_effect(state,task))
+    if task.kind is PcMagicTaskKind.RUST_OBJECT:
+        from towr.domain.pc_rust_models import resolve_rust_effect
+        return PcMagicEffectProof(task,resolve_rust_effect(state,task))
     options = pc_oath_wound_options(state,task.target_id)
     from towr.domain.pc_martyr_models import pc_martyr_decisions
     decisions = pc_martyr_decisions(state,LadyWoundDecisions(WarpedFormDecisions()))
@@ -1177,11 +1255,7 @@ def build_magic_effect(state, rng):
     elif task.kind is PcMagicTaskKind.STAGGER:
         result=stagger()
     elif task.applied_condition is not None:
-        from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-        from towr.domain.undead_minion_models import undead_minion_effect_immunities
-        result = resolve_condition_application(ConditionApplicationRequest(task.id,injury.conditions,task.applied_condition,
-            task.condition_rule_id, immunities=undead_minion_effect_immunities(
-                pc_undead_minion_source(state,task.target_id),task.target_id),fire_hazard_rating=task.fire_hazard_rating))
+        result = resolve_condition_application(magic_condition_request(state,task,injury.conditions))
     profile_wound=(result.profile_wound if type(result) is StaggerImpactResult else
         result if type(result) is ProfileWoundResult else None)
     caused_defeat=(profile_wound is not None and profile_wound.wounds_inflicted>0
@@ -1222,11 +1296,15 @@ def project_petty_hazard(state, proof):
         from towr.domain._pc_projection_common import _same
         _same(proof,build_magic_effect(state,_ReplayD10(())),'an absent Hazard subject cannot take a Test')
         return (), {}
+    request = magic_hazard_test(state,task)
+    if request is None:
+        from towr.domain._pc_projection_common import _same
+        _same(proof,PcMagicEffectProof(task),'suppressed exposure leaves no Hazard Test or harm')
+        return (), {}
     if type(proof.result) is not TestResult or proof.result.honour_bound is not None:
         raise ValueError('Petty Hazard requires its actual avoidance Test')
     if proof.decision is not None or proof.gm_disposition is not None or proof.previous_injury is not None:
         raise ValueError('Petty Hazard avoidance cannot decide a separate harm phase')
-    request = magic_hazard_test(state,task)
     skill = task.spell_hazard.avoidance_skill
     changes = {}
     if task.target_id in state.source.pc_activation_order:
@@ -1242,12 +1320,14 @@ def project_petty_hazard(state, proof):
     if shortfall:
         if exposure.inflicts_wound:
             tasks.append(PcMagicTask(task.id+':hazard-harm',PcMagicTaskKind.SPELL_HAZARD_WOUND,task.target_id,shortfall,
-                hazard_cast_id=task.hazard_cast_id,hazard_defeat_disposition=task.hazard_defeat_disposition))
+                hazard_cast_id=task.hazard_cast_id,ambient_hazard_id=task.ambient_hazard_id,
+                hazard_defeat_disposition=task.hazard_defeat_disposition))
         for condition in exposure.failure_conditions:
             kind = PcMagicTaskKind.STAGGER if condition is Condition.STAGGERED else PcMagicTaskKind.SPELL_CONDITION
             tasks.append(PcMagicTask(task.id+':hazard:'+condition.value,kind,task.target_id,
                 spell_condition=condition if kind is PcMagicTaskKind.SPELL_CONDITION else None,
-                hazard_cast_id=task.hazard_cast_id,hazard_defeat_disposition=task.hazard_defeat_disposition,
+                hazard_cast_id=task.hazard_cast_id,ambient_hazard_id=task.ambient_hazard_id,
+                hazard_defeat_disposition=task.hazard_defeat_disposition,
                 spell_condition_rule_id=task.hazard_rule_id if kind is PcMagicTaskKind.SPELL_CONDITION else None))
     return tuple(tasks), changes
 
@@ -1311,7 +1391,7 @@ def _project_pc_magic_step(state, proof, materialize):
         from towr.domain.pc_petty_hazard_models import expected_petty_hazard_exposure
         replace(proof)
         same(proof,expected_petty_hazard_exposure(state))
-        return finish(magic_pending=PcMagicPending(proof.caster_id,proof.id,(proof.task,)))
+        return finish(magic_pending=PcMagicPending(proof.owner_id,proof.id,(proof.task,)))
     if type(proof) is PcPitDeadline:
         from towr.domain.pc_pit_of_despair_models import expected_pit_deadline
         same(proof,expected_pit_deadline(state))
@@ -1421,6 +1501,9 @@ def _project_pc_magic_step(state, proof, materialize):
         if task.kind is PcMagicTaskKind.SMASH_OBJECT:
             from towr.domain.pc_smash_models import smash_effect_updates
             return finish(**updates,**smash_effect_updates(state,result))
+        if task.kind is PcMagicTaskKind.RUST_OBJECT:
+            from towr.domain.pc_rust_models import rust_effect_updates
+            return finish(**updates,**rust_effect_updates(state,proof))
         is_pc = task.target_id in state.source.pc_activation_order
         injury = pc_actor_injury(state, task.target_id)
         active = not injury_is_defeated(injury) or type(injury) is ProfileInjuryState and any(

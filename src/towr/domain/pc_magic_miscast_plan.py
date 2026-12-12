@@ -22,6 +22,7 @@ class PcMagicTaskKind(str, Enum):
     SPELL_CONDITION = 'spell_condition'
     IGNITE_OBJECT = 'ignite_object'
     SMASH_OBJECT = 'smash_object'
+    RUST_OBJECT = 'rust_object'
     PIT_RESISTANCE = 'pit_resistance'
     RALLY = 'rally'
     CURSE_RETREAT = 'curse_retreat'
@@ -54,6 +55,7 @@ class PcMagicTask:
     spell_hazard: PettyHazard | None = None
     spell_duration: PettyDuration | None = None
     hazard_cast_id: str | None = None
+    ambient_hazard_id: str | None = None
     hazard_defeat_disposition: NpcDefeatDisposition | None = None
     spell_condition_rule_id: str | None = field(default=None,kw_only=True)
     fire_hazard_rating: int | None = field(default=None,kw_only=True)
@@ -71,7 +73,7 @@ class PcMagicTask:
             raise TypeError('magic task value must be an exact integer')
         if self.kind in (PcMagicTaskKind.DAMAGE, PcMagicTaskKind.SPELL_HAZARD_WOUND,
                 PcMagicTaskKind.CURSE_RESISTANCE, PcMagicTaskKind.STAUNCH, PcMagicTaskKind.SMASH_OBJECT,
-                PcMagicTaskKind.PIT_RESISTANCE):
+                PcMagicTaskKind.PIT_RESISTANCE,PcMagicTaskKind.RUST_OBJECT):
             if self.value < 1:
                 raise ValueError('magical Damage or effect Potency must be positive')
         elif self.kind is PcMagicTaskKind.NEXT_TEST_PENALTY:
@@ -117,9 +119,14 @@ class PcMagicTask:
             raise TypeError('only a literal spell Condition can carry a duration')
         if self.hazard_cast_id is not None:
             _identifier(self.hazard_cast_id, 'Hazard cast ID')
-        if self.hazard_defeat_disposition is not None and (self.hazard_cast_id is None
+        if self.ambient_hazard_id is not None:
+            _identifier(self.ambient_hazard_id, 'ambient Hazard ID')
+            if self.hazard_cast_id is not None:
+                raise ValueError('ambient Hazard cannot belong to a spell')
+        if self.hazard_defeat_disposition is not None and (
+                self.hazard_cast_id is None and self.ambient_hazard_id is None
                 or type(self.hazard_defeat_disposition) is not NpcDefeatDisposition):
-            raise TypeError('Hazard defeat requires its actual cast and exact GM disposition')
+            raise TypeError('Hazard defeat requires its actual source and exact GM disposition')
         _ordered_ids(self.affected_ids, 'magic task affected IDs')
 
     @property

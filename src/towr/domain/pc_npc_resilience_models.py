@@ -7,7 +7,8 @@ from towr.domain.npc_roster_models import NpcDefinition
 from towr.domain.pc_mount_models import PcMountedState, mount_source_resilience_bonus
 
 
-def npc_equipment_resilience(definition, actor_id, *, shield_held, mount_source,creature_source=None):
+def npc_equipment_resilience(definition, actor_id, *, shield_held, mount_source,creature_source=None,
+        armour=None,rusted_body=False,rusted_shield=False,rusted_barding=False):
     """Pure physical base, before any encounter-owned Talent reduction."""
     if type(definition) is not NpcDefinition:
         raise TypeError('NPC equipment Resilience requires its exact complete definition')
@@ -48,11 +49,13 @@ def npc_equipment_resilience(definition, actor_id, *, shield_held, mount_source,
         if mount_source.actor_id != actor_id or mount_source.mount is not components.mount:
             raise ValueError('NPC mount witness differs from the actor or source component')
         mounted = mount_source.mounted
-    bonus = (body_resilience_bonus(components.armour) + helmet_resilience_bonus(components.armour)
-        + int(shield_held) + (mount_source_resilience_bonus(components.mount)
-            + int(components.armour.barding) if mounted else 0))
+    armour = components.armour if armour is None else armour
+    from towr.domain.armour_models import MUNDANE_BODY_ARMOUR
+    bonus = (body_resilience_bonus(armour) + helmet_resilience_bonus(armour)
+        - int(rusted_body and armour.benefit in MUNDANE_BODY_ARMOUR) + int(shield_held and not rusted_shield)
+        + (mount_source_resilience_bonus(components.mount) + int(armour.barding and not rusted_barding) if mounted else 0))
     return ResilienceProfile(components.toughness, bonus,
-        armoured=True if armour_is_worn(components.armour) and bonus == 0 else None,
+        armoured=True if (armour_is_worn(armour) or shield_held) and bonus == 0 else None,
         mundane_armour_ward=definition.resilience.mundane_armour_ward)
 
 
@@ -96,7 +99,13 @@ def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=
         if shield_held is not None or mounted is not None:
             raise ValueError('a mount body cannot acquire its rider\'s Shield or mounted override')
         from towr.domain.pc_companion_effect_models import companion_profile
-        return companion_profile(state,actor_id).definition.resilience
+        from towr.domain.pc_rust_models import armour_rust_damage, RustObjectKind, RustDamage
+        profile = companion_profile(state,actor_id)
+        base = profile.definition.resilience
+        if profile.barding and armour_rust_damage(state,pc_companion(state,actor_id).rider_id,
+                RustObjectKind.BARDING) is RustDamage.RUSTED:
+            return replace(base,bonus=0)
+        return base
     mount = npc_mount_resilience_source(state, actor_id, mounted=mounted)
     initial = pc_npc_source(state,actor_id)
     enemy = state.enemy(actor_id)
@@ -111,9 +120,10 @@ def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=
     if initial.definition.generated_components is None and complete is None and shield_held is not None:
         raise ValueError('numeric NPC definitions cannot invent a physical Shield transition')
     from towr.domain.pc_npc_weapon_inventory import npc_has_working_shield
+    from towr.domain.pc_rust_models import npc_rust_armour_witness
     return npc_equipment_resilience(initial.definition, actor_id,
         shield_held=npc_has_working_shield(state,actor_id) if shield_held is None else shield_held,
-        mount_source=mount,creature_source=complete)
+        mount_source=mount,creature_source=complete,**npc_rust_armour_witness(state,actor_id,initial.definition))
 
 
 def npc_current_resilience(state, actor_id, *, shield_held=None, mounted=None):

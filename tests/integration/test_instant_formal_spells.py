@@ -149,7 +149,7 @@ class InstantFormalSpellTests(PcPreparedAssertions, TestCase):
         self.assertIn(':appearance:',appearance.task.id)
         exposure,=tuple(row for row in result.state.history if type(row) is PcPettyHazardExposure)
         self.assertEqual(exposure.task.target_id,'pc')
-        self.assertEqual(exposure.task.hazard_exposure().rule_id,'RULE-SPELL-003:spontaneous-combustion')
+        self.assertEqual(exposure.task.hazard_exposure().rule_id,'RULE-ENV-001:mundane-fire')
 
     def test_entering_the_burning_object_zone_requires_its_announced_test(self):
         spell=PcSpellId.SPONTANEOUS_COMBUSTION

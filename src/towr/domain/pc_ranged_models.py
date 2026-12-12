@@ -14,7 +14,6 @@ from towr.domain.help_models import HelpActionExecutionRequest,HelpActionExecuti
 from towr.domain.pc_heavy_wound_models import PcBodyFactKind, usable_hands, usable_weapon_hand
 from towr.domain.pc_melee_models import PC_TWO_HANDED_RANGED_WEAPONS, PC_RANGED_WEAPONS, PcRepeaterBonusPolicy, PcWeaponHand, PcTwoHandedGrip
 from towr.domain.pc_short_opening_models import pc_enemy_range, pc_has_close_enemy, PcRangedCloseUnsupported
-from towr.domain.pc_shield_models import PcShieldLocation
 from towr.domain.pc_weapon_models import pc_weapon_allows_close_shooting
 from towr.domain.ranged_weapon_attack_models import (
     ReloadableRangedAttackExecutionRequest, ReloadableRangedAttackExecutionResult,
@@ -353,7 +352,7 @@ def build_pc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
     member = state.participant(actor)
     from towr.domain.weapon_inventory_models import WeaponItemLocation
     if (member.tool_inventory.occupied_hands or len(usable_hands(member)) != 2 or (member.shield is not None
-            and member.shield.location is not PcShieldLocation.DROPPED)
+            and member.shield.hand is not None)
             or any(item.location is WeaponItemLocation.HELD and item.id!=weapon.weapon_instance_id
                 for item in member.weapon_inventory.items)):
         raise ValueError('PC ranged Reload requires two available hands')

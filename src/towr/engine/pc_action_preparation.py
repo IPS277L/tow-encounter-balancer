@@ -57,6 +57,9 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
     from towr.domain.pc_beast_command_models import pc_beast_command
     if pc_beast_command(state,actor) is not None:
         return _reserve_standard_action(state,actor,action_id)
+    from towr.domain.pc_earth_spirit_models import selected_earth_spirit_order
+    if selected_earth_spirit_order(state,paid=True) is not None:
+        return _reserve_standard_action(state,actor,action_id)
     from towr.domain.pc_bound_object_models import expected_bound_weapon_preparation,bound_weapon_preparation
     bound_preparation=expected_bound_weapon_preparation(state)
     if bound_preparation is not None:

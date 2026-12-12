@@ -158,6 +158,9 @@ def single_combat_active(state,actor,target):
             elif proof.spell_id is PcSpellId.SMASH:
                 targets = {row.owner_id for row in state.source.battlefield.smash_objects
                     if row.id in targets and row.owner_id is not None}
+            elif proof.spell_id is PcSpellId.PLAGUE_OF_RUST:
+                targets = {row.owner_id for row in state.source.battlefield.rust_objects
+                    if row.id in targets and row.owner_id is not None}
             actors={proof.actor_id,*targets}
             if actors&pair and not actors<=pair:
                 return False

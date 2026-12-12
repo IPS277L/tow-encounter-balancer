@@ -1,8 +1,8 @@
 """GM-confirmed shelter and object ignition for the PG1.4 VIII166 spells."""
 from dataclasses import dataclass, replace
 
-from towr.domain.pc_improvised_spell_models import PettyHazard
-from towr.domain.pc_magic_source_models import PcSpellId
+from towr.domain.pc_improvised_spell_models import PettyHazard, PettyHazardTrigger
+from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS, PcSpellId
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,7 +15,8 @@ class PcRuntimeDispelAccess:
     def __post_init__(self):
         if type(self.spell) is not PcSpellId or self.spell not in (
                 PcSpellId.HAMMERHAND, PcSpellId.OAKEN_SHIELD, PcSpellId.FLEETFOOT, PcSpellId.RALLY,
-                PcSpellId.IGNITE_MISSILES):
+                PcSpellId.IGNITE_MISSILES,PcSpellId.FIERY_AEGIS,PcSpellId.FLAMING_SWORD,
+                PcSpellId.SUMMON_EARTH_SPIRIT,*ENVIRONMENT_SPELLS):
             raise ValueError('runtime Dispelling requires a supported ongoing formal spell')
         if type(self.accessible_actor_ids) is not tuple or not self.accessible_actor_ids:
             raise ValueError('runtime Dispelling requires an ordered list of explicitly allowed actors')
@@ -54,13 +55,28 @@ class PcCombustibleObject:
             replace(self.hazard)
 
 
+@dataclass(frozen=True, slots=True)
+class PcFireZone:
+    id: str
+    zone: int
+    gm_confirmation_id: str
+    hazard: PettyHazard
+
+    def __post_init__(self):
+        _identity(self.id, self.zone, self.gm_confirmation_id)
+        if (type(self.hazard) is not PettyHazard or not self.hazard.triggers
+                or PettyHazardTrigger.APPEARANCE in self.hazard.triggers):
+            raise ValueError('existing fire or heat requires entry or end-of-turn exposure')
+        replace(self.hazard)
+
+
 def _identity(identifier, zone, confirmation):
     if any(type(value) is not str or not value.strip() for value in (identifier, confirmation)) or type(zone) is not int:
         raise TypeError('formal spell scene facts require an exact identity, Zone and GM confirmation')
 
 
-def validate_formal_spell_scene(shelters, objects, dispel_access, maximum_zone):
-    for rows, kind in ((shelters, PcWindShelter), (objects, PcCombustibleObject)):
+def validate_formal_spell_scene(shelters, objects, fire_zones, dispel_access, maximum_zone):
+    for rows, kind in ((shelters, PcWindShelter), (objects, PcCombustibleObject), (fire_zones,PcFireZone)):
         if type(rows) is not tuple or any(type(row) is not kind for row in rows):
             raise TypeError('formal spell scene requires immutable GM facts')
         for row in rows:
@@ -71,6 +87,8 @@ def validate_formal_spell_scene(shelters, objects, dispel_access, maximum_zone):
         raise ValueError('Wind Blast shelter cannot repeat an actor and Zone')
     if len({row.id for row in objects}) != len(objects):
         raise ValueError('combustible object identities must be distinct')
+    if len({row.id for row in fire_zones}) != len(fire_zones):
+        raise ValueError('fire Zone Hazard identities must be distinct')
     if type(dispel_access) is not tuple or any(type(row) is not PcRuntimeDispelAccess for row in dispel_access):
         raise TypeError('runtime Dispelling requires immutable GM access facts')
     for row in dispel_access:
@@ -122,12 +140,14 @@ def validate_formal_fire_profiles(scenario):
         *(row.definition.generated_components.wizard for row in scenario.npc_sources
             if row.definition.generated_components is not None))
     needed = set()
-    fire_spells = [PcSpellId.SPONTANEOUS_COMBUSTION]
+    fire_spells = [PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.FLAMING_SWORD]
     if scenario.battlefield is not None and scenario.battlefield.ignite_missiles:
         fire_spells.append(PcSpellId.IGNITE_MISSILES)
     if any(wizard_knows_spell(wizard,spell) for wizard in wizards for spell in fire_spells):
         needed.add(Skill.ENDURANCE)
-    for row in () if scenario.battlefield is None else scenario.battlefield.combustible_objects:
+    for row in () if scenario.battlefield is None else (
+            *scenario.battlefield.combustible_objects,*scenario.battlefield.fire_zones,
+            *scenario.battlefield.weather_hazards,*scenario.battlefield.water_needs):
         if row.hazard is not None:
             needed.add(row.hazard.avoidance_skill)
             if Condition.ABLAZE in row.hazard.failure_conditions:
@@ -200,20 +220,22 @@ def combustible_objects_in_range(state, actor, potency):
     spatial = state.battlefield.spatial
     origin = spatial.placement_for(actor).zone_id
     from towr.domain.pc_smash_models import blocked_scene_objects
+    from towr.domain.pc_rust_models import rust_object_disabled
     burning = {row.task.target_id for row in state.history
         if type(row) is PcMagicEffectProof and row.task.kind is PcMagicTaskKind.IGNITE_OBJECT}
     unavailable = burning | blocked_scene_objects(state)
     return tuple(row for row in state.source.battlefield.combustible_objects
-        if row.id not in unavailable and potency >= row.minimum_potency
+        if row.id not in unavailable and not rust_object_disabled(state,row.id) and potency >= row.minimum_potency
         and _zone_distance(spatial.graph, origin, ground_zone_id(state, row.zone)) <= 1)
 
 
 def combustible_hazard_task(cast, hazard, actor, event):
+    from towr.domain.pc_fire_spell_models import MUNDANE_FIRE_HAZARD_RULE_ID
     from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind
     identifier = f'{cast.request.id}:object-fire:{event}:{len(actor)}:{actor}'
     return PcMagicTask(identifier,PcMagicTaskKind.SPELL_HAZARD,actor,spell_hazard=hazard,
         hazard_cast_id=cast.request.id,hazard_defeat_disposition=hazard.profile_defeat_disposition,
-        hazard_rule_id=cast.targets.spell_rule_id)
+        hazard_rule_id=MUNDANE_FIRE_HAZARD_RULE_ID)
 
 
 def combustible_appearance_tasks(state, pending, ignition):

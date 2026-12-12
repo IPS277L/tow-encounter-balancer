@@ -716,6 +716,11 @@ def validate_briarroot_dropped_weapons(state):
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index,proof in enumerate(state.history):
+        if state.source.battlefield is not None and state.source.battlefield.rust_objects:
+            from towr.domain.pc_rust_models import destroyed_rust_object, RustObjectKind
+            rust = destroyed_rust_object(state.source,proof)
+            if rust is not None and rust.kind is RustObjectKind.WEAPON:
+                bank = tuple(replace(item,ground=None) if item.weapon_id == rust.weapon_id else item for item in bank)
         if index in terminal:
             for item in (item for _,equipment in terminal[index] for item in equipment.weapon_drops):
                 previous=next((row for row in bank if (row.owner_id,row.weapon_id)==(item.owner_id,item.weapon_id)),None)

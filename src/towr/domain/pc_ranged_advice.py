@@ -156,8 +156,10 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
             if damage is None:continue
             impact=DamageImpactSpec(damage,enemy.state.current_resilience,
                 prepared.ignores_armour,prepared.modifiers,magical_source=prepared.magical_source)
+        from towr.domain.pc_rust_models import rust_weapon_impact
         from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
         impact=pc_faith_weapon_impact(state,use,target,impact)
+        impact=rust_weapon_impact(state,use,impact)
         base=damage.base+sum(m.amount for m in effective_damage_modifiers(impact))
         ignores=effective_ignores_armour(impact)
         resistance=enemy.state.current_resilience.without_armour if ignores else enemy.state.current_resilience.total
@@ -253,8 +255,10 @@ def _distribution_request_value(state,actor,request,skill,target,*,budget):
     if damage is None:return ()
     impact=DamageImpactSpec(damage,enemy.state.current_resilience,
         prepared.ignores_armour,prepared.modifiers,magical_source=prepared.magical_source)
+    from towr.domain.pc_rust_models import rust_weapon_impact
     from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
     impact=pc_faith_weapon_impact(state,use,target,impact)
+    impact=rust_weapon_impact(state,use,impact)
     base=damage.base+sum(m.amount for m in effective_damage_modifiers(impact))
     ignores=effective_ignores_armour(impact)
     resilience=enemy.state.current_resilience.without_armour if ignores else enemy.state.current_resilience.total

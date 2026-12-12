@@ -1,12 +1,19 @@
 """Settle declared magic Hazards using admitted movement and combat turns."""
 from towr.domain.pc_improvised_spell_models import PcPettySpell, PettyEffect, PettyHazardTrigger
+from towr.domain.pc_earth_spirit_models import EarthSpiritOrderKind, earth_spirit_hazard_exposure, has_earth_spirit_hazard
+
+
+def has_standing_zone_hazards(spec):
+    return spec is not None and (any(spell.standing_hazard for spell in spec.petty_spells)
+        or any(row.hazard is not None for row in spec.combustible_objects)
+        or bool(spec.fire_zones or spec.weather_hazards) or any(row.hazard is not None for row in spec.water_needs)
+        or has_earth_spirit_hazard(spec))
 
 
 def validate_petty_hazard_order(state, proof):
     """Prevent voluntary progress from skipping a due exposure in replay."""
     spec = state.source.battlefield
-    if spec is None or not (any(spell.standing_hazard for spell in spec.petty_spells)
-            or any(row.hazard is not None for row in spec.combustible_objects)):
+    if not has_standing_zone_hazards(spec):
         return
     from towr.domain.pc_beast_command_models import PcBeastTurnEndProof
     from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
@@ -24,7 +31,8 @@ def validate_petty_hazard_order(state, proof):
             or pc_proof_executes_action(proof)):
         exposure=expected_petty_hazard_exposure(state)
         if exposure is not None:
-            source='Petty' if exposure.task.hazard_rule_id is None else 'burning object'
+            source = ('environmental' if exposure.task.ambient_hazard_id is not None
+                else 'Petty' if exposure.task.hazard_rule_id is None else 'burning object')
             raise ValueError(f'settle the actual {source} Hazard exposure before continuing the turn')
 
 
@@ -87,8 +95,7 @@ def _hazard_zones(state, lifetime, spell):
 def expected_petty_hazard_exposure(state):
     """Return one actual outstanding entry or end-of-turn exposure."""
     spec = state.source.battlefield
-    if (spec is None or not (any(spell.standing_hazard for spell in spec.petty_spells)
-            or any(row.hazard is not None for row in spec.combustible_objects))
+    if (not has_standing_zone_hazards(spec)
             or state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.casting_window is not None or state.ongoing_dispel_window is not None or state.interceptions):
         return None
@@ -100,6 +107,7 @@ def expected_petty_hazard_exposure(state):
     from towr.domain.pc_magic_models import PcPettyHazardExposure, spell_effect_potency
     from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
     from towr.domain.pc_water_hazard_models import _end_phase_ready
+    from towr.domain.pc_water_movement_models import water_physical_subjects
     active = []
     for lifetime in pc_cast_spell_lifetimes(state):
         cast, = completed_casting_proofs((state.history[lifetime.creation_history_index],))
@@ -124,6 +132,9 @@ def expected_petty_hazard_exposure(state):
 
     from towr.domain.pc_formal_spell_scene_models import combustible_hazard_task, ground_zone_id
     from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.pc_earth_spirit_models import live_earth_spirits
+    earth = () if not has_earth_spirit_hazard(spec) else tuple(spirit for spirit in live_earth_spirits(state)
+        if spirit.order is not None and spirit.order.kind is EarthSpiritOrderKind.HAZARD)
     fires = []
     objects = {row.id: row for row in spec.combustible_objects if row.hazard is not None}
     if objects:
@@ -137,8 +148,21 @@ def expected_petty_hazard_exposure(state):
             cast = next(row for row in casts if row.targets is not None and row.targets.selected_target_id==obj.id
                 and any(effect.resolution_id==proof.task.id for effect in row.targets.follow_ups))
             fires.append((index,cast,obj.hazard,ground_zone_id(state,obj.zone)))
-    if not active and not fires:
+    from towr.domain.pc_fire_spell_models import MUNDANE_FIRE_HAZARD_RULE_ID
+    from towr.domain.pc_elemental_weather_models import WEATHER_HAZARD_RULE_ID, WATER_NEED_RULE_ID
+    ambient = tuple((row,ground_zone_id(state,row.zone),rule) for rows,rule in (
+        (spec.fire_zones,MUNDANE_FIRE_HAZARD_RULE_ID),(spec.weather_hazards,WEATHER_HAZARD_RULE_ID),
+        (spec.water_needs,WATER_NEED_RULE_ID)) for row in rows if row.hazard is not None
+        and (rule != WATER_NEED_RULE_ID or row.round_number == state.round_state.round_number))
+    if not active and not fires and not ambient and not earth:
         return None
+
+    for spirit in earth:
+        for actor in spirit.appearance_subjects:
+            if actor in live:
+                due = earth_spirit_hazard_exposure(state,spirit,actor,'appearance',exposed)
+                if due is not None:
+                    return due
 
     def fire_exposure(cast,hazard,actor,event):
         if actor not in live:
@@ -148,9 +172,20 @@ def expected_petty_hazard_exposure(state):
             return None
         return PcPettyHazardExposure(cast.request.id,cast.actor_id,task)
 
+    def ambient_exposure(row,rule,actor,event):
+        identifier = f'{state.source.id}:{rule}:{len(row.id)}:{row.id}:{event}:{len(actor)}:{actor}'
+        if identifier in exposed:
+            return None
+        task = PcMagicTask(identifier,PcMagicTaskKind.SPELL_HAZARD,actor,spell_hazard=row.hazard,
+            ambient_hazard_id=row.id,hazard_rule_id=rule,
+            hazard_defeat_disposition=row.hazard.profile_defeat_disposition)
+        return PcPettyHazardExposure(None,None,task)
+
     by_entry = tuple(row for row in active if PettyHazardTrigger.ENTRY in row[2].hazard.triggers)
     fire_entry = tuple(row for row in fires if PettyHazardTrigger.ENTRY in row[2].triggers)
-    if by_entry or fire_entry:
+    ambient_entry = tuple(row for row in ambient if PettyHazardTrigger.ENTRY in row[0].hazard.triggers)
+    earth_entry = tuple(row for row in earth if PettyHazardTrigger.ENTRY in row.order.hazard_triggers)
+    if by_entry or fire_entry or ambient_entry or earth_entry:
         from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
         terminal = native_terminal_equipment_changes(state)
         field = build_pc_battlefield(spec,state.source.player_activation_order,state.source.enemy_activation_order,
@@ -175,6 +210,20 @@ def expected_petty_hazard_exposure(state):
                                 due=fire_exposure(cast,hazard,actor,f'entry:{index}:{leg}')
                                 if due is not None:
                                     return due
+                    for row,zone,rule in ambient_entry if actor in live else ():
+                        for leg,(previous,destination) in enumerate(zip((origin,*path),path)):
+                            if previous!=zone and destination==zone:
+                                due=ambient_exposure(row,rule,actor,f'entry:{index}:{leg}')
+                                if due is not None:
+                                    return due
+                    for spirit in earth_entry if actor in live else ():
+                        if index <= spirit.zone_since:
+                            continue
+                        for leg,(previous,destination) in enumerate(zip((origin,*path),path)):
+                            if previous != spirit.zone_id and destination == spirit.zone_id:
+                                due = earth_spirit_hazard_exposure(state,spirit,actor,f'entry:{index}:{leg}',exposed)
+                                if due is not None:
+                                    return due
             field = after
     if _end_phase_ready(state):
         actor = state.round_state.active_turn.actor_id
@@ -189,4 +238,18 @@ def expected_petty_hazard_exposure(state):
                 due=fire_exposure(cast,hazard,actor,f'turn-end:{state.round_state.round_number}')
                 if due is not None:
                     return due
+        for row,zone,rule in ambient if actor in live else ():
+            if position==zone and PettyHazardTrigger.TURN_END in row.hazard.triggers:
+                for subject in water_physical_subjects(state,actor):
+                    due=ambient_exposure(row,rule,subject,f'turn-end:{state.round_state.round_number}')
+                    if due is not None:
+                        return due
+        for spirit in earth:
+            if position == spirit.zone_id and PettyHazardTrigger.TURN_END in spirit.order.hazard_triggers:
+                for subject in water_physical_subjects(state,actor):
+                    if subject in live:
+                        due = earth_spirit_hazard_exposure(state,spirit,subject,
+                            f'turn-end:{state.round_state.round_number}',exposed)
+                        if due is not None:
+                            return due
     return None

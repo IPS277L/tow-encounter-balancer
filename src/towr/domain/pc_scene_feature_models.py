@@ -94,12 +94,23 @@ def validate_scene_visibility_actors(spec,actor_ids):
 
 
 def scene_zone_features(state,zone_id):
-    """Only the source's explicitly indexed ground Zone owns these features."""
+    """Combine source terrain and live Earth Spirit commands in this ground Zone."""
     _id(zone_id)
     spec=state.source.battlefield
     if spec is None:return None
-    return next((feature for feature in spec.zone_features
+    feature = next((feature for feature in spec.zone_features
         if f'{state.source.facts.zone_id}:zone:{feature.index}'==zone_id),None)
+    if not spec.earth_spirit_orders:
+        return feature
+    from towr.domain.pc_earth_spirit_models import EarthSpiritOrderKind, live_earth_spirits
+    effects = {row.order.kind for row in live_earth_spirits(state) if row.zone_id == zone_id and row.order is not None}
+    difficult = EarthSpiritOrderKind.DIFFICULT_TERRAIN in effects
+    cover = EarthSpiritOrderKind.COVER in effects
+    if not (difficult or cover):
+        return feature
+    if feature is None:
+        return PcZoneFeatures(int(zone_id.rsplit(':',1)[1]),difficult,cover)
+    return replace(feature,difficult_terrain=feature.difficult_terrain or difficult,cover=feature.cover or cover)
 
 
 @dataclass(frozen=True,slots=True)
@@ -165,6 +176,10 @@ def scene_attack_visibility(state,actor,target,skill):
         feature=scene_zone_features(state,zone)
         cover=feature.cover if feature else False
         concealment=feature.concealment if feature else False
+        if ranged and not (cover and concealment):
+            from towr.domain.pc_elemental_weather_models import storm_cover
+            ward = storm_cover(state,battlefield.spatial.placement_for(actor).zone_id,zone)
+            cover,concealment = cover or ward,concealment or ward
     modifiers=(DiceModifier(SCENE_COVER_RULE_ID,-1),) if ranged and (cover or concealment) else ()
     return PcSceneAttackVisibility(actor,target,zone,visible,cover,concealment,modifiers)
 

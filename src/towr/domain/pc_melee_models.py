@@ -952,6 +952,9 @@ class PcMeleeScenario:
         validate_scene_visibility_actors(self.battlefield,all_ids)
         from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_actors
         validate_formal_spell_actors(self.battlefield,all_ids)
+        from towr.domain.pc_earth_spirit_models import validate_earth_spirit_actors, validate_earth_spirit_profiles
+        validate_earth_spirit_actors(self.battlefield,all_ids,self.max_rounds)
+        validate_earth_spirit_profiles(self)
         if self.battlefield is not None and self.battlefield.surgery_attempts:
             from towr.domain.pc_medical_tactics import validate_surgery_actors
             validate_surgery_actors(self.battlefield.surgery_attempts, all_ids, player_ids, self.max_rounds, self.surgery_risk)
@@ -1161,6 +1164,8 @@ class PcMeleeScenario:
         validate_weapon_area_scene(self)
         from towr.domain.pc_formal_spell_scene_models import validate_formal_fire_profiles
         validate_formal_fire_profiles(self)
+        from towr.domain.pc_rust_models import validate_rust_sources
+        validate_rust_sources(self)
         from towr.domain.pc_pit_of_despair_models import validate_pit_profiles
         validate_pit_profiles(self)
         from towr.domain.pc_cowardly_flight_models import validate_curse_profiles

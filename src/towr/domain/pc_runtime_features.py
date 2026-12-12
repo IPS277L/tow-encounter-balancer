@@ -63,7 +63,9 @@ class PcRuntimeFeatures:
             *tuple(talent for npc in source.npc_sources for talent in npc.definition.talents))
 
         if (any(member.magic is not None for member in template.party)
-                or template.npc_magic or source.ongoing_spells):
+                or template.npc_magic or source.ongoing_spells
+                or source.battlefield is not None and (source.battlefield.fire_zones
+                    or source.battlefield.weather_hazards or source.battlefield.water_needs)):
             enabled.add(PcMechanism.MAGIC)
         if any(talent.id is TalentId.BATTLEFIELD_MUSICIAN for talent in talents):
             enabled.add(PcMechanism.MUSIC)

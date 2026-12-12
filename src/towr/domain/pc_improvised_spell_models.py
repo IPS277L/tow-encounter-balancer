@@ -102,6 +102,7 @@ class PcPettySpell:
     duration: PettyDuration | None = None
     area_targets: PettyAreaTargets | None = None
     profile_defeat_disposition: NpcDefeatDisposition | None = None
+    fire: bool = False
 
     def __post_init__(self):
         from towr.domain.pc_magic_source_models import MAGIC_LORE_IDS
@@ -111,8 +112,10 @@ class PcPettySpell:
         if type(self.lore_id) is not str or self.lore_id not in MAGIC_LORE_IDS:
             raise ValueError('a Petty spell requires its actual supported Magic Lore')
         if type(self.effect) is not PettyEffect or any(type(value) is not bool for value in (
-                self.extraordinary, self.arcane_paraphernalia, self.serious_condition)):
+                self.extraordinary, self.arcane_paraphernalia, self.serious_condition, self.fire)):
             raise TypeError('a Petty spell requires its typed effect and difficulty facts')
+        if self.fire and self.effect is not PettyEffect.DAMAGE:
+            raise ValueError('Petty fire classification requires direct numeric Damage')
         if type(self.range) is not SpellRange or self.range not in (
                 SpellRange.CLOSE, SpellRange.SHORT, SpellRange.MEDIUM, SpellRange.LONG):
             raise ValueError('a Petty spell requires its actual bounded Range')

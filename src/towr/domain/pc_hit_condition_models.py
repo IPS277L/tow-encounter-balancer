@@ -71,8 +71,9 @@ def _primary_hit_effects(effects):
         elif type(effect) is ConditionOnGiveGroundOrWoundSpec:
             from towr.domain.pc_night_dweller_models import NIGHT_DWELLER_RULE_ID
             from towr.domain.pc_ignite_missiles_models import IGNITE_MISSILES_ABLAZE
+            from towr.domain.pc_fire_spell_models import FLAMING_SWORD_ABLAZE
             replace(effect)
-            if effect not in (IGNITE_MISSILES_ABLAZE, ConditionOnGiveGroundOrWoundSpec(
+            if effect not in (IGNITE_MISSILES_ABLAZE, FLAMING_SWORD_ABLAZE, ConditionOnGiveGroundOrWoundSpec(
                     Condition.BROKEN, NIGHT_DWELLER_RULE_ID, EffectClassification.PSYCHOLOGICAL)):
                 raise ValueError('conditional hit effect lost its actual source')
         else:
@@ -127,7 +128,8 @@ def expected_pc_hit_target(kernel: KernelAttackRequest,outcome: AttackOutcome,ba
     conditions,applications,rules=base.conditions,[],list(early_rules)
     for effect in post_effects:
         previous=conditions
-        conditions=conditions.with_condition(effect.condition)
+        from towr.domain.condition_models import magical_ignition
+        conditions=conditions.with_condition(effect.condition,magical_fire=magical_ignition(effect.rule_id))
         applications.append(ConditionApplicationResult(kernel.id+':'+effect.rule_id+':on-hit-condition',conditions,
             effect.condition,previous.has(effect.condition),False,effect.rule_id,None,(effect.rule_id,)))
         rules.append(effect.rule_id)

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from towr.domain.armour_models import ShieldKind
+from towr.domain.armour_models import ArmourLoadout, ShieldKind
 from towr.domain.condition_models import Condition
 from towr.domain.injury_models import ProfileInjuryState,CharacterInjuryState
 from towr.domain.magic_models import WizardMagicState
@@ -50,6 +50,7 @@ NPC_SHIELD_DROP_RULE_ID = 'RULE-EQUIPMENT-006:npc-shield-reload-drop'
 class NpcShieldLocation(str, Enum):
     HELD = 'held'
     DROPPED = 'dropped'
+    DESTROYED = 'destroyed'
 
 
 def _identifier(value, label):
@@ -196,7 +197,8 @@ class NpcShieldPrayerResilienceWitness:
 
 
 def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,champion_body=None,
-        ongoing_armour_sources=(),prayer_resilience=None,creature_source=None,familiar_resilience=None):
+        ongoing_armour_sources=(),prayer_resilience=None,creature_source=None,familiar_resilience=None,
+        armour=None,rusted_body=False,rusted_shield=False,rusted_barding=False):
     if type(enemy) is not NpcParticipantSnapshot or type(held) is not bool:
         raise TypeError('NPC Shield equipment projection requires its exact participant and bool')
     replace(enemy)
@@ -253,12 +255,13 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     if ongoing_armour_sources and components is None:
         raise ValueError('NPC Shield spell armour requires its actual physical wearing source')
     from towr.domain.armour_models import armour_is_worn
-    worn=components is not None and armour_is_worn(components.armour)
+    worn=components is not None and armour_is_worn(components.armour if armour is None else armour)
     working=enemy.state.holds_shield and (creature_source is None or
         enemy.state.weapon_inventory.shield_hand in creature_source.usable_hands) and (champion_body is None or
         enemy.state.weapon_inventory.shield_hand.value in {side.value for side in usable_hands(champion_body)})
     before_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
-        shield_held=working, mount_source=mount_source,creature_source=creature_source)
+        shield_held=working, mount_source=mount_source,creature_source=creature_source,armour=armour,
+        rusted_body=rusted_body,rusted_shield=rusted_shield,rusted_barding=rusted_barding)
     before_base=ongoing_armour_resilience_from_sources(before_base,ongoing_armour_sources,worn=worn)
     if familiar_resilience is not None:before_base=familiar_resilience.apply(before_base)
     if prayer_resilience is not None:before_base=prayer_resilience.apply(before_base)
@@ -269,7 +272,8 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     _same(enemy.state.current_resilience,before,
         'NPC Shield source differs from its actual equipment, mount and Armour Bane provenance')
     after_base = npc_equipment_resilience(enemy.definition, enemy.state.actor_id,
-        shield_held=held, mount_source=mount_source,creature_source=creature_source)
+        shield_held=held, mount_source=mount_source,creature_source=creature_source,armour=armour,
+        rusted_body=rusted_body,rusted_shield=rusted_shield,rusted_barding=rusted_barding)
     after_base=ongoing_armour_resilience_from_sources(after_base,ongoing_armour_sources,worn=worn)
     if familiar_resilience is not None:after_base=familiar_resilience.apply(after_base)
     if prayer_resilience is not None:after_base=prayer_resilience.apply(after_base)
@@ -320,6 +324,10 @@ class PcNpcShieldDropProof:
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
     familiar_resilience: PcFamiliarResilienceWitness | None = field(default=None,kw_only=True)
     creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
+    armour: ArmourLoadout | None = field(default=None,kw_only=True)
+    rusted_body: bool = field(default=False,kw_only=True)
+    rusted_shield: bool = field(default=False,kw_only=True)
+    rusted_barding: bool = field(default=False,kw_only=True)
 
     @property
     def actor_id(self):
@@ -352,7 +360,9 @@ class PcNpcShieldDropProof:
         _same(self.enemy, _with_shield(self.previous_enemy, False,
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
             ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience,
-            creature_source=self.creature_source,familiar_resilience=self.familiar_resilience),
+            creature_source=self.creature_source,familiar_resilience=self.familiar_resilience,
+            armour=self.armour,rusted_body=self.rusted_body,rusted_shield=self.rusted_shield,
+            rusted_barding=self.rusted_barding),
             'NPC Shield drop changed something besides held Shield and its Resilience source')
 
 
@@ -394,6 +404,10 @@ class PcNpcShieldRecoverProof:
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
     familiar_resilience: PcFamiliarResilienceWitness | None = field(default=None,kw_only=True)
     creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
+    armour: ArmourLoadout | None = field(default=None,kw_only=True)
+    rusted_body: bool = field(default=False,kw_only=True)
+    rusted_shield: bool = field(default=False,kw_only=True)
+    rusted_barding: bool = field(default=False,kw_only=True)
 
     @property
     def actor_id(self):
@@ -445,7 +459,9 @@ class PcNpcShieldRecoverProof:
             injury=_standard_injury(self.previous_injury,self.result,self.champion_body,creature_source=self.creature_source),
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
             ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience,
-            creature_source=self.creature_source,familiar_resilience=self.familiar_resilience),
+            creature_source=self.creature_source,familiar_resilience=self.familiar_resilience,
+            armour=self.armour,rusted_body=self.rusted_body,rusted_shield=self.rusted_shield,
+            rusted_barding=self.rusted_barding),
             'NPC Shield pickup changed unrelated equipment, Resilience or injuries')
 
 
@@ -561,11 +577,13 @@ def _drop_id(source, actor, index):
 def _resilience_witness(state,actor):
     from towr.domain.pc_armour_bane_models import armour_bane_applications
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_sources
+    from towr.domain.pc_rust_models import npc_rust_armour_witness
     return dict(mount_source=npc_mount_resilience_source(state,actor),
         armour_bane_sources=armour_bane_applications(state,actor),champion_body=_champion_body(state,actor),
         ongoing_armour_sources=ongoing_armour_sources(state,actor),
         familiar_resilience=pc_familiar_resilience_witness(state,actor),
-        prayer_resilience=_prayer_resilience_witness(state,actor),creature_source=_full_creature_source(state,actor))
+        prayer_resilience=_prayer_resilience_witness(state,actor),creature_source=_full_creature_source(state,actor),
+        **npc_rust_armour_witness(state,actor,state.enemy(actor).definition))
 
 
 def _prayer_resilience_witness(state,actor):
@@ -789,6 +807,11 @@ def validate_npc_shields(state):
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index, proof in enumerate(state.history):
+        if state.source.battlefield is not None and state.source.battlefield.rust_objects:
+            from towr.domain.pc_rust_models import destroyed_rust_object, RustObjectKind
+            rust = destroyed_rust_object(state.source,proof)
+            if rust is not None and rust.kind is RustObjectKind.SHIELD and rust.owner_id in bank:
+                bank[rust.owner_id] = replace(bank[rust.owner_id],location=NpcShieldLocation.DESTROYED,ground=None)
         for row in arrived:
             birth=row.source.proof
             if birth is not proof and birth!=proof:continue
@@ -875,6 +898,11 @@ def validate_npc_shields(state):
             expected_prayer=_prayer_resilience_witness(PrayerPrefix(),actor)
         _same(proof.prayer_resilience,expected_prayer,
             'NPC Shield receipt changed its actual preceding paid Prayer/current observance sources')
+        from towr.domain.pc_rust_models import npc_rust_armour_witness
+        rust = npc_rust_armour_witness(state,actor,by_actor[actor].definition,history=state.history[:index])
+        _same((proof.armour,proof.rusted_body,proof.rusted_shield,proof.rusted_barding),
+            (rust.get('armour'),rust.get('rusted_body',False),rust.get('rusted_shield',False),rust.get('rusted_barding',False)),
+            'NPC Shield receipt changed its preceding physical rust damage')
         _same(proof.mount_source,mount_sources[actor],
             'NPC Shield receipt changed its actual preceding mount source')
         _same(proof.previous, bank[actor], 'NPC Shield receipt detached from its physical item prefix')

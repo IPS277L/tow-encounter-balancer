@@ -302,6 +302,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 damage_modifiers=prepared.modifiers,magical_source=prepared.magical_source)
             from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
             impact=pc_faith_weapon_impact(view,use,enemy_id,impact)
+            from towr.domain.pc_rust_models import rust_weapon_impact
+            impact=rust_weapon_impact(view,use,impact)
             base=damage.base+sum(mod.amount for mod in effective_damage_modifiers(impact))
             resistance=(impact.resilience.without_armour if effective_ignores_armour(impact)
                 else impact.resilience.total)
@@ -389,6 +391,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
                 from towr.domain.weapon_effect_preparation import weapon_damage_preparation
                 from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
+                from towr.domain.pc_rust_models import rust_weapon_impact
                 from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
                 from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
                 use=(npc_attack_weapon_use(forecast,enemy_id,target)
@@ -402,6 +405,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     impact=DamageImpactSpec(prepared.damage,resilience,ignores_armour=prepared.ignores_armour,
                         damage_modifiers=prepared.modifiers,magical_source=prepared.magical_source)
                 impact=pc_faith_weapon_impact(forecast,use,target,impact)
+                impact=rust_weapon_impact(forecast,use,impact)
                 resistance=resilience.without_armour if effective_ignores_armour(impact) else resilience.total
                 base=impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact))
                 value+=_impact_value(_distribution(attacker),(1.0,) if defenceless else
@@ -472,9 +476,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 resilience=pc_shield_resilience(forecast,target)
                 impact=hammerhand_impact(hammerhand,enemy_id,npc_use,
                     enemy.definition.generated_components.strength,resilience)
+                from towr.domain.pc_rust_models import rust_weapon_impact
                 from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
                 from towr.domain.attack_models import effective_damage_modifiers
                 impact=pc_faith_weapon_impact(forecast,npc_use,target,impact)
+                impact=rust_weapon_impact(forecast,npc_use,impact)
                 value+=_impact_value(_distribution(attacker),
                     (1.0,) if target_conditions.has(Condition.DEFENCELESS) else pc_test_distribution(forecast,target,skill,defender),
                     impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact)),
@@ -509,8 +515,10 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     enchanted_item_ids=pc_prayer_enchanted_item_ids(forecast,npc_use))
                 impact=DamageImpactSpec(prepared.damage,resilience,ignores_armour=prepared.ignores_armour,
                     damage_modifiers=prepared.modifiers,magical_source=prepared.magical_source)
+            from towr.domain.pc_rust_models import rust_weapon_impact
             from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
             impact=pc_faith_weapon_impact(forecast,npc_use,target,impact)
+            impact=rust_weapon_impact(forecast,npc_use,impact)
             base=impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact))
             resistance=resilience.without_armour if effective_ignores_armour(impact) else resilience.total
             from towr.domain.generated_npc_models import TalentId

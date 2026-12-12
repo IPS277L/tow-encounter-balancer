@@ -5645,7 +5645,14 @@
               "staunch",
               "ignite_missiles",
               "smash",
-              "pit_of_despair"
+              "pit_of_despair",
+              "fiery_aegis",
+              "flaming_sword",
+              "plague_of_rust",
+              "comfort",
+              "create_spring",
+              "eye_of_the_storm",
+              "summon_earth_spirit"
             ]
           },
           "uniqueItems": true
@@ -7503,8 +7510,16 @@
         "petty_spells": {"$ref": "#/$defs/petty_spells"},
         "wind_shelters": {"$ref": "#/$defs/wind_shelters"},
         "combustible_objects": {"$ref": "#/$defs/combustible_objects"},
+        "fire_zones": {"$ref": "#/$defs/fire_zones"},
         "pit_death_after_rounds": {"type": "integer", "minimum": 1},
         "smash_objects": {"$ref": "#/$defs/smash_objects"},
+        "rust_objects": {"$ref": "#/$defs/rust_objects"},
+        "environment_zones": {"$ref": "#/$defs/environment_zones"},
+        "environment_boundaries": {"$ref": "#/$defs/environment_boundaries"},
+        "weather_hazards": {"$ref": "#/$defs/weather_hazards"},
+        "earth_spirit_orders": {"$ref": "#/$defs/earth_spirit_orders"},
+        "spring_sites": {"$ref": "#/$defs/spring_sites"},
+        "water_needs": {"$ref": "#/$defs/water_needs"},
         "ignite_missiles": {"$ref": "#/$defs/ignite_missiles"},
         "runtime_dispel_access": {"$ref": "#/$defs/runtime_dispel_access"},
         "casting_help": {"$ref": "#/$defs/casting_help"},
@@ -8868,6 +8883,321 @@
         "additionalProperties": false
       }
     },
+    "earth_spirit_orders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["actor_id", "round_number", "kind", "gm_confirmation_id"],
+        "properties": {
+          "actor_id": {"type": "string", "minLength": 1},
+          "round_number": {"type": "integer", "minimum": 1},
+          "kind": {"enum": ["difficult_terrain", "cover", "hazard", "move", "knock_prone", "destroy_object"]},
+          "gm_confirmation_id": {"type": "string", "minLength": 1},
+          "destination_zone": {"type": "integer"},
+          "rebellion_zone": {"type": "integer"},
+          "target_id": {"type": "string", "minLength": 1},
+          "hazard_triggers": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"enum": ["appearance", "entry", "turn_end"]}
+          },
+          "profile_defeat_disposition": {"enum": ["killed", "knocked_out"]}
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"kind": {"const": "hazard"}}},
+            "then": {"required": ["hazard_triggers", "profile_defeat_disposition"]},
+            "else": {"properties": {"hazard_triggers": false, "profile_defeat_disposition": false}}
+          },
+          {
+            "if": {"properties": {"kind": {"const": "move"}}},
+            "then": {"required": ["destination_zone"]},
+            "else": {"properties": {"destination_zone": false}}
+          },
+          {
+            "if": {"properties": {"kind": {"enum": ["knock_prone", "destroy_object"]}}},
+            "then": {"required": ["target_id"]},
+            "else": {"properties": {"target_id": false}}
+          },
+          {
+            "if": {"properties": {"kind": {"enum": ["move", "knock_prone", "destroy_object"]}}},
+            "then": {"required": ["rebellion_zone"]},
+            "else": {"properties": {"rebellion_zone": false}}
+          }
+        ]
+      }
+    },
+    "environment_zones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "gm_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "zone": {
+            "type": "integer"
+          },
+          "comfort": {
+            "enum": [
+              "warm",
+              "cold"
+            ]
+          },
+          "eye_of_the_storm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "gm_confirmation_id",
+          "zone"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "comfort"
+            ]
+          },
+          {
+            "required": [
+              "eye_of_the_storm"
+            ],
+            "properties": {
+              "eye_of_the_storm": {
+                "const": true
+              }
+            }
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "environment_boundaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "gm_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "round_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "moment": {
+            "enum": [
+              "dawn",
+              "sunrise",
+              "sunset",
+              "rainfall"
+            ]
+          },
+          "area_id": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "required": [
+          "gm_confirmation_id",
+          "id",
+          "round_number",
+          "moment"
+        ],
+        "if": {
+          "properties": {
+            "moment": {
+              "const": "rainfall"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "area_id"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "area_id"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "weather_hazards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "gm_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "zone": {
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "cold",
+              "heat",
+              "wind",
+              "rain",
+              "snow"
+            ]
+          },
+          "hazard": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/magic_hazard"
+              },
+              {
+                "required": [
+                  "triggers"
+                ],
+                "properties": {
+                  "triggers": {
+                    "minItems": 1,
+                    "items": {
+                      "enum": [
+                        "entry",
+                        "turn_end"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "comfort_cold_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "gm_confirmation_id",
+          "id",
+          "zone",
+          "kind",
+          "hazard"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "spring_sites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "gm_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "area_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "zone": {
+            "type": "integer"
+          },
+          "downhill_zones": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "uniqueItems": true
+          },
+          "awaiting_rain": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "gm_confirmation_id",
+          "area_id",
+          "zone"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "water_needs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "gm_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "zone": {
+            "type": "integer"
+          },
+          "minimum_potency": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "round_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hazard": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/magic_hazard"
+              },
+              {
+                "required": [
+                  "triggers"
+                ],
+                "properties": {
+                  "triggers": {
+                    "minItems": 1,
+                    "items": {
+                      "enum": [
+                        "turn_end"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "gm_confirmation_id",
+          "id",
+          "zone",
+          "minimum_potency",
+          "round_number"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "fire_zones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "zone": {"type": "integer"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "hazard": {
+            "allOf": [
+              {"$ref": "#/$defs/magic_hazard"},
+              {"required": ["triggers"], "properties": {"triggers": {
+                "minItems": 1, "items": {"enum": ["entry", "turn_end"]}
+              }}}
+            ]
+          }
+        },
+        "required": ["id", "zone", "gm_confirmation_id", "hazard"],
+        "additionalProperties": false
+      }
+    },
     "ignite_missiles": {
       "type": "array",
       "items": {
@@ -8880,6 +9210,34 @@
           "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
         },
         "required": ["id", "recipient_id", "ammunition", "shot_count", "gm_confirmation_id"],
+        "additionalProperties": false
+      }
+    },
+    "rust_objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "kind": {"enum": ["weapon", "body_armour", "helmet", "shield", "barding", "mechanism", "object"]},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "zone": {"type": "integer"},
+          "owner_id": {"$ref": "#/$defs/identifier"},
+          "weapon_source_id": {"$ref": "#/$defs/identifier"},
+          "unit_index": {"type": "integer", "minimum": 0},
+          "initially_rusted": {"type": "boolean"},
+          "repair_confirmation_id": {"$ref": "#/$defs/identifier"}
+        },
+        "required": ["id", "kind", "gm_confirmation_id"],
+        "oneOf": [
+          {"properties": {"kind": {"const": "weapon"}}, "required": ["owner_id", "weapon_source_id"], "not": {"required": ["zone"]}},
+          {"properties": {"kind": {"enum": ["body_armour", "helmet", "shield", "barding"]}}, "required": ["owner_id"],
+            "not": {"anyOf": [{"required": ["zone"]}, {"required": ["weapon_source_id"]}, {"required": ["unit_index"], "properties": {"unit_index": {"minimum": 1}}}]}},
+          {"properties": {"kind": {"enum": ["mechanism", "object"]}}, "required": ["zone"],
+            "not": {"anyOf": [{"required": ["owner_id"]}, {"required": ["weapon_source_id"]}, {"required": ["unit_index"], "properties": {"unit_index": {"minimum": 1}}}]}}
+        ],
+        "if": {"required": ["repair_confirmation_id"]},
+        "then": {"required": ["initially_rusted"], "properties": {"initially_rusted": {"const": true}}},
         "additionalProperties": false
       }
     },
@@ -8938,7 +9296,7 @@
         "type": "object",
         "properties": {
           "caster_id": {"$ref": "#/$defs/identifier"},
-          "spell": {"enum": ["hammerhand", "oaken_shield", "fleetfoot", "rally", "ignite_missiles"]},
+          "spell": {"enum": ["hammerhand", "oaken_shield", "fleetfoot", "rally", "ignite_missiles", "fiery_aegis", "flaming_sword", "comfort", "create_spring", "eye_of_the_storm", "summon_earth_spirit"]},
           "accessible_actor_ids": {
             "type": "array", "minItems": 1, "uniqueItems": true,
             "items": {"$ref": "#/$defs/identifier"}
@@ -8960,6 +9318,7 @@
           "effect": {"enum": ["damage", "stagger", "condition", "hazard", "narrative"]}, "description": {"$ref": "#/$defs/identifier"},
           "condition": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone"]},
           "serious_condition": {"type": "boolean"},
+          "fire": {"type": "boolean"},
           "extra_zones": {"type": "array", "items": {"type": "integer"}, "uniqueItems": true},
           "area_targets": {"enum": ["all", "enemies", "allies"]},
           "profile_defeat_disposition": {"enum": ["killed", "knocked_out"]},
@@ -8979,6 +9338,10 @@
         },
         "required": ["id", "actor_id", "target_id", "gm_confirmation_id", "lore_id", "effect", "description", "range"],
         "allOf": [
+          {
+            "if": {"required": ["fire"], "properties": {"fire": {"const": true}}},
+            "then": {"properties": {"effect": {"const": "damage"}}}
+          },
           {
             "if": {"required": ["area_targets"]},
             "then": {
@@ -11962,7 +12325,14 @@
               "staunch",
               "ignite_missiles",
               "smash",
-              "pit_of_despair"
+              "pit_of_despair",
+              "fiery_aegis",
+              "flaming_sword",
+              "plague_of_rust",
+              "comfort",
+              "create_spring",
+              "eye_of_the_storm",
+              "summon_earth_spirit"
             ]
           }
         },

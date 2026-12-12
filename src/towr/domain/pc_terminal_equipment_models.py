@@ -116,7 +116,7 @@ def project_terminal_equipment(state,member)->PcTerminalEquipmentProjection:
             continue
         inventory=inventory.with_item(replace(item,location=WeaponItemLocation.DROPPED,grip=None))
     shield=member.shield
-    if shield is not None and shield.location is not PcShieldLocation.DROPPED and WeaponGrip(shield.hand.value) in unusable:
+    if shield is not None and shield.hand is not None and WeaponGrip(shield.hand.value) in unusable:
         shield=drop_shield(shield)
         inventory=replace(inventory,shield_hand=None)
     tools=member.tool_inventory;tool_drops=[]
