@@ -35,6 +35,10 @@ def companion_recover_needed(state, actor):
     if row is None or not pc_companion_turn_eligible(state, actor):
         return False
     conditions = row.snapshot.state.injury.conditions
+    if conditions.has(Condition.BROKEN):
+        from towr.domain.pc_broken_battlefield_models import rally_recover_selected
+        if rally_recover_selected(state, actor):
+            return True
     return not conditions.has(Condition.DEFENCELESS) and any(conditions.has(condition)
         for condition in (Condition.PRONE, Condition.STAGGERED))
 
@@ -93,7 +97,8 @@ def expected_companion_wait(state):
     if actor is None or state.round_state.active_turn.action_slots or companion_recover_needed(state, actor):
         return None
     from towr.domain.pc_beast_command_models import pc_beast_command
-    if pc_beast_command(state,actor) is not None:return None
+    from towr.domain.pc_condition_recover_models import selected_transient_recover
+    if pc_beast_command(state,actor) is not None or selected_transient_recover(state) is not None:return None
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     clock = replace(state.round_state, active_turn=None,
         completed_turn_entity_ids=(*state.round_state.completed_turn_entity_ids, actor))
@@ -126,6 +131,11 @@ def _project_companion_turn(state,proof,materialize):
         raise ValueError('companion turn requires its actual actor and closed mandatory work')
     turn = state.round_state.active_turn
     updates = {}
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof, build_condition_recover, project_condition_recover
+    if build_condition_recover(state) is not None:
+        if type(proof) is not PcConditionRecoverProof:
+            raise ValueError('companion must resolve its selected Condition Recover')
+        return materialize(history=(*state.history,proof),**project_condition_recover(state,proof))
     if type(proof) is PcCompanionWaitProof:
         expected = expected_companion_wait(state)
         if expected is not None:
@@ -135,7 +145,9 @@ def _project_companion_turn(state,proof,materialize):
             expected=replace(expected,critical=proof.critical)
         clock = proof.result.state
     elif type(proof) is CombatActionSlotResult:
-        if turn.action_slots or not (companion_recover_needed(state,actor) or _command_selects_standard_recover(state,actor)):
+        from towr.domain.pc_condition_recover_models import selected_transient_recover
+        if turn.action_slots or not (companion_recover_needed(state,actor)
+                or _command_selects_standard_recover(state,actor) or selected_transient_recover(state) is not None):
             raise ValueError('passive companion may reserve only one necessary Recover')
         expected = reserve_combat_action_slot(CombatActionSlotRequest(pc_melee_action_id(state, actor)+':reserve',
             state.round_state, actor, CombatActionDeclaration(CombatActionKind.RECOVER), ActionSlotGrant.STANDARD))

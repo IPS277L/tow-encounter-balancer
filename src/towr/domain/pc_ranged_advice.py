@@ -68,7 +68,7 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
     from towr.domain.pc_npc_ability_models import pc_npc_allows_enemy_higher_ground
     from towr.domain.pc_mount_models import pc_is_mounted
     from towr.domain.pc_talent_advice import pc_test_distribution,pc_wild_test_variant
-    from towr.domain.pc_generated_talents import has_generated_talent
+    from towr.domain.pc_generated_talents import actor_stagger_removable, has_generated_talent
     from towr.domain.generated_npc_models import TalentId
     from towr.domain.pc_musician_effect_models import musician_defends_ties
     member=state.participant(actor)
@@ -162,9 +162,10 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
         ignores=effective_ignores_armour(impact)
         resistance=enemy.state.current_resilience.without_armour if ignores else enemy.state.current_resilience.total
         stance=(skill is Skill.MELEE and not defenceless and protection_profile.skill is Skill.DEFENCE
-            and enemy.state.injury.conditions.has(Condition.STAGGERED) and not wild
+            and not wild
             and not member.injury.conditions.has(Condition.STAGGERED)
-            and has_generated_talent(enemy.definition,TalentId.DEFENSIVE_STANCE))
+            and has_generated_talent(enemy.definition,TalentId.DEFENSIVE_STANCE)
+            and actor_stagger_removable(state,target))
         value=_impact_value(pc_test_distribution(state,actor,skill,request,include_policy=state.source.participant(actor).pc.ranged is not None),
             (1.0,) if defenceless else _distribution(protection),base,resistance,damage.success_multiplier,
             enemy.state.injury.conditions.has(Condition.STAGGERED),defenceless,stance,
@@ -258,13 +259,13 @@ def _distribution_request_value(state,actor,request,skill,target,*,budget):
     ignores=effective_ignores_armour(impact)
     resilience=enemy.state.current_resilience.without_armour if ignores else enemy.state.current_resilience.total
     distribution=(1.0,) if defenceless else _distribution(protection)
-    from towr.domain.pc_generated_talents import has_generated_talent
+    from towr.domain.pc_generated_talents import actor_stagger_removable, has_generated_talent
     from towr.domain.generated_npc_models import TalentId
     stance=(skill is Skill.MELEE and selected.skill is Skill.DEFENCE and not defenceless
-        and enemy.state.injury.conditions.has(Condition.STAGGERED)
         and not state.participant(actor).injury.conditions.has(Condition.STAGGERED)
         and not any(m.quality is TestQuality.GLORIOUS and m.rule_id=='RULE-TALENT-002:wild-attack' for m in request.quality_modifiers)
-        and has_generated_talent(enemy.definition,TalentId.DEFENSIVE_STANCE))
+        and has_generated_talent(enemy.definition,TalentId.DEFENSIVE_STANCE)
+        and actor_stagger_removable(state,target))
     rows=[]
     for successes,after,chance in pc_fate_branches(state,actor,skill,request,budget):
         literal=(0.0,)*successes+(1.0,)
@@ -358,6 +359,9 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
             request,_=build_pc_test_help(view,actor,skill,request)
             shot_rows[item_id,bonus]=request,skill,target
     reload_views={};reload_tests={};current_reload_ids=set()
+    assisted_reload_tests={}
+    scene=state.source.battlefield
+    assist_current = not _future_turn and scene is not None and bool(scene.reload_help)
     if len(usable_hands(member))==2:
         for item in inventory.items:
             if item.id not in views or type(item.reload) is not ReloadableWeaponState:continue
@@ -367,6 +371,10 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
             if view is not None:
                 reload_views[item.id]=view
                 reload_tests[item.id]=_pc_test(view,actor,'tactics:pc-reload:'+item.id,Skill.DEXTERITY)
+                if assist_current and not item.reload.loaded:
+                    from towr.domain.pc_reload_help_models import reload_test_id
+                    assisted_reload_tests[item.id]=_pc_test(view,actor,reload_test_id(view,actor,item.reload),
+                        Skill.DEXTERITY,reload_help=True)
     source_shield=state.source.participant(actor).shield is not None
     held_shield=member.shield is not None and member.shield.location is PcShieldLocation.HELD
     from towr.domain.weapon_inventory_models import WeaponGrip
@@ -389,8 +397,9 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
                 if modifier.rule_id!=AIM_FOLLOW_UP_RULE_ID))
         return _distribution_request_value(views[item_id],actor,request,skill,target,budget=remaining_budget)
     @lru_cache(maxsize=None)
-    def reload_rows(item_id,remaining_budget):
-        return pc_fate_branches(reload_views[item_id],actor,Skill.DEXTERITY,reload_tests[item_id],remaining_budget)
+    def reload_rows(item_id,remaining_budget,*,current=False):
+        request = assisted_reload_tests.get(item_id,reload_tests[item_id]) if current else reload_tests[item_id]
+        return pc_fate_branches(reload_views[item_id],actor,Skill.DEXTERITY,request,remaining_budget)
     def can_aim(item_id):
         from towr.domain.pc_heavy_wound_models import restriction_sources
         from towr.domain.injury_models import WoundRestriction
@@ -467,7 +476,7 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
         cost=(max(0.0,incoming_risk(view)-current_risk) if incoming_risk is not None and switch else 0.0)
         if not _rapid_follow_up:
             from towr.domain.pc_careful_aim_advice import player_careful_aim_value
-            aim = player_careful_aim_value(view, actor)
+            aim = player_careful_aim_value(view, actor, assisted=not _future_turn)
             if aim is not None:
                 target, value = aim
                 result.append(PcTacticalChoice(actor,CombatActionKind.AIM,target,None,value-cost,
@@ -478,7 +487,7 @@ def ranged_action_choices(state,actor,*,incoming_risk=None,_budget=None,_remaini
                 reload_cost=(max(0.0,incoming_risk(reload_views[item_id])-current_risk)
                     if incoming_risk is not None else 0.0)
                 value=sum(chance*after_reload(horizon,remaining,item_id,left,successes,after,rapid_now)
-                    for successes,after,chance in reload_rows(item_id,budget))/horizon-reload_cost
+                    for successes,after,chance in reload_rows(item_id,budget,current=True))/horizon-reload_cost
                 result.append(PcTacticalChoice(actor,CombatActionKind.IMPROVISE,actor,None,value,'reload_selected_weapon',weapon_item_id=item_id,ranged_reload=True))
             continue
         if (not _rapid_follow_up and viewed_member.shield is not None

@@ -452,6 +452,13 @@ def oath_step_evidence(proof):
     from towr.domain.pc_interceptor_movement_models import PcInterceptorTerrainProof
     if type(proof) is PcInterceptorTerrainProof:return (proof.fate.result.source.test,proof.result)
     """Only actual Test/Wound result paths, never arbitrary source-state graphs."""
+    from towr.domain.pc_chariot_models import PcChariotControlProof
+    from towr.domain.pc_distraction_models import PcDistractProof,PcDistractRecovery
+    from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_social_identity_models import PcQuickChangeProof
+    from towr.domain.pc_investigation_models import PcInvestigationProof
+    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof):
+        return tuple(item for _,request,result in proof.tests for item in (request,result))
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,scrutiny_test_participants
     if type(proof) is PcScrutinyProof:
         return tuple(item for _,request,result in scrutiny_test_participants(proof) for item in (request,result))
@@ -479,6 +486,9 @@ def oath_step_evidence(proof):
         return ()  # The frozen Casting Test was consumed by its actual start.
     if type(proof) is PcCountercastingProof:
         return (proof.request.test,proof.result.test)
+    from towr.domain.pc_smash_models import PcSmashOpposition
+    if type(proof) is PcSmashOpposition:
+        return (proof.request,proof.test)
     from towr.domain.injury_models import CharacterWoundResult, ProfileWoundResult
     found, visited = [], set()
     def visit(value):
@@ -499,9 +509,19 @@ def oath_step_evidence(proof):
 
 
 def native_test_actor(state, proof, test_id):
+    from towr.domain.pc_smash_models import PcSmashOpposition
+    if type(proof) is PcSmashOpposition:
+        return proof.actor_id if test_id == proof.request.id else None
     from towr.domain.pc_interceptor_movement_models import PcInterceptorTerrainProof
     if type(proof) is PcInterceptorTerrainProof:
         return proof.actor_id if test_id==proof.fate.result.source.test.id else None
+    from towr.domain.pc_chariot_models import PcChariotControlProof
+    from towr.domain.pc_distraction_models import PcDistractProof,PcDistractRecovery
+    from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_social_identity_models import PcQuickChangeProof
+    from towr.domain.pc_investigation_models import PcInvestigationProof
+    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof):
+        return next((actor for actor,request,_ in proof.tests if request.id==test_id),None)
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,scrutiny_test_participants
     if type(proof) is PcScrutinyProof:
         return next((actor for actor,request,_ in scrutiny_test_participants(proof) if request.id==test_id),None)

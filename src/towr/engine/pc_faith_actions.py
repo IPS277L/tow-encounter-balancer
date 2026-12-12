@@ -10,6 +10,13 @@ def resolve_pc_faith_action(state, rng, decisions, *, free_only=False):
         return None
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         return None
+    from towr.domain.pc_pit_of_despair_models import PIT_ESCAPE, selected_pit_action
+    if not free_only:
+        pit = selected_pit_action(state,turn.actor_id)
+        if pit is not None:
+            return None
+    elif turn.action_slots and turn.action_slots[-1].declaration == PIT_ESCAPE:
+        return None
     from towr.domain.pc_beast_command_models import pc_beast_command
     if pc_beast_command(state,turn.actor_id) is not None:
         return None

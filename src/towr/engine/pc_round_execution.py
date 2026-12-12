@@ -65,6 +65,9 @@ def resolve_pc_round_step(
     if (turn is not None and turn.actor_id in scenario.npc_activation_order
             and state.enemy(turn.actor_id).definition.id=='pc-book-npc:great_stag'
             and turn.action_slots and all(slot.closed for slot in turn.action_slots)):
+        from towr.domain.pc_pit_of_despair_models import PIT_ESCAPE
+        if turn.action_slots[-1].declaration == PIT_ESCAPE:
+            return resolve_pc_turn_end(state,rng,decisions)
         extra=build_pc_npc_extra_attack_slot(state)
         if extra is not None:
             return reserve_combat_action_slot(extra)
@@ -80,9 +83,12 @@ def resolve_pc_round_step(
         return finish_battle(PcMeleeOutcome.PARTY_DEFEATED)
     if not state.live_enemies:
         return finish_battle(PcMeleeOutcome.OBJECTIVE_ACHIEVED)
-    if pc_broken_turn_blocked(state):
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    turn = state.round_state.active_turn
+    buried = turn is not None and pit_burial(state,turn.actor_id) is not None
+    if pc_broken_turn_blocked(state) and not buried:
         return resolve_pc_turn_end(state,rng,decisions)
-    if pc_broken_run_selected(state) and not state.round_state.active_turn.action_slots:
+    if not buried and pc_broken_run_selected(state) and not state.round_state.active_turn.action_slots:
         actor=state.round_state.active_turn.actor_id
         from towr.domain.pc_battlefield_musician_models import build_pc_musician_signal
         from towr.domain.talent_battlefield_musician_models import BattlefieldMusicianSignalKind
@@ -127,6 +133,11 @@ def resolve_pc_round_step(
             return reserve_combat_action_slot(CombatActionSlotRequest(action_id+':reserve',combat,actor,
                 pc_melee_action_declaration(state),ActionSlotGrant.STANDARD))
         if not combat.active_turn.action_slots[-1].closed:
+            from towr.domain.pc_condition_recover_models import build_condition_recover
+            recovery = build_condition_recover(state)
+            if recovery is not None:
+                from towr.engine.pc_action_execution import resolve_condition_recover
+                return resolve_condition_recover(state,recovery,rng,decisions)
             request=build_companion_recover(state)
             from towr.domain.pc_ally_recover_models import expected_pc_standard_recover
             result=expected_pc_standard_recover(request)

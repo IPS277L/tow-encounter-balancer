@@ -26,7 +26,8 @@ from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.rules.wound_lifecycle_resolution import complete_character_wound_lifecycle
 
 
-def ready(outcome=SwordJusticeOutcome.DEFENCELESS,*,judged=True,role='pc',profile=False,keep_enemy=False):
+def ready(outcome=SwordJusticeOutcome.DEFENCELESS,*,judged=True,role='pc',profile=False,
+        keep_enemy=False,initial_ward=False):
     source=description(PrayerId.SWORD_OF_JUSTICE)
     creature=replace(source.enemies[0].definition.generated_components,
         toughness=2,agility=5,endurance=2,injury_policy=TargetInjuryPolicy.CHAMPION)
@@ -76,6 +77,15 @@ def ready(outcome=SwordJusticeOutcome.DEFENCELESS,*,judged=True,role='pc',profil
         SwordJusticeJudgementFact('gm:criminal',target,outcome),) if judged else ())
     source=replace(source,battlefield=replace(source.battlefield,
         faith_context=replace(context,world=world)))
+    if initial_ward:
+        from tests.integration.test_ongoing_dispelling_native import ward
+        from tests.support.talent_sources import paid_talent
+        from towr.domain.pc_magic_source_models import PcWizardProfile
+        from towr.domain.talent_catalog import TalentId
+        mage=replace(creature,talents=(paid_talent(TalentId.WIZARD),),reason=3,willpower=4,
+            wizard=PcWizardProfile('human',1,('battle_magic',),(),False))
+        source=replace(source,enemies=(mage.participant('minion1'),))
+        source=replace(source,ongoing_spells=(ward(source,accessible=()),))
     before=prepare_pc_melee_state(source)
     from tests.integration.test_pc_world_prayers import miss_turn
     from towr.domain.pc_actor_models import pc_actor_inventory
@@ -116,6 +126,23 @@ def wounded(before):
 
 
 class PcJusticePrayerTests(TestCase):
+    def test_defeating_a_living_foe_expires_its_battle_duration_spell(self):
+        from towr.domain.pc_actor_models import pc_active_actor_ids
+        from towr.domain.pc_ongoing_spell_models import PcOngoingBattleEndProof, ongoing_armour_sources
+        from towr.engine.pc_melee_runner import _Decisions
+        from towr.engine.pc_priority_reactions import resolve_pc_reaction_step
+        from tests.integration.test_pc_morr_combat import Constant
+        before=wounded(ready(SwordJusticeOutcome.DEFEATED,initial_ward=True))
+        after=PcMeleeStep(before,expected_pc_justice_defeat(before)).state
+        self.assertIn('minion1',pc_active_actor_ids(after))
+        self.assertFalse(after.live_enemies)
+        self.assertTrue(ongoing_armour_sources(after,'minion1'))
+        expiry=resolve_pc_reaction_step(after,Constant(10),_Decisions())
+        self.assertIs(type(expiry),PcOngoingBattleEndProof)
+        expired=commit(after,expiry)
+        self.assertFalse(ongoing_armour_sources(expired,'minion1'))
+        self.assertFalse(expired.enemy('minion1').state.injury.dead)
+
     def test_defenceless_and_otherwise_defeated_preserve_actual_health_and_consciousness(self):
         from towr.domain.pc_actor_models import pc_active_actor_ids,pc_combatant_actor_ids,pc_opponent_ids
         for outcome in SwordJusticeOutcome:

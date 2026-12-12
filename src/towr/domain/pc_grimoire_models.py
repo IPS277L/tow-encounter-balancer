@@ -105,7 +105,9 @@ def casting_used_hands(state,actor,intent):
     hand=actor_magic_hand(state,actor)
     hands=() if hand is None else (WeaponGrip(hand.value),)
     wizard=actor_wizard(state,actor)
+    from towr.domain.pc_improvised_spell_models import PcPettySpell
     if (intent is None or wizard is None or wizard.grimoire is None
+            or type(intent.spell_id) is PcPettySpell
             or intent.spell_id in wizard.memorised_spells):return hands
     if intent.spell_id not in wizard.grimoire.spells or not grimoire_readable(state,actor):
         raise ValueError('committed grimoire reading needs its actual readable physical source')

@@ -54,6 +54,10 @@ def pc_mount_attack_profile(mount: CombatMount, ability=None):
 
 def available_pc_attack_mount(state, actor):
     """A composite live rider can use only their current actual ridden mount."""
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    burial = pit_burial(state,actor)
+    if burial is not None and not burial.monstrosity:
+        return None
     from towr.domain.pc_summon_registry_models import pc_summon
     from towr.domain.pc_actor_models import pc_companion
     if pc_summon(state,actor) is not None or pc_companion(state,actor) is not None:return None
@@ -114,7 +118,8 @@ def _mount_weapon_utility(state,actor,target,ability):
     kernel,_=prepare_pc_mounted_attack(state,actor,target,'tactics:mount-weapon:'+actor,mount_weapon=ability)
     attack=kernel.attack
     helpless=kernel.target_state.conditions.has(Condition.DEFENCELESS)
-    return _impact_value(_distribution(attack.attacker_test),(1.0,) if helpless else _distribution(attack.defender_test),
+    return _impact_value(_distribution(attack.attacker_test),
+        (1.0,) if attack.defender_test is None else _distribution(attack.defender_test),
         attack.impact_spec.damage.base,attack.impact_spec.resilience.total,attack.impact_spec.damage.success_multiplier,
         kernel.target_state.conditions.has(Condition.STAGGERED),helpless,
         defender_wins_ties=musician_defends_ties(state,target))
@@ -233,7 +238,10 @@ def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=
     actual=companion_test_request(state,body.snapshot.state.actor_id,identifier,attack_skill,attack=True)
     actual=replace(actual,profile=profile)
     target_injury=pc_actor_injury(state,target)
-    modifiers = [*actual.dice_modifiers,*(pc_charge_attack_modifiers(state,actor,target) if is_charge else ())]
+    from towr.domain.pc_distraction_models import distract_test_modifiers
+    distraction = distract_test_modifiers(state,body.snapshot.state.actor_id,target) if retained else None
+    modifiers = [*actual.dice_modifiers,*(distraction or ()),
+        *(pc_charge_attack_modifiers(state,actor,target) if is_charge else ())]
     if state.source.facts.outnumbering_bonus_approved and pc_battlefield_allows_outnumbering(state, actor,target_id=target):
         modifiers.append(DiceModifier('RULE-COMBAT-007:outnumbering', 1))
     if target_injury.conditions.has(Condition.PRONE) and (target in state.source.pc_activation_order
@@ -283,16 +291,26 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
                 or weapon_intent.attack_skill is not attack_skill or weapon_intent.attack_use is not None):
             raise ValueError('mount Attack changed its actual committed natural source')
     from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    trapped = pit_burial(state,actor)
+    if trapped is not None and not trapped.monstrosity:
+        raise ValueError('burial prevents a physical mounted Attack')
     if ability is PcMountAttackAbility.TRAMPLE and not pc_actor_injury(state,target).conditions.has(Condition.PRONE):
         raise ValueError('Trample only attacks a real Prone enemy')
     attacker = pc_mounted_attack_test(state, actor, target, identifier+':attack',
         extra_qualities=extra_qualities, is_charge=is_charge,mount_weapon=ability,retained=retained)
+    from towr.domain.pc_distraction_talent_models import snake_charmer_alternative, taunter_attack_test
+    if retained:
+        attacker = taunter_attack_test(state,actor,target,attacker)
+    snake = None if weapon_intent is None else weapon_intent.snake_charmer
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     from towr.domain.pc_opening_models import pc_attack_surprises, pc_reflex_athletics
     conditions = pc_actor_injury(state, target).conditions
     surprised = pc_attack_surprises(state, actor, target)
     reflex = pc_reflex_athletics(state, target, conditions)
-    cannot_oppose = conditions.has(Condition.DEFENCELESS) or surprised and not reflex
+    burial = pit_burial(state,target)
+    buried = burial is not None and not burial.monstrosity
+    cannot_oppose = conditions.has(Condition.DEFENCELESS) or surprised and not reflex or buried
     target_is_pc = target in state.source.pc_activation_order
     immunities=()
     if not target_is_pc:
@@ -304,6 +322,9 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
             if not cannot_oppose:
                 raise ValueError('a living capable defender cannot lose its committed Protection')
             skill, defender = None, None
+        elif snake is not None:
+            skill = snake.opportunity.skill
+            defender = snake_charmer_alternative(state,snake,identifier+':protection')
         elif weapon_intent is None:
             profile = npc_reflex_athletics_profile(state, target) if surprised else None
             profile, defender = npc_protection_test(state, target, actor, identifier+':protection',
@@ -347,6 +368,8 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
             if not cannot_oppose:
                 raise ValueError('a living capable defender cannot lose its committed Protection')
             defender = None
+        elif snake is not None:
+            defender = snake_charmer_alternative(state,snake,identifier+':protection')
         else:
             options = {} if weapon_intent is None else {'weapon_use': weapon_intent.protection_use}
             defender = _pc_test(state, target, identifier+':protection', skill, oppose_attack=True,
@@ -381,9 +404,11 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
     defenceless = target_injury.conditions.has(Condition.DEFENCELESS)
     from towr.domain.pc_opening_models import pc_protection_aware
     aware = pc_protection_aware(state, actor, target, skill)
+    opposed = aware and not defenceless and not buried
     protection = ProtectionPreparationRequest(identifier+':prepare-protection', target, attack,
-        attack_skill, aware, defenceless, armed, shield, skill if aware and not defenceless else None,
-        (ProtectionTestOption(target, skill, defender),) if aware and not defenceless else (), halfling_stealth_permission=permission)
+        attack_skill, aware, defenceless, armed, shield, skill if opposed else None,
+        (ProtectionTestOption(target, skill, defender),) if opposed else (),
+        halfling_stealth_permission=permission,snake_charmer=snake,buried=buried)
     from towr.domain.pc_briarroot_models import briarroot_allows_give_ground
     from towr.domain.pc_give_ground_models import pc_give_ground_context
     ground=pc_give_ground_context(state,target,actor)
@@ -426,7 +451,8 @@ def pc_best_mount_attack(state, actor, *, grim=False,exclude_target=None):
         defenceless = kernel.target_state.conditions.has(Condition.DEFENCELESS)
         distribution = (pc_test_distribution(state, actor, pc_mount_weapon_skill(selected_pc_mount_weapon(state,actor,target)), attack.attacker_test)
             if is_pc else _distribution(attack.attacker_test))
-        utility = _impact_value(distribution, (1.0,) if defenceless else _distribution(attack.defender_test),
+        utility = _impact_value(distribution,
+            (1.0,) if attack.defender_test is None else _distribution(attack.defender_test),
             attack.impact_spec.damage.base, attack.impact_spec.resilience.total,
             attack.impact_spec.damage.success_multiplier, kernel.target_state.conditions.has(Condition.STAGGERED), defenceless,
             defender_wins_ties=musician_defends_ties(state,target))
@@ -483,7 +509,7 @@ def pc_npc_mount_primary_selected(state, actor):
         damage_modifiers=generated_damage_modifiers(enemy.definition, kernel.attack.impact_spec.resilience,weapon_use=npc_use))
     from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
     impact=pc_faith_weapon_impact(state,npc_use,target,impact)
-    rider_value = _impact_value(_distribution(prepared), (1.0,) if target_injury.conditions.has(Condition.DEFENCELESS)
+    rider_value = _impact_value(_distribution(prepared), (1.0,) if kernel.attack.defender_test is None
         else _distribution(kernel.attack.defender_test),
         profile.damage.base + sum(item.amount for item in effective_damage_modifiers(impact)),
         impact.resilience.without_armour if effective_ignores_armour(impact) else impact.resilience.total,

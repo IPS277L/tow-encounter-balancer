@@ -16,12 +16,14 @@ from towr.domain.turn_models import CombatActionKind
 
 def project_pc_help_step(state,proof,finish):
     combat=state.round_state
+    from towr.domain.pc_help_models import selected_scene_help
     if isinstance(proof,PcNpcHelpProof):
         from towr.domain.automatic_help_models import expected_automatic_help_action
         _ready(state)
         turn = combat.active_turn
         if (turn is None or len(turn.action_slots)!=1 or turn.action_slots[0].closed
-                or pc_melee_selected_action(state) is not CombatActionKind.HELP):
+                or pc_melee_selected_action(state) is not CombatActionKind.HELP
+                or selected_scene_help(state) is not None):
             raise ValueError('NPC Help must consume its selected unused standard slot once')
         expected = build_pc_npc_help_action(state)
         _same(proof.request,expected,'NPC Help changed its exact actor/recipient/Test/source')
@@ -38,6 +40,7 @@ def project_pc_help_step(state,proof,finish):
                 or pc_melee_selected_action(state) is not CombatActionKind.HELP):
             raise ValueError('Help must consume its selected unused standard slot once')
         actor=turn.actor_id
+        scene_help = selected_scene_help(state) is not None
         from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
         if actor in pc_npc_actor_ids(state):
             from towr.domain.pc_npc_normal_help_models import (
@@ -49,7 +52,7 @@ def project_pc_help_step(state,proof,finish):
             _same(proof.glorious,None,'ordinary NPC Help cannot invent a Fate proof')
             _test_result(expected.help_test,proof.execution.help_test_result)
             canonical=_expected_help_execution(expected,proof.execution.help_test_result)
-            item=npc_normal_help_choice(state).beneficiary_weapon_item_id
+            item=None if scene_help else npc_normal_help_choice(state).beneficiary_weapon_item_id
             use=complete_npc_ranged_help(state,expected,canonical)
             updates={}
             if use is not None:
@@ -70,7 +73,7 @@ def project_pc_help_step(state,proof,finish):
             effective,fate=validate_pc_test_fate(state,actor,expected.help_skill,
                 expected.help_test,proof.execution.help_test_result,proof.fate_decline,proof.glorious)
             canonical=_expected_help_execution(replace(expected,help_test=effective),proof.execution.help_test_result)
-            item=pc_help_beneficiary_weapon(state,pc_selected_help_policy(state))
+            item=None if scene_help else pc_help_beneficiary_weapon(state,pc_selected_help_policy(state))
             use=complete_pc_ranged_help(state,expected,replace(expected,help_test=effective),canonical)
             injury=pc_after_test(state,actor,critical_for_action(state.participant(actor),CombatActionKind.HELP,
                 used_hand=weapon_use_hand(weapon_use)))

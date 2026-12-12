@@ -39,6 +39,7 @@ class ManoeuvreKind(str, Enum):
     CHARGE = "charge"
     MOVE_QUIETLY = "move_quietly"
     MOVE_CAREFULLY = "move_carefully"
+    CHARIOT_CONTROL = "chariot_control"
 
 
 class ImproviseKind(str, Enum):

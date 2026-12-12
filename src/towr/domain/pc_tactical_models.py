@@ -306,12 +306,12 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             resistance=(impact.resilience.without_armour if effective_ignores_armour(impact)
                 else impact.resilience.total)
             defenceless = enemy.state.injury.conditions.has(Condition.DEFENCELESS)
-            from towr.domain.pc_generated_talents import has_generated_talent
+            from towr.domain.pc_generated_talents import actor_stagger_removable, has_generated_talent
             from towr.domain.generated_npc_models import TalentId
             stance = (not defenceless and profile.skill is Skill.DEFENCE
-                and enemy.state.injury.conditions.has(Condition.STAGGERED)
                 and not wild and not member.injury.conditions.has(Condition.STAGGERED)
-                and has_generated_talent(enemy.definition,TalentId.DEFENSIVE_STANCE))
+                and has_generated_talent(enemy.definition,TalentId.DEFENSIVE_STANCE)
+                and actor_stagger_removable(view,enemy_id))
             value = _impact_value(pc_test_distribution(state,actor,Skill.MELEE,request), (1.0,) if defenceless else _distribution(protection),
                 base, resistance, damage.success_multiplier,
                 enemy.state.injury.conditions.has(Condition.STAGGERED), defenceless,stance,
@@ -515,10 +515,12 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             resistance=resilience.without_armour if effective_ignores_armour(impact) else resilience.total
             from towr.domain.generated_npc_models import TalentId
             from towr.domain.pc_heavy_wound_models import has_ongoing_condition
+            from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
             stance = (attack.skill is Skill.MELEE and skill is Skill.DEFENCE and target_conditions.has(Condition.STAGGERED)
                 and not has_ongoing_condition(member.injury,Condition.STAGGERED)
                 and not attack_conditions.has(Condition.STAGGERED)
-                and pc_has_combat_talent(forecast,target,TalentId.DEFENSIVE_STANCE))
+                and pc_has_combat_talent(forecast,target,TalentId.DEFENSIVE_STANCE)
+                and Condition.STAGGERED not in pc_prayer_ongoing_conditions(forecast,target))
             value += _impact_value(_distribution(attacker), pc_test_distribution(forecast,target,skill,defender), base,
                 resistance+int(enhancement == 'toughness'), impact.damage.success_multiplier,
                 target_conditions.has(Condition.STAGGERED), defensive_stance=stance,
@@ -779,14 +781,18 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 value += min(1.0, max(0.0, incoming_risk(actor)-incoming_risk(actor, stagger_removed=True)))
             consider(CombatActionKind.RECOVER, ally.actor_id, value, 'restore_useful_ally_or_remove_stagger')
 
+        player_order = state.source.player_activation_order
+        actor_position = player_order.index(actor)
         for ally_id in state.source.pc_activation_order:
             if ally_id == actor:
                 continue
             for kind in (PcHelpTarget.ATTACK, PcHelpTarget.FIRST_INCOMING_PROTECTION):
                 intended=None
                 if kind is PcHelpTarget.ATTACK:
+                    if player_order.index(ally_id) <= actor_position:
+                        continue
                     source=state.source.participant(ally_id)
-                    intended=plan(ally_id) if source.policy is PcMeleePolicy.AUTOMATIC_COMBAT and state.source.pc_activation_order.index(ally_id)>state.source.pc_activation_order.index(actor) else None
+                    intended=plan(ally_id) if source.policy is PcMeleePolicy.AUTOMATIC_COMBAT else None
                     if intended is not None:
                         if intended.action is not CombatActionKind.ATTACK:continue
                         view=state
@@ -825,15 +831,9 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 if not ranged_actor and eligible_pc_help_beneficiary(eligibility_state, policy, actor,planned_choice=intended) is None:
                     continue
                 if kind is PcHelpTarget.ATTACK:
-                    if state.source.pc_activation_order.index(ally_id) <= state.source.pc_activation_order.index(actor):
-                        continue
-                    source = state.source.participant(ally_id)
                     if source.policy not in (PcMeleePolicy.AUTOMATIC_COMBAT, PcMeleePolicy.ATTACK_OR_RECOVER_SELF):
                         continue
-                    if source.policy is PcMeleePolicy.AUTOMATIC_COMBAT and plan(ally_id).action is not CombatActionKind.ATTACK:
-                        continue
-                    ally_wild = source.policy is PcMeleePolicy.AUTOMATIC_COMBAT and plan(ally_id).wild_attack
-                    intended=plan(ally_id) if source.policy is PcMeleePolicy.AUTOMATIC_COMBAT else None
+                    ally_wild = intended is not None and intended.wild_attack
                     ally_item=intended.weapon_item_id if intended is not None else None
                     ally_bonus=intended.ranged_bonus if intended is not None else False
                     before = best_attack(ally_id,wild=ally_wild,weapon_item_id=ally_item,ranged_bonus=ally_bonus)[0]
@@ -899,12 +899,14 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 for successes,probability in enumerate(pc_test_distribution(state,actor,skill,help_test)))
             consider(CombatActionKind.HELP,ally_id,value,'help_allied_npc_attack',policy)
         wizard = state.source.participant(actor).wizard
-        if wizard is not None:
+        from towr.domain.pc_improvised_spell_models import actor_petty_spells, casting_spells
+        if wizard is not None or actor_petty_spells(state,actor):
             from towr.domain.pc_magic_models import magic_hand,casting_lore_choice
             from towr.domain.pc_casting_intent_models import prepare_casting_intent,casting_choice_value
             from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
-            from towr.domain.pc_grimoire_models import grimoire_available_spells
-            if (wizard.arcane_paraphernalia and grimoire_available_spells(state,actor,preparable=True)
+            from towr.domain.pc_magic_actor_models import actor_wizard_level
+            level = actor_wizard_level(state,actor)
+            if (casting_spells(state,actor,preparable=True)
                     and magic_hand(state,actor) is not None and not actor_bound_to_chivalric_combat(state,actor)):
                 request = _pc_test(state,actor,pc_melee_action_id(state,actor)+':willpower',Skill.WILLPOWER,casting=True)
                 lore=casting_lore_choice(state,actor)
@@ -913,11 +915,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 request = replace(request,reroll_locks=(*request.reroll_locks,rule_of_nine_reroll_lock()))
                 distribution = _distribution(request)
                 value=casting_choice_value(state,actor,distribution,lore,intent=intent,preparable=True)
-                value *= 1-min(0.4,member.magic.miscast_dice/(wizard.wizard_level+1)*0.2)
+                value *= 1-min(0.4,member.magic.miscast_dice/(level+1)*0.2)
                 consider(CombatActionKind.IMPROVISE, actor, value, 'cast_best_available_elemental_spell')
             if member.magic.casting_lore_id is None and member.magic.miscast_dice:
                 consider(CombatActionKind.RECOVER,actor,
-                    0.2+0.25*member.magic.miscast_dice/wizard.wizard_level,'dispose_residual_magic')
+                    0.2+0.25*member.magic.miscast_dice/max(1,level),'dispose_residual_magic')
         if not oath_allows_pc_choice(state, actor, choice):
             choice = PcTacticalChoice(actor, CombatActionKind.RECOVER, actor, None, 0.0, 'respect_oath')
         plans[actor] = choice

@@ -259,7 +259,7 @@ def medical_action_injury(state,actor,hand_use,kind,*,consume_test=False):
     return injury
 
 
-def medical_test(state,actor,identifier,skill,*,target=None):
+def medical_test(state,actor,identifier,skill,*,target=None,assisted=False):
     if type(skill) is not Skill or skill not in (Skill.RECALL,Skill.DEXTERITY):
         raise ValueError('medical treatment and surgery require their actual Recall or Dexterity Test')
     from towr.domain.pc_faith_favour_models import pc_faith_medical_test
@@ -270,7 +270,9 @@ def medical_test(state,actor,identifier,skill,*,target=None):
         ('RULE-EQUIPMENT-TOOLS:makeshift-medical',medical_tool_penalty(state,actor))) if amount)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        return pc_faith_medical_test(state,actor,_pc_test(state,actor,identifier,skill,modifiers,weapon_use=None,focus_actor_id=target))
+        test = _pc_test(state,actor,identifier,skill,modifiers,weapon_use=None,focus_actor_id=target,
+            medical_help=assisted)
+        return pc_faith_medical_test(state,actor,test)
     description=medical_description(state,actor)
     profile=description.recall_profile if skill is Skill.RECALL else description.dexterity_profile
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
@@ -287,7 +289,17 @@ def medical_test(state,actor,identifier,skill,*,target=None):
     if injury.conditions.has(Condition.DRAINED):
         dice=tuple(m for m in dice if m.amount<=0);mq=tuple(q for q in mq if q.quality is not TestQuality.GLORIOUS)
     from towr.domain.pc_oath_models import filter_honour_test
-    return filter_honour_test(pc_faith_medical_test(state,actor,TestRequest(identifier,profile,dice,mq)))
+    test = TestRequest(identifier,profile,dice,mq)
+    if assisted:
+        from towr.domain.pc_medical_help_models import apply_medical_help
+        test = apply_medical_help(state,actor,skill,test)
+    return filter_honour_test(pc_faith_medical_test(state,actor,test))
+
+
+def medical_recall_test(state, actor, target, sequence, purpose, *, assisted=True):
+    from towr.domain.pc_medical_help_models import medical_help_test_id
+    identifier = medical_help_test_id(state, actor, target, sequence, purpose)
+    return medical_test(state, actor, identifier, Skill.RECALL, target=target, assisted=assisted)
 
 
 def _patient(state,actor,target,sequence):
@@ -322,7 +334,15 @@ def build_medical_treatment(state,target,sequence):
     if actor==target: injury=after
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     identifier=pc_melee_action_id(state,actor)+':medical-treatment'
-    test=None if facts.anatomy_lore else medical_test(state,actor,identifier+':recall',Skill.RECALL,target=target)
+    from towr.domain.pc_medical_help_models import MedicalHelpTest
+    test=None if facts.anatomy_lore else medical_recall_test(state,actor,target,sequence,MedicalHelpTest.TREATMENT)
+    from towr.domain.talent_actor_models import actor_has_talent
+    if test is not None and actor_has_talent(state,actor,TalentId.LONGBEARD):
+        from towr.domain.pc_longbeard_models import longbeard_recovery_test
+        removed=tuple(effect for effect in injury.active_wound_effects if effect.wound_sequence==sequence
+            and effect.duration is WoundEffectDuration.UNTIL_TREATED)
+        if any(not entry.has_other_active_source for entry in medical_condition_snapshots(state,target,injury,removed)):
+            test=longbeard_recovery_test(state,actor,test)
     choice=RecoverTreatWoundChoice(RecoverConditionTarget(target,injury.conditions,None if actor==target else True),
         injury,sequence,True,test,'anatomy' if facts.anatomy_lore else None)
     from towr.domain.pc_extinguish_models import _enemy_in_zone
@@ -366,9 +386,15 @@ def expected_medical_suppression(state):
         treatment=proof.result;actor=treatment.source_request.recover.source_request.actor_id
         if not actor_has_talent(state,actor,TalentId.COMBAT_SURGEON): continue
         target=treatment.target_id;injury=medical_raw_body(state,target).injury
-        if injury.dead or not any(e.wound_sequence==treatment.wound_sequence and e.duration is WoundEffectDuration.UNTIL_HEALED
-                for e in injury.active_wound_effects): continue
-        test=medical_test(state,actor,treatment.request_id+':surgeon-recall',Skill.RECALL,target=target)
+        suppressible=tuple(effect for effect in injury.active_wound_effects if
+            effect.wound_sequence==treatment.wound_sequence and effect.duration is WoundEffectDuration.UNTIL_HEALED)
+        if injury.dead or not suppressible: continue
+        from towr.domain.pc_medical_help_models import MedicalHelpTest
+        test=medical_recall_test(state,actor,target,treatment.wound_sequence,MedicalHelpTest.SUPPRESSION)
+        if actor_has_talent(state,actor,TalentId.LONGBEARD) and any(not row.has_other_active_source
+                for row in medical_condition_snapshots(state,target,injury,suppressible)):
+            from towr.domain.pc_longbeard_models import longbeard_recovery_test
+            test=longbeard_recovery_test(state,actor,test)
         return CombatSurgeonTreatmentRequest(treatment.request_id+':surgeon',state.source.id,treatment,
             actor,target,injury,test,True,consumed)
     return None
@@ -396,6 +422,7 @@ def medical_surgery_progress(state,actor,target,sequence,injury):
 
 
 def build_medical_surgery(state,target,sequence):
+    from towr.domain.pc_medical_help_models import MedicalHelpTest, medical_help_test_id
     from towr.domain.talent_actor_models import actor_has_talent
     turn=state.round_state.active_turn
     if turn is None or not turn.action_slots: raise ValueError('surgery needs an actual reserved own action')
@@ -416,9 +443,11 @@ def build_medical_surgery(state,target,sequence):
     identifier=pc_melee_action_id(state,actor)+':medical-surgery'
     progress=medical_surgery_progress(state,actor,target,sequence,injury)
     surgery_id=(progress.id if progress is not None else state.source.id+':surgery:'+actor+':'+target+':'+str(sequence))
+    test_id=medical_help_test_id(state,actor,target,sequence,MedicalHelpTest.SURGERY)
+    dexterity=medical_test(state,actor,test_id,Skill.DEXTERITY,target=target,assisted=True)
     request=CombatSurgeonBattleSurgeryActionRequest(identifier,surgery_id,state.source.id,state.round_state,actor,
         after.conditions,(COMBAT_SURGEON_RULE_ID,),turn.action_slots[-1].index,target,None if actor==target else True,
-        injury,sequence,medical_test(state,actor,identifier+':dexterity',Skill.DEXTERITY,target=target),True,True,progress)
+        injury,sequence,dexterity,True,True,progress)
     return request,hand
 
 

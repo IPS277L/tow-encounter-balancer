@@ -299,14 +299,19 @@ class PcDrownedPrayerTests(TestCase):
         self.assertEqual(len(expired.morr_protections[0].pending_causes),2)
         self.assertFalse(expired.morr_protections[0].dead)
     def test_actual_target_next_turn_end_expires_only_its_prayer_stagger_and_ground_ban(self):
+        from towr.domain.pc_generated_talents import actor_stagger_removable
         from towr.domain.pc_give_ground_models import pc_give_ground_context
+        from towr.domain.pc_steer_clear_models import steer_clear_passenger_available
         before=initial()
         self.assertTrue(pc_give_ground_context(before,'minion1','pc').can_leave)
         state=PcMeleeStep(before,drowned(before,'pc','minion1')).state
         self.assertFalse(pc_give_ground_context(state,'minion1','pc').can_leave)
         state=strike(start_attack(finish_turn(state)))
         self.assertTrue(state.enemy('minion1').state.injury.conditions.has(Condition.STAGGERED))
+        self.assertFalse(actor_stagger_removable(state,'minion1'))
+        self.assertFalse(steer_clear_passenger_available(state,'minion1'))
         self.assertTrue(state.participant('pc').injury.conditions.has(Condition.STAGGERED))
+        self.assertTrue(actor_stagger_removable(state,'pc'))
         ended=finish_turn(state)
         self.assertTrue(pc_drowned_deadlines(ended)[0][1].expired)
         self.assertFalse(ended.enemy('minion1').state.injury.conditions.has(Condition.STAGGERED))

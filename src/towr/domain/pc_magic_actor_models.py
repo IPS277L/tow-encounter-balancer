@@ -25,10 +25,9 @@ def source_actor_wizard(source,actor):
 
 def source_actor_magic_capable(source,actor):
     if source_actor_wizard(source,actor) is not None:return True
-    from towr.domain.talent_models import has_talent
     from towr.domain.talent_catalog import TalentId
     talents=(source.participant(actor).talents if actor in source.pc_activation_order else source.enemy(actor).definition.talents)
-    return has_talent(talents,TalentId.DISPELLER)
+    return any(row.id in (TalentId.DISPELLER, TalentId.TOUCHED_BY_THE_WINDS) for row in talents)
 
 
 def initial_npc_magic(source):
@@ -39,14 +38,13 @@ def initial_npc_magic_for_source(snapshot)->PcNpcMagicState|None:
     """One actual Wizard/Dispeller source; an ordinary NPC gets no pool."""
     from towr.domain.npc_roster_models import NpcParticipantSnapshot
     from towr.domain.pc_actor_models import _readmit_actor_snapshot
-    from towr.domain.talent_models import has_talent
     from towr.domain.talent_catalog import TalentId
     if type(snapshot) is not NpcParticipantSnapshot:
         raise TypeError('NPC magic initialization requires its exact actual source snapshot')
     _readmit_actor_snapshot(snapshot)
     components=snapshot.definition.generated_components
     capable=(components is not None and components.wizard is not None
-        or has_talent(snapshot.definition.talents,TalentId.DISPELLER))
+        or any(row.id in (TalentId.DISPELLER, TalentId.TOUCHED_BY_THE_WINDS) for row in snapshot.definition.talents))
     return PcNpcMagicState(snapshot.state.actor_id,WizardMagicState()) if capable else None
 
 
@@ -72,11 +70,15 @@ def actor_wizard(state,actor):
 def actor_magic_capable(state,actor):
     if actor_wizard(state,actor) is not None:return True
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-    from towr.domain.talent_models import has_talent
     from towr.domain.talent_catalog import TalentId
     talents=(state.source.participant(actor).talents if actor in state.source.pc_activation_order
         else pc_actor_npc_snapshot(state,actor).definition.talents)
-    return has_talent(talents,TalentId.DISPELLER)
+    return any(row.id in (TalentId.DISPELLER, TalentId.TOUCHED_BY_THE_WINDS) for row in talents)
+
+
+def actor_wizard_level(state, actor):
+    wizard = actor_wizard(state, actor)
+    return 0 if wizard is None else wizard.wizard_level
 
 
 def magic_count_actors(source):
@@ -109,6 +111,9 @@ def actor_magic_update(state,actor,magic,*,prior_updates=None):
 
 
 def actor_magic_hand(state,actor):
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    if pit_burial(state,actor) is not None:
+        return None
     from towr.domain.pc_medical_models import medical_effective_body
     from towr.domain.pc_potion_models import pc_potion_hand
     from towr.domain.injury_models import CharacterInjuryState
@@ -160,7 +165,11 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     if effective_medical_injury(state,actor).conditions.has(Condition.DRAINED):
         dice=tuple(mod for mod in dice if mod.amount<=0)
         qualities=tuple(mod for mod in qualities if mod.quality is not TestQuality.GLORIOUS)
-    return filter_honour_test(TestRequest(identifier,TestProfile(reason,willpower),dice,qualities))
+    test = filter_honour_test(TestRequest(identifier,TestProfile(reason,willpower),dice,qualities))
+    if casting:
+        from towr.domain.pc_casting_help_models import apply_casting_help
+        test = apply_casting_help(state, actor, test)
+    return test
 
 
 def npc_magic_tactic(state,actor,*,with_utility=False):
@@ -169,7 +178,8 @@ def npc_magic_tactic(state,actor,*,with_utility=False):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.injury_models import injury_is_defeated
     wizard=actor_wizard(state,actor)
-    if wizard is None or actor in state.source.pc_activation_order:
+    from towr.domain.pc_improvised_spell_models import actor_petty_spells, casting_spells
+    if wizard is None and not actor_petty_spells(state,actor) or actor in state.source.pc_activation_order:
         if with_utility:
             from towr.domain.pc_npc_weapon_inventory import _utility
             from towr.domain.pc_npc_normal_help_models import npc_normal_help_choice
@@ -185,22 +195,23 @@ def npc_magic_tactic(state,actor,*,with_utility=False):
     help_choice=npc_normal_help_choice(state,actor)
     if help_choice is not None:ordinary=max(ordinary,help_choice.utility)
     best=None;value=ordinary
-    from towr.domain.pc_grimoire_models import grimoire_available_spells
-    if (grimoire_available_spells(state,actor,preparable=True) and wizard.arcane_paraphernalia and actor_magic_hand(state,actor) is not None):
+    level = actor_wizard_level(state,actor)
+    if casting_spells(state,actor,preparable=True) and actor_magic_hand(state,actor) is not None:
         from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
         if not actor_bound_to_chivalric_combat(state,actor):
             from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
             from towr.domain.pc_tactical_models import _distribution
             from towr.domain.pc_magic_models import casting_lore_choice
             from towr.domain.pc_casting_intent_models import prepare_casting_intent,casting_choice_value
-            request=actor_willpower_test(state,actor,'tactics:npc:casting',casting=True)
+            from towr.domain.pc_melee_result_models import pc_melee_action_id
+            request=actor_willpower_test(state,actor,pc_melee_action_id(state,actor)+':willpower',casting=True)
             lore=casting_lore_choice(state,actor)
             intent,request=prepare_casting_intent(state,actor,lore,request,preparable=True)
             distribution=_distribution(replace(request,reroll_locks=(*request.reroll_locks,rule_of_nine_reroll_lock())))
             score=casting_choice_value(state,actor,distribution,lore,intent=intent,preparable=True)
-            score*=1-min(.4,magic.miscast_dice/(wizard.wizard_level+1)*.2)
+            score*=1-min(.4,magic.miscast_dice/(level+1)*.2)
             if score>value+1e-12:best=CombatActionKind.IMPROVISE;value=score
     if magic.casting_lore_id is None and magic.miscast_dice:
-        score=.2+.25*magic.miscast_dice/wizard.wizard_level
+        score=.2+.25*magic.miscast_dice/max(1,level)
         if score>value+1e-12:best=CombatActionKind.RECOVER;value=score
     return (best,value) if with_utility else best

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
+from towr.domain.distraction_models import SnakeCharmerProtection
 from towr.domain.condition_models import ConditionState
 from towr.domain.movement_models import (
     FreeMovementRequest,
@@ -53,6 +54,7 @@ class MoveQuietlyObserver:
     awareness_test: TestRequest
     vigilance_priority: int
     awareness_skill: Skill = Skill.AWARENESS
+    snake_charmer: SnakeCharmerProtection | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.entity_id, "observer entity_id")
@@ -60,8 +62,16 @@ class MoveQuietlyObserver:
             raise TypeError("awareness_test must be a TestRequest")
         if not isinstance(self.awareness_skill, Skill):
             raise TypeError("awareness_skill must be a Skill")
-        if self.awareness_skill is not Skill.AWARENESS:
-            raise ValueError("Move Quietly observers must use Awareness")
+        expected = Skill.AWARENESS
+        if self.snake_charmer is not None:
+            if type(self.snake_charmer) is not SnakeCharmerProtection:
+                raise TypeError('Move Quietly retains its exact Snake Charmer permission')
+            replace(self.snake_charmer)
+            if self.snake_charmer.opportunity.actor_id != self.entity_id:
+                raise ValueError('special observation belongs to the actual distractor')
+            expected = self.snake_charmer.opportunity.skill
+        if self.awareness_skill is not expected:
+            raise ValueError("Move Quietly observers require their actual opposition Skill")
         if not isinstance(self.vigilance_priority, int) or isinstance(
             self.vigilance_priority,
             bool,
@@ -175,6 +185,10 @@ class MoveQuietlyActionExecutionRequest:
             raise TypeError("Move Quietly opposed Test requires a TieBreak")
         if opposed.opponent != selected.awareness_test:
             raise ValueError("Move Quietly must oppose the most vigilant enemy")
+        if any(row.snake_charmer is not None and (
+                row is not selected or row.snake_charmer.opportunity.target_id != self.actor_id)
+                for row in observers):
+            raise ValueError('special observation requires the actual distracted actor and chosen observer')
         if opposed.initiator.id == opposed.opponent.id:
             raise ValueError("opposed Test sides require different request IDs")
         if (
@@ -224,7 +238,7 @@ class MoveQuietlyActionExecutionRequest:
             or movement.actor_conditions != self.actor_conditions
         ):
             raise ValueError("Move Quietly free movement has stale provenance")
-        if movement.crosses_difficult_terrain:
+        if movement.crosses_difficult_terrain and (movement.vanguard is None or not movement.terrain_resolution_deferred):
             raise ValueError("Move Quietly does not bypass Difficult Terrain")
 
     @property
@@ -352,6 +366,7 @@ class MoveQuietlyActionExecutionResult:
                 != movement.state.placement_for(movement.actor_id).zone_id
                 or result.traversed_zone_ids != movement.traversed_zone_ids
                 or result.previous_state != movement.state
+                or result.vanguard != movement.vanguard
                 or result.state != self.spatial_state
             ):
                 raise ValueError("Move Quietly movement result has stale provenance")

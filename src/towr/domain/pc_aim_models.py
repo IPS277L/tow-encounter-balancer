@@ -200,7 +200,7 @@ def pc_aim_target(state, actor):
 
 
 def build_pc_aim(state):
-    from towr.domain.pc_melee_result_models import _pc_test, pc_melee_action_id, _ready
+    from towr.domain.pc_melee_result_models import pc_melee_action_id, _ready
     _ready(state)
     turn = state.round_state.active_turn
     from towr.domain.pc_rapid_reload_models import pending_rapid_reload
@@ -209,8 +209,6 @@ def build_pc_aim(state):
             or len(turn.action_slots) > 1 and rapid is None):
         raise ValueError('Aim requires its own standard PC action')
     actor = turn.actor_id
-    member = state.participant(actor)
-    source = state.source.participant(actor)
     from towr.domain.pc_aim_source_models import actor_can_aim
     if not actor_can_aim(state, actor):
         raise ValueError('Aim requires its actual usable ranged implement and Awareness source')
@@ -219,7 +217,18 @@ def build_pc_aim(state):
         raise ValueError('Aim requires a living target inside the scene maximum')
     action = pc_melee_action_id(state,actor)+':aim'
     return AimActionExecutionRequest(action,state.round_state,actor,target,len(turn.action_slots) or 1,
-        _pc_test(state,actor,action+':awareness',Skill.AWARENESS,focus_actor_id=target))
+        pc_aim_awareness_test(state,actor,target))
+
+
+def pc_aim_awareness_test(state, actor, target, *, assisted=True):
+    from towr.domain.pc_aim_help_models import aim_test_id
+    from towr.domain.pc_aim_source_models import actor_aim_weapon_use
+    from towr.domain.pc_melee_result_models import _pc_test
+    use = actor_aim_weapon_use(state,actor)
+    if use is None:
+        raise ValueError('Aim Awareness requires the actual ranged weapon')
+    identifier = aim_test_id(state,actor,target,use.primary_item_id)
+    return _pc_test(state,actor,identifier,Skill.AWARENESS,focus_actor_id=target,aim_help=assisted)
 
 
 def pc_aim_attack_modifiers(state, actor, target):

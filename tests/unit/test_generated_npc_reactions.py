@@ -1,5 +1,5 @@
 """Literal Wild Attack/Defensive Stance receipts and source-bound reactions."""
-from tests.support.talent_sources import paid_talent
+from tests.support.talent_sources import free_talent, paid_talent
 from tests.support.generated_weapon_sources import initial_generated_weapons
 from tests.support.armour_fixtures import light_loadout
 from dataclasses import replace
@@ -10,7 +10,9 @@ from tests.support.pc_melee_scripted import ScriptedD10
 from tests.support.pc_tactics_fixtures import automatic_source
 from towr.domain.condition_models import Condition,ConditionState
 from towr.domain.generated_npc_models import GeneratedNpc,GeneratedWeapon
-from towr.domain.talent_catalog import TalentId
+from towr.domain.pc_longbeard_models import LONGBEARD_RECOVERY_RULE_ID
+from towr.domain.talent_catalog import TalentId, TalentOrigin
+from towr.domain.talent_models import TalentOwnerFacts
 from towr.domain.pc_generated_talents import (
     PcWildAttackProof,PcDefensiveStanceProof,expected_wild_attack,pending_wild_attack,
     expected_defensive_stance,WILD_ATTACK_RULE_ID,
@@ -60,8 +62,13 @@ def changed_enemy_conditions(state,*conditions):
         injury=replace(enemy.state.injury,conditions=ConditionState(frozenset(conditions))))),))
 
 
-def stance_result(*,second_pc=(10,1,1,1)):
+def stance_result(*,second_pc=(10,1,1,1),longbeard=False):
     source=scenario(talents=(paid_talent(TalentId.DEFENSIVE_STANCE),),rounds=2)
+    if longbeard:
+        npc = source.enemies[0].definition.generated_components
+        npc = replace(npc, talents=(*npc.talents, free_talent(TalentId.LONGBEARD)),
+            talent_facts=TalentOwnerFacts(origin=TalentOrigin.DWARF))
+        source = replace(source, enemies=(npc.participant('minion1'),))
     result=execute(source,[1,10,10,10]+[10]*4+list(second_pc)+[10]*4)
     return source,result
 
@@ -134,7 +141,7 @@ class GeneratedNpcReactionTests(unittest.TestCase):
                 self.assertIsNone(pending_wild_attack(snapshot))
 
     def test_successful_defence_trades_actual_new_miss_stagger_for_self_removal(self):
-        source,result=stance_result()
+        source,result=stance_result(longbeard=True)
         stance,=steps(result,PcDefensiveStanceProof)
         self.assertIs(stance.source.pending[0],stance.proof.source)
         self.assertTrue(stance.source.enemy('minion1').state.injury.conditions.has(Condition.STAGGERED))
@@ -144,6 +151,8 @@ class GeneratedNpcReactionTests(unittest.TestCase):
         attack=attacks(result,'pc1')[1]
         self.assertEqual((attack.execution.resolution.attack.attacker_test.successes,
             attack.execution.resolution.attack.defender_test.successes),(0,3))
+        self.assertNotIn(LONGBEARD_RECOVERY_RULE_ID,
+            attack.execution.resolution.attack.defender_test.trace.applied_rule_ids)
         self.assertIs(attack.protection.source_request.selected_skill,Skill.DEFENCE)
         self.assertEqual(result.executed_actions,4)
         self.assertEqual(result.state.party[0].fate,source.party[0].fate)

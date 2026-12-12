@@ -7,6 +7,7 @@ Native callers own current body/range/round admission and Talent Requirements.
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
+from towr.domain.distraction_models import SnakeCharmerProtection
 from towr.domain.condition_models import Condition, ConditionState
 from towr.domain.faith_miracle_patient_models import MiraclePatientSource
 from towr.domain.talent_catalog import TalentId
@@ -184,9 +185,14 @@ class ScrutinyRequest:
     opportunity: ScrutinyOpportunity
     actor_test: TestRequest
     opposition_test: TestRequest | None = None
+    snake_charmer: SnakeCharmerProtection | None = field(default=None, kw_only=True)
     target_conditions: ConditionState = field(default_factory=ConditionState, kw_only=True)
     tie_break: TieBreak = field(default_factory=lambda: TieBreak(
         'RULE-TEST-002:initiator', OpposedSide.INITIATOR), kw_only=True)
+
+    @property
+    def opposition_skill(self):
+        return Skill.WILLPOWER if self.snake_charmer is None else self.snake_charmer.opportunity.skill
 
     def __post_init__(self):
         _id(self.id)
@@ -211,6 +217,14 @@ class ScrutinyRequest:
         should_oppose = self.opportunity.opposed and not self.target_conditions.has(Condition.DEFENCELESS)
         if should_oppose != (self.opposition_test is not None):
             raise ValueError('Scrutinise opposition must follow its GM source and actual Defenceless state')
+        if self.snake_charmer is not None:
+            if type(self.snake_charmer) is not SnakeCharmerProtection:
+                raise TypeError('Scrutinise retains the actual Snake Charmer permission')
+            replace(self.snake_charmer)
+            offer = self.snake_charmer.opportunity
+            if (not should_oppose or offer.actor_id != self.opportunity.target_id
+                    or offer.target_id != self.actor_id):
+                raise ValueError('Scrutinise opposition belongs to the actual distracted pair')
         if self.opposition_test is not None:
             _test(self.opposition_test)
             if self.opposition_test.id == self.actor_test.id:

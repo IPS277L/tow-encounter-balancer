@@ -301,6 +301,9 @@ def expected_bound_weapon_preparation(state):
     if bound_weapon_preparation(state) is not None:return None
     turn=state.round_state.active_turn
     if turn is None or turn.action_slots:return None
+    from towr.domain.pc_pit_of_despair_models import pit_restricts_preparation
+    if pit_restricts_preparation(state,turn.actor_id):
+        return None
     identifier=selected_bound_weapon_instance(state)
     if identifier is None:return None
     row=_row(state,identifier);actor=turn.actor_id

@@ -267,7 +267,7 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
         raw=document(party_size=2,mixed=True)
         schema.validate_pc_melee_simulation_document(raw)
         definition=raw['scenario']['enemies'][1]['definition']
-        for field in definition:
+        for field in definition.keys()-{'groups'}:
             changed=deepcopy(raw)
             del changed['scenario']['enemies'][1]['definition'][field]
             with self.subTest(missing=field),self.assertRaises(ValidationError):
@@ -354,9 +354,52 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
             with self.subTest(path=path),self.assertRaises(ValidationError):
                 schema.validate_pc_melee_balance_document(changed,'result')
 
+    def test_familiar_and_group_facts_are_optional_but_keep_their_closed_shapes(self):
+        raw=document()
+        member=raw['scenario']['party'][0]
+        definition=raw['scenario']['enemies'][0]['definition']
+        del member['familiar'],member['groups'],definition['groups']
+        schema.validate_pc_melee_simulation_document(raw)
+        scenario=wire.parse_pc_melee_simulation_request(json.dumps(raw)).request.scenario
+        self.assertIsNone(scenario.party[0].familiar)
+        self.assertEqual(scenario.party[0].groups,())
+        self.assertEqual(scenario.enemies[0].definition.groups,())
+
+        from tests.unit.test_generated_familiar_sources import source as familiar_template
+        from towr.adapters._familiar_json import familiar_source_document
+        from towr.adapters._talent_json import acquired_talents_document
+        from towr.domain.talent_catalog import FamiliarEffect
+        familiar=familiar_template(FamiliarEffect.COMBATANT)
+        member['familiar']=familiar_source_document(familiar.familiar)
+        member['talents']=acquired_talents_document((familiar.talent,))
+        membership=dict(group_id='guard',kind='faction',gm_confirmation_id='gm:guard')
+        member['groups']=[membership]
+        definition['groups']=[membership]
+        schema.validate_pc_melee_simulation_document(raw)
+        scenario=wire.parse_pc_melee_simulation_request(json.dumps(raw)).request.scenario
+        self.assertEqual(scenario.party[0].familiar,familiar.familiar)
+        self.assertEqual(scenario.party[0].groups,scenario.enemies[0].definition.groups)
+        self.assertEqual(scenario.party[0].groups[0].gm_confirmation_id,'gm:guard')
+
+        for path,field in ((('party',0,'familiar','facts'),'alive'),
+                (('party',0,'groups',0),'kind'),(('enemies',0,'definition','groups',0),'gm_confirmation_id')):
+            changed=deepcopy(raw)
+            nested=changed['scenario']
+            for segment in path:
+                nested=nested[segment]
+            del nested[field]
+            with self.subTest(path=path,field=field),self.assertRaises(ValidationError):
+                schema.validate_pc_melee_simulation_document(changed)
+
+        definition['groups']=[dict(membership,kind='region')]
+        schema.validate_pc_melee_simulation_document(raw)
+        with self.assertRaisesRegex(PcMeleeSimulationInputError,'one semantic group cannot change category') as caught:
+            wire.parse_pc_melee_simulation_request(json.dumps(raw))
+        self.assertEqual(caught.exception.path,'/scenario')
+
     def test_party_members_and_loss_counts_require_complete_closed_shapes(self):
         raw=document(party_size=2)
-        for field in raw['scenario']['party'][1]:
+        for field in raw['scenario']['party'][1].keys()-{'familiar','groups'}:
             changed=deepcopy(raw)
             del changed['scenario']['party'][1][field]
             with self.subTest(field=field),self.assertRaises(ValidationError):

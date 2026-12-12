@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from towr.domain.pc_casting_intent_models import PcCastingIntent
+from towr.domain.pc_smash_models import PcSmashOpposition, complete_smash_opposition, next_smash_opposition
 from typing import TYPE_CHECKING
 
 from towr.domain.action_execution_models import CastingAttemptExecutionRequest, CastingAttemptExecutionResult
@@ -38,7 +39,7 @@ class PcCastingTestProof:
         if self.intent is not None:
             if type(self.intent) is not PcCastingIntent:raise TypeError('Casting phase retains its exact pre-Test intent')
             replace(self.intent)
-        if self.execution.countercasting is not None:
+        if self.execution.countercasting is not None or self.execution.physical_opposition is not None:
             raise ValueError('the initial Casting Test cannot contain future reactions')
         if (self.request.id != self.execution.request_id or self.request.actor_id != self.execution.actor_id
                 or self.request.state != self.execution.previous_state):
@@ -52,6 +53,7 @@ class PcCastingTestProof:
 class PcCastingWindow:
     start: PcCastingTestProof
     reactions: tuple[PcCountercastingProof, ...] = ()
+    opposition: PcSmashOpposition | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if type(self.start) is not PcCastingTestProof:
@@ -59,6 +61,8 @@ class PcCastingWindow:
         replace(self.start)
         if type(self.reactions) is not tuple or any(type(p) is not PcCountercastingProof for p in self.reactions):
             raise TypeError('a Casting window retains its actual ordered reaction proofs')
+        if self.opposition is not None and type(self.opposition) is not PcSmashOpposition:
+            raise TypeError('a Casting window retains its actual physical opposition')
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +112,7 @@ class PcCountercastingMiscastProof:
 
 
 CASTING_WINDOW_PROOFS = (PcCastingTestProof, PcCastingCommitProof,
-    PcCountercastingProof, PcCountercastingMiscastProof)
+    PcCountercastingProof, PcCountercastingMiscastProof, PcSmashOpposition)
 
 
 def completed_casting_proofs(history):
@@ -127,9 +131,14 @@ def validate_casting_window(state):
                 raise ValueError('another Casting Test cannot replace an unfinished actual window')
             pending = PcCastingWindow(proof)
         elif type(proof) is PcCountercastingProof:
-            if pending is None or proof.comparison.source.casting_result != pending.start.execution.casting:
+            if (pending is None or pending.opposition is not None
+                    or proof.comparison.source.casting_result != pending.start.execution.casting):
                 raise ValueError('a reaction lost its actual frozen Casting Test')
             pending = replace(pending,reactions=(*pending.reactions,proof))
+        elif type(proof) is PcSmashOpposition:
+            if pending is None or pending.opposition is not None:
+                raise ValueError('Smash opposition requires its actual open Casting Test')
+            pending = replace(pending,opposition=proof)
         elif type(proof) is PcCastingCommitProof:
             if pending is None or proof.casting.request != pending.start.request:
                 raise ValueError('Casting commit lost or replayed its original Test phase')
@@ -141,6 +150,9 @@ def validate_casting_window(state):
             expected_counter = pending.reactions[-1].comparison if pending.reactions else None
             if proof.casting.execution.countercasting != expected_counter:
                 raise ValueError('Casting commit lost or changed its actual reactions')
+            if proof.casting.execution.physical_opposition != pending.opposition:
+                raise ValueError('Casting commit lost or changed its physical opposition')
+            validate_pc_melee_source_types(proof.casting.execution.physical_opposition,pending.opposition)
             pending = None
     if pending is None:
         if state.casting_window is not None:
@@ -170,7 +182,8 @@ def build_pc_casting_commit(state):
     from towr.domain.pc_magic_models import complete_pc_casting
     if type(state.casting_window) is not PcCastingWindow:
         raise ValueError('there is no actual Casting Test to commit')
-    if next_pc_countercasting_request(state) is not None or expected_countercasting_miscast(state) is not None:
+    if (next_pc_countercasting_request(state) is not None or expected_countercasting_miscast(state) is not None
+            or next_smash_opposition(state) is not None):
         raise ValueError('actual reactions and their mandatory consequences must precede Casting commit')
     start = state.casting_window.start
     return PcCastingCommitProof(complete_pc_casting(state,start.execution.casting.test,
@@ -178,10 +191,10 @@ def build_pc_casting_commit(state):
 
 
 def _caster_overflow(state):
-    from towr.domain.pc_magic_actor_models import actor_wizard,actor_magic_state
+    from towr.domain.pc_magic_actor_models import actor_wizard_level,actor_magic_state
     window=state.casting_window
     return (window is not None and actor_magic_state(state,window.start.actor_id).miscast_dice
-        > actor_wizard(state,window.start.actor_id).wizard_level)
+        > actor_wizard_level(state,window.start.actor_id))
 
 
 def next_pc_countercasting_request(state):
@@ -199,7 +212,8 @@ def next_pc_countercasting_request(state):
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     from towr.domain.magic_willpower_models import MagicWillpowerTestRequest,MagicWillpowerPurpose
     window=state.casting_window
-    if (window is None or state.magic_pending is not None or state.pending or state.pending_wound is not None
+    if (window is None or window.opposition is not None
+            or state.magic_pending is not None or state.pending or state.pending_wound is not None
             or window.reactions and _caster_overflow(state)):
         return None
     caster=window.start.actor_id
@@ -267,7 +281,7 @@ def complete_pc_countercasting(state,test,decline=None,glorious=None):
     from towr.domain.magic_willpower_models import guarded_magic_willpower_test,MagicWillpowerTestResult
     from towr.domain.dispeller_countercasting_models import (DispellerCountercastingRequest,
         DispellerCountercastingReaction,DispellerCountercastingProjection)
-    from towr.domain.pc_magic_actor_models import actor_wizard
+    from towr.domain.pc_magic_actor_models import actor_wizard_level
     from towr.domain.pc_fate_test_models import validate_pc_test_fate
     request=next_pc_countercasting_request(state)
     if request is None or expected_countercasting_miscast(state) is not None:
@@ -292,7 +306,7 @@ def complete_pc_countercasting(state,test,decline=None,glorious=None):
             reroll_locks=casting_source.test.reroll_locks))
     comparison=DispellerCountercastingProjection(DispellerCountercastingRequest(
         start.request.id+':countercasting',state.source.id,state.round_state.round_number,
-        casting_source,start.execution.casting,actor_wizard(state,start.actor_id).wizard_level,
+        casting_source,start.execution.casting,actor_wizard_level(state,start.actor_id),
         (*previous,reaction)))
     return PcCountercastingProof(request,result,comparison,decline,glorious)
 
@@ -345,6 +359,28 @@ def _project_pc_casting_window(state, proof, materialize):
 
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         raise ValueError('mandatory actual consequences must finish before Casting continuation')
+    if type(proof) in (PcCastingCommitProof,PcCountercastingProof,PcSmashOpposition):
+        from towr.domain.pc_investigation_models import select_casting_observation
+        if select_casting_observation(state) is not None:
+            raise ValueError('resolve the approved observation before continuing the actual Casting Test')
+    if type(proof) is PcSmashOpposition:
+        if next_pc_countercasting_request(state) is not None or expected_countercasting_miscast(state) is not None:
+            raise ValueError('actual magical reactions finish before Smash opposition')
+        expected,fate = complete_smash_opposition(state,proof.test,proof.fate_decline,proof.glorious)
+        same(proof,expected)
+        from towr.domain.pc_melee_result_models import _party_update,pc_after_test
+        from towr.domain.pc_npc_champion_models import npc_champion_after_test,npc_champion_updates
+        from towr.domain.pc_actor_models import pc_actor_injury
+        from towr.domain.injury_models import CharacterInjuryState
+        updates = {}
+        actor = proof.actor_id
+        if actor in state.source.pc_activation_order:
+            updates['party'] = _party_update(state,actor,injury=pc_after_test(state,actor),fate=fate)
+        elif type(pc_actor_injury(state,actor)) is CharacterInjuryState:
+            updates.update(npc_champion_updates(state,actor,injury=npc_champion_after_test(
+                state,actor,pc_actor_injury(state,actor))))
+        return materialize(history=(*state.history,proof),
+            casting_window=replace(state.casting_window,opposition=proof),**updates)
     if type(proof) is PcCountercastingMiscastProof:
         same(proof,expected_countercasting_miscast(state))
         from towr.domain.pc_magic_models import PcMagicPending
@@ -412,7 +448,13 @@ def _project_pc_casting_window(state, proof, materialize):
         raise ValueError('Casting cannot commit after replacing its actual turn')
     result = proof.casting
     magic = result.preparation.preparation.state if result.preparation is not None else result.post_test.state
+    from towr.domain.pc_magic_source_models import PcSpellId
+    history=(*state.history,proof)
+    armour_updates={}
+    if result.spell_id is PcSpellId.OAKEN_SHIELD:
+        from towr.domain.pc_ongoing_spell_models import refresh_ongoing_npc_resilience
+        armour_updates=refresh_ongoing_npc_resilience(state,history)
     # No round_state/body/Fate/Test-consumption update: reactions own their
     # real changes, and the action was already executed by the Test phase.
-    return materialize(history=(*state.history,proof),casting_window=None,
-        magic_pending=casting_pending(result,state),**actor_magic_update(state,proof.actor_id,magic))
+    return materialize(history=history,casting_window=None,magic_pending=casting_pending(result,state),
+        **armour_updates,**actor_magic_update(state,proof.actor_id,magic))

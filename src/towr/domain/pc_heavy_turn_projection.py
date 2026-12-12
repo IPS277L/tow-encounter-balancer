@@ -20,8 +20,10 @@ def pc_wound_expiry_independent_conditions(state,actor):
     from towr.domain.pc_briarroot_models import external_briarroot_conditions
     from towr.domain.pc_inventory_conditions import external_inventory_conditions
     member=state.participant(actor)
+    from towr.domain.pc_condition_recover_models import active_transient_conditions
+    transient = active_transient_conditions(state,actor) if member.timed_wounds else frozenset()
     return (external_magic_conditions(state,actor) | pc_prayer_ongoing_conditions(state,actor) | external_armour_conditions(state,actor)
-        | external_briarroot_conditions(state,actor) | external_inventory_conditions(state,actor)
+        | external_briarroot_conditions(state,actor) | external_inventory_conditions(state,actor) | transient
         | (frozenset((Condition.DRAINED,)) if member.hit_condition_sources else frozenset())
         | (frozenset((Condition.BURDENED,)) if member.net_condition_sources else frozenset()))
 
@@ -58,12 +60,17 @@ def project_heavy_turn_end(state,proof,finish):
         terminal=not returned_body_allows_actions(state,turn.actor_id)
         from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids
         justice=turn.actor_id in pc_justice_defeated_actor_ids(state)
-        if turn.action_slots or not (defenceless or blocked or terminal or justice):
+        from towr.domain.pc_pit_of_despair_models import pit_burial, pit_turn_declaration
+        burial = pit_burial(state,turn.actor_id)
+        buried = burial is not None and (pit_turn_declaration(state,turn.actor_id) is None
+            or defenceless or terminal or justice)
+        if turn.action_slots or not (defenceless or blocked or terminal or justice or buried):
             raise ValueError('actionless end requires actual incapacity or a source-bound blocked Broken turn')
         rules = ('RULE-COMBAT-001:rounds-sides-turns',
             'RULE-HEALTH-008:defenceless-turn' if defenceless else
             'RULE-FAITH-003:terminal-incapacity-turn' if terminal else
-            'RULE-FAITH-003:justice-defeated-turn' if justice else 'RULE-HEALTH-008:broken-blocked-turn')
+            'RULE-FAITH-003:justice-defeated-turn' if justice else
+            'RULE-SPELL-002:pit-of-despair:buried-turn' if buried else 'RULE-HEALTH-008:broken-blocked-turn')
     else:
         if not turn.action_slots or any(not slot.closed for slot in turn.action_slots):
             raise ValueError('ordinary turn end requires all its reserved action budgets to be closed')

@@ -80,8 +80,11 @@ def resolve_pc_turn_end(state: PcMeleeState, rng: RandomSource, decisions: TestD
         from towr.domain.pc_miracle_life_models import returned_body_allows_actions
         terminal=not returned_body_allows_actions(state,actor)
         justice=actor in pc_justice_defeated_actor_ids(state)
+        from towr.domain.pc_pit_of_despair_models import pit_burial
+        burial = pit_burial(state,actor)
         rule = ('RULE-FAITH-003:terminal-incapacity-turn' if terminal and not defenceless else
             'RULE-FAITH-003:justice-defeated-turn' if justice and not defenceless else
+            'RULE-SPELL-002:pit-of-despair:buried-turn' if burial is not None and not defenceless else
             'RULE-HEALTH-008:broken-blocked-turn' if pc_broken_turn_blocked(state) and not defenceless else
             'RULE-HEALTH-008:defenceless-turn')
         clock = replace(combat, active_turn=None, completed_turn_entity_ids=(*combat.completed_turn_entity_ids, actor))

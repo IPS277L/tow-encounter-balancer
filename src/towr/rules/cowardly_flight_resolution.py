@@ -32,6 +32,7 @@ from towr.rules.condition_effect_resolution import (
 from towr.rules.dice import RandomSource
 from towr.rules.effect_resolution import resolve_effect_application
 from towr.rules.test_resolution import TestDecisionProvider, resolve_test
+from towr.domain.test_models import TestResult
 
 
 COWARDLY_FLIGHT_RULE_ID = COWARDLY_FLIGHT_SPELL_DEFINITION.rule_id
@@ -208,6 +209,12 @@ def resolve_cowardly_flight_willpower(
     decisions: TestDecisionProvider | None = None,
 ) -> CowardlyFlightWillpowerResult:
     test = resolve_test(request.test, rng, decisions=decisions)
+    return complete_cowardly_flight_willpower(request, test)
+
+
+def complete_cowardly_flight_willpower(
+    request: CowardlyFlightWillpowerRequest, test: TestResult,
+) -> CowardlyFlightWillpowerResult:
     resisted = test.effective_successes >= request.potency
     if resisted:
         return CowardlyFlightWillpowerResult(

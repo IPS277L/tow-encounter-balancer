@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from towr.domain.accelerated_recovery_models import ACCELERATED_RECOVERY_RULE_ID
 from towr.domain.injury_models import CharacterInjuryState, HealingRequirement
 from towr.domain.wound_healing_models import (
     CATCH_YOUR_BREATH_HEALING_RULE_ID,
@@ -25,15 +26,6 @@ def apply_catch_your_breath_healing(
     """Heal all ready Catch Your Breath Wounds after immediate danger."""
     if request.rule_id != CATCH_YOUR_BREATH_HEALING_RULE_ID:
         raise ValueError("Catch Your Breath uses an unknown source rule")
-    eligible = _eligible_wound_sequences(
-        request.injury_state,
-        HealingRequirement.CATCH_YOUR_BREATH,
-    )
-    if request.wound_sequences != eligible:
-        raise ValueError(
-            "Catch Your Breath must heal every and only eligible Wound"
-        )
-
     state, removed_effects, removed_conditions = (
         expected_catch_your_breath_transition(request)
     )
@@ -57,6 +49,7 @@ def apply_catch_your_breath_healing(
                 (
                     request.rule_id,
                     request.opportunity.rule_id,
+                    *((ACCELERATED_RECOVERY_RULE_ID,) if request.accelerated is not None else ()),
                     *(
                         request.opportunity.treatment.applied_rule_ids
                         if request.opportunity.treatment is not None
@@ -74,7 +67,7 @@ def apply_nights_respite_healing(
     """Heal all ready Night's Respite Wounds after completed rest."""
     if request.rule_id != NIGHTS_RESPITE_HEALING_RULE_ID:
         raise ValueError("Night's Respite uses an unknown source rule")
-    eligible = _eligible_wound_sequences(
+    eligible = eligible_wound_sequences(
         request.injury_state,
         HealingRequirement.NIGHTS_REST,
     )
@@ -132,7 +125,7 @@ def apply_rest_and_recovery_healing(
         requirement = HealingRequirement.SURGERY_AND_RECOVERY
     else:
         raise ValueError("Rest and Recovery must select one eligible Wound")
-    eligible = _eligible_wound_sequences(request.injury_state, requirement)
+    eligible = eligible_wound_sequences(request.injury_state, requirement)
     if request.wound_sequence not in eligible:
         raise ValueError(
             "Rest and Recovery must select one eligible Wound"
@@ -181,7 +174,7 @@ def apply_rest_and_recovery_healing(
     )
 
 
-def _eligible_wound_sequences(
+def eligible_wound_sequences(
     state: CharacterInjuryState,
     requirement: HealingRequirement,
 ) -> tuple[int, ...]:

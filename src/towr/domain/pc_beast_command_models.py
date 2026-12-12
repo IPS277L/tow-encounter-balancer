@@ -208,6 +208,10 @@ def pc_beast_selected_action(state):
     from towr.domain.condition_models import Condition
     if turn.action_slots and not turn.action_slots[-1].closed:return turn.action_slots[-1].declaration.kind
     injury=pc_actor_injury(state,turn.actor_id)
+    if injury.conditions.has(Condition.BROKEN):
+        from towr.domain.pc_broken_battlefield_models import rally_recover_selected
+        if rally_recover_selected(state, turn.actor_id):
+            return CombatActionKind.RECOVER
     if any(injury.conditions.has(row) for row in (Condition.PRONE,Condition.STAGGERED,Condition.DEFENCELESS)):
         return CombatActionKind.RECOVER
     if binding.goal.kind is BeastGoalKind.ATTACK and not _fulfilled(state,binding):

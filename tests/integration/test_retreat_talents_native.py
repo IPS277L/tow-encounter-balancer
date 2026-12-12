@@ -9,7 +9,8 @@ from tests.integration.test_pc_broken_battlefield_native import mounted
 from towr.application.dynamic_encounter import NpcSearchSpace
 from towr.domain.condition_models import Condition, ConditionApplicationRequest, EffectClassification
 from towr.domain.pc_battlefield_models import battlefield_range
-from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof, valour_recover_source
+from towr.domain.pc_broken_battlefield_models import valour_recover_source
+from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
 from towr.domain.pc_give_ground_models import PcGiveGroundProof, PcAfterGiveGroundProof
 from towr.domain.pc_melee_result_models import PcMeleeStep, initial_pc_melee_state
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -141,7 +142,7 @@ class RetreatTalentsNativeTests(unittest.TestCase):
             talent_facts=TalentOwnerFacts(origin=TalentOrigin.HIGH_ELF))
         scenario = replace(scenario, enemies=(definition.participant(target.state.actor_id), scenario.enemies[1]))
         result = run_native(self, scenario)
-        recover, = (step for step in result.steps if type(step.proof) is PcValourRecoverProof)
+        recover, = (step for step in result.steps if type(step.proof) is PcConditionRecoverProof)
         self.assertEqual(recover.proof.actor_id, target.state.actor_id)
         self.assertTrue(recover.proof.request.actor_has_enemy_in_zone)
         self.assertEqual(recover.proof.request.valour.ally_ids, (scenario.enemies[1].state.actor_id,))
@@ -158,7 +159,7 @@ class RetreatTalentsNativeTests(unittest.TestCase):
         recorded = []
 
         def observe(before, proof, after):
-            if type(proof) is PcValourRecoverProof:
+            if type(proof) is PcConditionRecoverProof:
                 recorded.append((proof, after.enemies))
 
         prepared = run_prepared_pc_melee(prepare_pc_melee_scenario(scenario), Threes(), on_transition=observe)
@@ -208,7 +209,7 @@ class RetreatTalentsNativeTests(unittest.TestCase):
         retreat = next(step for step in result.steps if type(step.proof) is PcGiveGroundProof
             and step.proof.actor_id == 'ally')
         self.assertTrue(retreat.proof.request.within_zone)
-        recover = next(step for step in result.steps if type(step.proof) is PcValourRecoverProof
+        recover = next(step for step in result.steps if type(step.proof) is PcConditionRecoverProof
             and step.proof.actor_id == 'ally')
         self.assertEqual(recover.proof.request.valour.ally_ids, ('pc1',))
         self.assertTrue(recover.proof.result.resolution.removed)
@@ -220,7 +221,7 @@ class RetreatTalentsNativeTests(unittest.TestCase):
         from tests.integration.test_pc_miracle_revival import advance, start
         from tests.integration.test_pc_world_prayers import miss_turn
         from tests.unit.test_talent_actor_source import npc
-        from towr.domain.faith_morr_vow_models import MorrValourRecovery
+        from towr.domain.faith_morr_vow_models import MorrConditionRecovery
         from towr.domain.pc_melee_models import PcMeleePolicy
         from towr.domain.pc_melee_result_models import PcAttackerStaggerProof
         from towr.engine.pc_action_execution import resolve_reserved_pc_step
@@ -255,10 +256,10 @@ class RetreatTalentsNativeTests(unittest.TestCase):
             state = complete_pc_melee_step(state, PcAttackerStaggerProof(request)).state
         state = start_attack(finish_turn(state))
         proof = resolve_reserved_pc_step(state, Threes(), _Decisions())
-        self.assertIs(type(proof), PcValourRecoverProof)
+        self.assertIs(type(proof), PcConditionRecoverProof)
         step = complete_pc_melee_step(state, proof)
         ledger = next(row for row in step.state.morr_protections if row.target_id == 'patient')
-        self.assertIs(type(ledger.entries[-1]), MorrValourRecovery)
+        self.assertIs(type(ledger.entries[-1]), MorrConditionRecovery)
         self.assertFalse(ledger.state.conditions.has(Condition.BROKEN))
         self.assertEqual(ledger.state, step.state.participant('patient').injury)
 

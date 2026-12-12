@@ -232,9 +232,15 @@ def build_pc_musician_action(state, *, item_id=None):
         raise ValueError('Leadership action has no actual usable music source')
     identifier = pc_melee_action_id(state, actor)+':music'+('' if len(turn.action_slots)==1 else ':action2')
     listeners = musician_listeners(state, actor, priority=musician_listener_priority(state, actor))
+    from towr.domain.pc_action_help_models import AssistedAction, action_help_declared, apply_action_help, music_help_test_id
+    test_id = identifier+':leadership'
+    if len(turn.action_slots)==1 and action_help_declared(state,actor,AssistedAction.MUSIC):
+        test_id = music_help_test_id(state,actor,source.tool_use.item_id)
+    test = musician_leadership_test(state,actor,test_id)
+    test = apply_action_help(state,actor,AssistedAction.MUSIC,Skill.LEADERSHIP,test)
     return BattlefieldMusicianActionRequest(identifier, state.round_state, source,
         pc_actor_injury(state, actor).conditions, len(turn.action_slots),
-        musician_leadership_test(state, actor, identifier+':leadership'), listeners,
+        test, listeners,
         audience_participants=_audience_participants(state, listeners))
 
 

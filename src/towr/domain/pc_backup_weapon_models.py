@@ -113,6 +113,10 @@ def pc_backup_draw_hand(state: PcMeleeState, actor_id: str) -> PcWeaponHand | No
     hand = pc_backup_candidate_hand(state,actor_id)
     if hand is None:
         return None
+    from towr.domain.pc_help_models import selected_scene_help
+    turn = state.round_state.active_turn
+    if turn is not None and turn.actor_id == actor_id and selected_scene_help(state) is not None:
+        return None
     from towr.domain.pc_potion_models import selected_pc_potion
     from towr.domain.pc_melee_result_models import pc_melee_selected_action
     from towr.domain.turn_models import CombatActionKind

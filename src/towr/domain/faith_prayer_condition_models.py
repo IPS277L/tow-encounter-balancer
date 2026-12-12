@@ -5,6 +5,7 @@ it never becomes an unconditional set insertion. Native actor/target admission,
 once-only application and independent Condition causes remain native duties.
 """
 from dataclasses import dataclass,field,replace
+from towr.domain.distraction_models import SnakeCharmerProtection
 
 from towr.domain.condition_models import Condition,ConditionState,ConditionApplicationRequest,StaggerRequest
 from towr.domain.faith_catalog import PrayerId,prayer_definition
@@ -38,6 +39,7 @@ class DrownedManPrayerRequest:
     endurance:PrayerTestRequest
     opposed:OpposedTestRequest
     target_conditions:ConditionState
+    snake_charmer:SnakeCharmerProtection|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         _paid(self.source,PrayerId.DROWNED_MANS_FACE)
@@ -53,8 +55,17 @@ class DrownedManPrayerRequest:
             raise ValueError('Drowned Man\u2019s Face exceeds its actual Long Range')
         clock=self.source.payment.round_state
         clock.participant_for(self.target_id)
+        resistance = Skill.ENDURANCE
+        if self.snake_charmer is not None:
+            if type(self.snake_charmer) is not SnakeCharmerProtection:
+                raise TypeError('opposed Prayer retains its exact Snake Charmer permission')
+            replace(self.snake_charmer)
+            offer = self.snake_charmer.opportunity
+            if (offer.actor_id,offer.target_id) != (self.target_id,actor):
+                raise ValueError('opposed Prayer changed the actual distracting pair')
+            resistance = offer.skill
         for witness,owner,skill in ((self.willpower,actor,Skill.WILLPOWER),
-                (self.endurance,self.target_id,Skill.ENDURANCE)):
+                (self.endurance,self.target_id,resistance)):
             if type(witness) is not PrayerTestRequest or not _same(witness,replace(witness)):
                 raise TypeError('Drowned Man\u2019s Face retains each actual prepared Prayer Test')
             if witness.actor_id!=owner or witness.skill is not skill:

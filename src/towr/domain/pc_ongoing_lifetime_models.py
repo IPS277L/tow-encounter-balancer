@@ -50,13 +50,30 @@ class PcCastSpellLifetime:
     origin: OngoingSpellLifetimeOrigin
     creation_history_index: int
     boundaries: tuple[PcSpellLifetimeBoundary, ...]
+    caster_turns: int | None = None
+    ended: bool = False
+    accessible_actor_ids: tuple[str, ...] = ()
+
+    @property
+    def instance(self):
+        return self.origin.instance
 
     @property
     def future_turn_ends(self):
         return len(self.boundaries)
 
     @property
+    def active(self):
+        if self.ended or self.caster_turns is not None and self.future_turn_ends >= self.caster_turns:
+            return False
+        if self.instance.duration is SpellDuration.POTENCY_TURNS:
+            return any(effect.potency > self.future_turn_ends for effect in self.instance.execution.follow_ups)
+        return True
+
+    @property
     def active_effects(self):
+        if not self.active:
+            return ()
         count = self.future_turn_ends
         return tuple(effect for effect in self.origin.instance.execution.follow_ups
             if self.origin.instance.duration is not SpellDuration.POTENCY_TURNS or effect.potency > count)
@@ -66,20 +83,6 @@ class PcCastSpellLifetime:
         active = {effect.resolution_id for effect in self.active_effects}
         return tuple(effect.resolution_id for effect in self.origin.instance.execution.follow_ups
             if effect.resolution_id not in active)
-
-
-def _retained_order(state, retained, clock):
-    """C11's committed companion position remains immediately after its rider."""
-    known = set(retained) | {actor.entity_id for actor in clock.participants}
-    order = []
-    for actor in (*state.source.player_activation_order, *state.source.enemy_activation_order):
-        if actor in known:
-            order.append(actor)
-        order.extend(row.snapshot.state.actor_id for row in state.companions
-            if row.rider_id == actor and row.snapshot.state.actor_id in known)
-    if set(order) != known:
-        raise ValueError('a new lifetime participant requires a committed activation position')
-    return tuple(order)
 
 
 def _clock_boundary(proof):
@@ -124,20 +127,32 @@ def pc_cast_spell_lifetimes(state):
     Canonical admission/replay authenticates these exact journal proofs. This
     view accepts no caller-supplied round counter, expiry flag or ghost action.
     """
+    from towr.domain.pc_actor_models import pc_retained_activation_order
     from towr.domain.pc_countercasting_models import completed_casting_proofs
+    from towr.domain.pc_improvised_spell_models import PcPettySpell
+    from towr.domain.pc_ongoing_spell_models import _spell_ended_ids
+    ended = _spell_ended_ids(state.source,state.history)
+    scene = state.source.battlefield
+    formal_access = {} if scene is None else {
+        (row.caster_id, row.spell): row.accessible_actor_ids for row in scene.runtime_dispel_access}
     rows = []
     for index, proof in enumerate(state.history):
         casts=completed_casting_proofs((proof,))
         if not casts or casts[0].ongoing_origin is None:
             continue
         origin = casts[0].ongoing_origin
+        spell = casts[0].spell_id
+        caster_turns = spell.duration.caster_turns if type(spell) is PcPettySpell else None
+        access = (spell.duration.accessible_actor_ids if type(spell) is PcPettySpell
+            else formal_access.get((origin.instance.caster_id, spell), ()))
         if origin.instance.battle_id != state.source.id:
             raise ValueError('live spell lifetime belongs to a foreign battle')
         retained = origin.activation_order
         boundaries = []
         last_round = origin.creation_round
-        if not origin.instance.execution.follow_ups:
-            rows.append(PcCastSpellLifetime(origin,index,()))
+        if (not origin.instance.execution.follow_ups and caster_turns is None or
+                origin.instance.duration is SpellDuration.BATTLE):
+            rows.append(PcCastSpellLifetime(origin,index,(),caster_turns,origin.instance.id in ended,access))
             continue
         timeline=((event_index,state.history[event_index],clock,actor)
             for event_index in range(index+1,len(state.history))
@@ -145,7 +160,7 @@ def pc_cast_spell_lifetimes(state):
         for event_index,event,clock,ended_actor in timeline:
             if clock.round_number <= last_round:
                 continue
-            retained = _retained_order(state, retained, clock)
+            retained = pc_retained_activation_order(state, clock, retained)
             caster = origin.instance.caster_id
             if ended_actor == caster:
                 reached = True
@@ -166,9 +181,10 @@ def pc_cast_spell_lifetimes(state):
             boundaries.append(PcSpellLifetimeBoundary(event_index, event, clock, retained, former))
             last_round = clock.round_number
             if (origin.instance.duration is SpellDuration.POTENCY_TURNS
-                    and all(effect.potency <= len(boundaries) for effect in origin.instance.execution.follow_ups)):
+                    and all(effect.potency <= len(boundaries) for effect in origin.instance.execution.follow_ups)
+                    or caster_turns is not None and len(boundaries) >= caster_turns):
                 break
-        rows.append(PcCastSpellLifetime(origin, index, tuple(boundaries)))
+        rows.append(PcCastSpellLifetime(origin,index,tuple(boundaries),caster_turns,origin.instance.id in ended,access))
     return tuple(rows)
 
 
@@ -186,3 +202,43 @@ def active_hammerhand_effect(state, actor_id):
         # This is not a general same-spell stacking interpretation.
         raise ValueError('multiple active Hammerhand sources require an explicit stacking decision')
     return effects[0] if effects else None
+
+
+def refresh_petty_spell_conditions(state, updates):
+    """Reconcile only Conditions owned by actual timed Petty spell sources."""
+    spec = state.source.battlefield
+    if spec is None or not any(spell.duration is not None for spell in spec.petty_spells):
+        return
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    view = MorrPhysicalView(state,updates)
+    timed = tuple(row for row in view.magic_modifiers if row.kind is PcMagicTaskKind.SPELL_CONDITION)
+    if not timed:
+        return
+    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_ailment_prayer_models import pc_ailment_independent_conditions
+    from towr.domain.pc_prayer_condition_models import _put_receipt, pc_prayer_ongoing_conditions
+    from towr.domain.pc_prayer_rally_models import _put_conditions
+    from towr.domain.faith_morr_magic_models import MorrPettyConditionChange
+    lifetimes = {effect.resolution_id: row for row in pc_cast_spell_lifetimes(view)
+        for effect in row.origin.instance.execution.follow_ups}
+    for modifier in timed:
+        row = lifetimes[modifier.source_id]
+        view = MorrPhysicalView(state,updates)
+        injury = pc_actor_injury(view,modifier.target_id)
+        if modifier.source_id not in row.expired_effect_ids:
+            from towr.domain.pc_prayer_rally_models import _confirmed_dead
+            if not injury.conditions.has(modifier.condition) and not _confirmed_dead(view,modifier.target_id,injury):
+                updates.setdefault('morr_protections',view.morr_protections)
+                _put_receipt(state,updates,MorrPettyConditionChange(row,modifier,injury,len(view.history),retaining=True))
+            continue
+        updates['magic_modifiers'] = tuple(source for source in view.magic_modifiers
+            if source.source_id != modifier.source_id)
+        retained = pc_ailment_independent_conditions(view,modifier.target_id) | pc_prayer_ongoing_conditions(view,modifier.target_id)
+        if modifier.condition in retained or not injury.conditions.has(modifier.condition):
+            continue
+        if view.morr_protections:
+            updates.setdefault('morr_protections',view.morr_protections)
+            _put_receipt(state,updates,MorrPettyConditionChange(row,modifier,injury,len(view.history)))
+        else:
+            _put_conditions(state,updates,modifier.target_id,injury.conditions.without_condition(modifier.condition))

@@ -1,5 +1,6 @@
 """Aggregate-only PC encounter data for the balance boundary."""
 from towr.simulation.pc_npc_ally_statistics import PcNpcAllyCount,validate_npc_ally_counts
+from towr.simulation.pc_aftermath_statistics import PcAftermathCount, validate_aftermath_counts
 from towr.simulation.pc_ranged_statistics import PcRangedCount,validate_pc_ranged_counts
 
 from towr.simulation.pc_npc_ranged_statistics import PcNpcRangedCount,validate_npc_ranged_counts
@@ -90,6 +91,7 @@ class PcMeleeSimulationSummary:
     music_counts: tuple[PcMusicianCount,...] | None = field(default=None,kw_only=True)
     oath_counts: tuple[PcOathCount,...] | None = field(default=None,kw_only=True)
     npc_ally_counts: tuple[PcNpcAllyCount,...] | None = field(default=None,kw_only=True)
+    aftermath_counts: tuple[PcAftermathCount, ...] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_request, PcMeleeSimulationRequest):
@@ -98,6 +100,8 @@ class PcMeleeSimulationSummary:
         if not isinstance(self.outcome_counts, PcMeleeOutcomeCounts):
             raise TypeError('summary requires typed outcome counts')
         replace(self.outcome_counts)
+        validate_aftermath_counts(self.source_request.scenario, self.aftermath_counts,
+            self.outcome_counts.objective_achieved + self.outcome_counts.party_defeated)
         for name in ('total_action_count', 'total_started_round_count', 'total_completed_round_count'):
             value = getattr(self, name)
             if type(value) is not int:

@@ -74,7 +74,9 @@ def space(**changes):
 
 def battle_source(weapons=(GeneratedWeapon.SHORTBOW,), *, initial=R.SHORT, maximum=R.LONG):
     source = automatic_source(pc_count=1,enemy_count=len(weapons),rounds=3)
-    npcs = tuple(component(weapon) for weapon in weapons)
+    # Dragon Bow can start a fire, so the whole mixed scene needs Endurance.
+    profiles = {'endurance': 4} if GeneratedWeapon.DRAGON_BOW in weapons else {}
+    npcs = tuple(component(weapon, **profiles) for weapon in weapons)
     return replace(source,
         enemies=tuple(npc.participant(actor) for npc,actor in zip(npcs,source.enemy_activation_order)),
         npc_ranged_policies=tuple(pc_npc_ranged_policy_for_generated(npc,actor)

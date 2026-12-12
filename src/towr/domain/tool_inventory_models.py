@@ -19,6 +19,7 @@ class ToolKind(str, Enum):
     MUSICIANS_GEAR = 'musicians_gear'
     PHYSICKERS_KIT = 'physickers_kit'
     GRIMOIRE = 'grimoire'
+    GROOMING_KIT = 'grooming_kit'
 
 
 def _grimoire_holder(kind,hands_required,location,holder_id,external_location_id):

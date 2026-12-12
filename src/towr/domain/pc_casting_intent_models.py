@@ -8,24 +8,35 @@ from dataclasses import dataclass,field,replace
 from towr.domain.faith_catalog import PrayerId
 from towr.domain.magic_models import CastingTestRequest
 from towr.domain.pc_magic_source_models import PcSpellId,pc_spell_definition
+from towr.domain.pc_improvised_spell_models import PcPettySpell, casting_spells
 
 
 @dataclass(frozen=True,slots=True)
 class PcCastingIntent:
-    spell_id:PcSpellId
+    spell_id:PcSpellId | PcPettySpell
     target_priority:tuple[str,...]
     zone_id:str|None=field(default=None,kw_only=True)
+    wind_zones:tuple[str,...]=field(default=(),kw_only=True)
 
     def __post_init__(self):
-        if type(self.spell_id) is not PcSpellId:
+        if type(self.spell_id) not in (PcSpellId, PcPettySpell):
             raise TypeError('Casting intent requires its exact learned spell')
-        if (type(self.target_priority) is not tuple or not self.target_priority
+        if (type(self.target_priority) is not tuple
+                or not self.target_priority and not (type(self.spell_id) is PcPettySpell and self.spell_id.standing_hazard)
                 or any(type(actor) is not str or not actor.strip() for actor in self.target_priority)
                 or len(set(self.target_priority))!=len(self.target_priority)):
             raise ValueError('Casting intent retains its distinct actual targets in order')
-        if self.zone_id is not None and (self.spell_id is not PcSpellId.FIRE_BREATH
+        area = self.spell_id in (PcSpellId.FIRE_BREATH,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
+            PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.PIT_OF_DESPAIR) or (
+            type(self.spell_id) is PcPettySpell and self.spell_id.area_effect)
+        if self.zone_id is not None and (not area
                 or type(self.zone_id) is not str or not self.zone_id.strip()):
             raise ValueError('only an actual area spell retains its selected Zone')
+        if (type(self.wind_zones) is not tuple
+                or any(type(zone) is not str or not zone.strip() for zone in self.wind_zones)
+                or len(set(self.wind_zones)) != len(self.wind_zones)
+                or bool(self.wind_zones) != (self.spell_id is PcSpellId.WIND_BLAST)):
+            raise ValueError('only Wind Blast retains its ordered distinct connected Zones')
 
 
 def _ward_sources(state):
@@ -48,13 +59,33 @@ def _traits(state,actor,lore,test,targets,sources):
 
 def committed_spell_choice(state,actor,potency,intent,*,available_successes=None,maximum_targets=None,preparable=False):
     """Only the committed spell/priority; failed funding never selects a cheaper spell."""
-    from towr.domain.pc_magic_models import spell_choice
+    choice=committed_spell_plan(state,actor,potency,intent,available_successes=available_successes,
+        maximum_targets=maximum_targets,preparable=preparable)
+    return choice.spell,choice.targets,choice.value
+
+
+def committed_spell_plan(state,actor,potency,intent,*,available_successes=None,maximum_targets=None,preparable=False):
+    from towr.domain.pc_magic_models import SpellChoice,spell_plan
     targets=intent.target_priority
+    if intent.spell_id is PcSpellId.FIREBALL:
+        targets=targets[:1]
+    if intent.spell_id is PcSpellId.PIT_OF_DESPAIR:
+        return spell_plan(state,actor,potency,only_spell=intent.spell_id,zone_id=intent.zone_id,
+            available_successes=available_successes,lore_id=pc_spell_definition(intent.spell_id).lore_id,
+            preparable=preparable)
     if intent.zone_id is not None:
         present={row.entity_id for row in state.battlefield.spatial.placements}
-        targets=tuple(target for target in targets
-            if target in present and state.battlefield.spatial.placement_for(target).zone_id==intent.zone_id)
-    return spell_choice(state,actor,potency,only_spell=intent.spell_id,
+        if intent.spell_id is PcSpellId.CURSE_OF_COWARDLY_FLIGHT:
+            from towr.domain.pc_magic_models import _spell_target_ids
+            targets = tuple(dict.fromkeys((*targets, *_spell_target_ids(state, actor))))
+        if type(intent.spell_id) is PcPettySpell:
+            anchor = intent.spell_id.target_id
+            if anchor not in present or state.battlefield.spatial.placement_for(anchor).zone_id != intent.zone_id:
+                return SpellChoice()
+        else:
+            targets=tuple(target for target in targets
+                if target in present and state.battlefield.spatial.placement_for(target).zone_id==intent.zone_id)
+    return spell_plan(state,actor,potency,only_spell=intent.spell_id,wind_zones=intent.wind_zones,
         target_priority=targets,available_successes=available_successes,
         maximum_targets=maximum_targets,lore_id=pc_spell_definition(intent.spell_id).lore_id,preparable=preparable)
 
@@ -62,33 +93,64 @@ def committed_spell_choice(state,actor,potency,intent,*,available_successes=None
 def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
     """Return the same deterministic intent and pre-roll quality for advice/execution."""
     sources=_ward_sources(state)
-    from towr.domain.pc_grimoire_models import grimoire_available_spells,grimoire_unfamiliar_grim
-    spells=grimoire_available_spells(state,actor,preparable=preparable)
+    from towr.domain.pc_grimoire_models import grimoire_unfamiliar_grim
+    spells=casting_spells(state,actor,preparable=preparable)
     # Reading needs a pre-roll commitment: the actual book hand and foreign
     # Grim cannot be decided after the dice or imposed on memorised options.
     from towr.domain.pc_magic_actor_models import actor_wizard
     wizard=actor_wizard(state,actor)
-    reading=wizard is not None and any(spell not in wizard.memorised_spells for spell in spells)
-    if not sources and not reading:return None,test
-    from towr.domain.pc_magic_models import spell_choice
+    reading=wizard is not None and any(type(spell) is PcSpellId and spell not in wizard.memorised_spells for spell in spells)
+    smash = PcSpellId.SMASH in spells and state.battlefield is not None and any(
+        row.caster_id == actor for row in state.source.battlefield.smash_objects)
+    if not sources and not reading and not smash:return None,test
+    from towr.domain.pc_magic_models import spell_plan
     from towr.domain.pc_actor_models import pc_active_actor_ids
     from towr.domain.pc_tactical_models import _distribution
     from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
     best=None;best_test=test;best_value=-1.
     for spell in spells:
         if pc_spell_definition(spell).lore_id!=lore:continue
-        selected,targets,_=spell_choice(state,actor,max(1,len(pc_active_actor_ids(state))),
+        probe_potency = max(1,len(pc_active_actor_ids(state)))
+        if spell in (PcSpellId.WIND_BLAST,PcSpellId.SPONTANEOUS_COMBUSTION):
+            probe_potency = max(3,probe_potency)
+        if spell is PcSpellId.SMASH and state.battlefield is not None:
+            probe_potency = max((threshold.minimum_potency for row in state.source.battlefield.smash_objects
+                if row.caster_id == actor for threshold in row.thresholds), default=1)
+        plan=spell_plan(state,actor,probe_potency,
             only_spell=spell,lore_id=lore,preparable=preparable)
-        if selected is None:continue
+        if plan.spell is None:continue
+        targets=plan.targets
+        affected=targets
+        wind_zones=plan.wind_zones
+        if spell is PcSpellId.WIND_BLAST and sources:
+            spatial=state.battlefield.spatial
+            protected=next((target for target in targets if _traits(state,actor,lore,test,(target,),sources)),None)
+            if protected is not None:
+                ordered=[spatial.placement_for(protected).zone_id]
+                while len(ordered)<len(wind_zones):
+                    ordered.append(next(zone for zone in wind_zones if zone not in ordered
+                        and any(spatial.graph.are_adjacent(zone,prior) for prior in ordered)))
+                wind_zones=tuple(ordered)
+        if spell is PcSpellId.SPONTANEOUS_COMBUSTION and state.battlefield is not None:
+            present={row.entity_id for row in state.battlefield.spatial.placements}
+            affected=tuple(target for target in targets if target in present)
+        if spell in (PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH):
+            affected = ()
         # A protected first target means every nonempty Potency-limited prefix
         # really encounters the ward. Never impose Grim for an untouched
         # protected actor merely present elsewhere in the scene.
-        targets=tuple(sorted(targets,key=lambda target:
-            not bool(_traits(state,actor,lore,test,(target,),sources))))
-        zone=(state.battlefield.spatial.placement_for(targets[0]).zone_id
-            if spell is PcSpellId.FIRE_BREATH and state.battlefield is not None else None)
-        intent=PcCastingIntent(spell,targets,zone_id=zone)
-        qualities=_traits(state,actor,lore,test,targets,sources)
+        if spell not in (PcSpellId.FIREBALL,PcSpellId.WIND_BLAST,PcSpellId.SPONTANEOUS_COMBUSTION,
+                PcSpellId.OAKEN_SHIELD,PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH):
+            targets=tuple(sorted(targets,key=lambda target:
+                not bool(_traits(state,actor,lore,test,(target,),sources))))
+        zone = plan.zone_id
+        if state.battlefield is not None and (spell in (PcSpellId.FIRE_BREATH,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
+                PcSpellId.CURSE_OF_COWARDLY_FLIGHT) or
+                type(spell) is PcPettySpell and spell.area_effect):
+            anchor = spell.target_id if type(spell) is PcPettySpell else targets[0]
+            zone = state.battlefield.spatial.placement_for(anchor).zone_id
+        intent=PcCastingIntent(spell,targets,zone_id=zone,wind_zones=wind_zones)
+        qualities=_traits(state,actor,lore,test,affected,sources) if affected else ()
         if grimoire_unfamiliar_grim(state,actor,spell):
             from towr.domain.test_models import QualityModifier,TestQuality
             qualities=(*qualities,QualityModifier('RULE-GRIMOIRE:unfamiliar',TestQuality.GRIM))
@@ -103,13 +165,11 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
 
 def casting_choice_value(state,actor,distribution,lore,*,intent=None,preparable=False):
     """Existing bounded two-Test forecast, with the same committed targets."""
-    from towr.domain.pc_magic_actor_models import actor_wizard,actor_magic_state
+    from towr.domain.pc_magic_actor_models import actor_magic_state
     from towr.domain.pc_magic_models import spell_choice
-    wizard=actor_wizard(state,actor)
-    from towr.domain.pc_grimoire_models import grimoire_available_spells
     accumulated=actor_magic_state(state,actor).casting_successes
     minimum=(pc_spell_definition(intent.spell_id).casting_value if intent is not None else
-        min(pc_spell_definition(spell).casting_value for spell in grimoire_available_spells(state,actor,preparable=preparable)
+        min(pc_spell_definition(spell).casting_value for spell in casting_spells(state,actor,preparable=preparable)
             if pc_spell_definition(spell).lore_id==lore))
     def utility(potency,total):
         if intent is not None:

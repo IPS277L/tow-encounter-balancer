@@ -1,4 +1,5 @@
 from towr.simulation.pc_npc_ally_statistics import sum_npc_ally_counts
+from towr.simulation.pc_aftermath_statistics import sum_aftermath_counts
 from dataclasses import replace
 
 from towr.simulation.pc_ranged_statistics import PcRangedCount,pc_ranged_count_actors
@@ -117,6 +118,7 @@ def summarize_pc_melee_simulation(result: PcMeleeSimulationResult) -> PcMeleeSim
             for index,actor in enumerate(pc_ranged_count_actors(result.source_request.scenario)))
             if pc_ranged_count_actors(result.source_request.scenario) else None),
         npc_ally_counts=sum_npc_ally_counts(result.records,result.source_request.scenario),
+        aftermath_counts=sum_aftermath_counts(result),
         npc_ranged_counts=(tuple(PcNpcRangedCount(policy.actor_id,**{name:
             sum(getattr(record.npc_ranged_counts[index],name) for record in result.records)
             for name in ('shots','bonus_shots','reload_actions')})

@@ -16,7 +16,7 @@ from towr.application.generated_component_compatibility import (
 from towr.application.generated_magic_sources import GeneratedMagicSource, matches_magic_source
 from towr.domain.hatred_models import GroupMembership,validate_group_memberships,hatred_group_id
 from towr.application.generated_scrutiny_sources import GeneratedScrutinySource,matches_scrutiny_source
-from towr.application.generated_perception_sources import GeneratedPerceptionSource
+from towr.application.generated_perception_sources import GeneratedPerceptionSource, matches_perception_source
 from towr.application.generated_component_compatibility import origin_sources_compatible
 from towr.application.generated_voice_sources import GeneratedVoiceSource,matches_voice_source
 from towr.application.generated_familiar_sources import GeneratedFamiliarSource,matches_familiar_source,familiar_rider_choices
@@ -32,7 +32,7 @@ from towr.domain.generated_npc_models import (GeneratedNpc,GeneratedWeapon,Gener
 from towr.domain.armour_models import ArmourLoadout,BodyArmour,HelmetKind,ShieldKind
 from towr.domain.test_models import Skill
 from towr.domain.talent_models import AcquiredTalent,TalentOwnerFacts, TalentLoreFact
-from towr.domain.talent_catalog import TalentEquipmentRequirement,TalentOrigin
+from towr.domain.talent_catalog import TalentEquipmentRequirement,TalentOrigin,TalentStatusTier
 from towr.domain.tool_inventory_models import ToolItemSource, ToolKind
 from towr.domain.weapon_catalog import WeaponKind,WeaponGroup,weapon_profile,weapon_printed_damage
 from towr.domain.weapon_inventory_models import WeaponItemSource,WeaponItemLocation,WeaponGrip,weapon_reload_target
@@ -111,6 +111,11 @@ class NpcSearchSpace:
     allowed_scrutiny_sources: tuple[GeneratedScrutinySource,...] = ()
     allowed_perception_sources: tuple[GeneratedPerceptionSource,...] = ()
     allowed_origins: tuple[TalentOrigin|None,...] = (None,)
+    allowed_statuses: tuple[TalentStatusTier|None,...] = (None,)
+    allowed_bloodlines: tuple[str,...] = ()
+    allowed_grooming_kits: tuple[ToolItemSource,...] = ()
+    allowed_lore_sets: tuple[tuple[TalentLoreFact,...],...] = ()
+    allowed_touched_lore_ids: tuple[str, ...] = ()
     allowed_hatred_sources: tuple[AcquiredTalent,...] = ()
     allowed_group_sources: tuple[tuple[GroupMembership,...],...] = ()
     willpower: tuple[int, ...] = (3, 4, 5)
@@ -137,17 +142,36 @@ class NpcSearchSpace:
     agilulf_code_confirmed: bool | None = None
 
     def __post_init__(self):
-        for name in ('allowed_hatred_sources','allowed_group_sources','allowed_scrutiny_sources','allowed_perception_sources','allowed_origins'):
+        from towr.domain.pc_magic_source_models import MAGIC_LORE_IDS
+        if (type(self.allowed_touched_lore_ids) is not tuple
+                or any(type(lore) is not str or lore not in MAGIC_LORE_IDS for lore in self.allowed_touched_lore_ids)
+                or len(set(self.allowed_touched_lore_ids)) != len(self.allowed_touched_lore_ids)):
+            raise ValueError('allowed_touched_lore_ids requires unique canonical Magic Lores')
+        for name in ('allowed_hatred_sources','allowed_group_sources','allowed_scrutiny_sources','allowed_perception_sources','allowed_origins','allowed_statuses','allowed_bloodlines','allowed_grooming_kits','allowed_lore_sets'):
             values=getattr(self,name)
             if type(values) is not tuple or len(set(values))!=len(values):
                 raise TypeError(name+' requires distinct immutable complete sources')
         if any(value is not None and type(value) is not TalentOrigin for value in self.allowed_origins) or not self.allowed_origins:
             raise TypeError('allowed Origins require explicit typed alternatives or None')
+        if not self.allowed_statuses or any(value is not None and type(value) is not TalentStatusTier
+                for value in self.allowed_statuses):
+            raise TypeError('allowed Status tiers require explicit typed alternatives or None')
+        if any(type(value) is not str or not value.strip() for value in self.allowed_bloodlines):
+            raise TypeError('allowed bloodlines require actual GM identities')
+        if any(type(item) is not ToolItemSource or item.kind is not ToolKind.GROOMING_KIT
+                or item.initial_location is not WeaponItemLocation.CARRIED for item in self.allowed_grooming_kits):
+            raise ValueError('allowed Grooming Kits require actual carried tools')
+        if len({item.id for item in self.allowed_grooming_kits})!=len(self.allowed_grooming_kits):
+            raise ValueError('allowed Grooming Kits require unique source IDs')
+        for lores in self.allowed_lore_sets:
+            if not lores:
+                raise ValueError('an allowed Lore set must name actual Lores')
+            TalentOwnerFacts(lores=lores)
         for source in self.allowed_perception_sources:
             if type(source) is not GeneratedPerceptionSource:raise TypeError('perception needs its complete allowed source')
             replace(source)
-            if any(row.funding.value!='free' for row in source.talents[0].acquisitions) and not any(value>=4 for value in self.initiative):
-                raise ValueError('paid Keen Eyed requires an allowed Initiative of at least four')
+            if any(row.funding.value!='free' for talent in source.talents for row in talent.acquisitions) and not any(value>=4 for value in self.initiative):
+                raise ValueError('paid perception Talents require an allowed Initiative of at least four')
             if not any(self._voice_rider_choices(source,self._rider_choices(mount)) for mount in self.mount):
                 raise ValueError('perception Origin has no compatible actual mount/rider choice')
         for source in self.allowed_hatred_sources:hatred_group_id(source)
@@ -158,7 +182,7 @@ class NpcSearchSpace:
             if type(source) is not GeneratedScrutinySource:
                 raise TypeError('Scrutinise requires its actual complete acquisition/GM source')
             replace(source)
-            if (any(row.funding.value!='free' for row in source.talents[0].acquisitions)
+            if (any(row.funding.value!='free' for talent in source.talents for row in talent.acquisitions)
                     and not any(value>=4 for value in self.initiative)):
                 raise ValueError('paid Intense Scrutiny requires an admitted Initiative of at least four')
             if not any(self._voice_rider_choices(source,self._rider_choices(mount)) for mount in self.mount):
@@ -260,12 +284,14 @@ class NpcSearchSpace:
             raise ValueError('allowed_talents requires unique supported Talents; empty disables generation')
         if set(self.allowed_talents) & OATH_TALENT_IDS:
             raise ValueError('Honour Bound/Lady require allowed_oath_sources, not a bare allowed_talents identity')
-        if set(self.allowed_talents)&{TalentId.HATRED,TalentId.INTENSE_SCRUTINY}:
-            raise ValueError("contextual Hatred/Scrutinise requires complete allowed acquisition sources")
+        if set(self.allowed_talents)&{TalentId.HATRED,TalentId.INTENSE_SCRUTINY,TalentId.SECRET_BLOODLINE,TalentId.QUICK_CHANGE}:
+            raise ValueError('contextual talents require complete allowed acquisition sources')
         if TalentId.GOLDEN_VOICE in self.allowed_talents:
             raise ValueError('Golden Voice requires allowed_voice_sources, not a bare Talent identity')
         if TalentId.WIZARD in self.allowed_talents:
             raise ValueError('Wizard requires allowed_magic_sources, not a bare allowed_talents identity')
+        if TalentId.TOUCHED_BY_THE_WINDS in self.allowed_talents:
+            raise ValueError('Touched by the Winds requires allowed_touched_lore_ids')
         if TalentId.FAITH in self.allowed_talents:
             raise ValueError('Faith requires allowed_faith_sources, not a bare allowed_talents identity')
         if TalentId.FAMILIAR in self.allowed_talents:
@@ -473,7 +499,10 @@ class NpcSearchSpace:
             raise ValueError('required acquisition sources have no permitted compatible Origin')
         selected_origin=origins[0] if len(origins)==1 else rng.choice(origins)
         def compatible(*sources):
-            return _compatible_preparation_sources(*sources) and origin_sources_compatible(selected_origin,*sources)
+            return (_compatible_preparation_sources(*sources) and origin_sources_compatible(selected_origin,*sources)
+                and (self.allowed_statuses == (None,) or all(
+                    (status := getattr(getattr(source,'talent_facts',None),'status',None)) is None
+                    or status in self.allowed_statuses for source in sources)))
         if required_perception is not None and (type(required_perception) is not GeneratedPerceptionSource
                 or required_perception not in self.allowed_perception_sources):
             raise ValueError('required perception must retain its admitted complete source')
@@ -652,8 +681,28 @@ class NpcSearchSpace:
         for source in (oath, familiar_source, magic_source, faith_source):
             if source is not None:
                 talent_facts=merge_oath_facts(talent_facts,source.talent_facts)
+        if self.allowed_statuses != (None,):
+            actual=talent_facts or TalentOwnerFacts()
+            alternatives=self.allowed_statuses
+            if actual.status is None:
+                status=alternatives[0] if len(alternatives)==1 else rng.choice(alternatives)
+                actual=replace(actual,status=status)
+            elif actual.status not in alternatives:
+                raise ValueError('the selected NPC source has a Status outside the allowed tiers')
+            talent_facts=actual
+        if (TalentId.VOUCH_FOR_THEM in self.allowed_talents and talent_facts is not None
+                and talent_facts.fellowship is None
+                and talent_facts.status in (TalentStatusTier.SILVER,TalentStatusTier.GOLD)):
+            talent_facts=replace(talent_facts,fellowship=rng.choice(self.fellowship))
         initial_reason=None if talent_facts is None else talent_facts.reason
-        if set(self.allowed_talents) & {TalentId.CAREFUL_AIM, TalentId.RESOLUTE, TalentId.VALOUR_OF_AGES}:
+        if self.allowed_lore_sets:
+            actual=talent_facts or TalentOwnerFacts()
+            compatible_lores=tuple(lores for lores in self.allowed_lore_sets
+                if all(lore in actual.lores or all(old.id!=lore.id for old in actual.lores) for lore in lores))
+            lores=rng.choice(((),*compatible_lores))
+            talent_facts=merge_oath_facts(actual,TalentOwnerFacts(lores=lores))
+        if set(self.allowed_talents) & {TalentId.CAREFUL_AIM,TalentId.RESOLUTE,TalentId.VALOUR_OF_AGES,
+                TalentId.LONGBEARD,TalentId.POLYMATH,TalentId.THIRST_FOR_KNOWLEDGE}:
             if initial_reason is None:
                 initial_reason=rng.choice(self.reason)
             talent_facts=replace(talent_facts or TalentOwnerFacts(),reason=initial_reason)
@@ -672,7 +721,8 @@ class NpcSearchSpace:
                 ranged_values['initiative'] if 'initiative' in ranged_values else rng.choice(self.initiative))
         sensory_sources=tuple(source for source in (scrutiny_source,perception_source) if source is not None)
         if sensory_sources:
-            paid=any(row.funding.value!='free' for source in sensory_sources for row in source.talents[0].acquisitions)
+            paid=any(row.funding.value!='free' for source in sensory_sources for talent in source.talents
+                for row in talent.acquisitions)
             declared=None if talent_facts is None else talent_facts.initiative
             choices=tuple(value for value in self.initiative if not paid or value>=4)
             initial_initiative=declared if declared is not None else rng.choice(choices)
@@ -698,9 +748,11 @@ class NpcSearchSpace:
                 reason=None if talent_facts is None else talent_facts.reason,
                 initiative=initial_initiative,
                 acquired_talents=acquired_prerequisites,talent_facts=prerequisite_facts)
+        perception_talents = () if perception_source is None else perception_source.talents
+        perception_ids = {row.id for row in perception_talents}
         talents=tuple(generated_talent_acquisition(t) for t in self.allowed_talents if t is not TalentId.UNBREAKABLE
             if (t is TalentId.BATTLEFIELD_MUSICIAN and selected_music)
-            or (t is not TalentId.BATTLEFIELD_MUSICIAN and not (t is TalentId.KEEN_EYED and perception_source is not None)
+            or (t is not TalentId.BATTLEFIELD_MUSICIAN and t not in perception_ids
                 and requirements_met(t) and rng.randrange(2)))
         if (TalentId.UNBREAKABLE in self.allowed_talents and any(t.id is TalentId.RESOLUTE for t in talents)
                 and rng.randrange(2)):
@@ -713,7 +765,31 @@ class NpcSearchSpace:
             *(faith_source.talents if faith_source is not None else ()),
             *(voice_source.talents if voice_source is not None else ()),
             *(scrutiny_source.talents if scrutiny_source is not None else ()),
-            *(perception_source.talents if perception_source is not None else ()))
+            *perception_talents)
+        if self.allowed_bloodlines:
+            from towr.domain.pc_social_identity_models import generated_bloodline
+            bloodline=rng.choice((None,*self.allowed_bloodlines))
+            if bloodline is not None:
+                talents=(*talents,generated_bloodline(bloodline))
+        if self.allowed_grooming_kits:
+            used_ids={tool.id for tool in music['tools']} | {item.id for item in weapons}
+            kit=rng.choice((None,*(tool for tool in self.allowed_grooming_kits if tool.id not in used_ids)))
+            if kit is not None:
+                music['tools']=(*music['tools'],kit)
+                talents=(*talents,generated_talent_acquisition(TalentId.QUICK_CHANGE))
+        if (self.allowed_touched_lore_ids and not any(t.id is TalentId.FAITH for t in talents)
+                and music['talent_facts'] is not None):
+            from towr.domain.touched_by_winds_models import generated_touched_talent
+            from towr.domain.talent_models import validate_acquired_talents
+            lore = rng.choice((None, *self.allowed_touched_lore_ids))
+            if lore is not None:
+                touched = generated_touched_talent(lore)
+                try:
+                    validate_acquired_talents((touched,), music['talent_facts'])
+                except ValueError:
+                    pass
+                else:
+                    talents = (*talents, touched)
         if any(t.id is TalentId.HOLD_THE_LINE for t in talents):
             if music.get('fellowship') is None:music['fellowship']=talent_facts.fellowship
             if music.get('leadership') is None:music['leadership']=rng.choice(self.leadership)
@@ -726,8 +802,10 @@ class NpcSearchSpace:
         groups=(rng.choice(((),*self.allowed_group_sources)) if self.allowed_group_sources else ())
         common_names=tuple(dict.fromkeys((*self._common_test_names(weapons,talents),
             *(('initiative','reason','recall','dexterity') if medical is not None else ()),
+            *(('initiative','dexterity') if any(t.id is TalentId.QUICK_CHANGE for t in talents) else ()),
             *(('initiative',) if scrutiny_source is not None else ()),
-            *(('awareness',) if Skill.AWARENESS in scrutiny_skills or any(t.id is TalentId.KEEN_EYED for t in talents) else ()))))
+            *(('awareness',) if Skill.AWARENESS in scrutiny_skills or perception_source is not None
+                or any(t.id is TalentId.KEEN_EYED for t in talents) else ()))))
         common={name:(initial_initiative if name=='initiative' and initial_initiative is not None else
             oath.talent_facts.initiative if name=='initiative' and oath is not None
             and oath.talent_facts.initiative is not None else initial_reason if name=='reason' and initial_reason is not None
@@ -736,6 +814,9 @@ class NpcSearchSpace:
             for name in common_names}
         if initial_reason is not None:
             common.setdefault('reason',initial_reason)
+        touched = any(t.id is TalentId.TOUCHED_BY_THE_WINDS for t in talents)
+        if touched and 'reason' not in common:
+            common['reason'] = rng.choice(self.reason)
         role=self.injury_policy[0] if len(self.injury_policy)==1 else rng.choice(self.injury_policy)
         return self._build(facts,weapons,talents,ranged_values,
             **common,
@@ -747,8 +828,8 @@ class NpcSearchSpace:
             familiar=None if familiar_source is None else familiar_source.familiar,
             voice=None if voice_source is None else voice_source.voice,
             wizard=None if magic_source is None else magic_source.wizard,
-            willpower=(rng.choice(self.willpower) if magic_source is not None or faith_source is not None
-                or any(t.id is TalentId.VALOUR_OF_AGES for t in talents) else None),
+            willpower=(rng.choice(self.willpower) if touched or magic_source is not None or faith_source is not None
+                or any(t.id in (TalentId.VALOUR_OF_AGES,TalentId.LONGBEARD) for t in talents) else None),
             oath_context=None if oath is None else oath.context,
             throwing=rng.choice(self.throwing) if self._has_throwing(weapons) else None,
             ballistic_skill=((throwing_ballistic or next((source.talent_facts.ballistic_skill
@@ -933,14 +1014,16 @@ class NpcSearchSpace:
                     if self.contains(candidate):variable.append(candidate)
                 except (TypeError,ValueError):
                     pass
+        perception_ids = {entry.id for source in self.allowed_perception_sources
+            if npc.perception is not None and matches_perception_source(npc,source) for entry in source.talents}
         for talent in self.allowed_talents:
-            if talent is TalentId.KEEN_EYED and npc.perception is not None:continue
+            if talent in perception_ids:continue
             owned={entry.id:entry for entry in npc.talents}
             selected=(*tuple(owned.get(t) or generated_talent_acquisition(t)
                 for t in self.allowed_talents if (t in owned)!=(t is talent)),
                 *(entry for entry in npc.talents if entry.id in OATH_TALENT_IDS
-                    or entry.id in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,TalentId.GOLDEN_VOICE,TalentId.HATRED,TalentId.INTENSE_SCRUTINY)
-                    or entry.id is TalentId.KEEN_EYED and entry.id not in self.allowed_talents))
+                    or entry.id in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,TalentId.GOLDEN_VOICE,TalentId.HATRED,TalentId.INTENSE_SCRUTINY,TalentId.TOUCHED_BY_THE_WINDS)
+                    or entry.id in perception_ids and entry.id not in self.allowed_talents))
             # Readmit the full acquisitions, including explicit creation-free
             # waivers, rather than reinterpreting an existing source as paid.
             try:
@@ -958,12 +1041,13 @@ class NpcSearchSpace:
                     npc.talent_facts.initiative if name=='initiative' and npc.talent_facts is not None
                     and npc.talent_facts.initiative is not None else getattr(self,name)[0])
                     for name in self._common_test_names(npc.weapons,selected)}
-                if talent in (TalentId.RESOLUTE,TalentId.VALOUR_OF_AGES) and talent not in owned:
+                if talent in (TalentId.RESOLUTE,TalentId.VALOUR_OF_AGES,TalentId.LONGBEARD,
+                        TalentId.POLYMATH,TalentId.THIRST_FOR_KNOWLEDGE) and talent not in owned:
                     reason = npc.reason if npc.reason is not None else getattr(npc.talent_facts,'reason',None)
                     reasons = self.reason if reason is None else (reason,)
                     for rating in reasons:
                         changes = common | {'reason': rating}
-                        if talent is TalentId.VALOUR_OF_AGES and npc.willpower is None:
+                        if talent in (TalentId.VALOUR_OF_AGES,TalentId.LONGBEARD) and npc.willpower is None:
                             changes['willpower'] = self.willpower[0]
                         try:
                             variable.append(replace(npc,talents=selected,**music,**changes))
@@ -1070,18 +1154,30 @@ class NpcSearchSpace:
                 candidate=replace(npc,talent_facts=replace(npc.talent_facts or TalentOwnerFacts(),origin=origin))
                 if candidate!=npc and self.contains(candidate):variable.append(candidate)
             except (TypeError,ValueError):pass
+        if self.allowed_statuses != (None,):
+            for status in self.allowed_statuses:
+                try:
+                    facts=replace(npc.talent_facts or TalentOwnerFacts(),status=status)
+                    candidate=replace(npc,talent_facts=facts)
+                    if candidate!=npc and self.contains(candidate):variable.append(candidate)
+                except (TypeError,ValueError):pass
         if self.allowed_perception_sources or npc.perception is not None:
-            ordinary=tuple(t for t in npc.talents if t.id is not TalentId.KEEN_EYED)
+            ordinary=tuple(t for t in npc.talents if t.id not in perception_ids)
             for source in (None,*self.allowed_perception_sources):
                 try:
                     facts=npc.talent_facts if source is None else merge_oath_facts(
                         npc.talent_facts,source.talent_facts or TalentOwnerFacts())
-                    changes=dict(talents=(*ordinary,*(() if source is None else source.talents)),
+                    supplied=() if source is None else source.talents
+                    supplied_ids={row.id for row in supplied}
+                    changes=dict(talents=(*(row for row in ordinary if row.id not in supplied_ids),*supplied),
                         perception=None if source is None else source.perception,talent_facts=facts)
                     if source is not None:
-                        if npc.initiative is None:
-                            paid=any(row.funding.value!='free' for row in source.talents[0].acquisitions)
-                            changes['initiative']=(getattr(facts,'initiative',None) or
+                        paid=any(row.funding.value!='free' for talent in source.talents for row in talent.acquisitions)
+                        if npc.initiative is None or paid and npc.initiative < 4:
+                            declared = getattr(facts,'initiative',None)
+                            if declared is not None and paid and declared < 4:
+                                continue
+                            changes['initiative']=(declared if declared is not None else
                                 next(value for value in self.initiative if not paid or value>=4))
                         if npc.awareness is None:changes['awareness']=self.awareness[0]
                     candidate=replace(npc,**changes)
@@ -1097,6 +1193,24 @@ class NpcSearchSpace:
             for source in (None,*self.allowed_hatred_sources):
                 candidate=replace(npc,talents=(*ordinary,*(() if source is None else (source,))))
                 if candidate!=npc and self.contains(candidate):variable.append(candidate)
+        if self.allowed_bloodlines:
+            from towr.domain.pc_social_identity_models import generated_bloodline
+            ordinary=tuple(t for t in npc.talents if t.id is not TalentId.SECRET_BLOODLINE)
+            for talent in ((),*((generated_bloodline(value),) for value in self.allowed_bloodlines)):
+                candidate=replace(npc,talents=(*ordinary,*talent))
+                if candidate!=npc and self.contains(candidate):variable.append(candidate)
+        if self.allowed_grooming_kits:
+            ordinary=tuple(t for t in npc.talents if t.id is not TalentId.QUICK_CHANGE)
+            tools=tuple(item for item in npc.tools if item not in self.allowed_grooming_kits)
+            used={item.id for item in (*tools,*npc.weapons)}
+            for kit in (None,*(item for item in self.allowed_grooming_kits if item.id not in used)):
+                if kit is None:
+                    candidate=replace(npc,talents=ordinary,tools=tools)
+                else:
+                    candidate=replace(npc,talents=(*ordinary,generated_talent_acquisition(TalentId.QUICK_CHANGE)),
+                        tools=(*tools,kit),initiative=npc.initiative or self.initiative[0],
+                        dexterity=npc.dexterity or self.dexterity[0])
+                if candidate!=npc and self.contains(candidate):variable.append(candidate)
         if self.allowed_scrutiny_sources or npc.scrutiny is not None:
             ordinary=tuple(t for t in npc.talents if t.id is not TalentId.INTENSE_SCRUTINY)
             for source in (None,*self.allowed_scrutiny_sources):
@@ -1107,7 +1221,7 @@ class NpcSearchSpace:
                         scrutiny=None if source is None else source.scrutiny,talent_facts=facts)
                     if source is not None:
                         if npc.initiative is None:
-                            paid=any(row.funding.value!='free' for row in source.talents[0].acquisitions)
+                            paid=any(row.funding.value!='free' for talent in source.talents for row in talent.acquisitions)
                             changes['initiative']=(getattr(facts,'initiative',None) or
                                 next(value for value in self.initiative if not paid or value>=4))
                         skills={row.skill for row in source.scrutiny.opportunities}
@@ -1130,6 +1244,19 @@ class NpcSearchSpace:
                     if candidate!=npc and self.contains(candidate):variable.append(candidate)
                 except (TypeError,ValueError):pass
             variable=[candidate for candidate in variable if self.contains(candidate)]
+        if self.allowed_touched_lore_ids:
+            from towr.domain.touched_by_winds_models import generated_touched_talent
+            ordinary = tuple(entry for entry in npc.talents if entry.id is not TalentId.TOUCHED_BY_THE_WINDS)
+            for lore in (None, *self.allowed_touched_lore_ids):
+                try:
+                    talents = ordinary if lore is None else (*ordinary, generated_touched_talent(lore))
+                    candidate = replace(npc, talents=talents,
+                        reason=self.reason[0] if lore is not None and npc.reason is None else npc.reason,
+                        willpower=self.willpower[0] if lore is not None and npc.willpower is None else npc.willpower)
+                except (TypeError, ValueError):
+                    continue
+                if candidate != npc and self.contains(candidate):
+                    variable.append(candidate)
         return rng.choice(variable) if variable else npc
 
     def contains(self, npc: GeneratedNpc):
@@ -1381,6 +1508,137 @@ class DynamicEncounterRequest:
             player_ids,tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)))
         from towr.domain.pc_scene_feature_models import validate_scene_visibility_actors
         validate_scene_visibility_actors(self.battlefield,guaranteed_ids)
+        from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_actors
+        validate_formal_spell_actors(self.battlefield,guaranteed_ids)
+        from towr.domain.pc_cowardly_flight_models import validate_curse_profiles
+        validate_curse_profiles(self.party, self.npc_allies, (),
+            opposing_wizards=tuple(row.wizard for row in self.space.allowed_magic_sources))
+        if self.battlefield is not None and (self.battlefield.arcane_observations or self.battlefield.petty_spells):
+            from towr.domain.pc_arcane_observation_models import validate_arcane_actors
+            validate_arcane_actors(self.battlefield, guaranteed_ids, self.max_rounds,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}}, {row.state.actor_id: row.definition for row in self.npc_allies},player_ids)
+        if self.battlefield is not None and self.battlefield.casting_help:
+            from towr.domain.pc_casting_help_models import validate_casting_help_actors
+            validate_casting_help_actors(self.battlefield, guaranteed_ids, player_ids,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}}, self.max_rounds)
+        if self.battlefield is not None and self.battlefield.surgery_attempts:
+            from towr.domain.pc_medical_tactics import validate_surgery_actors
+            validate_surgery_actors(self.battlefield.surgery_attempts, guaranteed_ids, player_ids,
+                self.max_rounds, self.surgery_risk)
+        if self.battlefield is not None and self.battlefield.reload_help:
+            from towr.domain.pc_reload_help_models import validate_reload_help_actors
+            validate_reload_help_actors(self.battlefield.reload_help, guaranteed_ids, player_ids,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}}, self.max_rounds)
+        if self.battlefield is not None and self.battlefield.aim_help:
+            from towr.domain.pc_aim_help_models import validate_aim_help_actors
+            validate_aim_help_actors(self.battlefield.aim_help, guaranteed_ids, player_ids,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}}, self.max_rounds)
+        if self.battlefield is not None and self.battlefield.distract_help:
+            from towr.domain.pc_distract_help_models import validate_distract_help_actors
+            validate_distract_help_actors(self.battlefield,guaranteed_ids,player_ids,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}})
+        if self.battlefield is not None and self.battlefield.scrutiny_help:
+            from towr.domain.pc_scrutiny_help_models import validate_scrutiny_help_actors
+            validate_scrutiny_help_actors(self.battlefield.scrutiny_help,guaranteed_ids,player_ids,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}},self.max_rounds)
+            scrutiny_by_actor = {row.actor_id: (row.scrutiny,) for row in self.party}
+            scrutiny_by_actor.update((row.state.actor_id, (row.definition.scrutiny,)) for row in self.npc_allies)
+            generated_scrutiny = tuple(row.scrutiny for row in self.space.allowed_scrutiny_sources)
+            for row in self.battlefield.scrutiny_help:
+                sources = scrutiny_by_actor.get(row.scrutiniser_id, generated_scrutiny)
+                if not any(offer.id == row.opportunity_id and offer.round_number == row.round_number
+                        for source in sources if source is not None for offer in source.opportunities):
+                    raise ValueError('Scrutinise Help requires an admissible opportunity for that actor and round')
+        if self.battlefield is not None and self.battlefield.perception_help:
+            from towr.domain.pc_perception_help_models import (
+                validate_perception_help_actors, validate_perception_help_opportunity,
+            )
+            validate_perception_help_actors(self.battlefield.perception_help,guaranteed_ids,player_ids,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}},self.max_rounds)
+            fixed = {row.actor_id: (row.perception,) for row in self.party}
+            fixed.update((row.state.actor_id,(row.definition.perception,)) for row in self.npc_allies)
+            generated = tuple(row.perception for row in self.space.allowed_perception_sources)
+            for row in self.battlefield.perception_help:
+                validate_perception_help_opportunity(row,fixed.get(row.observer_id,generated))
+        if self.battlefield is not None and self.battlefield.medical_help:
+            from towr.domain.pc_medical_help_models import validate_medical_help_actors
+            validate_medical_help_actors(self.battlefield, guaranteed_ids, player_ids,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}}, self.max_rounds)
+        if self.battlefield is not None and self.battlefield.hold_line_help:
+            from towr.domain.pc_hold_line_help_models import validate_hold_line_help_actors
+            validate_hold_line_help_actors(self.battlefield.hold_line_help,guaranteed_ids,player_ids,
+                {**{row.actor_id:row.pc for row in self.party},
+                    **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}},
+                {**{row.actor_id:row.talents for row in self.party},
+                    **{row.state.actor_id:row.definition.talents for row in self.npc_allies}},self.max_rounds)
+            if (any(row.commander_id not in player_ids for row in self.battlefield.hold_line_help)
+                    and TalentId.HOLD_THE_LINE not in self.space.allowed_talents):
+                raise ValueError('generated Hold the Line Help needs the Talent in the permitted pool')
+        if self.battlefield is not None and self.battlefield.move_quietly_help:
+            from towr.domain.pc_move_quietly_help_models import (
+                supported_hiding_talents, validate_move_quietly_help_actors,
+            )
+            validate_move_quietly_help_actors(self.battlefield,guaranteed_ids,player_ids,
+                {**{row.actor_id:row.pc for row in self.party},
+                    **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}},
+                {**{row.actor_id:row.talents for row in self.party},
+                    **{row.state.actor_id:row.definition.talents for row in self.npc_allies}},self.max_rounds)
+            if (any(row.mover_id not in player_ids for row in self.battlefield.move_quietly_help)
+                    and not supported_hiding_talents(self.battlefield).intersection(self.space.allowed_talents)):
+                raise ValueError('generated Move Quietly Help needs an applicable Talent in the permitted pool')
+        if self.battlefield is not None and self.battlefield.aftermath:
+            from towr.domain.pc_aftermath_models import validate_aftermath_actors
+            validate_aftermath_actors(self.battlefield, guaranteed_ids,
+                {**{row.actor_id: row.pc for row in self.party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in self.npc_allies}}, {row.state.actor_id: row.definition for row in self.npc_allies},
+                {**{row.actor_id: row.talents for row in self.party}, **{row.state.actor_id: row.definition.talents
+                    for row in self.npc_allies}})
+        if self.battlefield is not None and self.battlefield.investigation_opportunities:
+            from towr.domain.pc_investigation_models import validate_investigation_actors
+            from towr.domain.pc_insight_help_models import validate_insight_help_actors
+            descriptions = {**{row.actor_id:row.pc for row in self.party},
+                **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}}
+            validate_investigation_actors(self.battlefield,guaranteed_ids,self.max_rounds,descriptions)
+            validate_insight_help_actors(self.battlefield,guaranteed_ids,player_ids,descriptions)
+        if self.battlefield is not None and (self.battlefield.social_encounters or self.battlefield.quick_changes):
+            from towr.domain.pc_social_expectation_models import validate_social_actors
+            validate_social_actors(self.battlefield,tuple(row.actor_id for row in self.party),
+                tuple(row.state.actor_id for row in self.npc_allies),
+                tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)),self.max_rounds)
+            from towr.domain.pc_social_identity_models import validate_identity_profiles
+            validate_identity_profiles(self.battlefield,{**{row.actor_id:row for row in self.party},
+                **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}})
+        from towr.domain.pc_chariot_models import validate_chariot_scene
+        if self.battlefield is not None and self.battlefield.control_help:
+            from towr.domain.pc_control_help_models import validate_control_help_actors
+            validate_control_help_actors(self.battlefield.control_help,guaranteed_ids,player_ids,
+                {**{row.actor_id:row for row in self.party},
+                    **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}},
+                self.max_rounds,generated_mounts=self.space.mount)
+        if self.battlefield is not None and self.battlefield.action_help:
+            from towr.domain.pc_action_help_models import validate_action_help_actors
+            validate_action_help_actors(self.battlefield.action_help,guaranteed_ids,player_ids,
+                {**{row.actor_id:row.pc for row in self.party},
+                    **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}},
+                {**{row.actor_id:row.talents for row in self.party},
+                    **{row.state.actor_id:row.definition.talents for row in self.npc_allies}},
+                self.max_rounds,music_acoustics=self.music_acoustics,allowed_talents=self.space.allowed_talents)
+        validate_chariot_scene(self.battlefield,player_ids,
+            tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)),self.max_rounds,
+            descriptions={**{row.actor_id:row for row in self.party},
+                **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}})
+        if (self.battlefield is not None and self.battlefield.chariot_crossings
+                and any(occupant.startswith('generated-npc:') for row in self.battlefield.chariot_crossings
+                    for occupant in (row.driver_id,*row.passenger_ids)) and any(self.space.mount)):
+            raise ValueError('chariot occupants require an unmounted generated search space')
         if self.battlefield is not None and any(spot.larger_observer_id not in guaranteed_ids
                 for spot in self.battlefield.short_size_hiding):
             raise ValueError('Short Size hiding requires a larger observer present in every candidate')
@@ -1409,6 +1667,9 @@ class DynamicEncounterRequest:
         offers=() if context is None else context.miracle_offers
         fixed={member.actor_id:member.pc for member in self.party}
         fixed.update((ally.state.actor_id,ally.definition.generated_components) for ally in self.npc_allies)
+        from towr.domain.pc_distraction_models import validate_distract_profiles
+        validate_distract_profiles(self.battlefield,fixed,
+            {row.state.actor_id:row.definition for row in self.npc_allies},self.max_rounds)
         for source in self._scrutiny_sources():
             for row in source.opportunities:
                 if row.target_source is not None:
@@ -1511,6 +1772,18 @@ class DynamicEncounterRequest:
     def _prepare_generated_test_profiles(self,npc,rng):
         """Generate missing declared resistance/scene Skills before simulation."""
         needed=set()
+        from towr.domain.pc_magic_source_models import PcSpellId, wizard_knows_spell
+        wizard_sources=(*(owner.wizard for owner in self.party),
+            *(owner.wizard for owner in self.space.allowed_magic_sources),
+            *(owner.definition.generated_components.wizard for owner in self.npc_allies))
+        fire_spells = [PcSpellId.SPONTANEOUS_COMBUSTION]
+        if self.battlefield is not None and self.battlefield.ignite_missiles:
+            fire_spells.append(PcSpellId.IGNITE_MISSILES)
+        if any(wizard_knows_spell(wizard,spell) for wizard in wizard_sources for spell in fire_spells):
+            needed.add('endurance')
+        if any(wizard_knows_spell(wizard, spell) for wizard in wizard_sources
+                for spell in (PcSpellId.RALLY, PcSpellId.CURSE_OF_COWARDLY_FLIGHT)):
+            needed.update(('reason','willpower'))
         if self._prayer_test_profiles_needed():needed.update(('reason','willpower','endurance'))
         if any(row.opposed for source in self._scrutiny_sources() for row in source.opportunities):
             needed.update(('reason','willpower'))
@@ -1518,21 +1791,110 @@ class DynamicEncounterRequest:
                 for source in self._perception_sources() for row in source.opportunities):needed.add('stealth')
         if self.battlefield is not None:
             from towr.domain.condition_models import Condition
+            from towr.domain.pc_mount_models import CombatMount
+            fearsome_mounts = (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG,CombatMount.SKELETAL_STEED)
+            if (TalentId.FRIGHTENING in self.space.allowed_talents
+                    or any(row.mount in fearsome_mounts or any(talent.id is TalentId.FRIGHTENING
+                        for talent in row.talents) for row in (*self.party,
+                            *(ally.definition.generated_components for ally in self.npc_allies)))
+                    or any(mount in fearsome_mounts for mount in self.space.mount)):
+                needed.update(('reason','willpower','fellowship','leadership'))
             if self.battlefield.short_size_hiding:
                 if any(spot.larger_observer_id.startswith('generated-npc:')
                         for spot in self.battlefield.short_size_hiding):
                     needed.update(('initiative', 'awareness'))
                 if any(talent.id is TalentId.SHORT_SIZE for talent in npc.talents):
                     needed.add('stealth')
+            if any(row.cover or row.concealment for row in self.battlefield.zone_features):
+                if (TalentId.VANGUARD in self.space.allowed_talents or any(
+                        talent.id is TalentId.VANGUARD for owner in self.party for talent in owner.talents)
+                        or any(talent.id is TalentId.VANGUARD for ally in self.npc_allies
+                            for talent in ally.definition.talents)):
+                    needed.update(('initiative','awareness'))
+                if any(talent.id is TalentId.VANGUARD for talent in npc.talents):
+                    needed.add('stealth')
             dependencies={Skill.ENDURANCE:('endurance',),Skill.WILLPOWER:('reason','willpower'),
                 Skill.RECALL:('reason','recall'),Skill.DEXTERITY:('initiative','dexterity'),
                 Skill.AWARENESS:('initiative','awareness'),Skill.LEADERSHIP:('fellowship','leadership'),
                 Skill.BRAWN:('brawn',),Skill.STEALTH:('stealth',),Skill.CHARM:('fellowship','charm')}
+            for row in self.battlefield.combustible_objects:
+                if row.hazard is not None:
+                    needed.update(dependencies.get(row.hazard.avoidance_skill,()))
+                    if Condition.ABLAZE in row.hazard.failure_conditions:
+                        needed.add('endurance')
+            if any(row.driver_id.startswith('generated-npc:') for row in self.battlefield.chariot_crossings):
+                needed.update(dependencies[Skill.DEXTERITY])
+            for opportunity in self.battlefield.distract_opportunities:
+                if opportunity.actor_id.startswith('generated-npc:'):
+                    needed.update(dependencies.get(opportunity.skill,()))
+                from towr.domain.distraction_models import DistractOpportunity
+                if (type(opportunity) is DistractOpportunity and opportunity.target_id is not None
+                        and opportunity.target_id.startswith('generated-npc:')):
+                    needed.update(dependencies[Skill.WILLPOWER])
+            for opportunity in self.battlefield.investigation_opportunities:
+                if opportunity.actor_id.startswith('generated-npc:'):
+                    needed.update(dependencies.get(opportunity.skill,()))
+            from towr.domain.pc_arcane_observation_models import ArcaneObservationKind
+            for observation in self.battlefield.arcane_observations:
+                if observation.actor_id.startswith('generated-npc:'):
+                    skill = Skill.AWARENESS if observation.kind in (
+                        ArcaneObservationKind.SPITE, ArcaneObservationKind.SPELL) else observation.skill
+                    needed.update(dependencies.get(skill,()))
+            if any(row.actor_id.startswith('generated-npc:') for row in self.battlefield.petty_spells):
+                needed.update(dependencies[Skill.WILLPOWER])
+            for row in self.battlefield.casting_help:
+                if row.helper_id.startswith('generated-npc:'):
+                    needed.update(dependencies.get(row.skill, ()))
+                if row.caster_id.startswith('generated-npc:'):
+                    needed.update(dependencies[Skill.WILLPOWER])
+            for row in (*self.battlefield.medical_help, *self.battlefield.reload_help,
+                    *self.battlefield.aim_help, *self.battlefield.distract_help, *self.battlefield.scrutiny_help,
+                    *self.battlefield.insight_help, *self.battlefield.perception_help,
+                    *self.battlefield.spite_bargain_help, *self.battlefield.hold_line_help,
+                    *self.battlefield.arcane_observation_help, *self.battlefield.move_quietly_help,
+                    *self.battlefield.control_help, *self.battlefield.action_help):
+                if row.helper_id.startswith('generated-npc:'):
+                    needed.update(dependencies.get(row.skill, ()))
+            if self.battlefield.action_help:
+                from towr.domain.pc_action_help_models import RECOVER_HELP_SKILLS
+                for row in self.battlefield.action_help:
+                    if row.recipient_id.startswith('generated-npc:'):
+                        needed.update(dependencies.get(RECOVER_HELP_SKILLS.get(row.action),()))
+            if any(row.aimer_id.startswith('generated-npc:') for row in self.battlefield.aim_help):
+                needed.update(dependencies[Skill.AWARENESS])
+            if any(row.hazard is not None and row.hazard.avoidance_skill is Skill.ENDURANCE
+                    and (row.target_id.startswith('generated-npc:') or row.area_effect)
+                    for row in self.battlefield.petty_spells):
+                needed.add('endurance')
+            if any(row.target_id is not None and row.target_id.startswith('generated-npc:')
+                    and row.chaos is not None and not row.chaos.automatic_failure for row in self.battlefield.aftermath):
+                needed.update(dependencies[Skill.WILLPOWER])
+            from towr.domain.pc_combat_equipment_models import pc_initial_weapon_kinds
+            from towr.domain.pc_melee_models import PcMeleeWeapon
+            from towr.domain.weapon_catalog import WeaponKind
+            if (any(PcMeleeWeapon.SCARAB_KNIFE in pc_initial_weapon_kinds(member) for member in self.party)
+                    or any(item.kind is WeaponKind.SCARAB_KNIFE for ally in self.npc_allies
+                        if ally.definition.generated_components is not None
+                        for item in ally.definition.generated_components.weapons)):
+                needed.add('endurance')
+            transient_skills = {Condition.BLINDED: Skill.AWARENESS,
+                Condition.DEAFENED: Skill.AWARENESS, Condition.DRAINED: Skill.ENDURANCE}
+            for spell in self.battlefield.petty_spells:
+                consequences = (spell.condition,) if spell.duration is None else ()
+                if spell.hazard is not None:
+                    consequences += spell.hazard.failure_conditions
+                if spell.area_effect or spell.target_id.startswith('generated-npc:'):
+                    for condition in consequences:
+                        needed.update(dependencies.get(transient_skills.get(condition),()))
             for fact in self.battlefield.toxin_exposures:
                 if fact.target_id is not None and fact.target_id.startswith('generated-npc:'):
                     needed.update(dependencies.get(fact.avoidance_skill,()))
+                    if Condition.BROKEN in fact.all_failure_conditions:
+                        needed.update(('reason','willpower','fellowship','leadership'))
                     if any(condition in (Condition.ABLAZE,Condition.CRITICALLY_INJURED)
                             for condition in fact.all_failure_conditions):needed.add('endurance')
+                    for condition in fact.failure_conditions:
+                        needed.update(dependencies.get(transient_skills.get(condition),()))
         context=None if self.battlefield is None else self.battlefield.faith_context
         if context is not None:
             from towr.domain.condition_models import Condition
@@ -1541,14 +1903,11 @@ class DynamicEncounterRequest:
                     (Condition.ABLAZE,Condition.CRITICALLY_INJURED)) for row in context.ailments):
                 needed.add('endurance')
         if self.battlefield is not None and self.battlefield.water is not None:
-            from towr.domain.condition_models import Condition
-            dependencies={Skill.ENDURANCE:('endurance',),Skill.WILLPOWER:('reason','willpower'),
-                Skill.RECALL:('reason','recall'),Skill.DEXTERITY:('initiative','dexterity'),
-                Skill.AWARENESS:('initiative','awareness'),Skill.LEADERSHIP:('fellowship','leadership'),
-                Skill.BRAWN:('brawn',)}
             for fact in self.battlefield.water.hazards:
                 needed.update(dependencies.get(fact.avoidance_skill,()))
                 if Condition.CRITICALLY_INJURED in fact.failure_conditions:needed.add('endurance')
+                for condition in fact.failure_conditions:
+                    needed.update(dependencies.get(transient_skills.get(condition),()))
         # A stable order is part of reproducible proposal generation. Values
         # come from the declared search ranges, never a runtime guessed default.
         updates={}

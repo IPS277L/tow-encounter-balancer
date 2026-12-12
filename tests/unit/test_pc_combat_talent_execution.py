@@ -8,13 +8,15 @@ from tests.support.armour_fixtures import light_loadout
 from tests.support.talent_sources import paid_talent, free_talent
 from dataclasses import replace
 import unittest
+from unittest.mock import patch
 
 from tests.support.pc_melee_scripted import ScriptedD10
 from tests.support.pc_tactics_fixtures import automatic_source, weak_helper_source
 from towr.domain.condition_models import Condition, ConditionState
 from towr.domain.generated_npc_models import GeneratedNpc, GeneratedWeapon
-from towr.domain.talent_catalog import TalentId
-from towr.domain.talent_models import AcquiredTalent, TalentAcquisitionPhase, TalentFunding
+from towr.domain.pc_longbeard_models import LONGBEARD_RECOVERY_RULE_ID
+from towr.domain.talent_catalog import TalentId, TalentOrigin
+from towr.domain.talent_models import AcquiredTalent, TalentAcquisitionPhase, TalentFunding, TalentOwnerFacts
 from towr.domain.pc_generated_talents import (
     PcWildAttackProof, PcDefensiveStanceProof, expected_wild_attack,
     pending_wild_attack, expected_defensive_stance, actor_stagger_removable,
@@ -64,8 +66,13 @@ def attacks(result, actor):
         if step.proof.request.actor_id == actor)
 
 
-def stance_result(*, defender_rolls=(1, 1, 1)):
+def stance_result(*, defender_rolls=(1, 1, 1), longbeard=False):
     source = scenario(talents=(paid_talent(TalentId.DEFENSIVE_STANCE),), defensive=True)
+    if longbeard:
+        member, = source.party
+        source = replace(source, party=(replace(member,
+            talents=(*member.talents,free_talent(TalentId.LONGBEARD)),
+            talent_facts=TalentOwnerFacts(origin=TalentOrigin.DWARF)),))
     return source, execute(source, [10, 10, 10, 1, 10, *defender_rolls])
 
 
@@ -111,19 +118,20 @@ class PcCombatTalentSourceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace(earned, acquisitions=earned.acquisitions * 2)
 
-    def test_unsupported_pc_talent_and_nonautomatic_policy_are_rejected(self):
+    def test_execution_requires_a_connected_talent_and_automatic_combat_policy(self):
+        from towr.domain import talent_actor_models as admission
+
         member = scenario().party[0]
-        # The common ownership model accepts59 IDs. An unimplemented battle
-        # effect must still be rejected by the actor's actual admission.
-        from towr.domain.talent_actor_models import validate_pc_talent_execution
-        described = replace(member, talents=(free_talent(TalentId.FEIGNED_FLIGHT),))
-        with self.assertRaises(ValueError):
-            validate_pc_talent_execution(described)
+        described = replace(member, talents=(free_talent(TalentId.WILD_ATTACK),))
+        admission.validate_pc_talent_execution(described)
+        with patch.object(admission, 'PC_EXECUTABLE_TALENTS', admission.PC_EXECUTABLE_TALENTS - {TalentId.WILD_ATTACK}):
+            with self.assertRaisesRegex(ValueError, 'wild_attack'):
+                admission.validate_pc_talent_execution(described)
         for talent in ('wild_attack', 1):
             with self.subTest(talent=talent), self.assertRaises(TypeError):
                 replace(member, talents=(talent,))
-        with self.assertRaises(ValueError):
-            replace(scenario().party[0], policy=PcMeleePolicy.ATTACK_OR_RECOVER_SELF)
+        with self.assertRaisesRegex(ValueError, 'automatic melee tactics'):
+            replace(described, policy=PcMeleePolicy.ATTACK_OR_RECOVER_SELF)
 
 
 class PcCombatTalentExecutionTests(unittest.TestCase):
@@ -333,7 +341,7 @@ class PcCombatTalentExecutionTests(unittest.TestCase):
         self.assertEqual(critical, (1,))
 
     def test_successful_pc_defence_trades_fresh_attacker_stagger_without_extra_action(self):
-        source, result = stance_result()
+        source, result = stance_result(longbeard=True)
         stance, = steps(result, PcDefensiveStanceProof)
         self.assertEqual((stance.proof.actor_id, stance.proof.attacker_id), ('pc1', 'minion1'))
         self.assertIs(stance.source.pending[0], stance.proof.source)
@@ -345,6 +353,8 @@ class PcCombatTalentExecutionTests(unittest.TestCase):
         self.assertIs(attack.protection.source_request.selected_skill, Skill.DEFENCE)
         self.assertEqual((attack.execution.resolution.attack.attacker_test.successes,
             attack.execution.resolution.attack.defender_test.successes), (0, 3))
+        self.assertNotIn(LONGBEARD_RECOVERY_RULE_ID,
+            attack.execution.resolution.attack.defender_test.trace.applied_rule_ids)
         self.assertEqual(result.executed_actions, 2)
         self.assertEqual(result.state.party[0].fate, source.party[0].fate)
         self.assert_replays(result)

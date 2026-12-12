@@ -10,6 +10,7 @@ from towr.domain.pc_melee_result_models import prepare_pc_melee_state,PcMeleeSte
 from towr.domain.pc_faith_combat_models import PcFaithCombatProof
 from towr.domain.pc_battlefield_movement_models import expected_pc_battlefield_move
 from towr.domain.pc_portal_prayer_models import build_pc_portal_movement,execute_pc_portal_movement
+from towr.domain.pc_rapid_reload_models import actor_moved_this_turn
 from towr.domain.turn_models import CombatTurnStartRequest
 from towr.rules.turn_resolution import start_combat_turn
 from towr.domain.water_scene_models import WaterScene,WaterZoneFact,WaterPassageFact,WaterSwimmingTest
@@ -131,6 +132,7 @@ class PcWaterMovementTests(TestCase):
         self.assertTrue(proof.result.water_tests[0].passed)
         self.assertFalse(proof.result.blocked)
         after=PcMeleeStep(state,proof).state
+        self.assertTrue(actor_moved_this_turn(after,'pc1'))
         self.assertEqual(after.battlefield.spatial.placement_for('pc1').zone_id,
             state.battlefield.spatial.placement_for('minion1').zone_id)
         self.assertEqual(after.battlefield.spatial.free_move_used_entity_ids,('pc1',))
@@ -150,6 +152,7 @@ class PcWaterMovementTests(TestCase):
         self.assertTrue(proof.result.blocked)
         self.assertEqual(proof.result.completed_zone_ids,())
         after=PcMeleeStep(state,proof).state
+        self.assertFalse(actor_moved_this_turn(after,'pc1'))
         self.assertEqual(after.battlefield.spatial.placement_for('pc1'),state.battlefield.spatial.placement_for('pc1'))
         self.assertEqual(after.battlefield.spatial.free_move_used_entity_ids,('pc1',))
         self.assertEqual(after.round_state.active_turn.action_slots,())

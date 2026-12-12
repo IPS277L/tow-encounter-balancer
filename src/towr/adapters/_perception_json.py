@@ -1,4 +1,4 @@
-"""Current exceptional sight sources; GM information is retained verbatim."""
+"""Current exceptional perception sources; GM information is retained verbatim."""
 from dataclasses import asdict, replace
 
 from towr.adapters._json_common import build_value

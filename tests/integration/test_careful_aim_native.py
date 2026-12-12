@@ -6,7 +6,7 @@ from tests.helpers import SequenceRandom
 from tests.support.generated_weapon_sources import initial_generated_weapons
 from tests.support.pc_melee_fixtures import make_pc_melee_party_scenario
 from tests.support.pc_weapon_sources import initial_weapon_items
-from tests.support.talent_sources import paid_talent
+from tests.support.talent_sources import free_talent, paid_talent
 from towr.application.encounter_character import EncounterCharacter
 from towr.domain.aim_models import AIM_FOLLOW_UP_RULE_ID, AimFollowUpOutcome
 from towr.domain.armour_models import ArmourLoadout
@@ -19,29 +19,33 @@ from towr.domain.pc_melee_result_models import PcAttackProof, PcMeleeStep, initi
 from towr.domain.pc_npc_aim_models import PcNpcAimProof, PcNpcAimConsumptionProof
 from towr.domain.pc_npc_ranged_source_models import pc_npc_ranged_policy_for_generated
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-from towr.domain.talent_catalog import TalentId
+from towr.domain.pc_longbeard_models import LONGBEARD_RECOVERY_RULE_ID
+from towr.domain.talent_catalog import TalentId, TalentOrigin
 from towr.domain.talent_models import TalentOwnerFacts
 from towr.domain.test_models import Skill
 from towr.engine.pc_melee_runner import run_pc_melee_scenario
 
 
-def character(actor, weapon, *, careful=False):
+def character(actor, weapon, *, careful=False, longbeard=False):
     shooting = weapon is not PcMeleeWeapon.THROWING_KNIVES
     firearm = weapon is PcMeleeWeapon.PISTOL
     profile = (PcRangedProfile(1, 6 if firearm else 2, 
         ammunition_supply_confirmed=True, has_blackpowder_lore=True if firearm else None,
         has_blackpowder_kit=True if firearm else None,
         reload_hand_policy=PcRangedReloadHandPolicy.TWO_AVAILABLE_HANDS if firearm else None) if shooting else None)
+    talents = (paid_talent(TalentId.CAREFUL_AIM),) if careful else ()
+    if longbeard:
+        talents = (*talents, free_talent(TalentId.LONGBEARD))
     return EncounterCharacter(actor, 1, 3, 10, 1, 2, 2, 2, 2, weapon, ArmourLoadout(), False,
-        PcWeaponHand.LEFT, (paid_talent(TalentId.CAREFUL_AIM),) if careful else (), 0,
+        PcWeaponHand.LEFT, talents, 0,
         ranged=profile, dexterity=2 if firearm else None, initiative=4 if careful else 1, awareness=10 if careful else None,
         combat_equipment=initial_weapon_items(weapon, PcWeaponHand.LEFT, None,
             initially_loaded=True if firearm else None),
         throwing=2 if not shooting else None, ballistic_skill=1 if not shooting else None,
-        talent_facts=TalentOwnerFacts(reason=4) if careful else None)
+        talent_facts=TalentOwnerFacts(reason=4, origin=TalentOrigin.DWARF if longbeard else None) if careful else None)
 
 
-def scene(*, npc_careful=False, throwing=True):
+def scene(*, npc_careful=False, throwing=True, longbeard=False):
     base = make_pc_melee_party_scenario(pc_count=1 if npc_careful else 2, enemy_count=1, max_rounds=3)
     if npc_careful:
         characters = (character('pc1', PcMeleeWeapon.PISTOL),)
@@ -50,9 +54,13 @@ def scene(*, npc_careful=False, throwing=True):
             initiative=4, awareness=6, throwing=2 if throwing else None, ballistic_skill=1 if throwing else None,
             ranged=None if throwing else GeneratedRangedFacts(1,2,True,None,None),
             talents=(paid_talent(TalentId.CAREFUL_AIM),), talent_facts=TalentOwnerFacts(reason=4))
+        if longbeard:
+            npc = replace(npc, talents=(*npc.talents, free_talent(TalentId.LONGBEARD)),
+                talent_facts=replace(npc.talent_facts, origin=TalentOrigin.DWARF))
     else:
         characters = (character('pc1', PcMeleeWeapon.PISTOL),
-            character('pc2', PcMeleeWeapon.THROWING_KNIVES if throwing else PcMeleeWeapon.SLING, careful=True))
+            character('pc2', PcMeleeWeapon.THROWING_KNIVES if throwing else PcMeleeWeapon.SLING,
+                careful=True, longbeard=longbeard))
         npc = GeneratedNpc(1, 3, 10, 1, 2, 2, initial_generated_weapons(GeneratedWeapon.PISTOL),
             ArmourLoadout(), defence=2, initiative=1, ranged=GeneratedRangedFacts(1,6,True,True,True), dexterity=2)
     members = tuple(value.participant('careful:session', NpcDefeatDisposition.KILLED) for value in characters)
@@ -82,6 +90,7 @@ class CarefulAimNativeTests(TestCase):
         self.assertTrue(aims, 'actual prior damage must produce a useful selected Careful Aim')
         aim=aims[0]
         self.assertTrue(aim.proof.result.awareness_test_result.succeeded)
+        self.assertNotIn(LONGBEARD_RECOVERY_RULE_ID, aim.proof.result.awareness_test_result.trace.applied_rule_ids)
         consumes=tuple(step.proof for step in result.steps if type(step.proof) is consumption_kind
             and step.proof.follow_up.source_request.aim==aim.proof.result)
         self.assertEqual(len(consumes),1)
@@ -104,11 +113,11 @@ class CarefulAimNativeTests(TestCase):
         self.assert_real_sequence(result,'generated-npc:1',PcNpcAimProof,PcNpcAimConsumptionProof)
 
     def test_pc_uses_the_same_talent_with_one_handed_shooting(self):
-        result=self.execute(scene(throwing=False),[10,10]+[1]*100)
+        result=self.execute(scene(throwing=False,longbeard=True),[10,10]+[1]*100)
         self.assert_real_sequence(result,'pc2',PcAimProof,PcAimConsumptionProof,Skill.SHOOTING)
 
     def test_generated_npc_uses_the_same_talent_with_one_handed_shooting(self):
-        result=self.execute(scene(npc_careful=True,throwing=False),[1,10]+[1]*4+[10]*30)
+        result=self.execute(scene(npc_careful=True,throwing=False,longbeard=True),[1,10]+[1]*4+[10]*30)
         self.assert_real_sequence(result,'generated-npc:1',PcNpcAimProof,PcNpcAimConsumptionProof,Skill.SHOOTING)
 
     def test_aimed_wound_settles_both_aim_and_actual_lady_consumption(self):

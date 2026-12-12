@@ -279,32 +279,10 @@ def expected_weapon_area_step(state):
 
 
 def expected_ablaze_hazard(state):
-    if getattr(state,'interceptions',()):return None
-    if state.pending or state.pending_wound is not None or state.magic_pending is not None or current_weapon_area(state) is not None:
+    from towr.domain.pc_water_hazard_models import _end_phase_ready
+    if current_weapon_area(state) is not None or not _end_phase_ready(state):
         return None
-    turn = state.round_state.active_turn
-    if turn is None or any(not slot.closed for slot in turn.action_slots):
-        return None
-    actor = turn.actor_id
-    if not turn.action_slots and not _injury(state, actor).conditions.has(Condition.DEFENCELESS):
-        from towr.domain.pc_justice_models import pc_justice_empty_turn
-        from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
-        from towr.domain.pc_companion_turn_models import expected_companion_wait
-        from towr.domain.pc_beast_command_models import pending_beast_departure
-        if (not pc_justice_empty_turn(state) and not pc_broken_turn_blocked(state)
-                and expected_companion_wait(state) is None and pending_beast_departure(state,actor) is None):
-            return None
-    from towr.domain.pc_demigryph_models import build_pc_demigryph_strike
-    from towr.domain.pc_aim_models import build_pc_aim_second_action
-    from towr.domain.pc_npc_extra_attack_models import build_pc_npc_extra_attack_slot
-    from towr.domain.pc_duellist_models import build_pc_duellist_second_action
-    from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
-    from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
-    if pc_companion(state, actor) is None:
-        if (build_pc_demigryph_strike(state) is not None or build_pc_aim_second_action(state) is not None
-                or build_pc_npc_extra_attack_slot(state) is not None or build_pc_duellist_second_action(state) is not None
-                or build_pc_rapid_reload_second_action(state) is not None or build_pc_fight_as_one_slot(state) is not None):
-            return None
+    actor = state.round_state.active_turn.actor_id
     # A mounted body keeps its own HP and ongoing effects. The paid turn is
     # still the rider's; the animal receives no extra action or Fate window.
     bodies = tuple(row.snapshot.state.actor_id for row in state.companions
@@ -317,7 +295,8 @@ def expected_ablaze_hazard(state):
         event = f'{state.source.id}:r{state.round_state.round_number}:{victim}:ablaze'
         if any(type(proof) is PcWeaponHazardProof and proof.request.event_id == event for proof in state.history):
             continue
-        request = _hazard_request(state, victim, event, 2, ABLAZE_HAZARD_RULE_ID)
+        rating = _injury(state,victim).conditions.ablaze_rating
+        request = _hazard_request(state, victim, event, rating, ABLAZE_HAZARD_RULE_ID)
         return replace(request, periodic_clock=state.round_state) if pc_companion(state, victim) is not None else request
     return None
 

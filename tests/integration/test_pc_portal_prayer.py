@@ -106,6 +106,7 @@ class PcPortalPrayerTests(TestCase):
         proof=execute_pc_portal_movement(request,SequenceRandom((1,1,1,10,10,10,10,10,10,1,1,1)))
         after=PcMeleeStep(before,proof).state
         self.assertTrue(proof.result.blocked)
+        self.assertTrue(proof.result.moved)
         self.assertEqual(proof.result.completed_zone_ids,(destination,))
         self.assertEqual(after.battlefield.spatial.placement_for('pc').zone_id,destination)
         self.assertEqual(after.battlefield.spatial.free_move_used_entity_ids,('pc',))
@@ -146,10 +147,11 @@ class PcPortalPrayerTests(TestCase):
         ended=miss_turn(finish_turn(crossed))
         proof=boundary(ended,'actual:dawn',FaithHealingMoment.DAWN)
         after=PcMeleeStep(ended,proof).state
-        from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+        from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions, pc_prayer_non_ailment_conditions
         self.assertFalse(pc_portal_histories(after)[0].active)
         self.assertEqual(pc_portal_drained_conditions(after,'pc'),frozenset())
-        self.assertNotIn(Condition.DRAINED,pc_prayer_ongoing_conditions(after,'pc'))
+        self.assertNotIn(Condition.DRAINED,pc_prayer_non_ailment_conditions(after,'pc'))
+        self.assertIn(Condition.DRAINED,pc_prayer_ongoing_conditions(after,'pc'))
         self.assertTrue(after.participant('pc').injury.conditions.has(Condition.DRAINED))
         self.assertEqual(after.participant('pc').injury.wounds,ended.participant('pc').injury.wounds)
 

@@ -1,13 +1,14 @@
-"""True visual observations, actual body/position windows and native clocks."""
+"""Confirmed observations, actual body/position windows and native clocks."""
 from copy import deepcopy
 from dataclasses import replace
+import json
 from unittest import TestCase
 
 from tests.support.perception_sources import perception_source
 from tests.support.pc_tactics_fixtures import automatic_source,tactical_snapshot
 from tests.support.pc_melee_scripted import ScriptedD10
 from tests.support.pc_prepared_assertions import PcPreparedAssertions
-from tests.support.talent_sources import free_talent
+from tests.support.talent_sources import free_talent,paid_talent
 from tests.unit.test_talent_actor_source import npc
 from towr.domain.condition_models import Condition,ConditionState
 from towr.domain.perception_models import PerceptionKind,PerceptionCost
@@ -246,6 +247,12 @@ class PerceptionNativeTests(PcPreparedAssertions,TestCase):
         self.assertEqual(PcMeleeStep(*deepcopy((step.source,step.proof))).state,step.state)
 
     def test_arrived_full_creature_uses_its_own_keen_eyed_action_on_real_next_round_turn(self):
+        self._assert_arrived_creature_observation(PerceptionKind.DISTANT_THREAT,TalentId.KEEN_EYED)
+
+    def test_arrived_full_creature_uses_its_own_exceptional_hearing(self):
+        self._assert_arrived_creature_observation(PerceptionKind.FAINT_SOUND,TalentId.EXCEPTIONAL_HEARING)
+
+    def _assert_arrived_creature_observation(self,kind,talent):
         from tests.integration.test_pc_reinforcements import reinforcement_source
         from tests.integration.test_pc_morr_combat import Constant
         from towr.domain.faith_creature_source_models import FullCreatureSource,CreatureCharacteristics,CreatureSkills
@@ -258,16 +265,26 @@ class PerceptionNativeTests(PcPreparedAssertions,TestCase):
         context=source.battlefield.faith_context
         generated=npc()
         definition=generated.participant('complete').definition
-        observation=perception_source('minion1',opposed=False)
-        observation=replace(observation,opportunities=(replace(observation.opportunities[0],round_number=2),))
-        definition=replace(definition,id='authored:keen-body',source_rule_id='authored:keen-body',
-            generated_components=None,attacks=definition.attacks[:1],talents=KEEN,
-            talent_facts=TalentOwnerFacts(initiative=3),perception=observation)
+        audible=kind is PerceptionKind.FAINT_SOUND
+        initiative=4 if audible else 3
+        observation=perception_source('minion1',opposed=False,kind=kind)
+        observation=replace(observation,known_languages=() if audible else observation.known_languages,
+            opportunities=(replace(observation.opportunities[0],round_number=2),))
+        definition=replace(definition,id='authored:observer',source_rule_id='authored:observer',
+            generated_components=None,attacks=definition.attacks[:1],
+            talents=(paid_talent(talent),) if audible else KEEN,
+            talent_facts=TalentOwnerFacts(initiative=initiative),perception=observation)
         creature=FullCreatureSource(context.gm_confirmation_id,
-            CreatureCharacteristics(3,3,4,3,3,3,3,3),
+            CreatureCharacteristics(3,3,4,3,initiative,3,3,3),
             CreatureSkills(4,4,3,3,3,3,3,3,5,3,4,3,3,3,3,3),MovementSpeed.NORMAL,
             definition,generated.weapons,generated.armour,(),None,False,False,
             usable_hands=(WeaponGrip.LEFT,WeaponGrip.RIGHT))
+        if audible:
+            with self.assertRaisesRegex(ValueError,'actual creature initiative'):
+                replace(creature,characteristics=replace(creature.characteristics,initiative=3))
+            with self.assertRaisesRegex(ValueError,'usable Initiative'):
+                replace(creature,characteristics=replace(creature.characteristics,initiative=0),
+                    definition=replace(definition,talents=(free_talent(talent),),talent_facts=None))
         offer=context.miracle_offers[0]
         offer=replace(offer,reinforcements=(replace(offer.reinforcements[1],npc=creature),))
         source=replace(source,battlefield=replace(source.battlefield,
@@ -279,9 +296,69 @@ class PerceptionNativeTests(PcPreparedAssertions,TestCase):
         proof=pc_melee_proof_event(step.proof)
         self.assertEqual(proof.actor_id,actor)
         self.assertEqual(proof.previous_round.round_number,2)
-        self.assertEqual(proof.request.actor_test.profile.base_dice,3)
+        self.assertIs(proof.request.opportunity.kind,kind)
+        self.assertEqual(proof.request.actor_test.profile.base_dice,initiative)
         self.assertEqual(proof.request.actor_test.profile.threshold,5)
         self.assertFalse(proof.result.success)
         self.assertIsNone(proof.decline)
         self.assertFalse(hasattr(step.source.enemy(actor).state,'fate'))
         self.assertEqual(PcMeleeStep(*deepcopy((step.source,step.proof))).state,step.state)
+
+    def test_confirmed_faint_sound_uses_auditory_awareness_and_its_own_paid_help(self):
+        from tests.integration.test_pc_morr_combat import Constant
+        from tests.support.magic_weapon_battles import magic_battle
+        from tests.support.magic_weapon_fixtures import native
+        from tests.unit.test_ingestion_models import exposure
+        from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
+        from towr.domain.exceptional_hearing_models import EXCEPTIONAL_HEARING_RULE_ID
+        from towr.domain.help_models import HELP_BONUS_RULE_ID
+        from towr.domain.pc_perception_help_models import PcPerceptionHelp
+        from towr.domain.test_models import TestQuality
+
+        source = magic_battle('staff',players=2,pc_toughness=3)
+        helper, listener = source.party
+        helper = replace(helper,pc=replace(helper.pc,reason=3,recall=5))
+        subject = source.enemy_activation_order[0]
+        build = perception_source(subject,kind=PerceptionKind.FAINT_SOUND,opposed=False)
+        observation = replace(build,known_languages=())
+        listener = replace(listener,pc=replace(listener.pc,initiative=3,awareness=5),perception=observation,
+            talents=(free_talent(TalentId.EXCEPTIONAL_HEARING),))
+        help_row = PcPerceptionHelp(helper.actor_id,listener.actor_id,observation.opportunities[0].id,
+            1,Skill.RECALL,'gm:identify-the-noise')
+        for condition in (Condition.BLINDED,Condition.DEAFENED):
+            with self.subTest(condition=condition):
+                dose = exposure(target=listener.actor_id,anchor_actor_id=helper.actor_id,rating=8,
+                    failure_conditions=(condition,))
+                scene = replace(source.battlefield,darkness=True,toxin_exposures=(dose,),perception_help=(help_row,))
+                battle = replace(source,party=(helper,listener),battlefield=scene)
+                battle = parse_pc_melee_simulation_request(json.dumps(native(battle))).request.scenario
+                if condition is Condition.DEAFENED:
+                    from tests.integration.test_distract_native import first_step
+                    from towr.domain.pc_ingestion_models import PcIngestionProof
+                    from towr.domain.pc_perception_help_models import selected_perception_help
+                    applied = first_step(battle,PcIngestionProof,rng=Constant(1))
+                    self.assertIsNone(selected_perception_help(applied.state))
+                    continue
+                step = first_perception(battle,Constant(1))
+                proof = pc_melee_proof_event(step.proof)
+                self.assertEqual(proof.request.talent.id,TalentId.EXCEPTIONAL_HEARING)
+                self.assertEqual(proof.receipt.executor_rule_id,EXCEPTIONAL_HEARING_RULE_ID)
+                self.assertIs(proof.result.actor_test.trace.quality,TestQuality.NORMAL)
+                self.assertEqual(proof.result.actor_test.trace.rolled_dice,6)
+                self.assertIn(HELP_BONUS_RULE_ID,proof.result.actor_test.trace.applied_rule_ids)
+                self.assertEqual(proof.result.information,observation.opportunities[0].information)
+                self.assertFalse(proof.result.revealed_target)
+                with self.assertRaises(ValueError):
+                    PcMeleeStep(step.state,step.proof)
+
+    def test_faint_sound_requires_its_acquisition_and_cannot_reveal_or_oppose(self):
+        from towr.domain.perception_models import validate_perception_source
+
+        sound = replace(perception_source('minion1',kind=PerceptionKind.FAINT_SOUND,opposed=False),
+            known_languages=())
+        with self.assertRaises(ValueError):
+            validate_perception_source(KEEN,None,sound)
+        for changes in (dict(opposed=True),dict(reveal_target_on_success=True),
+                dict(initially_hidden_from_observer_confirmed=True),dict(test_required=False)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                replace(sound.opportunities[0],**changes)

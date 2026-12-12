@@ -319,9 +319,16 @@ def _apply_post_hit_secondary(
         condition_applications.append(application)
         condition_on_hit_rule_ids.extend(application.applied_rule_ids)
     outcome_condition_rule_ids: list[str] = []
-    if _wound_was_accepted(result):
+    wound_accepted = _wound_was_accepted(result)
+    stagger_applied = (
+        result.stagger is not None and not result.stagger.wound_requested and not result.stagger.gave_ground
+        or result.monstrosity_impact is not None and result.monstrosity_impact.staggered_applied
+    )
+    if wound_accepted or stagger_applied:
         for effect in request.attack.secondary_effects:
             if not isinstance(effect, ConditionOnGiveGroundOrWoundSpec):
+                continue
+            if not wound_accepted and not effect.also_when_staggered:
                 continue
             if any(
                 application.source_rule_id == effect.rule_id

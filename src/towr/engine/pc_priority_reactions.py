@@ -62,6 +62,19 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
     faith = resolve_pc_faith_priority(state, rng, decisions)
     if faith is not None:
         return faith
+    from towr.domain.pc_social_identity_models import PcQuickChangeProof, expected_quick_change
+    preparation = expected_quick_change(state)
+    if preparation is not None:
+        actor=preparation.preparation.actor_id
+        if actor in state.source.pc_activation_order:
+            roll,decline,glorious,_ = _resolve_pc_test(state,actor,Skill.DEXTERITY,preparation.test,rng,decisions)
+        else:
+            roll,decline,glorious = resolve_test(preparation.test,rng,decisions=decisions),None,None
+        return PcQuickChangeProof(preparation,roll,decline,glorious)
+    from towr.domain.pc_distraction_models import expected_pc_distract_end
+    expired = expected_pc_distract_end(state)
+    if expired is not None:
+        return expired
     from towr.domain.pc_hatred_models import expected_pc_hatred
     hatred = expected_pc_hatred(state)
     if hatred is not None:
@@ -110,6 +123,10 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
     from towr.engine.pc_ingestion_execution import resolve_pc_ingestion
     ingestion=resolve_pc_ingestion(state,rng,decisions)
     if ingestion is not None:return ingestion
+    from towr.engine.pc_investigation_execution import execute_pc_investigation
+    discovery = execute_pc_investigation(state,rng,decisions,incidental=True)
+    if discovery is not None:
+        return discovery
     from towr.engine.pc_perception_execution import execute_pc_perception
     perception=execute_pc_perception(state,rng,decisions,incidental=True)
     if perception is not None:return perception
@@ -207,6 +224,10 @@ def _resolve_physical_reaction(state, rng, decisions):
             decline = glorious = None
         completed = _complete_difficult_terrain_after_test(replace(terrain.traversal, athletics_test=effective), test)
         return PcTerrainTraversalProof(terrain, completed, decline, glorious)
+    from towr.domain.pc_steer_clear_models import expected_pc_steer_clear
+    steering = expected_pc_steer_clear(state)
+    if steering is not None:
+        return steering
     from towr.domain.pc_portal_give_ground_models import (
         expected_pc_portal_give_ground_profile_ack,build_pc_portal_give_ground,execute_pc_portal_give_ground,
     )
@@ -331,6 +352,10 @@ def _resolve_magic_reaction(state, rng, decisions):
     if not pc_mechanism_active(state, PcMechanism.MAGIC):
         # Grudge is the final independent reaction in this historical group.
         return expected_pc_npc_grudge_encounter(state)
+    from towr.domain.pc_pit_of_despair_models import expected_pit_deadline
+    deadline = expected_pit_deadline(state)
+    if deadline is not None:
+        return deadline
     magic_stop = pc_magic_unsupported(state)
     if magic_stop is not None:
         return PcEncounterStop(PcMeleeOutcome.UNSUPPORTED_PATH, magic_stop)
@@ -340,6 +365,50 @@ def _resolve_magic_reaction(state, rng, decisions):
     if state.magic_pending is not None and (not state.pending) and (state.pending_wound is None):
         phase = state.magic_pending
         if phase.tasks:
+            from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+            task = phase.tasks[0]
+            if task.kind is PcMagicTaskKind.PIT_RESISTANCE:
+                from towr.domain.pc_magic_models import PcMagicEffectProof
+                from towr.domain.pc_pit_of_despair_models import pit_test
+                test = pit_test(state,task)
+                if test is None:
+                    return PcMagicEffectProof(task)
+                actor = task.target_id
+                if actor in scenario.pc_activation_order:
+                    roll,decline,glorious,_ = _resolve_pc_test(
+                        state,actor,Skill.ATHLETICS,test,rng,decisions,allow_honour=False)
+                    return PcMagicEffectProof(task,roll,fate_decline=decline,glorious=glorious)
+                return PcMagicEffectProof(task,resolve_test(test,rng,decisions=decisions))
+            if task.kind in (PcMagicTaskKind.RALLY, PcMagicTaskKind.CURSE_RESISTANCE):
+                from towr.domain.pc_formal_buff_models import rally_test
+                from towr.domain.pc_cowardly_flight_models import curse_resistance
+                from towr.domain.pc_magic_models import PcMagicEffectProof
+                if task.kind is PcMagicTaskKind.RALLY:
+                    test = rally_test(state, task)
+                else:
+                    resistance = curse_resistance(state, task)
+                    test = None if resistance is None else resistance.test
+                if test is None:
+                    return PcMagicEffectProof(task)
+                if task.target_id in scenario.pc_activation_order:
+                    roll,decline,glorious,_=_resolve_pc_test(state,task.target_id,Skill.WILLPOWER,test,rng,
+                        decisions,allow_honour=False)
+                    return PcMagicEffectProof(task,roll,fate_decline=decline,glorious=glorious)
+                return PcMagicEffectProof(task,resolve_test(test,rng,decisions=decisions))
+            if task.kind is PcMagicTaskKind.SPELL_HAZARD:
+                from towr.domain.injury_models import injury_is_defeated
+                from towr.domain.pc_actor_models import pc_actor_injury
+                from towr.domain.pc_magic_models import PcMagicEffectProof, magic_hazard_test
+                injury = pc_actor_injury(state,task.target_id)
+                if injury_is_defeated(injury) and not any(
+                        row.target_id == task.target_id and not row.dead for row in state.morr_protections):
+                    return build_magic_effect(state,rng)
+                test = magic_hazard_test(state,task)
+                if task.target_id in state.source.pc_activation_order:
+                    roll,decline,glorious,_ = _resolve_pc_test(state,task.target_id,
+                        task.spell_hazard.avoidance_skill,test,rng,decisions,allow_honour=False)
+                    return PcMagicEffectProof(task,roll,fate_decline=decline,glorious=glorious)
+                return PcMagicEffectProof(task,resolve_test(test,rng,decisions=decisions))
             return build_magic_effect(state, rng)
         elif phase.miscast_request is not None:
             from towr.domain.pc_familiar_magic_models import build_pc_miscast_roll
@@ -351,8 +420,24 @@ def _resolve_magic_reaction(state, rng, decisions):
     if counter_miscast is not None:
         return counter_miscast
     if state.casting_window is not None and (not state.pending) and (state.pending_wound is None):
+        from towr.engine.pc_investigation_execution import execute_casting_observation
+        observation = execute_casting_observation(state,rng,decisions)
+        if observation is not None:
+            return observation
         reaction = next_pc_countercasting_request(state)
         if reaction is None:
+            from towr.domain.pc_smash_models import complete_smash_opposition, next_smash_opposition
+            opposition = next_smash_opposition(state)
+            if opposition is not None:
+                target, request = opposition
+                actor = target.owner_id
+                if actor in scenario.pc_activation_order:
+                    test, decline, glorious, _ = _resolve_pc_test(
+                        state,actor,Skill.ATHLETICS,request,rng,decisions,allow_honour=False)
+                else:
+                    test = resolve_test(request,rng,decisions=decisions)
+                    decline = glorious = None
+                return complete_smash_opposition(state,test,decline,glorious)[0]
             return build_pc_casting_commit(state)
         else:
             from towr.domain.magic_willpower_models import guarded_magic_willpower_test
@@ -384,6 +469,10 @@ def _resolve_magic_reaction(state, rng, decisions):
                 test = resolve_test(guarded, rng, decisions=decisions)
                 decline = glorious = None
             return complete_ongoing_maintenance(state, test, decline, glorious)
+    from towr.domain.pc_petty_hazard_models import expected_petty_hazard_exposure
+    exposure = expected_petty_hazard_exposure(state)
+    if exposure is not None:
+        return exposure
     from towr.domain.pc_ongoing_spell_models import expected_ongoing_battle_end
     battle_spell_end = expected_ongoing_battle_end(state)
     if battle_spell_end is not None:

@@ -50,7 +50,7 @@ class MorrHelpTests(TestCase):
         awake=prepare_pc_melee_state(source())
         validate_morr_help_preparation(awake,'pc',Skill.MELEE)
         with self.assertRaisesRegex(ValueError,'connected committed Melee'):
-            validate_morr_help_preparation(awake,'pc',Skill.SHOOTING)
+            validate_morr_help_preparation(awake,'pc',Skill.LEADERSHIP)
         with self.assertRaisesRegex(ValueError,'current consciousness'):
             validate_morr_help_preparation(prepare_pc_melee_state(source(conscious=False)),'pc',Skill.MELEE)
 

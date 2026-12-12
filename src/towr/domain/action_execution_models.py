@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from towr.domain.dispeller_countercasting_models import DispellerCountercastingResult, DispellerCountercastingProjection
     from towr.domain.fate_models import FateGloriousSpendResult
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeExecutionResult
+    from towr.domain.pc_smash_models import PcSmashOpposition
 
 from towr.domain.magic_models import (
     CastingDecisionRequest,
@@ -253,7 +254,7 @@ class SkippedCastingTestAfterActionRequest:
             raise TypeError("state must be a WizardMagicState")
         if self.state.casting_lore_id is None:
             raise ValueError("skipped Casting Test requires active casting")
-        _validate_positive_int(self.wizard_level, "wizard_level")
+        _validate_non_negative_int(self.wizard_level, "wizard_level")
         consumed = _validate_execution_ids(
             self.consumed_action_execution_ids,
         )
@@ -370,6 +371,7 @@ class CastingAttemptExecutionResult:
     countercasting: DispellerCountercastingResult | DispellerCountercastingProjection | None = field(default=None, kw_only=True)
     source_request: CastingAttemptExecutionRequest | None = field(default=None, kw_only=True)
     fate_glorious: FateGloriousSpendResult | None = field(default=None, kw_only=True)
+    physical_opposition: PcSmashOpposition | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.request_id, "execution request_id")
@@ -404,6 +406,17 @@ class CastingAttemptExecutionResult:
             _validate_countered_casting_execution(self)
         elif self.source_request is not None or self.fate_glorious is not None:
             raise ValueError('countercasting action provenance requires an actual opposition receipt')
+        if self.physical_opposition is not None:
+            from towr.domain.pc_smash_models import PcSmashOpposition
+            opposition = self.physical_opposition
+            if (type(opposition) is not PcSmashOpposition or opposition.target.caster_id != self.actor_id
+                    or opposition.request.id != self.request_id+':smash-athletics'):
+                raise ValueError('Casting requires its actual physical opposition receipt')
+
+    def apply_physical_opposition(self, state):
+        if self.physical_opposition is None:
+            return state
+        return self.physical_opposition.project(state,self.casting.previous_casting_successes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,7 +433,7 @@ class CastingActionPostTestRequest:
             raise TypeError(
                 "execution must be a CastingAttemptExecutionResult"
             )
-        _validate_positive_int(self.wizard_level, "wizard_level")
+        _validate_non_negative_int(self.wizard_level, "wizard_level")
         if self.decision is not None and not isinstance(
             self.decision,
             CastingDecisionRequest,
@@ -458,7 +471,7 @@ class CastingActionPostTestResult:
             raise TypeError(
                 "execution must be a CastingAttemptExecutionResult"
             )
-        _validate_positive_int(self.wizard_level, "wizard_level")
+        _validate_non_negative_int(self.wizard_level, "wizard_level")
         if not isinstance(self.state, WizardMagicState):
             raise TypeError("state must be a WizardMagicState")
         if self.miscast_pool is not None and not isinstance(
@@ -644,6 +657,13 @@ def _validate_positive_int(value: int, name: str) -> None:
         raise ValueError(f"{name} must be positive")
 
 
+def _validate_non_negative_int(value: int, name: str) -> None:
+    if type(value) is not int:
+        raise TypeError(f"{name} must be an integer")
+    if value < 0:
+        raise ValueError(f"{name} must be nonnegative")
+
+
 def _validate_rule_ids(values: tuple[str, ...]) -> tuple[str, ...]:
     rule_ids = tuple(values)
     if not rule_ids:
@@ -747,6 +767,7 @@ def _countered_casting_post_pool(execution, wizard_level, request_id):
                     casting_successes=counter.state.casting_successes)
     if not _same(state, counter.state):
         raise ValueError('countered Casting pool and net progress differ from their complete source')
+    state = execution.apply_physical_opposition(state)
     if pool is not None:
         pool = replace(pool, state=state)
     return state, pool

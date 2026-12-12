@@ -1,4 +1,5 @@
 """Magic weapon components through both roles, real action slots and replay."""
+from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
@@ -126,8 +127,11 @@ class MagicWeaponExecutionTests(unittest.TestCase):
 
     def test_actual_drained_from_scarab_suppresses_only_duellist_glorious(self):
         source = magic_battle('duellist_blades', npc_magic=True, pc_weapon='scarab_knife', pc_ws=8)
-        result = run_native(self, source)
+        # No supplied Endurance profile: this fighter keeps attacking while Drained.
         actor = source.enemy_activation_order[0]
+        components = replace(source.enemies[0].definition.generated_components,endurance=None)
+        source = replace(source,enemies=(components.participant(actor),))
+        result = run_native(self, source)
         actual = attacks(result, actor)
         self.assertEqual(len(actual), 2)
         before = result.steps[result.steps.index(actual[0])-1].state.enemy(actor).state.injury

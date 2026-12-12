@@ -5,6 +5,8 @@ from functools import partial
 from towr.adapters._hatred_json import parse_groups,groups_document
 from towr.adapters._scrutiny_json import parse_scrutiny,scrutiny_document
 from towr.adapters._perception_json import parse_perception,perception_document
+from towr.adapters._pc_arcane_scene_json import ARCANE_SCENE_FIELDS, arcane_scene_document, parse_arcane_scene
+from towr.adapters._pc_aftermath_json import aftermath_document, parse_aftermath
 from towr.adapters._ingestion_json import parse_toxin_exposures,toxin_exposures_document
 from towr.adapters._golden_voice_json import parse_golden_voice,golden_voice_document
 from towr.adapters._familiar_json import parse_familiar_source,familiar_source_document
@@ -368,7 +370,7 @@ def _parse_battlefield(data, *, path_prefix, error_type):
         return None
     path = path_prefix + '/battlefield'
     if (type(raw) is not dict or not {'initial_range','two_handed_max_range'} <= raw.keys()
-            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','ambush','short_size_passages','short_size_hiding'}):
+            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','ambush','short_size_passages','short_size_hiding','distract_opportunities','beasts_and_monsters','chariot_crossings','social_encounters','quick_changes','investigation_opportunities','aftermath','spites','arcane_observations','petty_spells','wind_shelters','combustible_objects','ignite_missiles','smash_objects','pit_death_after_rounds','runtime_dispel_access','casting_help','medical_help','surgery_attempts','reload_help','aim_help','distract_help','scrutiny_help','insight_help','perception_help','spite_bargain_help','hold_line_help','arcane_observation_help','move_quietly_help','control_help','action_help'}):
         raise error_type(Code.INVALID_INPUT, 'Battlefield requires its complete scene ranges', path=path)
     return build_value(error_type, path, PcBattlefieldSpec,
         RangedWeaponRange(raw['initial_range']), RangedWeaponRange(raw['two_handed_max_range']),
@@ -387,8 +389,43 @@ def parse_music_acoustics(raw, *, path, error_type):
         tuple(tuple(pair) for pair in raw['blocked_zone_pairs']))
 
 
+def _distract_opportunity(row):
+    from towr.adapters._faith_miracle_json import _patient_source
+    from towr.domain.distraction_models import DistractAudienceMember, DistractOpportunity, GroupDistractOpportunity
+    skill = Skill(row['skill'])
+    if 'audience' in row:
+        return GroupDistractOpportunity(**dict(row,skill=skill,
+            audience=tuple(DistractAudienceMember(**member) for member in row['audience'])))
+    return DistractOpportunity(row['id'],row['actor_id'],row.get('target_id'),skill,row['round_number'],
+        target_source=_patient_source(row['target_source']) if 'target_source' in row else None)
+
+
 def parse_scene_features(raw,*,path,error_type):
     from towr.domain.short_size_models import ShortSizePassage, ShortSizeHidingSpot
+    from towr.domain.pc_chariot_models import ChariotCrossing
+    from towr.domain.pc_social_expectation_models import ExpectationResponse, PcSocialEncounter
+    from towr.domain.pc_social_identity_models import PcQuickChangePreparation
+    from towr.domain.pc_investigation_models import InvestigationKind, PcInvestigationOpportunity
+    from towr.domain.pc_casting_help_models import PcCastingHelp
+    from towr.domain.pc_medical_help_models import MedicalHelpTest, PcMedicalHelp
+    from towr.domain.pc_reload_help_models import PcReloadHelp
+    from towr.domain.pc_aim_help_models import PcAimHelp
+    from towr.domain.pc_distract_help_models import PcDistractHelp
+    from towr.domain.pc_scrutiny_help_models import PcScrutinyHelp
+    from towr.domain.pc_insight_help_models import PcInsightHelp
+    from towr.domain.pc_perception_help_models import PcPerceptionHelp
+    from towr.domain.pc_spite_bargain_help_models import PcSpiteBargainHelp
+    from towr.domain.pc_hold_line_help_models import PcHoldLineHelp
+    from towr.domain.pc_arcane_observation_help_models import PcArcaneObservationHelp
+    from towr.domain.pc_move_quietly_help_models import PcMoveQuietlyHelp
+    from towr.domain.pc_control_help_models import ControlCheck, PcControlHelp
+    from towr.domain.pc_action_help_models import AssistedAction, PcActionHelp
+    from towr.domain.pc_medical_tactics import PcSurgeryAttempt
+    from towr.domain.talent_catalog import TalentStatusTier
+    social_encounters=tuple(build_value(error_type,f'{path}/social_encounters/{index}',PcSocialEncounter,
+        **{key: TalentStatusTier(value) if key=='status' else ExpectationResponse(value)
+            if key in ('status_response','longbeard_response','bloodline_response') else value for key,value in row.items()})
+        for index,row in enumerate(raw.get('social_encounters',())))
     return dict(zone_features=tuple(build_value(error_type,f'{path}/zone_features/{index}',
             PcZoneFeatures,**feature) for index,feature in enumerate(raw.get('zone_features',()))),
         visibility=tuple(build_value(error_type,f'{path}/visibility/{index}',PcVisibilityFact,**fact)
@@ -399,6 +436,59 @@ def parse_scene_features(raw,*,path,error_type):
             ShortSizePassage,**row) for index,row in enumerate(raw.get('short_size_passages',()))),
         short_size_hiding=tuple(build_value(error_type,f'{path}/short_size_hiding/{index}',
             ShortSizeHidingSpot,**row) for index,row in enumerate(raw.get('short_size_hiding',()))),
+        distract_opportunities=tuple(build_value(error_type,f'{path}/distract_opportunities/{index}',
+            _distract_opportunity,row)
+            for index,row in enumerate(raw.get('distract_opportunities',()))),
+        beasts_and_monsters=tuple(raw.get('beasts_and_monsters',())),
+        aftermath=parse_aftermath(raw.get('aftermath',()),path=path+'/aftermath',error_type=error_type),
+        pit_death_after_rounds=raw.get('pit_death_after_rounds'),
+        **parse_arcane_scene(raw,path=path,error_type=error_type),
+        casting_help=tuple(build_value(error_type,f'{path}/casting_help/{index}',PcCastingHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('casting_help',()))),
+        medical_help=tuple(build_value(error_type,f'{path}/medical_help/{index}',PcMedicalHelp,
+            **dict(row,skill=Skill(row['skill']),test=MedicalHelpTest(row['test'])))
+            for index,row in enumerate(raw.get('medical_help',()))),
+        reload_help=tuple(build_value(error_type,f'{path}/reload_help/{index}',PcReloadHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('reload_help',()))),
+        aim_help=tuple(build_value(error_type,f'{path}/aim_help/{index}',PcAimHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('aim_help',()))),
+        distract_help=tuple(build_value(error_type,f'{path}/distract_help/{index}',PcDistractHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('distract_help',()))),
+        scrutiny_help=tuple(build_value(error_type,f'{path}/scrutiny_help/{index}',PcScrutinyHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('scrutiny_help',()))),
+        insight_help=tuple(build_value(error_type,f'{path}/insight_help/{index}',PcInsightHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('insight_help',()))),
+        perception_help=tuple(build_value(error_type,f'{path}/perception_help/{index}',PcPerceptionHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('perception_help',()))),
+        spite_bargain_help=tuple(build_value(error_type,f'{path}/spite_bargain_help/{index}',PcSpiteBargainHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('spite_bargain_help',()))),
+        hold_line_help=tuple(build_value(error_type,f'{path}/hold_line_help/{index}',PcHoldLineHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('hold_line_help',()))),
+        arcane_observation_help=tuple(build_value(error_type,f'{path}/arcane_observation_help/{index}',
+            PcArcaneObservationHelp, **dict(row,skill=Skill(row['skill'])))
+            for index,row in enumerate(raw.get('arcane_observation_help',()))),
+        move_quietly_help=tuple(build_value(error_type,f'{path}/move_quietly_help/{index}',PcMoveQuietlyHelp,
+            **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('move_quietly_help',()))),
+        control_help=tuple(build_value(error_type,f'{path}/control_help/{index}',PcControlHelp,
+            **dict(row,skill=Skill(row['skill']),control=ControlCheck(row['control'])))
+            for index,row in enumerate(raw.get('control_help',()))),
+        action_help=tuple(build_value(error_type,f'{path}/action_help/{index}',PcActionHelp,
+            **dict(row,skill=Skill(row['skill']),action=AssistedAction(row['action'])))
+            for index,row in enumerate(raw.get('action_help',()))),
+        surgery_attempts=tuple(build_value(error_type,f'{path}/surgery_attempts/{index}',PcSurgeryAttempt,**row)
+            for index,row in enumerate(raw.get('surgery_attempts',()))),
+        social_encounters=social_encounters,
+        quick_changes=tuple(build_value(error_type,f'{path}/quick_changes/{index}',PcQuickChangePreparation,
+            **dict(row,apparent_status=TalentStatusTier(row['apparent_status'])))
+            for index,row in enumerate(raw.get('quick_changes',()))),
+        investigation_opportunities=tuple(build_value(error_type,f'{path}/investigation_opportunities/{index}',
+            PcInvestigationOpportunity, **dict(row,kind=InvestigationKind(row['kind']),
+                skill=Skill(row['skill']) if 'skill' in row else None,
+                applicable_lore_ids=tuple(row.get('applicable_lore_ids',()))))
+            for index,row in enumerate(raw.get('investigation_opportunities',()))),
+        chariot_crossings=tuple(build_value(error_type,f'{path}/chariot_crossings/{index}',ChariotCrossing,
+            **dict(row,passenger_ids=tuple(row['passenger_ids'])))
+            for index,row in enumerate(raw.get('chariot_crossings',()))),
         dismounted_mount_policy=DismountedMountPolicy(raw.get('dismounted_mount_policy','wait_and_recover')),
         dismounted_mounts_are_combatants=raw.get('dismounted_mounts_are_combatants',False),
         faith_context=build_value(error_type,path+'/faith_context',parse_faith_scene_context,raw.get('faith_context')),
@@ -1034,9 +1124,40 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         ambushing_side = document['battlefield'].pop('ambushing_side')
         if ambushing_side is not None:
             document['battlefield']['ambush'] = ambushing_side
-        for key in ('short_size_passages', 'short_size_hiding'):
+        for key in ('short_size_passages', 'short_size_hiding', 'distract_opportunities', 'beasts_and_monsters', 'chariot_crossings', 'social_encounters', 'quick_changes', 'investigation_opportunities'):
             if not document['battlefield'][key]:
                 del document['battlefield'][key]
+        for row in document['battlefield'].get('social_encounters',()):
+            for name in ('status','status_response','longbeard_response','voucher_id','revealed_bloodline_id',
+                    'bloodline_response','quick_change_id','knows_actor_well'):
+                if row[name] is None:
+                    del row[name]
+        for row in document['battlefield'].get('investigation_opportunities',()):
+            for name in ('skill','gm_confirmation_id'):
+                if row[name] is None:
+                    del row[name]
+        for opportunity in document['battlefield'].get('distract_opportunities',()):
+            if 'audience' in opportunity:
+                continue
+            for name in ('target_id','target_source'):
+                if opportunity[name] is None:
+                    del opportunity[name]
+            if 'target_source' in opportunity:
+                opportunity['target_source'] = {key: value for key,value in opportunity['target_source'].items()
+                    if value is not None}
+        for key, _ in ARCANE_SCENE_FIELDS:
+            del document['battlefield'][key]
+        document['battlefield'].update(_plain(arcane_scene_document(scenario.battlefield)))
+        if scenario.battlefield.pit_death_after_rounds is None:
+            del document['battlefield']['pit_death_after_rounds']
+        for key in ('casting_help', 'medical_help', 'surgery_attempts', 'reload_help', 'aim_help', 'distract_help',
+                'scrutiny_help', 'insight_help', 'perception_help', 'spite_bargain_help', 'hold_line_help',
+                'arcane_observation_help', 'move_quietly_help', 'control_help', 'action_help'):
+            if not document['battlefield'][key]:
+                del document['battlefield'][key]
+        del document['battlefield']['aftermath']
+        if scenario.battlefield.aftermath:
+            document['battlefield']['aftermath'] = _plain(aftermath_document(scenario.battlefield.aftermath))
         if scenario.battlefield.water is None:
             del document['battlefield']['water']
         else:

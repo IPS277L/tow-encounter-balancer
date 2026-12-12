@@ -8,6 +8,7 @@ from towr.domain.injury_models import CharacterInjuryState, ProfileInjuryState
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
+    from towr.domain.pc_chariot_models import PcChariotControlProof
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
     from towr.domain.pc_battlefield_manoeuvre_models import (
         PcBattlefieldChargeProof, PcBattlefieldRunProof, PcBattlefieldCarefulProof,
@@ -17,12 +18,13 @@ if TYPE_CHECKING:
 @dataclass(frozen=True, slots=True)
 class MorrBattlefieldAction:
     source: PcMeleeState
-    proof: PcBattlefieldMoveProof | PcBattlefieldChargeProof | PcBattlefieldRunProof | PcBattlefieldCarefulProof
+    proof: PcChariotControlProof | PcBattlefieldMoveProof | PcBattlefieldChargeProof | PcBattlefieldRunProof | PcBattlefieldCarefulProof
     previous_state: CharacterInjuryState | ProfileInjuryState = field(init=False)
     state: CharacterInjuryState | ProfileInjuryState = field(init=False)
 
     def __post_init__(self):
         from towr.domain.pc_melee_result_models import PcMeleeState
+        from towr.domain.pc_chariot_models import PcChariotControlProof
         from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
         from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
         from towr.domain.pc_beast_movement_models import PcBeastMovementProof
@@ -31,7 +33,7 @@ class MorrBattlefieldAction:
         from towr.domain.pc_actor_models import pc_actor_injury
         from towr.domain.pc_morr_body_models import MorrPhysicalView
         if type(self.source) is not PcMeleeState or type(self.proof) not in (
-                PcBattlefieldMoveProof, PcBeastMovementProof, PcBeastDepartureIntentProof, PcBeastDepartureProof, *BATTLEFIELD_MANOEUVRE_PROOFS):
+                PcChariotControlProof, PcBattlefieldMoveProof, PcBeastMovementProof, PcBeastDepartureIntentProof, PcBeastDepartureProof, *BATTLEFIELD_MANOEUVRE_PROOFS):
             raise TypeError('Morr movement retains its exact native source and concrete movement receipt')
         # The existing physical owner checks route, Test/Fate, Conditions,
         # action cost and injury prices; no caller supplies a replacement body.

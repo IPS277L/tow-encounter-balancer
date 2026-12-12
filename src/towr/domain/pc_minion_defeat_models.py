@@ -157,14 +157,21 @@ def validate_pc_minion_defeat_equipment(state) -> None:
                 and proof.request.target_id==target
                 and proof.result.entry.id is MiscastTableEntryId.CATASTROPHIC_DEATH
                 and death is not None and death.task.id==proof.result.request_id+':effect:0:death:'+target),None)
-            if (death is None or roll is None or type(death.previous_injury) is not ProfileInjuryState
+            from towr.domain.pc_pit_of_despair_models import PIT_RULE_ID, PcPitDeadline
+            deadline=next((proof for proof in state.history if type(proof) is PcPitDeadline
+                and proof.burial.actor_id==target and cause.source_id==proof.id+':death'
+                and cause.rule_id == PIT_RULE_ID),None)
+            if roll is not None and cause.rule_id != 'RULE-MISCAST-TABLE:catastrophic_death':
+                raise ValueError('direct NPC Miscast death changed its fatal rule')
+            if (death is None or (roll is None and deadline is None) or type(death.previous_injury) is not ProfileInjuryState
                     or death.previous_injury.defeated
                     or enemy.state.injury!=replace(death.previous_injury,defeated=True,defeat_cause=cause)):
-                raise ValueError('direct NPC death lacks its actual live body and catastrophic Miscast')
-            dice=_ReplayD10(roll.result.roll_values)
-            expected_roll=resolve_miscast_roll(roll.request,roll.result.state,dice);dice.exhausted()
-            if roll.result!=expected_roll:raise ValueError('direct NPC death changed its actual Miscast roll')
-            validate_pc_melee_source_types(roll.result,expected_roll)
+                raise ValueError('direct NPC death lacks its actual live body and fatal source')
+            if roll is not None:
+                dice=_ReplayD10(roll.result.roll_values)
+                expected_roll=resolve_miscast_roll(roll.request,roll.result.state,dice);dice.exhausted()
+                if roll.result!=expected_roll:raise ValueError('direct NPC death changed its actual Miscast roll')
+                validate_pc_melee_source_types(roll.result,expected_roll)
         elif type(cause) is ProfileDecapitationCause:
             from towr.domain.pc_melee_result_models import PcAttackProof
             from towr.domain.pc_demigryph_models import pc_kernel_resolution

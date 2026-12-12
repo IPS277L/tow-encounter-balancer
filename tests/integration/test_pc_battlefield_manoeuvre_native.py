@@ -88,6 +88,10 @@ class NativeBattlefieldManoeuvreTests(unittest.TestCase):
         self.assertEqual(run.proof.actor_id,'pc1')
         self.assertIsNotNone(run.proof.extension_request)
         self.assertFalse(run.proof.extension_result.athletics_test_result.succeeded)
+        from towr.domain.pc_petty_hazard_models import _entered_zones_for_proof
+        origin = run.source.battlefield.spatial.placement_for('pc1').zone_id
+        self.assertEqual(_entered_zones_for_proof(run.proof,run.source.battlefield,run.state.battlefield),
+            (('pc1',origin,(run.proof.result.destination_zone_id,)),))
         self.assertTrue(run.state.participant('pc1').injury.conditions.has(Condition.STAGGERED))
         self.assertFalse(any(type(step.proof) is PcAttackProof and step.proof.request.actor_id=='pc1'
             for step in result.steps))

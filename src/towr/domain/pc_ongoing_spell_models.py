@@ -7,7 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass,replace,field
 from typing import TYPE_CHECKING
 
-from towr.domain.magic_models import FormalSpellDefinition,SpellDuration,SpellRange,SpellTargetKind
+from towr.domain.magic_models import SpellDuration
+from towr.domain.pc_magic_source_models import OAKEN_SHIELD, PcSpellId
 from towr.domain.ongoing_spell_models import (OngoingSpellInstance,OngoingSpellStatus,
     OngoingSpellLifetimeSnapshot,OngoingDispelRequest,OngoingDispelResult,DISPELLER_RULE_ID)
 from towr.domain.magic_willpower_models import (MagicWillpowerTestRequest,MagicWillpowerTestResult,
@@ -21,10 +22,6 @@ if TYPE_CHECKING:
     from towr.domain.pc_bound_object_source import PcBoundWeaponSeed
     from towr.domain.pc_melee_result_models import PcFateDecline
     from towr.domain.fate_models import FateGloriousSpendResult
-
-OAKEN_SHIELD=FormalSpellDefinition('RULE-SPELL:oaken-shield','battle_magic',3,
-    SpellTargetKind.SELF,SpellRange.SHORT,SpellDuration.BATTLE)
-
 
 def active_hammerhand_effect(state, actor_id):
     from towr.domain.pc_ongoing_lifetime_models import active_hammerhand_effect as active
@@ -105,12 +102,9 @@ def validate_initial_ongoing_spells(source):
 
 
 def oaken_potency_modifiers(source,actor):
-    from towr.domain.talent_catalog import TalentId
-    from towr.domain.talent_models import has_talent
+    from towr.domain.pc_magic_models import talent_spell_potency_modifiers
     talents=(source.participant(actor).talents if actor in source.pc_activation_order else source.enemy(actor).definition.talents)
-    if not has_talent(talents,TalentId.MAGIC_RESISTANCE):return ()
-    from towr.rules.stone_troll import magic_resistance_spell_potency_modifier
-    return (magic_resistance_spell_potency_modifier(),)
+    return talent_spell_potency_modifiers(talents)
 
 
 def _spell_ended_ids(source,history):
@@ -128,10 +122,25 @@ def _spell_ended_ids(source,history):
 
 def ongoing_armour_sources(state,actor_id,*,history=None):
     rows=getattr(state.source,'ongoing_spells',())
-    if not rows: return ()
-    ended=_spell_ended_ids(state.source,state.history if history is None else history)
-    return tuple(row for row in rows if row.instance.id not in ended
+    actual_history=state.history if history is None else history
+    ended=_spell_ended_ids(state.source,actual_history) if rows else ()
+    initial=tuple(row for row in rows if row.instance.id not in ended
         and any(effect.target_id==actor_id for effect in row.instance.execution.follow_ups))
+    from towr.domain.pc_countercasting_models import completed_casting_proofs
+    native=tuple(cast.ongoing_origin.instance for cast in completed_casting_proofs(actual_history)
+        if cast.spell_id is PcSpellId.OAKEN_SHIELD and cast.ongoing_origin is not None
+        and any(effect.target_id==actor_id for effect in cast.ongoing_origin.instance.execution.follow_ups))
+    if not native:return initial
+    ended=_spell_ended_ids(state.source,actual_history) if not rows else ended
+    return (*initial,*(instance for instance in native if instance.id not in ended))
+
+
+def armour_spell_instance(source):
+    if type(source) is PcInitialOngoingSpell:
+        return source.instance
+    if type(source) is OngoingSpellInstance and source.preflight.definition==OAKEN_SHIELD:
+        return source
+    raise TypeError('spell armour requires its complete Oaken Shield source')
 
 
 def ongoing_armour_resilience_from_sources(base,sources,*,worn):
@@ -139,10 +148,9 @@ def ongoing_armour_resilience_from_sources(base,sources,*,worn):
     if type(base) is not ResilienceProfile or type(worn) is not bool or type(sources) is not tuple:
         raise TypeError('spell armour requires actual resilience, worn fact and ordered full sources')
     replace(base)
-    for row in sources:
-        if type(row) is not PcInitialOngoingSpell: raise TypeError('spell armour requires its complete source')
-        replace(row)
-    if len({row.instance.id for row in sources})!=len(sources): raise ValueError('spell armour cannot duplicate an instance')
+    for row in sources:replace(row)
+    if len({armour_spell_instance(row).id for row in sources})!=len(sources):
+        raise ValueError('spell armour cannot duplicate an instance')
     # C29: independent instances, maximum same-spell bonus, not their sum.
     bonus=(1 if worn else 2) if sources else 0
     return replace(base,bonus=base.bonus+bonus,armoured=True) if bonus else base
@@ -154,8 +162,21 @@ def ongoing_armour_resilience(state,actor_id,base):
     sources=ongoing_armour_sources(state,actor_id)
     if not sources:return base
     equipment=actor_armour(state,actor_id)
-    worn=(armour_is_worn(equipment) if equipment is not None else
-        state.source.participant(actor_id).armour_worn is True if actor_id in state.source.pc_activation_order else False)
+    if equipment is not None:
+        worn = armour_is_worn(equipment)
+    elif actor_id in state.source.pc_activation_order:
+        member = state.source.participant(actor_id)
+        worn = member.armour_worn is True or member.pc.armour_bonus > 0
+    else:
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids, pc_npc_source
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        original = (pc_npc_source(state, actor_id) if actor_id in pc_npc_actor_ids(state)
+            else pc_actor_npc_snapshot(state, actor_id))
+        profile = original.definition.resilience
+        # A supplied numeric profile describes single-bonus Shield protection
+        # separately via the original held-Shield fact.
+        worn = profile.is_armoured and (not original.state.holds_shield
+            or profile.bonus - profile.non_armour_bonus > 1)
     return ongoing_armour_resilience_from_sources(base,sources,worn=worn)
 
 
@@ -256,9 +277,26 @@ def _same(actual,expected):
     validate_pc_melee_source_types(actual,expected)
 
 
+def _has_runtime_dispel_access(scene):
+    return scene is not None and (bool(scene.runtime_dispel_access)
+        or any(spell.duration is not None and spell.duration.accessible_actor_ids for spell in scene.petty_spells))
+
+
+def _dispel_sources(state):
+    has_runtime_access = _has_runtime_dispel_access(state.source.battlefield)
+    if not state.source.ongoing_spells and not has_runtime_access:
+        return ()
+    ended = _spell_ended_ids(state.source,state.history)
+    declared = tuple(row for row in state.source.ongoing_spells if row.instance.id not in ended)
+    if not has_runtime_access:
+        return declared
+    from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
+    return (*declared,*(row for row in pc_cast_spell_lifetimes(state) if row.accessible_actor_ids and row.active))
+
+
 def _row(state,instance_id):
-    row=next((row for row in state.source.ongoing_spells if row.instance.id==instance_id),None)
-    if row is None or instance_id in _spell_ended_ids(state.source,state.history):
+    row=next((row for row in _dispel_sources(state) if row.instance.id==instance_id),None)
+    if row is None:
         raise ValueError('spell instance is absent or already ended')
     return row
 
@@ -276,12 +314,16 @@ def _willpower_request(state,actor,identifier,purpose):
         actor_magic_state(state,actor),0 if wizard is None else wizard.wizard_level)
 
 
+def ongoing_dispel_test_id(state,actor,instance_id):
+    from towr.domain.pc_melee_result_models import pc_melee_action_id
+    return pc_melee_action_id(state,actor)+':dispelling:'+str(len(instance_id))+':'+instance_id
+
+
 def build_ongoing_dispel_test(state,instance_id):
     from towr.domain.talent_actor_models import actor_has_talent
     from towr.domain.talent_catalog import TalentId
     from towr.domain.pc_actor_models import pc_actor_injury,pc_active_actor_ids
     from towr.domain.condition_models import Condition
-    from towr.domain.pc_melee_result_models import pc_melee_action_id
     row=_row(state,instance_id);turn=state.round_state.active_turn
     if turn is None:raise ValueError('Dispelling requires an actual active turn')
     actor=turn.actor_id
@@ -297,8 +339,10 @@ def build_ongoing_dispel_test(state,instance_id):
     if previous and previous[-1].progress.completed:raise ValueError('completed Dispelling cannot be paid twice')
     if selected_ongoing_dispel(state)!=instance_id:
         raise ValueError('Dispelling must retain its actual pre-roll selected spell instance')
-    identifier=pc_melee_action_id(state,actor)+':dispelling:'+str(len(instance_id))+':'+instance_id
-    return _willpower_request(state,actor,identifier,MagicWillpowerPurpose.DISPELLING)
+    identifier=ongoing_dispel_test_id(state,actor,instance_id)
+    request=_willpower_request(state,actor,identifier,MagicWillpowerPurpose.DISPELLING)
+    from towr.domain.pc_action_help_models import AssistedAction, apply_action_help
+    return replace(request,test=apply_action_help(state,actor,AssistedAction.DISPEL,Skill.WILLPOWER,request.test))
 
 
 @dataclass(frozen=True,slots=True)
@@ -334,20 +378,44 @@ def _caster_within_long(state,caster,dispeller):
 def _maintenance_candidate(state,row,dispeller,identifier):
     from towr.domain.pc_actor_models import pc_active_actor_ids,pc_actor_injury
     from towr.domain.condition_models import Condition
-    from towr.domain.pc_magic_actor_models import actor_wizard,actor_magic_state
+    from towr.domain.pc_magic_actor_models import actor_wizard_level,actor_magic_capable,actor_magic_state
     actor=row.instance.caster_id
     if actor==dispeller or actor not in pc_active_actor_ids(state):return None
     if pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS):return None
     within=_caster_within_long(state,actor,dispeller)
-    wizard=actor_wizard(state,actor)
-    if not within or wizard is None or actor_magic_state(state,actor).miscast_dice>wizard.wizard_level:return None
+    if not within or not actor_magic_capable(state,actor) or actor_magic_state(state,actor).miscast_dice>actor_wizard_level(state,actor):return None
     return _willpower_request(state,actor,identifier,MagicWillpowerPurpose.MAINTAINING)
+
+
+def _affected_by_dispel(state,row,actor,alive):
+    from towr.domain.pc_actor_models import pc_actor_side
+    if row.instance.preflight.definition==OAKEN_SHIELD:
+        targets = tuple(effect.target_id for effect in row.instance.execution.follow_ups
+            if effect.target_id in alive and pc_actor_side(state,effect.target_id) is not pc_actor_side(state,actor))
+        return sum(1/len(ongoing_armour_sources(state,target)) for target in targets)
+    from towr.domain.pc_countercasting_models import completed_casting_proofs
+    from towr.domain.pc_improvised_spell_models import PcPettySpell, PettyEffect
+    cast, = completed_casting_proofs((state.history[row.creation_history_index],))
+    if cast.spell_id is PcSpellId.IGNITE_MISSILES:
+        from towr.domain.pc_ignite_missiles_models import ignite_missiles_remaining
+        batches = {batch.id: batch for batch in state.source.battlefield.ignite_missiles}
+        return sum(
+            batch.recipient_id in alive and pc_actor_side(state,batch.recipient_id) is not pc_actor_side(state,actor)
+            and ignite_missiles_remaining(state,batch,effect,row.creation_history_index) > 0
+            for effect in row.active_effects for batch in (batches[effect.target_id],))
+    if cast.spell_id in (PcSpellId.FLEETFOOT,PcSpellId.RALLY,PcSpellId.HAMMERHAND):
+        return sum(effect.target_id in alive and pc_actor_side(state,effect.target_id) is not pc_actor_side(state,actor)
+            for effect in row.active_effects)
+    if type(cast.spell_id) is PcPettySpell and cast.spell_id.effect is PettyEffect.HAZARD:
+        return float(pc_actor_side(state,row.instance.caster_id) is not pc_actor_side(state,actor))
+    condition_ids = {source.source_id for source in state.magic_modifiers
+        if source.target_id in alive and pc_actor_side(state,source.target_id) is pc_actor_side(state,actor)}
+    return sum(effect.resolution_id in condition_ids for effect in row.active_effects)
 
 
 def choose_ongoing_dispel(state,actor):
     """Pre-roll bounded value of removing actual enemy protection per action."""
-    if not getattr(state.source,'ongoing_spells',()):return None
-    from towr.domain.pc_actor_models import pc_active_actor_ids,pc_actor_side,pc_actor_injury
+    from towr.domain.pc_actor_models import pc_active_actor_ids,pc_actor_injury
     from towr.domain.talent_actor_models import actor_has_talent
     from towr.domain.talent_catalog import TalentId
     from towr.domain.condition_models import Condition
@@ -357,15 +425,11 @@ def choose_ongoing_dispel(state,actor):
     if (actor not in pc_active_actor_ids(state) or not actor_has_talent(state,actor,TalentId.DISPELLER)
             or pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):return None
     alive=set(pc_active_actor_ids(state));best=None
-    ended=_spell_ended_ids(state.source,state.history)
-    for row in state.source.ongoing_spells:
-        if row.instance.id in ended or actor not in row.accessible_actor_ids:continue
+    for row in _dispel_sources(state):
+        if actor not in row.accessible_actor_ids:continue
         attempts=_attempts(state,row.instance.id)
         if attempts and attempts[-1].progress.completed:continue
-        harmed=tuple(effect.target_id for effect in row.instance.execution.follow_ups
-            if effect.target_id in alive and pc_actor_side(state,effect.target_id) is not pc_actor_side(state,actor))
-        # C29: removing one of two equal wards does not remove the protection.
-        effective=sum(1/len(ongoing_armour_sources(state,target)) for target in harmed)
+        effective=_affected_by_dispel(state,row,actor,alive)
         if not effective:continue
         request=_willpower_request(state,actor,'tactics:dispelling:'+row.instance.id,MagicWillpowerPurpose.DISPELLING)
         if request.state.miscast_dice>request.wizard_level:continue
@@ -383,7 +447,7 @@ def choose_ongoing_dispel(state,actor):
 
 def selected_ongoing_dispel(state):
     turn=state.round_state.active_turn
-    if turn is None or not state.source.ongoing_spells:return None
+    if turn is None or not _dispel_sources(state):return None
     if turn.actor_id not in (*state.source.pc_activation_order,*state.source.npc_activation_order):return None
     if turn.action_slots and not turn.action_slots[-1].closed:
         if turn.action_slots[-1].declaration.improvise_approach_id!=DISPELLER_RULE_ID:return None
@@ -427,27 +491,12 @@ def complete_ongoing_dispel_test(state,instance_id,test,decline=None,glorious=No
 
 
 def next_ongoing_maintenance(state):
-    from towr.domain.pc_actor_models import pc_active_actor_ids,pc_actor_injury
-    from towr.domain.condition_models import Condition
-    from towr.domain.pc_magic_actor_models import actor_magic_state,actor_wizard
-    from towr.domain.pc_short_opening_models import pc_enemy_range
-    from towr.domain.pc_battlefield_models import battlefield_range
-    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-    from towr.domain.pc_actor_models import pc_actor_side
     window=state.ongoing_dispel_window
     if window is None or window.maintenance is not None:return None
     start=window.start;row=_row(state,start.instance_id);actor=row.instance.caster_id
-    if actor==start.actor_id or actor not in pc_active_actor_ids(state):return None
-    if pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS):return None
-    within=(battlefield_range(state.battlefield,actor,start.actor_id) is not RangedWeaponRange.EXTREME
-        if state.battlefield is not None else
-        True if pc_actor_side(state,actor) is pc_actor_side(state,start.actor_id) else
-        pc_enemy_range(state,actor,start.actor_id) is not RangedWeaponRange.EXTREME)
-    if not within:return None
-    wizard=actor_wizard(state,actor)
-    if wizard is None or actor_magic_state(state,actor).miscast_dice>wizard.wizard_level:return None
     if start.result.test.effective_successes==0:return None
-    request=_willpower_request(state,actor,start.request.id+':maintaining',MagicWillpowerPurpose.MAINTAINING)
+    request=_maintenance_candidate(state,row,start.actor_id,start.request.id+':maintaining')
+    if request is None:return None
     from towr.domain.pc_tactical_models import _distribution
     from towr.domain.pc_countercasting_models import _countercasting_tie
     from towr.domain.test_models import OpposedSide
@@ -460,7 +509,7 @@ def next_ongoing_maintenance(state):
         (1 if tie.winner is OpposedSide.INITIATOR else 0) if raw==successes and raw>0 else max(0,raw-successes)))/remaining
         for successes,chance in enumerate(_distribution(guarded_magic_willpower_test(request))))
     live=set(pc_active_actor_ids(state))
-    benefit=sum(1/len(ongoing_armour_sources(state,e.target_id)) for e in row.instance.execution.follow_ups if e.target_id in live)
+    benefit=_affected_by_dispel(state,row,start.actor_id,live)
     return request if 1.2*benefit*saved>_risk(request)+1e-12 else None
 
 
@@ -494,8 +543,9 @@ def build_ongoing_dispel_commit(state):
     consumed=(*consumed,*(p.result.action.id for p in state.history
         if type(p) is PcOngoingDispelCommitProof and p.skipped_casting is not None))
     skipped,pool=_dispel_action_pool(start,result,consumed)
+    effects = row.instance.execution.follow_ups if type(row) is PcInitialOngoingSpell else row.active_effects
     return PcOngoingDispelCommitProof(result,
-        tuple(effect.target_id for effect in row.instance.execution.follow_ups if effect.target_id in live),skipped,pool)
+        tuple(effect.target_id for effect in effects if effect.target_id in live),skipped,pool)
 
 
 def _dispel_action_pool(start,result,consumed=()):
@@ -523,7 +573,8 @@ def _dispel_action_pool(start,result,consumed=()):
 
 
 def expected_ongoing_miscast(state):
-    if not state.source.ongoing_spells:return None
+    if not state.source.ongoing_spells and not _has_runtime_dispel_access(state.source.battlefield):
+        return None
     if state.ongoing_dispel_window is not None or state.magic_pending is not None or state.pending or state.pending_wound is not None:
         return None
     from towr.domain.pc_magic_models import PcMagicCleanupProof
@@ -549,21 +600,27 @@ def expected_ongoing_miscast(state):
 
 
 def expected_ongoing_battle_end(state):
-    if not state.source.ongoing_spells:return None
+    scene = state.source.battlefield
+    timed = scene is not None and any(spell.duration is not None and spell.duration.caster_turns is None
+        for spell in scene.petty_spells)
+    from towr.domain.pc_countercasting_models import completed_casting_proofs
+    timed = timed or any(cast.spell_id is PcSpellId.OAKEN_SHIELD for cast in completed_casting_proofs(state.history))
+    if not state.source.ongoing_spells and not timed:return None
     if (state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.ongoing_dispel_window is not None or state.casting_window is not None
             or expected_ongoing_miscast(state) is not None):return None
     from towr.domain.pc_countercasting_models import expected_countercasting_miscast
     if expected_countercasting_miscast(state) is not None:return None
-    from towr.domain.pc_actor_models import pc_active_actor_ids
-    from towr.domain.turn_models import CombatSide
-    if (pc_active_actor_ids(state,CombatSide.PLAYERS_AND_ALLIES)
-            and pc_active_actor_ids(state,CombatSide.OPPOSITION)):return None
+    from towr.domain.pc_reinforcement_end_models import _outcome
+    if _outcome(state) is None:return None
     ended=_spell_ended_ids(state.source,state.history)
-    rows=tuple(row for row in state.source.ongoing_spells if row.instance.id not in ended
-        and row.instance.duration is SpellDuration.BATTLE)
-    return (PcOngoingBattleEndProof(state.round_state,tuple(row.instance.id for row in rows),
-        tuple(effect for row in rows for effect in row.instance.effect_ids)) if rows else None)
+    from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
+    instances = (*tuple(row.instance for row in state.source.ongoing_spells
+        if row.instance.id not in ended and row.instance.duration is SpellDuration.BATTLE),
+        *tuple(row.origin.instance for row in pc_cast_spell_lifetimes(state) if timed
+            if not row.ended and row.origin.instance.duration is SpellDuration.BATTLE))
+    return (PcOngoingBattleEndProof(state.round_state,tuple(instance.id for instance in instances),
+        tuple(effect for instance in instances for effect in instance.effect_ids)) if instances else None)
 
 
 def _test_updates(state,proof):
@@ -591,6 +648,18 @@ class _OngoingView:
     def __getattr__(self,name):return getattr(self._state,name)
 
 
+def refresh_ongoing_npc_resilience(state,history):
+    from towr.domain.pc_npc_resilience_models import npc_current_resilience
+    view=_OngoingView(state,history)
+    def body(snapshot):
+        return replace(snapshot,state=replace(snapshot.state,
+            current_resilience=npc_current_resilience(view,snapshot.state.actor_id)))
+    return dict(enemies=tuple(body(row) for row in state.enemies),
+        companions=tuple(replace(row,snapshot=body(row.snapshot)) for row in state.companions),
+        summons=tuple(row if row.vanished else replace(row,snapshot=body(row.snapshot)) for row in state.summons),
+        reinforcements=tuple(row if row.departed else replace(row,snapshot=body(row.snapshot)) for row in state.reinforcements))
+
+
 def project_ongoing_step(state,proof):
     return replace(state,**project_ongoing_step_updates(state,proof))
 
@@ -604,11 +673,7 @@ def project_ongoing_step_updates(state,proof):
     history=(*state.history,proof)
     if type(proof) is PcOngoingBattleEndProof:
         _same(proof,expected_ongoing_battle_end(state))
-        from towr.domain.pc_npc_resilience_models import npc_current_resilience
-        view=_OngoingView(state,history)
-        enemies=tuple(replace(enemy,state=replace(enemy.state,current_resilience=npc_current_resilience(view,enemy.state.actor_id)))
-            for enemy in state.enemies)
-        return dict(history=history,enemies=enemies)
+        return dict(history=history,**refresh_ongoing_npc_resilience(state,history))
     if type(proof) is PcOngoingDispelTestProof:
         _ready(state)
         _same(proof,complete_ongoing_dispel_test(state,proof.instance_id,proof.result.test,proof.fate_decline,proof.glorious))
@@ -623,13 +688,9 @@ def project_ongoing_step_updates(state,proof):
         _same(state.round_state,state.ongoing_dispel_window.start.round_state)
         # Ending the instance first changes only its derived protection; all
         # other spell sources, physical equipment and actual Wounds survive.
-        from towr.domain.pc_npc_resilience_models import npc_current_resilience
-        view=_OngoingView(state,history)
-        enemies=tuple(replace(enemy,state=replace(enemy.state,
-            current_resilience=npc_current_resilience(view,enemy.state.actor_id))) for enemy in state.enemies)
         magic=(proof.result.source.dispelling.state if proof.dispelling_pool is None else proof.dispelling_pool.state)
         return dict(history=history,round_state=proof.result.round_state,ongoing_dispel_window=None,
-            enemies=enemies,**actor_magic_update(state,proof.actor_id,magic))
+            **refresh_ongoing_npc_resilience(state,history),**actor_magic_update(state,proof.actor_id,magic))
     if type(proof) is PcOngoingMiscastProof:
         _same(proof,expected_ongoing_miscast(state))
         return dict(history=history,magic_pending=PcMagicPending(proof.actor_id,proof.action_id,(),
@@ -657,6 +718,8 @@ def validate_ongoing_state(state):
             if proof.result.source.instance.id!=pending.start.instance_id:raise ValueError('dispel commit replaced its actual spell')
             pending=None
     _same(state.ongoing_dispel_window,pending)
-    if state.source.ongoing_spells:
+    from towr.domain.pc_countercasting_models import completed_casting_proofs
+    if state.source.ongoing_spells or any(cast.spell_id is PcSpellId.OAKEN_SHIELD
+            for cast in completed_casting_proofs(state.history)):
         from towr.domain.pc_npc_resilience_models import npc_current_resilience
         for enemy in state.enemies:_same(enemy.state.current_resilience,npc_current_resilience(state,enemy.state.actor_id))

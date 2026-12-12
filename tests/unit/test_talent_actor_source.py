@@ -171,24 +171,20 @@ class TalentActorSourceTests(unittest.TestCase):
         participant = creature.participant('npc:no-fate')
         self.assertFalse(hasattr(creature, 'fate'))
         self.assertFalse(hasattr(participant.state, 'fate'))
-        with self.assertRaisesRegex(ValueError, 'NPC Talent execution is not connected'):
-            validate_generated_talent_execution(replace(creature, talents=(paid_talent(T.LUCKY),)))
+        lucky = replace(creature, talents=(paid_talent(T.LUCKY),))
+        validate_generated_talent_execution(lucky)
+        self.assertFalse(hasattr(lucky.participant('npc:lucky').state, 'fate'))
         with self.assertRaisesRegex(ValueError, 'NPC Wizard source must match'):
             replace(creature, talents=(paid_talent(T.WIZARD),),
                 talent_facts=TalentOwnerFacts(origin=TalentOrigin.HUMAN,
                     lores=(TalentLoreFact('elementalism', True),)))
 
-    def test_unconnected_and_untyped_talents_are_not_silently_active(self):
+    def test_untyped_talents_are_not_silently_active(self):
         for owner in (player(), npc()):
             with self.subTest(owner=type(owner).__name__):
-                with self.assertRaisesRegex(ValueError, 'execution is not connected'):
-                    description=replace(owner, talents=(free_talent(T.ACCELERATED_RECOVERY),))
-                    (validate_pc_talent_execution if hasattr(owner,'pc') else validate_generated_talent_execution)(description)
                 for malformed in (('wild_attack',), (T.WILD_ATTACK,), [paid_talent(T.WILD_ATTACK)]):
                     with self.subTest(malformed=malformed), self.assertRaises(TypeError):
                         replace(owner, talents=malformed)
-        with self.assertRaisesRegex(ValueError, 'PC Talent execution is not connected'):
-            validate_pc_talent_execution(replace(player(), talents=(paid_talent(T.MAGIC_RESISTANCE),)))
 
     def test_free_dwarf_wizard_casts_and_replays_one_real_native_battle(self):
         source = magic_scenario(reason=2, willpower=10, level=1, rounds=1, enemies=1,

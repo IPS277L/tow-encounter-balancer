@@ -85,12 +85,13 @@ class NpcAlliesInArmsExecutionTests(unittest.TestCase):
         self.assertEqual(len(protected.execution.resolution.attack.defender_test.trace.final_values),2)
         # Prepared death boundary, retaining the genuine pending next-round
         # Help journal; no complete history of that death is claimed.
+        from towr.domain.pc_actor_models import pc_actor_npc_update
         from towr.domain.pc_npc_weapon_inventory import _NpcInventoryView
         from towr.domain.pc_single_combat_models import single_combat_active
         before=protected_step.source
         helper=before.enemy('minion2')
         removed=replace(helper,state=replace(helper.state,injury=replace(helper.state.injury,wounds=1,defeated=True)))
-        view=_NpcInventoryView(before,(before.enemy('minion1'),removed))
+        view=_NpcInventoryView(before,pc_actor_npc_update(before,'minion2',snapshot=removed))
         self.assertFalse(single_combat_active(view,'pc','minion1'))
 
     def test_prepared_npc_help_keeps_penalties_and_sight_conditions_without_bonus_dice(self):

@@ -150,7 +150,9 @@ def pc_hazard_pending_actor(state):
 
 
 def apply_pc_hazard_stagger(before, proof, updates):
-    if type(proof) is not PcHazardStaggerProof or not _same(proof.source, before) or not _same(proof, replace(proof)):
+    from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+    if (type(proof) is not PcHazardStaggerProof or not _same(proof.source, canonical_pc_bound_frame(before))
+            or not _same(proof, replace(proof))):
         raise ValueError('Hazard Stagger replaced its complete actual source')
     from towr.domain.pc_drowned_prayer_models import _put_injury
     from towr.domain.faith_morr_hazard_price_models import apply_hazard_price_mortality
@@ -178,7 +180,9 @@ def resolve_pc_hazard_stagger(state,rng,decisions):
                 if choice in allowed_choices)
     request_target=request.target_id
     result=resolve_stagger_impact(request,rng,decisions=ActualPriceDecisions())
-    return PcHazardStaggerProof(state,pending_pc_hazard_stagger(state)[0].request.id,request,result)
+    from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+    return PcHazardStaggerProof(canonical_pc_bound_frame(state),
+        pending_pc_hazard_stagger(state)[0].request.id,request,result)
 
 
 def _pending_impact(state, identifier):
@@ -225,12 +229,13 @@ def expected_pc_hazard_profile_ack(state):
         if (type(row) is PcHazardStaggerProof and row.id not in used and row.request.target_id == state.pending_actor_id
                 and type(state.pending[0]) in (ProfileStateChangeRequest,MinionStaggerDefeatCause)
                 and state.pending[0] in row.result.follow_ups):
-            return PcHazardProfileAck(state, row.id, state.pending[0])
+            from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+            return PcHazardProfileAck(canonical_pc_bound_frame(state), row.id, state.pending[0])
     return None
 
 
 def apply_pc_hazard_profile_ack(before, proof, updates):
-    if not _same(proof.source, before) or not _same(proof, expected_pc_hazard_profile_ack(before)):
+    if not _same(proof, expected_pc_hazard_profile_ack(before)):
         raise ValueError('Hazard ACK replaced its actual pending source')
     updates['pending'] = before.pending[1:]
     if not updates['pending']: updates['pending_actor_id'] = None
@@ -266,7 +271,10 @@ def pending_pc_hazard_conditions(state):
 
 def expected_pc_hazard_conditions(state):
     impact=pending_pc_hazard_conditions(state)
-    return None if impact is None else PcHazardConditionsProof(state,impact.id)
+    if impact is None:
+        return None
+    from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+    return PcHazardConditionsProof(canonical_pc_bound_frame(state),impact.id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,7 +310,7 @@ def hazard_tail_state(proof, injury):
 
 
 def apply_pc_hazard_conditions(before, proof, updates):
-    if not _same(proof.source, before) or not _same(proof, expected_pc_hazard_conditions(before)):
+    if not _same(proof, expected_pc_hazard_conditions(before)):
         raise ValueError('Hazard remaining Conditions replaced the actual completed price')
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_drowned_prayer_models import _put_injury

@@ -518,6 +518,10 @@ def pc_weapon_pickup_member(state,actor_id,item_id,*,injury=None):
 
 
 def expected_pc_weapon_swap(state):
+    from towr.domain.pc_pit_of_despair_models import pit_restricts_preparation
+    turn = state.round_state.active_turn
+    if turn is not None and pit_restricts_preparation(state,turn.actor_id):
+        return None
     from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
     if selected_bound_weapon_instance(state) is not None:return None
     from towr.domain.pc_medical_tactics import committed_medical_intent
@@ -538,6 +542,9 @@ def expected_pc_weapon_swap(state):
             or not state.live_enemies):
         return None
     actor=turn.actor_id
+    from towr.domain.pc_help_models import selected_scene_help
+    if selected_scene_help(state) is not None:
+        return None
     source=state.source.participant(actor)
     from towr.domain.pc_medical_models import medical_effective_body
     member=medical_effective_body(state,actor)

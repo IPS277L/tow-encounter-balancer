@@ -436,6 +436,14 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
             facts=pc_active_npc_ranged_profile(view,actor).dexterity_profile
             remaining=max(1,weapon.required_successes-weapon.exacting.accumulated_successes)
             mean=facts.base_dice*facts.threshold/10
+            scene = view.source.battlefield
+            if scene is not None and scene.reload_help:
+                from towr.domain.pc_npc_ranged_models import npc_ranged_reload_test
+                from towr.domain.pc_reload_help_models import reload_test_id
+                request = npc_ranged_reload_test(view,actor,reload_test_id(view,actor,weapon),assisted=True)
+                from towr.domain.help_models import HELP_BONUS_RULE_ID
+                if any(mod.rule_id == HELP_BONUS_RULE_ID for mod in request.dice_modifiers):
+                    mean = sum(successes * chance for successes,chance in enumerate(_distribution(request)))
             value/=1+remaining/max(mean,.1)
     return value if available else value*.5
 
@@ -452,6 +460,10 @@ class PcNpcWeaponEquipProof:
 
 @_actor_query_operation
 def expected_npc_weapon_equip(state):
+    from towr.domain.pc_pit_of_despair_models import pit_restricts_preparation
+    turn = state.round_state.active_turn
+    if turn is not None and pit_restricts_preparation(state,turn.actor_id):
+        return None
     from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
     if selected_bound_weapon_instance(state) is not None:return None
     from towr.domain.pc_medical_tactics import committed_medical_intent
@@ -468,6 +480,9 @@ def expected_npc_weapon_equip(state):
     if (turn is None or turn.actor_id not in pc_npc_actor_ids(state) or turn.action_slots
             or state.pending or state.pending_wound is not None or state.magic_pending is not None):return None
     actor=turn.actor_id;enemy=state.enemy(actor);inventory=enemy.state.weapon_inventory
+    from towr.domain.pc_help_models import selected_scene_help
+    if selected_scene_help(state) is not None:
+        return None
     source=_creature_source(state,actor)
     from towr.domain.pc_medical_models import effective_medical_injury
     actor_conditions=effective_medical_injury(state,actor).conditions

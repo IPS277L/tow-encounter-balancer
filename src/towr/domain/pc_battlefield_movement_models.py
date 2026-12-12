@@ -122,6 +122,9 @@ def movement_keeps_briarroot_close(state, actor, after):
 
 def battlefield_path_available(state, actor, path, *, battlefield=None, close_to_ids=()):
     """Actual route/body permission; does not spend movement or fake owner state."""
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    if pit_burial(state,actor) is not None:
+        return False
     from towr.domain.pc_npc_champion_models import is_npc_champion
     if actor in state.source.pc_activation_order or is_npc_champion(state,actor):
         from towr.domain.pc_terminal_body_models import terminal_body_allows_movement
@@ -248,6 +251,10 @@ def _ranges(state, actor, weapon=None):
 def pc_battlefield_attack_available(state: PcMeleeState, actor: str, target: str,
         *, weapon=None) -> bool:
     """Range eligibility only; actual tests/hands/charge still belong to their owners."""
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    burial = pit_burial(state,actor)
+    if burial is not None and not burial.monstrosity:
+        return False
     from towr.domain.weapon_catalog import WeaponKind,weapon_profile
     from towr.domain.pc_melee_result_models import pc_attack_skill,pc_selected_npc_attack_profile
     if weapon is not None:
@@ -394,8 +401,17 @@ class PcBattlefieldMoveProof:
 
 
 def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProof | None:
+    from towr.domain.pc_broken_battlefield_models import selected_broken_rally
+    if selected_broken_rally(state) is not None:
+        return None
+    from towr.domain.pc_chariot_models import selected_pc_chariot_crossing
+    if selected_pc_chariot_crossing(state) is not None:
+        return None
     from towr.domain.pc_short_size_hiding import selected_short_size_hiding
     if selected_short_size_hiding(state) is not None:
+        return None
+    from towr.domain.pc_distraction_models import selected_pc_distract, selected_distract_recovery
+    if selected_pc_distract(state) is not None or selected_distract_recovery(state) is not None:
         return None
     from towr.domain.pc_beast_command_models import pc_beast_command
     if (state.round_state.active_turn is not None
@@ -423,6 +439,10 @@ def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProo
     if pc_melee_briarroot_recovery(state) is not None:
         return None
     if (build_npc_shield_pickup(state) is not None
+            and pc_melee_selected_action(state) is CombatActionKind.RECOVER):
+        return None
+    from towr.domain.pc_condition_recover_models import selected_transient_recover
+    if (selected_transient_recover(state) is not None
             and pc_melee_selected_action(state) is CombatActionKind.RECOVER):
         return None
     return expected_pc_battlefield_move(state)
@@ -546,11 +566,14 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
-    from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
+    from towr.domain.pc_chariot_models import PcChariotControlProof, field_after_chariot_proof
+    if type(proof) is PcChariotControlProof:
+        return field_after_chariot_proof(current,proof)
+    from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof, field_after_quiet_hiding
     if type(proof) is PcShortSizeHidingProof:
         if proof.battlefield != current or proof.result.previous_spatial_state != current.spatial:
             raise ValueError('Short Size hiding requires its actual spatial prefix')
-        return replace(current, spatial=proof.result.spatial_state)
+        return field_after_quiet_hiding(proof)
     from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
     if type(proof) is PcInterceptorMovementProof:
         replace(proof)

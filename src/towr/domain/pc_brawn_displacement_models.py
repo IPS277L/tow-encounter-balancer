@@ -39,6 +39,9 @@ def _alive(state, actor):
 
 
 def _shove_battlefield(state, actor, target):
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    if pit_burial(state,target) is not None:
+        return None
     before = state.battlefield
     if type(before) is not PcBattlefieldState:
         return None

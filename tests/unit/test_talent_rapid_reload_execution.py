@@ -184,6 +184,47 @@ class RapidReloadExecutionTests(unittest.TestCase):
         self.assertIsNone(build_pc_rapid_reload_second_action(state))
         self.assert_replays(source,steps,state)
 
+    def test_paid_threshold_movement_blocks_rapid_reload_only_on_its_actual_turn(self):
+        from tests.integration.test_pc_portal_prayer import local, scene
+        from tests.integration.test_pc_world_prayers import next_pc_round
+        from towr.engine.pc_melee_runner import complete_pc_melee_step
+
+        def pistol_bearer(source):
+            priest = source.party[0]
+            shooter = pc_source().party[0]
+            return replace(source, party=(replace(priest,
+                pc=replace(shooter.pc,id=priest.pc.id,reason=3,willpower=5),
+                initial_weapon_hand=shooter.initial_weapon_hand,combat_equipment=shooter.combat_equipment,
+                talents=(*priest.talents,*shooter.talents)),))
+
+        initial = scene(source_transform=pistol_bearer)
+        actor = initial.round_state.active_turn.actor_id
+        for values, passed in (((10,)*3+(1,)*3,False),((1,)*3+(10,)*3,True)):
+            with self.subTest(passed=passed):
+                crossed = complete_pc_melee_step(initial,local(initial,dice=values))
+                self.assertEqual(not crossed.proof.result.blocked,passed)
+                self.assertEqual(actor_moved_this_turn(crossed.state,actor),passed)
+
+        following = next_pc_round(crossed.state)
+        ready = complete_pc_melee_step(following,start_combat_turn(CombatTurnStartRequest(
+            pc_melee_action_id(following,actor)+':start',following.round_state,actor))).state
+        self.assertFalse(actor_moved_this_turn(ready,actor))
+        moved = complete_pc_melee_step(ready,local(ready,reverse=True,dice=(1,)*3+(10,)*3)).state
+        for prefix, expect_follow_up in ((ready,True),(moved,False)):
+            with self.subTest(expect_follow_up=expect_follow_up):
+                reserved = complete_pc_melee_step(prefix,reserve_combat_action_slot(CombatActionSlotRequest(
+                    pc_melee_action_id(prefix,actor)+':reserve',prefix.round_state,actor,
+                    pc_melee_action_declaration(prefix),ActionSlotGrant.STANDARD))).state
+                request = build_pc_ranged_reload(reserved)
+                rng = ScriptedD10((1,)*3)
+                result = execute_reload_action(request,rng)
+                rng.assert_exhausted()
+                self.assertTrue(result.completed)
+                reload = complete_pc_melee_step(reserved,PcRangedReloadProof(request,result,
+                    PcFateDecline(actor,request.dexterity_test.id,'test',prefix.source.participant(actor).fate_policy)))
+                self.assertEqual(build_pc_rapid_reload_second_action(reload.state) is not None,expect_follow_up)
+                self.assertEqual(apply_pc_melee_step(reserved,reload).history,reload.state.history)
+
     def test_generated_npc_partial_aim_uses_actual_awareness_and_keeps_first_slot(self):
         from tests.support.pc_pistol_scenarios import pistol_profile
         from tests.support.pc_weapon_sources import initial_weapon_items

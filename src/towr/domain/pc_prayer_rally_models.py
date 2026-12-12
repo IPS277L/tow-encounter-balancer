@@ -88,6 +88,7 @@ def pc_beacon_test_request(before,action,preparation)->PrayerTestRequest:
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     from towr.domain.pc_magic_actor_models import actor_willpower_test
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
     from towr.domain.test_models import Skill
     if not _same(preparation,prepare_pc_beacon(before,action)):
         raise ValueError('Beacon Willpower changed its actual allied preparation')
@@ -107,7 +108,11 @@ def pc_beacon_test_request(before,action,preparation)->PrayerTestRequest:
         if row.conditions.has(Condition.BROKEN) and not after.conditions.has(Condition.BROKEN):
             conditions=conditions.without_condition(Condition.BROKEN)
         _put_conditions(before,updates,row.actor_id,conditions)
-    test=actor_willpower_test(MorrPhysicalView(before,updates),actor,action.source_request.id+':willpower')
+    rally_view=MorrPhysicalView(before,updates)
+    test=actor_willpower_test(rally_view,actor,action.source_request.id+':willpower')
+    if any(row.conditions.has(Condition.STAGGERED) and Condition.STAGGERED not in row.ongoing_conditions
+            for row in preparation.after_broken):
+        test=longbeard_recovery_test(rally_view,actor,test)
     return PrayerTestRequest(actor,Skill.WILLPOWER,test)
 
 

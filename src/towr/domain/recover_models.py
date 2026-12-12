@@ -14,7 +14,7 @@ from towr.domain.injury_models import (
     WoundEffectDuration,
     WoundRestrictionEffect,
 )
-from towr.domain.magic_models import WizardMagicState
+from towr.domain.magic_models import SpellEffectApplicationRequest, WizardMagicState
 from towr.domain.spatial_models import SpatialBattleState
 from towr.domain.talent_models import AcquiredTalent
 from towr.domain.test_models import Skill, TestRequest, TestResult
@@ -39,6 +39,7 @@ END_BATTLE_WOUND_TREATMENT_RULE_ID = (
 )
 RECOVER_CONDITION_RULE_ID = "RULE-HEALTH-007:recover-condition-removal"
 VALOUR_RECOVER_RULE_ID = 'RULE-TALENT-002:valour-of-ages-recover'
+RALLY_RECOVER_RULE_ID = 'RULE-SPELL-002:rally'
 
 
 class RecoverMode(str, Enum):
@@ -308,6 +309,7 @@ class RecoverActionExecutionRequest:
     rule_id: str = RECOVER_ACTION_RULE_ID
     healing_potion: HealingPotionRecoverSource | None = field(default=None, kw_only=True)
     valour: ValourRecoverSource | None = field(default=None, kw_only=True)
+    rally: SpellEffectApplicationRequest | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Recover request id")
@@ -318,6 +320,15 @@ class RecoverActionExecutionRequest:
             raise TypeError("actor_conditions must be a ConditionState")
         replace(self.actor_conditions)
         _validate_bool(self.actor_has_enemy_in_zone, "actor_has_enemy_in_zone")
+        if self.rally is not None:
+            if (type(self.rally) is not SpellEffectApplicationRequest or self.rally.spell_rule_id!=RALLY_RECOVER_RULE_ID
+                    or self.rally.target_id!=self.actor_id or self.valour is not None
+                    or not self.actor_has_enemy_in_zone or not self.actor_conditions.has(Condition.BROKEN)
+                    or type(self.choice) is not RecoverConditionRemovalChoice
+                    or self.choice.condition is not Condition.BROKEN or self.choice.test_skill is not Skill.WILLPOWER
+                    or self.choice.target.entity_id!=self.actor_id):
+                raise ValueError('Rally permits only the recipient’s own Willpower Recover against Broken')
+            replace(self.rally)
         if self.valour is not None:
             if type(self.valour) is not ValourRecoverSource:
                 raise TypeError('Recover requires its exact Valour source')
@@ -675,6 +686,8 @@ class RecoverActionExecutionResult:
             raise ValueError('Recover trace lost, invented or duplicated Back in the Saddle provenance')
         if rule_ids.count(VALOUR_RECOVER_RULE_ID) != int(source.valour is not None):
             raise ValueError('Recover trace differs from its actual Valour permission')
+        if rule_ids.count(RALLY_RECOVER_RULE_ID) != int(source.rally is not None):
+            raise ValueError('Recover trace differs from its actual Rally effect')
         required = {self.rule_id}
         if isinstance(self.resolution, RecoverTreatWoundResult):
             required.add(self.resolution.source.rule_id)
@@ -1106,7 +1119,8 @@ def _validate_recover_action(request: RecoverActionExecutionRequest) -> None:
     if request.actor_conditions.has(Condition.DEFENCELESS) and (
             request.slot_index != 1 or len(turn.action_slots) != 1):
         raise ValueError('Defenceless Healing Potion must be the only action of its turn')
-    if request.actor_conditions.has(Condition.BROKEN) and request.actor_has_enemy_in_zone and request.valour is None:
+    if (request.actor_conditions.has(Condition.BROKEN) and request.actor_has_enemy_in_zone
+            and request.valour is None and request.rally is None):
         raise ValueError("Broken characters can Recover only in a safe Zone")
 
 
@@ -1144,6 +1158,8 @@ def _expected_recover_execution(
         values.append(HEALING_POTION_RULE_ID)
     if request.valour is not None:
         values.append(VALOUR_RECOVER_RULE_ID)
+    if request.rally is not None:
+        values.append(RALLY_RECOVER_RULE_ID)
     if isinstance(resolution, RecoverTreatWoundResult):
         values.append(resolution.source.rule_id)
         if resolution.test_result is not None:

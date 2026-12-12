@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from towr.domain.condition_models import Condition
+from towr.domain.accelerated_recovery_models import (
+    ACCELERATED_RECOVERY_RULE_ID, AcceleratedRecoveryChoice, AcceleratedRecoveryState,
+)
 from towr.domain.combat_surgeon_surgery_models import (
     COMBAT_SURGEON_BATTLE_SURGERY_RULE_ID,
     CombatSurgeonBattleSurgeryProof,
@@ -163,6 +166,7 @@ class CatchYourBreathHealingRequest:
     ] = ()
     consumed_source_ids: tuple[str, ...] = ()
     rule_id: str = CATCH_YOUR_BREATH_HEALING_RULE_ID
+    accelerated: AcceleratedRecoveryChoice | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "healing request id")
@@ -193,6 +197,13 @@ class CatchYourBreathHealingRequest:
             raise ValueError("a dead character cannot heal Wounds")
         if self.opportunity.id in consumed:
             raise ValueError("healing opportunity was already consumed")
+        if self.accelerated is not None:
+            if type(self.accelerated) is not AcceleratedRecoveryChoice:
+                raise TypeError('healing requires an exact Accelerated Recovery choice')
+            replace(self.accelerated)
+            if (self.accelerated.state.actor_id != self.target_id
+                    or self.accelerated.wound_sequence not in sequences):
+                raise ValueError('Accelerated Recovery requires its own healing target and selected Wound')
 
         wounds_by_sequence = {
             wound.sequence: wound for wound in self.injury_state.wounds
@@ -295,6 +306,8 @@ class CatchYourBreathHealingResult:
             self.rule_id,
             source.opportunity.rule_id,
         }
+        if source.accelerated is not None:
+            required.add(ACCELERATED_RECOVERY_RULE_ID)
         if source.opportunity.treatment is not None:
             required.update(
                 source.opportunity.treatment.applied_rule_ids
@@ -302,6 +315,12 @@ class CatchYourBreathHealingResult:
         if not required <= set(rule_ids):
             raise ValueError("healing trace is incomplete")
         object.__setattr__(self, "applied_rule_ids", rule_ids)
+
+    @property
+    def accelerated_recovery(self) -> AcceleratedRecoveryState | None:
+        choice = self.source_request.accelerated
+        return None if choice is None else replace(choice.state,
+            used_opportunity_id=self.source_request.opportunity.id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -756,6 +775,16 @@ def expected_catch_your_breath_transition(
     tuple[ActiveWoundEffect, ...],
     tuple[Condition, ...],
 ]:
+    from towr.domain.injury_models import HealingRequirement
+    from towr.rules.wound_healing_resolution import eligible_wound_sequences
+    ready = eligible_wound_sequences(request.injury_state, HealingRequirement.CATCH_YOUR_BREATH)
+    if request.accelerated is not None:
+        sequence = request.accelerated.wound_sequence
+        if sequence not in eligible_wound_sequences(request.injury_state, HealingRequirement.NIGHTS_REST):
+            raise ValueError("Accelerated Recovery requires a ready Night's Respite Wound")
+        ready = tuple(sorted((*ready, sequence)))
+    if request.wound_sequences != ready:
+        raise ValueError('Catch Your Breath must heal every and only eligible Wound')
     return expected_wound_healing_transition(
         request.injury_state,
         request.wound_sequences,

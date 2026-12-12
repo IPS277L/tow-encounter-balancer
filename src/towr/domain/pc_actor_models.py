@@ -242,6 +242,21 @@ def pc_companion_turn_eligible(state, actor: str) -> bool:
 def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...]:
     if side is not None and type(side) is not CombatSide:
         raise TypeError('actor side filter requires an exact CombatSide or None')
+    return _pc_actor_activation_order(state, side)
+
+
+def pc_retained_activation_order(state, clock, retained: tuple[str, ...]) -> tuple[str, ...]:
+    """Keep earlier slots alongside confirmed arrivals in the supplied clock."""
+    known = frozenset((*retained, *(row.entity_id for row in clock.participants)))
+    order = _pc_actor_activation_order(state, None, known)
+    if frozenset(order) != known:
+        raise ValueError('a lifetime participant requires a committed activation position')
+    priority = frozenset(clock.opening_priority_entity_ids)
+    return tuple(actor for opening in (True, False) for side in clock.side_order
+        for actor in order if (actor in priority) is opening and pc_actor_side(state, actor) is side)
+
+
+def _pc_actor_activation_order(state, side, retained_ids=None) -> tuple[str, ...]:
     companions = _companions(state)
     from towr.domain.pc_summon_registry_models import pc_summon_bank
     summons = pc_summon_bank(state)
@@ -265,8 +280,8 @@ def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...
             if row.source.summoner_id!=actor or row.snapshot.state.side is not current_side:
                 continue
             from towr.domain.pc_profile_critical_models import pc_critical_kept_alive
-            if row.vanished or (injury_is_defeated(row.snapshot.state.injury)
-                    and not pc_critical_kept_alive(state,row.source.actor_id)):
+            if retained_ids is None and (row.vanished or (injury_is_defeated(row.snapshot.state.injury)
+                    and not pc_critical_kept_alive(state,row.source.actor_id))):
                 continue
             position=next((position for position,proof in enumerate(history)
                 if type(proof) is PcPrayerEffectProof and type(proof.effect) is PcSummonPrayerEffect
@@ -283,7 +298,10 @@ def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...
             raise ValueError('an actual actor cannot occupy two activation positions')
         visited.add(actor)
         arrival=next((row for row in reinforcements if row.source.actor_id==actor),None)
-        if pc_actor_side(state, actor) is current_side:
+        if retained_ids is not None:
+            if actor in retained_ids:
+                ordered.append(actor)
+        elif pc_actor_side(state, actor) is current_side:
             injury = pc_actor_injury(state, actor)
             from towr.domain.pc_beast_command_models import pc_beast_departed_actor_ids
             from towr.domain.pc_profile_critical_models import pc_critical_kept_alive
@@ -295,7 +313,8 @@ def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...
         # A dead/departed anchor does not erase an independently living NPC.
         for row in companions:
             if (row.rider_id == actor and row.snapshot.state.side is current_side
-                    and _detached_alive(state, row)):
+                    and (_detached_alive(state, row) if retained_ids is None
+                        else row.snapshot.state.actor_id in retained_ids)):
                 visit(row.snapshot.state.actor_id,current_side)
         for child in arrived_children(actor,current_side):
             visit(child,current_side)

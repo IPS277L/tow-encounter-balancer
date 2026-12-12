@@ -54,6 +54,10 @@ def npc_help_test(state,actor,test_id,skill,*,focus_actor_id=None):
             Skill.THROWING:(source.ballistic_skill if source.ranged is None else source.ranged.ballistic_skill,source.throwing),
             Skill.SHOOTING:(None,None) if source.ranged is None else (source.ranged.ballistic_skill,source.ranged.shooting)}
         values=profiles.get(skill)
+        from towr.domain.pc_help_models import SCENE_HELP_SKILLS
+        if values is None and skill in SCENE_HELP_SKILLS:
+            profile=getattr(source,skill.value+'_profile')
+            values=(profile.characteristic,profile.skill)
     if values is None or any(value is None for value in values):
         raise ValueError('ordinary NPC Help lacks the actual requested Skill')
     conditions=_conditions(state,actor)
@@ -245,6 +249,10 @@ def _calculate_npc_normal_help_choice(state,actor=None):
 
 
 def build_npc_normal_help_action(state):
+    from towr.domain.pc_help_models import build_declared_help_action, selected_scene_help
+    scene_help = selected_scene_help(state)
+    if scene_help is not None:
+        return build_declared_help_action(state, scene_help)
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     choice=npc_normal_help_choice(state)
     if choice is None:raise ValueError('NPC has no selected ordinary Help')

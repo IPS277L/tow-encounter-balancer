@@ -88,7 +88,7 @@ def _validate_casting_attempt(request: CastingAttemptExecutionRequest):
 
 def _complete_casting_attempt_after_test(
     request: CastingAttemptExecutionRequest, casting: CastingTestResult,
-    *, countercasting=None, fate_glorious=None,
+    *, countercasting=None, fate_glorious=None, physical_opposition=None,
 ) -> CastingAttemptExecutionResult:
     """Bind one already-resolved Casting Test to its actual action slot."""
     turn, slot = _validate_casting_attempt(request)
@@ -128,6 +128,7 @@ def _complete_casting_attempt_after_test(
         countercasting=countercasting,
         source_request=request if countercasting is not None else None,
         fate_glorious=fate_glorious,
+        physical_opposition=physical_opposition,
     )
 
 
@@ -154,6 +155,10 @@ def resolve_casting_action_post_test(
             )
         )
         state = miscast_pool.state
+    if execution.countercasting is None and execution.physical_opposition is not None:
+        state = execution.apply_physical_opposition(state)
+        if miscast_pool is not None:
+            miscast_pool = replace(miscast_pool,state=state)
 
     triggered = (
         miscast_pool is not None

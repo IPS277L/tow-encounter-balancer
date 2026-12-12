@@ -1,5 +1,5 @@
 """Finite medical alternatives from actual patients, never hypothetical HP."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from towr.domain.condition_models import Condition
@@ -11,6 +11,56 @@ from towr.domain.talent_catalog import TalentId
 class MedicalActionKind(str,Enum):
     TREATMENT='treatment'
     SURGERY='surgery'
+
+
+@dataclass(frozen=True, slots=True)
+class PcSurgeryAttempt:
+    practitioner_id: str
+    patient_id: str
+    wound_sequence: int
+    round_number: int
+    gm_confirmation_id: str
+
+    def __post_init__(self):
+        if any(type(value) is not str or not value.strip() for value in (
+                self.practitioner_id, self.patient_id, self.gm_confirmation_id)):
+            raise TypeError('surgery attempt requires actual actors and GM confirmation')
+        if any(type(value) is not int or value < 1 for value in (self.wound_sequence, self.round_number)):
+            raise ValueError('surgery attempt requires a positive round and Wound sequence')
+
+
+def validate_surgery_attempts(rows):
+    if type(rows) is not tuple or any(type(row) is not PcSurgeryAttempt for row in rows):
+        raise TypeError('surgery attempts require immutable typed GM announcements')
+    for row in rows:
+        replace(row)
+    if len({(row.practitioner_id, row.round_number) for row in rows}) != len(rows):
+        raise ValueError('surgery allows one announced attempt per practitioner in a round')
+
+
+def validate_surgery_actors(rows, ids, player_ids, max_rounds, risk):
+    if rows and risk is None:
+        raise ValueError('surgery attempts require an explicit GM risk policy')
+    for row in rows:
+        if row.round_number > max_rounds or row.practitioner_id not in ids or row.patient_id not in ids:
+            raise ValueError('surgery requires actual source actors and round')
+        if (row.practitioner_id in player_ids) != (row.patient_id in player_ids):
+            raise ValueError('surgery requires a patient on the same side')
+
+
+def announced_surgery_choice(state, actor):
+    scene = state.source.battlefield
+    if scene is None or not scene.surgery_attempts:
+        return None
+    row = next((row for row in scene.surgery_attempts if row.practitioner_id == actor
+        and row.round_number == state.round_state.round_number), None)
+    if row is None:
+        return None
+    from towr.domain.pc_actor_models import pc_active_actor_ids
+    if row.patient_id not in pc_active_actor_ids(state):
+        return None
+    return next((choice for choice in medical_actions(state, actor) if choice.kind is MedicalActionKind.SURGERY
+        and choice.target_id == row.patient_id and choice.wound_sequence == row.wound_sequence), None)
 
 
 @dataclass(frozen=True,slots=True)
@@ -76,6 +126,7 @@ def medical_actions(state,actor):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_heavy_wound_models import usable_hands
     from towr.domain.pc_medical_models import medical_effective_body,medical_surgery_progress
+    from towr.domain.weapon_inventory_models import WeaponItemLocation
     from towr.domain.talent_actor_models import actor_has_talent
     facts=medical_facts(state,actor)
     if facts is None:return ()
@@ -90,13 +141,18 @@ def medical_actions(state,actor):
     if kit is None:
         from towr.domain.pc_tool_models import actor_tools,actor_tool_zone
         from towr.domain.tool_inventory_models import ToolKind
-        from towr.domain.weapon_inventory_models import WeaponItemLocation
         kit=next((item for item in actor_tools(state,actor).items
             if item.kind is ToolKind.PHYSICKERS_KIT and item.location is WeaponItemLocation.DROPPED
                 and item.dropped_zone_id==actor_tool_zone(state,actor)),None)
         pickup=kit is not None
     if not usable or kit is None and facts.makeshift_modifier is None:return ()
     has_talent=actor_has_talent(state,actor,TalentId.COMBAT_SURGEON)
+    surgery_available = (has_talent and kit is not None and not pickup and len(usable)>=2
+        and facts.surgery_supplies and state.source.surgery_risk is not None)
+    if surgery_available:
+        trapped = {binding.weapon_id for binding in state.briarroot_bindings if binding.attacker_id == actor}
+        surgery_available = not any(item.id in trapped and item.location is WeaponItemLocation.HELD
+            for item in body.weapon_inventory.items)
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     targets=(*state.source.pc_activation_order,*pc_npc_actor_ids(state),
         *(row.snapshot.state.actor_id for row in state.companions))
@@ -118,8 +174,7 @@ def medical_actions(state,actor):
                         pickup or medical_hand_use(state,actor) is None,utility,
                         None if kit is None else kit.id,pickup))
             from towr.rules.wound_table import lookup_wound
-            if (wound.treated and has_talent and kit is not None and not pickup and len(usable)>=2 and facts.surgery_supplies
-                    and wound.entry_id in facts.recovery_supports and state.source.surgery_risk is not None
+            if (wound.treated and surgery_available and wound.entry_id in facts.recovery_supports
                     and lookup_wound(wound.table_total).healing is HealingRequirement.SURGERY_AND_RECOVERY):
                 progress=medical_surgery_progress(state,actor,target,wound.sequence,injury)
                 if progress is None or not progress.exacting.completed:
@@ -143,6 +198,9 @@ def current_medical_choice(state):
     if intent is not None:return intent.choice
     if turn.action_slots:return None
     actor=turn.actor_id
+    surgery = announced_surgery_choice(state, actor)
+    if surgery is not None:
+        return surgery
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_models import PcMeleePolicy
         if state.source.participant(actor).policy is not PcMeleePolicy.AUTOMATIC_COMBAT:return None

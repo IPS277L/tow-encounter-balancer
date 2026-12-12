@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field, replace
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
-from towr.domain.hatred_models import GroupMembership, validate_group_memberships
+from towr.domain.hatred_models import GroupMembership, validate_group_catalog, validate_group_memberships
 from towr.domain.scrutiny_models import ScrutinySource
 from towr.domain.perception_models import PerceptionSource
 from towr.domain.golden_voice_models import GoldenVoiceSource
@@ -892,6 +892,8 @@ class PcMeleeScenario:
             if definition.id in definitions and definitions[definition.id] != definition:
                 raise ValueError("conflicting Minion definitions with the same ID")
             definitions[definition.id] = definition
+        validate_group_catalog((*(member.groups for member in party),
+            *(npc.definition.groups for npc in (*enemies,*allies))))
         from towr.domain.pc_combat_equipment_models import pc_initial_weapon_kinds
         has_ranged = any(kind in (*PC_RANGED_WEAPONS,*PC_THROWING_WEAPONS)
             for member in party for kind in pc_initial_weapon_kinds(member))
@@ -948,6 +950,108 @@ class PcMeleeScenario:
                 raise ValueError('acoustic barrier references an absent battlefield Zone')
         from towr.domain.pc_scene_feature_models import validate_scene_visibility_actors
         validate_scene_visibility_actors(self.battlefield,all_ids)
+        from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_actors
+        validate_formal_spell_actors(self.battlefield,all_ids)
+        if self.battlefield is not None and self.battlefield.surgery_attempts:
+            from towr.domain.pc_medical_tactics import validate_surgery_actors
+            validate_surgery_actors(self.battlefield.surgery_attempts, all_ids, player_ids, self.max_rounds, self.surgery_risk)
+        if self.battlefield is not None and (self.battlefield.arcane_observations or self.battlefield.petty_spells):
+            from towr.domain.pc_arcane_observation_models import validate_arcane_actors
+            validate_arcane_actors(self.battlefield, all_ids, self.max_rounds,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}},
+                {row.state.actor_id: row.definition for row in (*allies, *enemies)},player_ids)
+        if self.battlefield is not None and self.battlefield.casting_help:
+            from towr.domain.pc_casting_help_models import validate_casting_help_actors
+            validate_casting_help_actors(self.battlefield, all_ids, player_ids,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}}, self.max_rounds)
+        if self.battlefield is not None and self.battlefield.reload_help:
+            from towr.domain.pc_reload_help_models import validate_reload_help_actors
+            validate_reload_help_actors(self.battlefield.reload_help, all_ids, player_ids,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}}, self.max_rounds)
+        if self.battlefield is not None and self.battlefield.aim_help:
+            from towr.domain.pc_aim_help_models import validate_aim_help_actors
+            validate_aim_help_actors(self.battlefield.aim_help, all_ids, player_ids,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}}, self.max_rounds)
+        if self.battlefield is not None and self.battlefield.distract_help:
+            from towr.domain.pc_distract_help_models import validate_distract_help_actors
+            validate_distract_help_actors(self.battlefield,all_ids,player_ids,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}})
+        if self.battlefield is not None and self.battlefield.scrutiny_help:
+            from towr.domain.pc_scrutiny_help_models import validate_scrutiny_help_actors
+            validate_scrutiny_help_actors(self.battlefield.scrutiny_help,all_ids,player_ids,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}},self.max_rounds)
+        if self.battlefield is not None and self.battlefield.perception_help:
+            from towr.domain.pc_perception_help_models import (
+                validate_perception_help_actors, validate_perception_help_opportunity,
+            )
+            validate_perception_help_actors(self.battlefield.perception_help,all_ids,player_ids,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}},self.max_rounds)
+            fixed = {row.actor_id: row.perception for row in party}
+            fixed.update((row.state.actor_id,row.definition.perception) for row in allies)
+            for row in self.battlefield.perception_help:
+                # Opponents may come from a candidate that did not sample this opportunity.
+                if row.observer_id in fixed:
+                    validate_perception_help_opportunity(row,(fixed[row.observer_id],))
+        if self.battlefield is not None and self.battlefield.medical_help:
+            from towr.domain.pc_medical_help_models import validate_medical_help_actors
+            validate_medical_help_actors(self.battlefield, all_ids, player_ids,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}}, self.max_rounds)
+        if self.battlefield is not None and self.battlefield.hold_line_help:
+            from towr.domain.pc_hold_line_help_models import validate_hold_line_help_actors
+            validate_hold_line_help_actors(self.battlefield.hold_line_help,all_ids,player_ids,
+                {**{row.actor_id:row.pc for row in party},
+                    **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}},
+                {**{row.actor_id:row.talents for row in party},
+                    **{row.state.actor_id:row.definition.talents for row in allies}},self.max_rounds)
+        if self.battlefield is not None and self.battlefield.move_quietly_help:
+            from towr.domain.pc_move_quietly_help_models import validate_move_quietly_help_actors
+            validate_move_quietly_help_actors(self.battlefield,all_ids,player_ids,
+                {**{row.actor_id:row.pc for row in party},
+                    **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}},
+                {**{row.actor_id:row.talents for row in party},
+                    **{row.state.actor_id:row.definition.talents for row in allies}},self.max_rounds)
+        if self.battlefield is not None and self.battlefield.control_help:
+            from towr.domain.pc_control_help_models import validate_control_help_actors
+            validate_control_help_actors(self.battlefield.control_help,all_ids,player_ids,
+                {**{row.actor_id:row for row in party},
+                    **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}},
+                self.max_rounds)
+        if self.battlefield is not None and self.battlefield.action_help:
+            from towr.domain.pc_action_help_models import validate_action_help_actors
+            validate_action_help_actors(self.battlefield.action_help,all_ids,player_ids,
+                {**{row.actor_id:row.pc for row in party},
+                    **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}},
+                {**{row.actor_id:row.talents for row in party},
+                    **{row.state.actor_id:row.definition.talents for row in allies}},
+                self.max_rounds,music_acoustics=self.music_acoustics)
+        if self.battlefield is not None and self.battlefield.aftermath:
+            from towr.domain.pc_aftermath_models import validate_aftermath_actors
+            validate_aftermath_actors(self.battlefield, all_ids,
+                {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}}, {row.state.actor_id: row.definition for row in (*allies, *enemies)},
+                {**{row.actor_id: row.talents for row in party}, **{row.state.actor_id: row.definition.talents
+                    for row in (*allies, *enemies)}})
+        if self.battlefield is not None and self.battlefield.investigation_opportunities:
+            from towr.domain.pc_investigation_models import validate_investigation_actors
+            from towr.domain.pc_insight_help_models import validate_insight_help_actors
+            descriptions = {**{row.actor_id:row.pc for row in party},
+                **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}}
+            validate_investigation_actors(self.battlefield,all_ids,self.max_rounds,descriptions)
+            validate_insight_help_actors(self.battlefield,all_ids,player_ids,descriptions)
+        if self.battlefield is not None and (self.battlefield.social_encounters or self.battlefield.quick_changes):
+            from towr.domain.pc_social_expectation_models import validate_social_actors
+            validate_social_actors(self.battlefield,pc_ids,ally_ids,enemy_ids,self.max_rounds)
+            from towr.domain.pc_social_identity_models import validate_identity_profiles
+            validate_identity_profiles(self.battlefield,{**{row.actor_id:row for row in party},
+                **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}})
         if self.battlefield is not None and self.battlefield.faith_context is not None:
             self.battlefield.faith_context.validate_actors(all_ids)
         if len(set(all_ids)) != len(all_ids):
@@ -1055,6 +1159,12 @@ class PcMeleeScenario:
         validate_pc_falling_scene(self)
         from towr.domain.pc_weapon_area_models import validate_weapon_area_scene
         validate_weapon_area_scene(self)
+        from towr.domain.pc_formal_spell_scene_models import validate_formal_fire_profiles
+        validate_formal_fire_profiles(self)
+        from towr.domain.pc_pit_of_despair_models import validate_pit_profiles
+        validate_pit_profiles(self)
+        from towr.domain.pc_cowardly_flight_models import validate_curse_profiles
+        validate_curse_profiles(self.party, self.npc_allies, self.enemies)
         from towr.domain.pc_armour_models import validate_agilulf_defeat_policies
         validate_agilulf_defeat_policies(self)
         from towr.domain.pc_ongoing_spell_models import validate_initial_ongoing_spells
@@ -1178,6 +1288,18 @@ def validate_pc_melee_scenario_execution_scope(scenario: PcMeleeScenario) -> Non
     if scenario.battlefield is not None and any(
             enemy.definition.id.startswith('pc-book-npc:') for enemy in scenario.enemies):
         raise ValueError('ordinary battlefield execution still requires connected canonical NPC movement/equipment owners')
+    if scenario.battlefield is not None and scenario.battlefield.distract_opportunities:
+        from towr.domain.pc_distraction_models import validate_distract_profiles
+        definitions = {npc.state.actor_id:npc.definition for npc in scenario.npc_sources}
+        sources = {**{row.actor_id:row.pc for row in scenario.party},
+            **{actor:definition.generated_components for actor,definition in definitions.items()}}
+        validate_distract_profiles(scenario.battlefield,sources,definitions,scenario.max_rounds)
+    if scenario.battlefield is not None and scenario.battlefield.chariot_crossings:
+        from towr.domain.pc_chariot_models import validate_chariot_scene
+        descriptions = {**{row.actor_id:row for row in scenario.party},
+            **{row.state.actor_id:row.definition.generated_components for row in scenario.npc_sources}}
+        validate_chariot_scene(scenario.battlefield,scenario.player_activation_order,
+            scenario.enemy_activation_order,scenario.max_rounds,descriptions=descriptions)
     from towr.domain.talent_actor_models import validate_pc_talent_execution,validate_generated_talent_execution
     for member in scenario.party:
         validate_pc_talent_execution(member)
@@ -1240,11 +1362,10 @@ def _readmit_profile_enemy(enemy: NpcParticipantSnapshot, *, side=CombatSide.OPP
             raise ValueError('generated NPC must retain its complete fresh item/profile source')
         validate_pc_melee_source_types(enemy,expected)
         return
-    # Authored numeric profiles can execute Hatred from their real acquisition
-    # and group facts; social Talents still need a full characteristic source.
+    # Authored numeric profiles supply the complete sources for these effects.
     from towr.domain.talent_actor_models import validate_npc_definition_talent_scope
     from towr.domain.talent_catalog import TalentId
-    validate_npc_definition_talent_scope(definition,frozenset((TalentId.HATRED,)))
+    validate_npc_definition_talent_scope(definition,frozenset((TalentId.HATRED,TalentId.MAGIC_RESISTANCE)))
     great_stag = definition.id == 'pc-book-npc:great_stag'
     net_goblin = definition.id == NET_DEFINITION_ID
     generated = definition.generated_components is not None

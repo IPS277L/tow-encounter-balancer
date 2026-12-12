@@ -1,4 +1,4 @@
-"""Bounded weapon-assisted Help for a named allied Attack or Protection Test."""
+"""Ordinary Help and exact applications to upcoming allied Tests."""
 from towr.domain.injury_models import injury_is_defeated
 from dataclasses import replace
 
@@ -11,6 +11,138 @@ from towr.domain.pc_heavy_wound_models import usable_weapon_hand
 from towr.domain.pc_melee_models import PcHelpTarget, PcMeleePolicy
 from towr.domain.test_models import Skill
 from towr.domain.reload_models import ranged_weapon_is_loaded
+
+
+SCENE_HELP_SKILLS = (Skill.ATHLETICS, Skill.ENDURANCE, Skill.AWARENESS,
+    Skill.DEXTERITY, Skill.STEALTH, Skill.WILLPOWER, Skill.RECALL, Skill.LEADERSHIP, Skill.CHARM)
+
+
+def selected_scene_help(state):
+    from towr.domain.pc_action_help_models import selected_action_help
+    from towr.domain.pc_aim_help_models import selected_aim_help
+    from towr.domain.pc_arcane_observation_help_models import selected_arcane_observation_help
+    from towr.domain.pc_casting_help_models import selected_casting_help
+    from towr.domain.pc_control_help_models import selected_control_help
+    from towr.domain.pc_distract_help_models import selected_distract_help
+    from towr.domain.pc_hold_line_help_models import selected_hold_line_help
+    from towr.domain.pc_insight_help_models import selected_insight_help
+    from towr.domain.pc_medical_help_models import selected_medical_help
+    from towr.domain.pc_move_quietly_help_models import selected_move_quietly_help
+    from towr.domain.pc_perception_help_models import selected_perception_help
+    from towr.domain.pc_reload_help_models import selected_reload_help
+    from towr.domain.pc_scrutiny_help_models import selected_scrutiny_help
+    from towr.domain.pc_spite_bargain_help_models import selected_spite_bargain_help
+    return (selected_casting_help(state) or selected_medical_help(state) or selected_reload_help(state)
+        or selected_aim_help(state) or selected_distract_help(state) or selected_scrutiny_help(state)
+        or selected_insight_help(state) or selected_perception_help(state) or selected_spite_bargain_help(state)
+        or selected_hold_line_help(state) or selected_arcane_observation_help(state)
+        or selected_move_quietly_help(state) or selected_control_help(state) or selected_action_help(state))
+
+
+def build_declared_help_action(state, announcement):
+    from towr.domain.pc_action_help_models import PcActionHelp, build_action_help_action
+    from towr.domain.pc_aim_help_models import PcAimHelp, build_aim_help_action
+    from towr.domain.pc_arcane_observation_help_models import PcArcaneObservationHelp, build_arcane_observation_help_action
+    from towr.domain.pc_casting_help_models import PcCastingHelp, build_casting_help_action
+    from towr.domain.pc_control_help_models import PcControlHelp, build_control_help_action
+    from towr.domain.pc_distract_help_models import PcDistractHelp, build_distract_help_action
+    from towr.domain.pc_hold_line_help_models import PcHoldLineHelp, build_hold_line_help_action
+    from towr.domain.pc_insight_help_models import PcInsightHelp, build_insight_help_action
+    from towr.domain.pc_medical_help_models import PcMedicalHelp, build_medical_help_action
+    from towr.domain.pc_move_quietly_help_models import PcMoveQuietlyHelp, build_move_quietly_help_action
+    from towr.domain.pc_perception_help_models import build_perception_help_action
+    from towr.domain.pc_reload_help_models import PcReloadHelp, build_reload_help_action
+    from towr.domain.pc_scrutiny_help_models import PcScrutinyHelp, build_scrutiny_help_action
+    from towr.domain.pc_spite_bargain_help_models import PcSpiteBargainHelp, build_spite_bargain_help_action
+    if type(announcement) is PcCastingHelp:
+        return build_casting_help_action(state, announcement)
+    if type(announcement) is PcMedicalHelp:
+        return build_medical_help_action(state, announcement)
+    if type(announcement) is PcReloadHelp:
+        return build_reload_help_action(state, announcement)
+    if type(announcement) is PcAimHelp:
+        return build_aim_help_action(state, announcement)
+    if type(announcement) is PcHoldLineHelp:
+        return build_hold_line_help_action(state, announcement)
+    if type(announcement[0]) is PcDistractHelp:
+        return build_distract_help_action(state, announcement)
+    if type(announcement[0]) is PcScrutinyHelp:
+        return build_scrutiny_help_action(state, announcement)
+    if type(announcement[0]) is PcInsightHelp:
+        return build_insight_help_action(state, announcement)
+    if type(announcement[0]) is PcSpiteBargainHelp:
+        return build_spite_bargain_help_action(state, announcement)
+    if type(announcement[0]) is PcArcaneObservationHelp:
+        return build_arcane_observation_help_action(state, announcement)
+    if type(announcement[0]) is PcMoveQuietlyHelp:
+        return build_move_quietly_help_action(state, announcement)
+    if type(announcement[0]) is PcControlHelp:
+        return build_control_help_action(state, announcement)
+    if type(announcement[0]) is PcActionHelp:
+        return build_action_help_action(state, announcement)
+    return build_perception_help_action(state, announcement)
+
+
+def validate_scene_help_turns(*groups, opportunity_turns=()):
+    turns = list(opportunity_turns)
+    turns.extend((row.helper_id, row.round_number) for group in groups for row in group)
+    if len(set(turns)) != len(turns):
+        raise ValueError('scene Help allows one announcement for a helper in a round')
+
+
+def scene_help_available(state, helper, recipient, skill, *, allow_broken_recipient=False):
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids
+    from towr.domain.pc_medical_models import effective_medical_injury
+    available = pc_combatant_actor_ids(state)
+    if (helper not in available or recipient not in available or recipient in state.round_state.completed_turn_entity_ids
+            or not _help_turn_eligible(state, recipient)):
+        return False
+    helper_conditions = effective_medical_injury(state, helper).conditions
+    recipient_conditions = effective_medical_injury(state, recipient).conditions
+    if (any(helper_conditions.has(c) for c in (Condition.BROKEN, Condition.DEFENCELESS, Condition.DEAFENED))
+            or recipient_conditions.has(Condition.DEFENCELESS)
+            or recipient_conditions.has(Condition.BROKEN) and not allow_broken_recipient):
+        return False
+    from towr.domain.pc_morr_combat_models import validate_morr_help_preparation
+    try:
+        validate_morr_help_preparation(state, helper, skill, scene_help=True)
+    except ValueError:
+        return False
+    return True
+
+
+def upcoming_help_turn(state, actor):
+    """Project only the clock for a later eligible ally, without executing turns."""
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    from towr.domain.turn_models import CombatTurnState
+    clock = state.round_state
+    turn = clock.active_turn
+    if turn is None or actor == turn.actor_id:
+        return None
+    clock = replace(clock, active_turn=None, completed_turn_entity_ids=(
+        *clock.completed_turn_entity_ids,turn.actor_id))
+    eligible = clock.next_turn_entity_ids
+    while eligible and actor not in eligible:
+        clock = replace(clock, completed_turn_entity_ids=(*clock.completed_turn_entity_ids,*eligible))
+        eligible = clock.next_turn_entity_ids
+    if not eligible:
+        return None
+    side = clock.participant_for(actor).side
+    return MorrPhysicalView(state,{'round_state':replace(clock,active_turn=CombatTurnState(actor,side))})
+
+
+def build_scene_help_action(state, helper, recipient, skill, beneficiary_skill, beneficiary_test_id):
+    from towr.domain.pc_melee_result_models import _pc_test, pc_melee_action_id
+    from towr.domain.pc_medical_models import effective_medical_injury
+    from towr.domain.pc_npc_normal_help_models import npc_help_test
+    action = pc_melee_action_id(state, helper)
+    if helper in state.source.pc_activation_order:
+        test = _pc_test(state, helper, action+':help:test', skill, weapon_use=None, focus_actor_id=recipient)
+    else:
+        test = npc_help_test(state, helper, action+':help:test', skill, focus_actor_id=recipient)
+    return HelpActionExecutionRequest(action+':help:execute', state.round_state, helper,
+        effective_medical_injury(state, helper).conditions, recipient, beneficiary_test_id, 1, test,
+        skill, beneficiary_skill, different_skill_approved_by_gm=skill is not beneficiary_skill)
 
 
 def pc_help_beneficiary(state):
@@ -202,6 +334,9 @@ def pc_help_incoming_actor(state,strategy=None):
 
 
 def build_pc_help_action(state):
+    announcement = selected_scene_help(state)
+    if announcement is not None:
+        return build_declared_help_action(state, announcement)
     from towr.domain.pc_melee_result_models import pc_melee_action_id, _pc_test
     from towr.domain.pc_generated_talents import expected_wild_attack
     if expected_wild_attack(state) is not None:
@@ -227,6 +362,8 @@ def build_pc_help_action(state):
 
 
 def pc_help_weapon_use(state):
+    if selected_scene_help(state) is not None:
+        return None
     from towr.domain.pc_generated_talents import pending_wild_attack
     from towr.domain.pc_weapon_inventory import pc_attack_weapon_use, pc_protection_weapon_use
     from towr.domain.pc_melee_result_models import pc_attack_skill
@@ -253,7 +390,16 @@ def build_pc_attack_help(state, test):
     return build_pc_test_help(state,actor,pc_attack_skill(state,actor),test)
 
 
-def build_pc_test_help(state, actor, skill, test):
+def apply_skill_help(state, actor, skill, test, *, drained):
+    scene = state.source.battlefield
+    if scene is None or not (scene.distract_help or scene.scrutiny_help or scene.insight_help
+            or scene.perception_help or scene.spite_bargain_help or scene.hold_line_help
+            or scene.arcane_observation_help or scene.move_quietly_help or scene.control_help):
+        return test
+    return build_pc_test_help(state,actor,skill,test,drained=drained)[0]
+
+
+def build_pc_test_help(state, actor, skill, test, *, drained=None):
     """Retain every exact intended-Test application, including zero/capped dice."""
     from towr.domain.pc_melee_result_models import PcHelpProof
     applications = []
@@ -277,8 +423,10 @@ def build_pc_test_help(state, actor, skill, test):
             modifier,(request.rule_id,execution.rule_id))
         applications.append(application)
         test = updated
-    from towr.domain.pc_generated_talents import actor_conditions
-    if actor_conditions(state,actor).has(Condition.DRAINED):
+    if drained is None:
+        from towr.domain.pc_generated_talents import actor_conditions
+        drained = actor_conditions(state,actor).has(Condition.DRAINED)
+    if drained:
         test = replace(test,dice_modifiers=tuple(modifier for modifier in test.dice_modifiers
             if modifier.amount <= 0))
     return test,tuple(applications)

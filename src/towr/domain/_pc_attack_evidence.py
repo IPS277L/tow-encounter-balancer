@@ -408,8 +408,10 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
         applications = (*stagger_wound_apps,*applications)
         secondary_rules = tuple(dict.fromkeys((*secondary_rules,
             *(rule for item in stagger_wound_apps for rule in item.applied_rule_ids))))
-    elif accepted_profile_wound and result.stagger is None:
-        target,wound_apps = expected_pc_attack_wound_conditions(kernel,target)
+    elif accepted_profile_wound or (
+            result.stagger is not None and not result.stagger.wound_requested and not result.stagger.gave_ground):
+        target,wound_apps = expected_pc_attack_wound_conditions(kernel,target,
+            stagger_only=not accepted_profile_wound)
         applications = (*applications,*wound_apps)
         secondary_rules = tuple(dict.fromkeys((*secondary_rules,
             *(rule for item in wound_apps for rule in item.applied_rule_ids))))

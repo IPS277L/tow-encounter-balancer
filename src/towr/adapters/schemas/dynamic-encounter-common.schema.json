@@ -1275,6 +1275,27 @@
             "$ref": "#/$defs/generated_perception_source"
           }
         },
+        "allowed_bloodlines": {
+          "type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true
+        },
+        "allowed_grooming_kits": {
+          "type": "array", "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/tool_item"}, "uniqueItems": true
+        },
+        "allowed_touched_lore_ids": {
+          "type": "array", "uniqueItems": true,
+          "items": {"enum": ["battle_magic", "elementalism", "illusion", "necromancy"]}
+        },
+        "allowed_lore_sets": {
+          "type": "array", "uniqueItems": true,
+          "items": {"type": "array", "minItems": 1, "uniqueItems": true,
+            "items": {"$ref": "urn:towr:talent:common:1#/$defs/lore_fact"}}
+        },
+        "allowed_statuses": {
+          "type": "array",
+          "items": {"enum": [null, "brass", "silver", "gold"]},
+          "minItems": 1,
+          "uniqueItems": true
+        },
         "allowed_origins": {
           "type": "array",
           "items": {
@@ -1479,6 +1500,7 @@
         "oath_counts": {
           "$ref": "urn:towr:pc-melee:common:1#/$defs/summary/properties/oath_counts"
         },
+        "aftermath_counts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/aftermath_counts"},
         "npc_ally_counts": {
           "type": "array",
           "minItems": 1,
@@ -1802,6 +1824,37 @@
         "short_size_hiding": {
           "$ref": "urn:towr:pc-melee:common:1#/$defs/short_size_hiding"
         },
+        "chariot_crossings": {"$ref": "urn:towr:pc-melee:common:1#/$defs/chariot_crossings"},
+        "social_encounters": {"$ref": "urn:towr:pc-melee:common:1#/$defs/social_encounters"},
+        "quick_changes": {"$ref": "urn:towr:pc-melee:common:1#/$defs/quick_changes"},
+        "investigation_opportunities": {"$ref": "urn:towr:pc-melee:common:1#/$defs/investigation_opportunities"},
+        "aftermath": {"$ref": "urn:towr:pc-melee:common:1#/$defs/aftermath"},
+        "spites": {"$ref": "urn:towr:pc-melee:common:1#/$defs/spites"},
+        "arcane_observations": {"$ref": "urn:towr:pc-melee:common:1#/$defs/arcane_observations"},
+        "petty_spells": {"$ref": "urn:towr:pc-melee:common:1#/$defs/petty_spells"},
+        "pit_death_after_rounds": {"type": "integer", "minimum": 1},
+        "smash_objects": {"$ref": "urn:towr:pc-melee:common:1#/$defs/smash_objects"},
+        "ignite_missiles": {"$ref": "urn:towr:pc-melee:common:1#/$defs/ignite_missiles"},
+        "runtime_dispel_access": {"$ref": "urn:towr:pc-melee:common:1#/$defs/runtime_dispel_access"},
+        "wind_shelters": {"$ref": "urn:towr:pc-melee:common:1#/$defs/wind_shelters"},
+        "combustible_objects": {"$ref": "urn:towr:pc-melee:common:1#/$defs/combustible_objects"},
+        "casting_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/casting_help"},
+        "medical_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/medical_help"},
+        "surgery_attempts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/surgery_attempts"},
+        "reload_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/reload_help"},
+        "aim_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/aim_help"},
+        "distract_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/distract_help"},
+        "scrutiny_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/scrutiny_help"},
+        "insight_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/insight_help"},
+        "perception_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/perception_help"},
+        "spite_bargain_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/spite_bargain_help"},
+        "hold_line_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/hold_line_help"},
+        "arcane_observation_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/arcane_observation_help"},
+        "move_quietly_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/move_quietly_help"},
+        "control_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/control_help"},
+        "action_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/action_help"},
+        "distract_opportunities": {"$ref": "urn:towr:pc-melee:common:1#/$defs/distract_opportunities"},
+        "beasts_and_monsters": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
         "water": {
           "$ref": "urn:towr:water-scene:common:1#/$defs/scene"
         },
@@ -2286,7 +2339,18 @@
             "enum": [
               "lightning_blast",
               "fire_breath",
-              "hammerhand"
+              "hammerhand",
+              "fireball",
+              "spontaneous_combustion",
+              "wind_blast",
+              "oaken_shield",
+              "fleetfoot",
+              "rally",
+              "curse_of_cowardly_flight",
+              "staunch",
+              "ignite_missiles",
+              "smash",
+              "pit_of_despair"
             ]
           },
           "uniqueItems": true
@@ -2931,7 +2995,7 @@
             "$ref": "urn:towr:talent:common:1#/$defs/acquired_talent"
           },
           "minItems": 1,
-          "maxItems": 1
+          "maxItems": 2
         },
         "perception": {
           "$ref": "urn:towr:pc-melee:common:1#/$defs/perception_source"

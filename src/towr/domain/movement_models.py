@@ -23,6 +23,9 @@ from towr.domain.turn_models import (
     CombatRoundState,
     ManoeuvreKind,
 )
+from towr.domain.talent_vanguard_models import (
+    VanguardMovement, vanguard_extra_zone, vanguard_rule_ids,
+)
 from towr.domain.test_models import Skill, TestRequest, TestResult
 
 
@@ -345,6 +348,8 @@ class FreeMovementRequest:
     rule_id: str = "RULE-COMBAT-014:free-movement"
     acrobatic: AcrobaticSource | None = field(default=None,kw_only=True)
 
+    vanguard: VanguardMovement | None = field(default=None,kw_only=True)
+
     def __post_init__(self) -> None:
         validate_acrobatic_source(self.acrobatic,self.actor_id)
         _validate_non_empty_string(self.id, "free movement request id")
@@ -375,7 +380,11 @@ class FreeMovementRequest:
             raise ValueError("free movement cannot visit a Zone twice")
         if origin_zone_id in traversed_zone_ids:
             raise ValueError("free movement cannot return to its origin Zone")
-        if len(traversed_zone_ids) > self.speed.free_move_zone_limit:
+        limit = self.speed.free_move_zone_limit
+        extra = vanguard_extra_zone(self.vanguard,self.actor_id,self.round_state)
+        if extra and len(traversed_zone_ids) != limit + extra:
+            raise ValueError('Vanguard must supply exactly one additional Zone')
+        if len(traversed_zone_ids) > limit + extra:
             raise ValueError("free movement route exceeds the creature's Speed")
         object.__setattr__(self, "traversed_zone_ids", traversed_zone_ids)
 
@@ -418,6 +427,8 @@ class FreeMovementResult:
     path_entity_ids: tuple[str,...] = field(default=(),kw_only=True)
     acrobatic: AcrobaticSource | None = field(default=None,kw_only=True)
 
+    vanguard: VanguardMovement | None = field(default=None,kw_only=True)
+
     def __post_init__(self) -> None:
         validate_acrobatic_trace(self.acrobatic,self.actor_id,self.applied_rule_ids)
         _validate_movement_path_source(self.previous_state,self.actor_id,self.path_entity_ids,self.acrobatic)
@@ -448,7 +459,11 @@ class FreeMovementResult:
             raise ValueError("free movement result cannot repeat a Zone")
         if self.origin_zone_id in traversed_zone_ids:
             raise ValueError("free movement result returns to its origin")
-        if len(traversed_zone_ids) > self.speed.free_move_zone_limit:
+        limit = self.speed.free_move_zone_limit
+        extra = vanguard_extra_zone(self.vanguard,self.actor_id,self.round_state)
+        if extra and len(traversed_zone_ids) != limit + extra:
+            raise ValueError('Vanguard must supply exactly one additional Zone')
+        if len(traversed_zone_ids) > limit + extra:
             raise ValueError("free movement result exceeds Speed")
         object.__setattr__(self, "traversed_zone_ids", traversed_zone_ids)
 
@@ -500,6 +515,8 @@ class FreeMovementResult:
             _validate_non_empty_string(rule_id, "applied Rule ID")
         if len(set(rule_ids)) != len(rule_ids):
             raise ValueError("applied_rule_ids must be unique")
+        if not set(vanguard_rule_ids(self.vanguard)) <= set(rule_ids):
+            raise ValueError('Vanguard movement is missing its source in the trace')
         if self.rule_id not in rule_ids:
             raise ValueError("free movement source rule is missing from trace")
         object.__setattr__(self, "applied_rule_ids", rule_ids)
@@ -684,7 +701,9 @@ class MoveCarefullyActionExecutionRequest:
         movement = self.free_movement
         if movement.rule_id != "RULE-COMBAT-014:free-movement":
             raise ValueError("Move Carefully uses an unknown movement rule")
-        if not movement.crosses_difficult_terrain:
+        if movement.vanguard is not None and movement.vanguard.manoeuvre is not ManoeuvreKind.MOVE_CAREFULLY:
+            raise ValueError('Move Carefully requires its own Vanguard permission')
+        if not movement.crosses_difficult_terrain and movement.vanguard is None:
             raise ValueError("Move Carefully requires Difficult Terrain")
         if self.round_state != movement.round_state:
             raise ValueError(
@@ -791,7 +810,7 @@ class MoveCarefullyActionExecutionResult:
         self._validate_round_transition()
 
         rule_ids = _validate_rule_ids(self.applied_rule_ids)
-        required_rule_ids = {self.rule_id, movement.rule_id}
+        required_rule_ids = {self.rule_id, movement.rule_id, *vanguard_rule_ids(movement.vanguard)}
         if self.awareness_test_result is not None:
             required_rule_ids.update(
                 self.awareness_test_result.trace.applied_rule_ids

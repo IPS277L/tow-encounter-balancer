@@ -134,6 +134,10 @@ def _body(state, actor):
     else:
         from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
         if actor not in pc_npc_actor_ids(state):
+            from towr.domain.pc_actor_models import pc_companion
+            from towr.domain.pc_summon_registry_models import pc_summon
+            if pc_companion(state,actor) is not None or pc_summon(state,actor) is not None:
+                return None
             raise ValueError('musician equipment requires an actual PC or source-bound NPC')
         value = state.enemy(actor)
         if pc_npc_creature_source(state,actor) is None:

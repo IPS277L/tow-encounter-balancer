@@ -15,6 +15,8 @@ from towr.domain.movement_models import (
     ProneRemovalTargetKind,
 )
 from towr.domain.spatial_models import SpatialEntityPlacement
+from towr.domain.talent_vanguard_models import vanguard_rule_ids
+from towr.domain.turn_models import ManoeuvreKind
 from towr.rules.spatial_resolution import ZONE_GRAPH_RULE_ID
 
 
@@ -78,6 +80,8 @@ def resolve_free_move_prone_removal(
 def resolve_free_movement(request: FreeMovementRequest) -> FreeMovementResult:
     """Move the active actor along one legal incidental free-move route."""
     replace(request)
+    if request.vanguard is not None and request.vanguard.manoeuvre is not ManoeuvreKind.MOVE_QUIETLY:
+        raise ValueError('Move Carefully uses its own Vanguard movement executor')
     state = request.state
     actor = state.placement_for(request.actor_id)
     if request.actor_id in state.free_move_used_entity_ids:
@@ -126,6 +130,7 @@ def resolve_free_movement(request: FreeMovementRequest) -> FreeMovementResult:
     )
     return FreeMovementResult(
         acrobatic=request.acrobatic,
+        vanguard=request.vanguard,
         path_entity_ids=request.path_entity_ids,
         request_id=request.id,
         rule_id=request.rule_id,
@@ -143,6 +148,7 @@ def resolve_free_movement(request: FreeMovementRequest) -> FreeMovementResult:
                     SPEED_MOVEMENT_RULE_ID,
                     ZONE_GRAPH_RULE_ID,
                     *acrobatic_rule_ids(request.acrobatic,request.actor_id),
+                    *vanguard_rule_ids(request.vanguard),
                 )
             )
         ),

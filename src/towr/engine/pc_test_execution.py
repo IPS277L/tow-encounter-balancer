@@ -42,8 +42,10 @@ def decline_pc_fate(
 def resolve_pc_test(
     state: PcMeleeState, actor_id: str, skill: Skill, request: TestRequest,
     rng: RandomSource, decisions: TestDecisionProvider, *, area_attack: bool = False,
+    allow_honour: bool = True,
 ) -> tuple[TestResult, PcFateDecline | None, FateGloriousSpendResult | None, TestRequest]:
-    actual=_resolve_pc_test_result(state,actor_id,skill,request,rng,decisions,area_attack=area_attack)
+    actual=_resolve_pc_test_result(state,actor_id,skill,request,rng,decisions,
+        area_attack=area_attack,allow_honour=allow_honour)
     record=getattr(decisions,'record_oath_test_fate',None)
     if record is not None:
         result,_,glorious,_=actual
@@ -53,14 +55,14 @@ def resolve_pc_test(
     return actual
 
 
-def _resolve_pc_test_result(state,actor_id,skill,request,rng,decisions,*,area_attack=False):
+def _resolve_pc_test_result(state,actor_id,skill,request,rng,decisions,*,area_attack=False,allow_honour=True):
     wild = pending_wild_glorious(state,actor_id)
     if skill is Skill.MELEE and wild is not None and wild.actor_id == actor_id:
         decisions = RerollAllFailures()
     initial = roll_test_initial(request, rng)
     from towr.domain.pc_oath_models import pc_can_honour_unmitigated, choose_pc_honour_outcome
     from towr.domain.honour_bound_models import HONOUR_BOUND_GLORIOUS_RULE_ID
-    if (pc_can_honour_unmitigated(state, actor_id)
+    if (allow_honour and pc_can_honour_unmitigated(state, actor_id)
             and not any(value.rule_id == HONOUR_BOUND_GLORIOUS_RULE_ID
                 for value in request.quality_modifiers)):
         raw = complete_test(initial, rng, decisions=decisions)
@@ -68,7 +70,7 @@ def _resolve_pc_test_result(state,actor_id,skill,request,rng,decisions,*,area_at
             choose_pc_honour_outcome(state, actor_id, request, raw, area_attack=area_attack),
             decline_pc_fate(state, actor_id, request.id, 'test'), None, request,
         )
-    selected = build_pc_glorious_spend(state, actor_id, skill, initial)
+    selected = build_pc_glorious_spend(state, actor_id, skill, initial, allow_honour=allow_honour)
     if selected is None:
         return (
             complete_test(initial, rng, decisions=decisions),

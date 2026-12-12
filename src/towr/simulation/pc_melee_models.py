@@ -1,5 +1,6 @@
 """Indexed, source-bound observations for the bounded PC encounter (ADR-0065)."""
 from towr.simulation.pc_npc_ally_statistics import PcNpcAllyCount,validate_npc_ally_counts
+from towr.simulation.pc_aftermath_statistics import PcAftermathCount, validate_aftermath_counts
 from towr.simulation.pc_ranged_statistics import PcRangedCount,validate_pc_ranged_counts
 
 from towr.simulation.pc_npc_ranged_statistics import PcNpcRangedCount,validate_npc_ranged_counts
@@ -459,10 +460,17 @@ def validate_help_counts(counts,scenario,*,trials:int,help_trials:int|None,
         raise TypeError('Help trial count must be an integer')
     if not 0 <= help_trials <= trials or not help_trials <= total <= actions or (total>0)!=(help_trials>0):
         raise ValueError('Help counts contradict trials/actions')
+    scene = scenario.battlefield
+    declared = Counter(row.helper_id for row in (*scene.casting_help, *scene.medical_help,
+        *scene.reload_help, *scene.aim_help, *scene.distract_help, *scene.scrutiny_help,
+        *scene.insight_help, *scene.perception_help, *scene.spite_bargain_help, *scene.hold_line_help,
+        *scene.arcane_observation_help, *scene.move_quietly_help, *scene.control_help,
+        *scene.action_help)) if scene else {}
     for member,item in zip(scenario.party,counts,strict=True):
-        budget = min(started_rounds-(trials-help_trials),help_trials*scenario.max_rounds) if (
+        eligible_rounds = scenario.max_rounds if (
             member.policy is PcMeleePolicy.HELP_ALLY_OR_ATTACK_OR_RECOVER_SELF
-            or (member.policy is PcMeleePolicy.AUTOMATIC_COMBAT and len(scenario.party)>1)) else 0
+            or (member.policy is PcMeleePolicy.AUTOMATIC_COMBAT and len(scenario.party)>1)) else declared.get(member.actor_id, 0)
+        budget = min(started_rounds-(trials-help_trials),help_trials*eligible_rounds)
         if item.count>budget:
             raise ValueError('Help count exceeds the selected role/turn budget')
 
@@ -570,9 +578,12 @@ def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
         # turn. It may add one real Miscast, never another Casting action.
         from towr.domain.pc_magic_actor_models import source_actor_wizard
         has_wizard=source_actor_wizard(scenario,row.actor_id) is not None
+        has_petty=has_talent(talents,TalentId.TOUCHED_BY_THE_WINDS) and scenario.battlefield is not None and any(
+            spell.actor_id == row.actor_id for spell in scenario.battlefield.petty_spells)
+        can_cast=has_wizard or has_petty
         has_dispeller=has_talent(talents,TalentId.DISPELLER)
         can_dispel=has_dispeller and any(row.actor_id in spell.accessible_actor_ids for spell in scenario.ongoing_spells)
-        own_magic_slots=(2 if row.actor_id in scenario.pc_activation_order else 1) if can_dispel else int(has_wizard)
+        own_magic_slots=(2 if row.actor_id in scenario.pc_activation_order else 1) if can_dispel else int(can_cast)
         miscast_budget=budget*(own_magic_slots+int(has_dispeller))
         if has_wizard and any(spell.instance.caster_id==row.actor_id for spell in scenario.ongoing_spells):
             # Maintaining is not once/round: each other actor's actual paid
@@ -584,7 +595,7 @@ def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
                     scenario.participant(actor).talents if actor in scenario.pc_activation_order
                     else scenario.enemy(actor).definition.talents,TalentId.DISPELLER))
             miscast_budget+=min(actions,budget*eligible)
-        if row.casting_actions > budget*int(has_wizard) or row.miscasts > miscast_budget:
+        if row.casting_actions > budget*int(can_cast) or row.miscasts > miscast_budget:
             raise ValueError('Casting or Miscast observations exceed the actor turn budget')
 
 
@@ -782,9 +793,12 @@ class PcMeleeTrialRecord:
     music_counts: tuple[PcMusicianCount,...] | None = field(default=None,kw_only=True)
     oath_counts: tuple[PcOathCount,...] | None = field(default=None,kw_only=True)
     npc_ally_counts: tuple[PcNpcAllyCount,...] | None = field(default=None,kw_only=True)
+    aftermath_counts: tuple[PcAftermathCount, ...] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         validate_pc_melee_scenario_admission(self.source_scenario)
+        concluded = self.outcome in (PcMeleeOutcome.OBJECTIVE_ACHIEVED, PcMeleeOutcome.PARTY_DEFEATED)
+        validate_aftermath_counts(self.source_scenario, self.aftermath_counts, int(concluded))
         _uint64(self.trial_index, 'trial_index')
         if type(self.seed) is not int:
             raise TypeError('trial seed must be an integer')

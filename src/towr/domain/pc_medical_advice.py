@@ -273,10 +273,11 @@ def _treated_view(state,actor,sequence,*,suppress=False):
     return _with_body(state,actor,changed)
 
 
-def _success(state,actor,skill,identifier,*,target=None):
+def _success(state,actor,skill,identifier,*,target=None,request=None):
     from towr.domain.pc_medical_models import medical_test
     from towr.domain.pc_tactical_models import _distribution
-    return 1.-_distribution(medical_test(state,actor,identifier,skill,target=target))[0]
+    actual=medical_test(state,actor,identifier,skill,target=target) if request is None else request
+    return 1.-_distribution(actual)[0]
 
 
 def _after_medical_test(state,actor,request):
@@ -344,8 +345,9 @@ def choose_compared_medical_action(state,actor):
     view=MedicalAdviceView(state)
     ordinary,ordinary_choice=_ordinary(view,actor)
     baseline=_ordinary_price(view,actor,ordinary_choice)
-    from towr.domain.pc_medical_models import medical_facts
-    from towr.domain.pc_medical_models import medical_test
+    from towr.domain.pc_medical_models import medical_facts, medical_recall_test
+    from towr.domain.pc_medical_help_models import MedicalHelpTest
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
     from towr.domain.pc_tactical_models import _distribution
     from towr.domain.talent_actor_models import actor_has_talent
     from towr.domain.talent_catalog import TalentId
@@ -356,9 +358,18 @@ def choose_compared_medical_action(state,actor):
         prepared,hand=_prepare(view,actor,choice)
         if prepared is None:continue
         facts=medical_facts(prepared,actor)
-        treatment=1. if facts.anatomy_lore else _success(prepared,actor,Skill.RECALL,'medical-advice:treatment',target=choice.target_id)
+        patient=choice.target_id
+        longbeard=actor_has_talent(prepared,actor,TalentId.LONGBEARD)
+        treatment=1.
         if not facts.anatomy_lore:
-            request=medical_test(prepared,actor,'medical-advice:treatment',Skill.RECALL,target=choice.target_id)
+            request=medical_recall_test(prepared,actor,patient,choice.wound_sequence,MedicalHelpTest.TREATMENT,
+                assisted=not choice.pickup_tool)
+            if longbeard:
+                preview=_treated_view(prepared,patient,choice.wound_sequence)
+                can_remove=bool(_body(prepared,patient).injury.conditions.conditions
+                    - _body(preview,patient).injury.conditions.conditions)
+                request=longbeard_recovery_test(prepared,actor,request,can_remove=can_remove)
+            treatment=_success(prepared,actor,Skill.RECALL,request.id,target=patient,request=request)
             prepared=_after_medical_test(prepared,actor,request)
         treated=_treated_view(prepared,choice.target_id,choice.wound_sequence)
         can_suppress=actor_has_talent(prepared,actor,TalentId.COMBAT_SURGEON) and any(
@@ -367,7 +378,12 @@ def choose_compared_medical_action(state,actor):
         suppressed=_treated_view(prepared,choice.target_id,choice.wound_sequence,suppress=True)
         suppression=0.
         if can_suppress:
-            request=medical_test(treated,actor,'medical-advice:surgeon',Skill.RECALL,target=choice.target_id)
+            request=medical_recall_test(treated,actor,patient,choice.wound_sequence,MedicalHelpTest.SUPPRESSION,
+                assisted=not choice.pickup_tool)
+            if longbeard:
+                can_remove=bool(_body(treated,patient).injury.conditions.conditions
+                    - _body(suppressed,patient).injury.conditions.conditions)
+                request=longbeard_recovery_test(treated,actor,request,can_remove=can_remove)
             suppression=1.-_distribution(request)[0]
             treated=_after_medical_test(treated,actor,request)
             suppressed=_after_medical_test(suppressed,actor,request)

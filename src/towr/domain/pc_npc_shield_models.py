@@ -39,7 +39,7 @@ from towr.domain.weapon_catalog import weapon_profile
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_npc_champion_models import NpcChampionBody
-    from towr.domain.pc_ongoing_spell_models import PcInitialOngoingSpell
+    from towr.domain.pc_ongoing_spell_models import PcInitialOngoingSpell, OngoingSpellInstance
     from towr.domain.faith_prayer_effect_source_models import PaidPrayerEffectSource
     from towr.domain.faith_creature_source_models import FullCreatureSource
 
@@ -213,11 +213,10 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
         raise ValueError('NPC Shield equipment is already in the requested state')
     from towr.domain.pc_armour_bane_models import armour_bane_resilience_from_sources
     from towr.domain.pc_ongoing_spell_models import (
-        PcInitialOngoingSpell,ongoing_armour_resilience_from_sources,
+        armour_spell_instance,ongoing_armour_resilience_from_sources,
     )
     from towr.domain.pc_heavy_wound_models import usable_hands
-    if (type(ongoing_armour_sources) is not tuple
-            or any(type(source) is not PcInitialOngoingSpell for source in ongoing_armour_sources)):
+    if type(ongoing_armour_sources) is not tuple:
         raise TypeError('NPC Shield spell armour requires its exact full ongoing source tuple')
     actor=enemy.state.actor_id
     if familiar_resilience is not None:
@@ -232,7 +231,7 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
             raise ValueError('NPC Shield aura cannot change the actual target combat side')
     for source in ongoing_armour_sources:
         replace(source)
-        if not any(effect.target_id==actor for effect in source.instance.execution.follow_ups):
+        if not any(effect.target_id==actor for effect in armour_spell_instance(source).execution.follow_ups):
             raise ValueError('NPC Shield spell armour retained another actor ongoing effect')
     components=enemy.definition.generated_components
     familiar_source=None if components is None else components.familiar
@@ -317,7 +316,7 @@ class PcNpcShieldDropProof:
     mount_source: PcMountedState | None = field(kw_only=True)
     armour_bane_sources: tuple[ArmourBaneApplication,...] = field(kw_only=True)
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
-    ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
+    ongoing_armour_sources: tuple[PcInitialOngoingSpell | OngoingSpellInstance,...] = field(default=(),kw_only=True)
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
     familiar_resilience: PcFamiliarResilienceWitness | None = field(default=None,kw_only=True)
     creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
@@ -391,7 +390,7 @@ class PcNpcShieldRecoverProof:
     mount_source: PcMountedState | None = field(kw_only=True)
     armour_bane_sources: tuple[ArmourBaneApplication,...] = field(kw_only=True)
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
-    ongoing_armour_sources: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
+    ongoing_armour_sources: tuple[PcInitialOngoingSpell | OngoingSpellInstance,...] = field(default=(),kw_only=True)
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
     familiar_resilience: PcFamiliarResilienceWitness | None = field(default=None,kw_only=True)
     creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
@@ -585,6 +584,10 @@ def _champion_body(state,actor):
 
 
 def expected_npc_shield_drop(state):
+    from towr.domain.pc_pit_of_despair_models import pit_restricts_preparation
+    turn = state.round_state.active_turn
+    if turn is not None and pit_restricts_preparation(state,turn.actor_id):
+        return None
     from towr.domain.pc_bash_attack_models import expected_bash_npc_shield_drop
     bash=expected_bash_npc_shield_drop(state)
     if bash is not None:return bash

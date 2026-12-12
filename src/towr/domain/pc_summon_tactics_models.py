@@ -107,6 +107,9 @@ def pc_summon_selected_action(state) -> CombatActionKind | None:
         return CombatActionKind.MANOEUVRE
     if pc_broken_standard_recover_selected(state):
         return CombatActionKind.RECOVER
+    from towr.domain.pc_condition_recover_models import selected_transient_recover
+    if selected_transient_recover(state) is not None:
+        return CombatActionKind.RECOVER
     if proposed_pc_battlefield_manoeuvre(state) is not None:
         return CombatActionKind.MANOEUVRE
     from towr.domain.pc_battlefield_movement_models import _enemies, pc_battlefield_attack_available

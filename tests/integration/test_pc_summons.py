@@ -121,6 +121,7 @@ class PcSummonNativeTests(TestCase):
         from towr.engine.pc_priority_reactions import resolve_pc_reaction_step
         from towr.engine.pc_pending_resolution import resolve_pending_pc_step
         from towr.engine.pc_melee_runner import _Decisions
+        from towr.domain.pc_faith_battle_end_models import expected_pc_faith_battle_end
         from towr.domain.pc_summon_models import expected_pc_summon_battle_end
         from towr.domain.pc_melee_result_models import validate_pc_melee_terminal,PcMeleeOutcome
         scene=replace(source(held=True,deity=DeityId.ULRIC),max_rounds=2)
@@ -150,6 +151,9 @@ class PcSummonNativeTests(TestCase):
             pc_melee_action_id(state,'pc')+':start',state.round_state,'pc')))
         state=reserve_and_strike(state,Constant(1))
         self.assertFalse(state.live_enemies)
+        prayer_end=expected_pc_faith_battle_end(state)
+        self.assertIsNotNone(prayer_end)
+        state=PcMeleeStep(state,prayer_end).state
         ending=expected_pc_summon_battle_end(state)
         self.assertIsNotNone(ending)
         with self.assertRaises(ValueError):

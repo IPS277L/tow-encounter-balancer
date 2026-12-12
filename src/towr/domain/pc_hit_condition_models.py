@@ -70,10 +70,11 @@ def _primary_hit_effects(effects):
             # Stagger receipt; it is not an unconditional on-hit effect.
         elif type(effect) is ConditionOnGiveGroundOrWoundSpec:
             from towr.domain.pc_night_dweller_models import NIGHT_DWELLER_RULE_ID
+            from towr.domain.pc_ignite_missiles_models import IGNITE_MISSILES_ABLAZE
             replace(effect)
-            if effect != ConditionOnGiveGroundOrWoundSpec(Condition.BROKEN, NIGHT_DWELLER_RULE_ID,
-                    EffectClassification.PSYCHOLOGICAL):
-                raise ValueError('conditional Wound or retreat effect lost its actual Night Dweller source')
+            if effect not in (IGNITE_MISSILES_ABLAZE, ConditionOnGiveGroundOrWoundSpec(
+                    Condition.BROKEN, NIGHT_DWELLER_RULE_ID, EffectClassification.PSYCHOLOGICAL)):
+                raise ValueError('conditional hit effect lost its actual source')
         else:
             primary.append(effect)
     result=tuple(primary)
@@ -138,12 +139,14 @@ def pc_attack_wound_condition_effects(kernel):
         if type(effect) is ConditionOnGiveGroundOrWoundSpec)
 
 
-def expected_pc_attack_wound_conditions(kernel, base, *, stagger=False):
+def expected_pc_attack_wound_conditions(kernel, base, *, stagger=False, stagger_only=False):
     from towr.domain.condition_models import ConditionApplicationRequest
     from towr.rules.condition_effect_resolution import resolve_condition_application
     applications = []
     suffix = 'condition' if stagger else 'outcome-condition'
     for effect in pc_attack_wound_condition_effects(kernel):
+        if stagger_only and not effect.also_when_staggered:
+            continue
         application = resolve_condition_application(ConditionApplicationRequest(
             f'{kernel.id}:{effect.rule_id}:{suffix}', base.conditions, effect.condition,
             effect.rule_id, classification=effect.classification, immunities=kernel.target_effect_immunities))
@@ -269,6 +272,30 @@ def _hit_source(request,effect,application):
         return ()  # Ablaze has its own mandatory fire owner, not a Drained cause.
     return (PcHitConditionSource(request.id,request.actor_id,request.target_id,
         application.request_id,application.source_rule_id,application.condition),)
+
+
+def retire_scarab_hit_conditions(sources, target):
+    """Retire the actual knife applications without disturbing other hit sources."""
+    from towr.domain.weapon_impact_preparation import SCARAB_DRAINED_RULE_ID
+    return tuple(cause for cause in sources
+        if cause.target_id != target or cause.rule_id != SCARAB_DRAINED_RULE_ID)
+
+
+def active_hit_condition_sources(state, target_ids):
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
+    from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
+    from towr.domain.pc_melee_result_models import pc_melee_proof_event
+
+    active = ()
+    attack_types = pc_kernel_attack_types()
+    for entry in state.history:
+        proof = pc_melee_proof_event(entry)
+        if type(proof) in attack_types and proof.request.target_id in target_ids:
+            active += hit_condition_sources_from_attack(proof.request,pc_kernel_resolution(proof))
+        elif (type(proof) is PcConditionRecoverProof and proof.target_id in target_ids
+                and proof.request.choice.condition is Condition.DRAINED and proof.result.resolution.removed):
+            active = retire_scarab_hit_conditions(active,proof.target_id)
+    return active
 
 
 def retain_pc_hit_conditions(injury: CharacterInjuryState,sources: tuple[PcHitConditionSource,...]

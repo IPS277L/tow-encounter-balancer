@@ -37,8 +37,9 @@ def apply_pc_melee_step(current: PcMeleeState, step: PcMeleeStep) -> PcMeleeStat
     # Reconstruct the actual prefix. Equal injury/clock snapshots alone do not
     # establish membership in this encounter's history.
     expected = initial_pc_melee_state(current.source)
-    for proof in current.history:
-        expected = project_pc_melee_step(expected,proof)
+    faith_steps = {record.after_step_count: record for record in current.faith_combat_steps}
+    for index, proof in enumerate(current.history):
+        expected = project_pc_melee_step(expected,faith_steps.get(index,proof))
     if current != expected or step.source != current:
         raise ValueError('PC step is replayed, detached or belongs to a stale owner')
     validate_pc_melee_source_types(step.source,expected)
@@ -57,8 +58,8 @@ def run_pc_melee_scenario(scenario, rng: RandomSource) -> PcMeleeScenarioResult:
         step = complete_pc_melee_step(before,proof)
         steps.append(step)
         return step.state
-    def complete(after,stop):
-        return PcMeleeScenarioResult(scenario,tuple(steps),stop.outcome,stop.unsupported)
+    def complete(after,stop,aftermath):
+        return PcMeleeScenarioResult(scenario,tuple(steps),stop.outcome,stop.unsupported,aftermath=aftermath)
     return _run_pc_melee_loop(state,rng,consume,complete)
 
 
@@ -94,7 +95,9 @@ def _run_pc_melee_loop(state,rng,consume,complete):
             if control is not None:
                 break
         if isinstance(control, PcEncounterStop):
-            return complete(state,control)
+            from towr.engine.pc_aftermath_execution import resolve_pc_aftermath
+            aftermath = resolve_pc_aftermath(state, control.outcome, rng, decisions)
+            return complete(state,control,aftermath)
         if control is not None:
             state = consume(state,control)
             continue
@@ -122,6 +125,10 @@ def _run_pc_melee_loop(state,rng,consume,complete):
             continue
         if not turn.action_slots[-1].closed:
             state = consume(state,resolve_reserved_pc_step(state, rng, decisions))
+            continue
+        from towr.domain.pc_pit_of_despair_models import PIT_ESCAPE
+        if turn.action_slots[-1].declaration == PIT_ESCAPE:
+            state = consume(state,resolve_pc_turn_end(state,rng,decisions))
             continue
         extra = resolve_pc_extra_step(state, rng, decisions)
         state = consume(state,extra if extra is not None else resolve_pc_turn_end(state, rng, decisions))

@@ -9,10 +9,10 @@ from towr.domain.pc_melee_models import PcFatePolicy
 from towr.domain.test_models import InitialTestRoll, RollTrace, TestResult, TestQuality, _expected_initial_roll_parameters
 
 
-def build_pc_glorious_spend(state, actor_id, skill, initial):
+def build_pc_glorious_spend(state, actor_id, skill, initial, *, allow_honour=True):
     """Choose from this PC's own initial dice, never another actor's Test."""
     from towr.domain.pc_oath_models import pc_can_honour_unmitigated
-    if pc_can_honour_unmitigated(state, actor_id):
+    if allow_honour and pc_can_honour_unmitigated(state, actor_id):
         return None
     participant = state.source.participant(actor_id)
     member = state.participant(actor_id)
@@ -40,7 +40,7 @@ def build_pc_glorious_spend(state, actor_id, skill, initial):
     return FateGloriousSpendRequest(spend_id,member.fate,initial.request,initial)
 
 
-def validate_pc_test_fate(state, actor_id, skill, request, test, decline, glorious):
+def validate_pc_test_fate(state, actor_id, skill, request, test, decline, glorious, *, allow_honour=True):
     """Return the exact effective request/resource after checking one Test window."""
     from towr.domain.pc_melee_result_models import (
         _decline, _test_result, validate_pc_melee_source_types,
@@ -57,7 +57,7 @@ def validate_pc_test_fate(state, actor_id, skill, request, test, decline, glorio
         raise ValueError('a PC cannot spend Honour Bound on another actor\'s Test')
     parameters = _expected_initial_roll_parameters(request)
     initial = InitialTestRoll(request,*parameters,test.trace.initial_values)
-    expected = build_pc_glorious_spend(state,actor_id,skill,initial)
+    expected = build_pc_glorious_spend(state,actor_id,skill,initial,allow_honour=allow_honour)
     if expected is None:
         if glorious is not None:
             raise ValueError('Glorious spend differs from the selected skill/initial dice/resource policy')

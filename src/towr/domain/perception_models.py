@@ -1,4 +1,4 @@
-"""Concrete exceptional sight and true GM information, PG1.4 III78/V107.
+"""Concrete exceptional perception and true GM information, PG1.4 III75/78, V107.
 
 An opportunity supplies facts, never inferred speech, a language, a numeric
 bonus or permission to see through independent physical obstacles.
@@ -7,12 +7,13 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from towr.domain.condition_models import Condition, ConditionState
+from towr.domain.distraction_models import SnakeCharmerProtection
 from towr.domain.faith_miracle_patient_models import MiraclePatientSource
 from towr.domain.keen_eyed_models import keen_eyed_available, keen_eyed_can_read_lips
 from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_models import AcquiredTalent, TalentOwnerFacts
 from towr.domain.test_models import (
-    BasicOutcome, OpposedSide, OpposedTestRequest, OpposedTestResult, TestRequest, TestResult, TieBreak,
+    BasicOutcome, OpposedSide, OpposedTestRequest, OpposedTestResult, Skill, TestRequest, TestResult, TieBreak,
 )
 
 
@@ -29,6 +30,11 @@ class PerceptionKind(str, Enum):
     TINY_DETAIL = 'tiny_detail'
     FORGERY = 'forgery'
     LIP_READING = 'lip_reading'
+    FAINT_SOUND = 'faint_sound'
+
+    @property
+    def talent_id(self) -> TalentId:
+        return TalentId.EXCEPTIONAL_HEARING if self is PerceptionKind.FAINT_SOUND else TalentId.KEEN_EYED
 
 
 class PerceptionCost(str, Enum):
@@ -105,7 +111,10 @@ class PerceptionOpportunity:
         if self.kind is PerceptionKind.LIP_READING:
             _id(self.language_id)
         elif self.language_id is not None or self.visible_lips_confirmed or not self.test_required:
-            raise ValueError('exceptional visual Awareness needs a real Test; lip facts belong only to lip reading')
+            raise ValueError('exceptional perception needs a real Test; lip facts belong only to lip reading')
+        if self.kind is PerceptionKind.FAINT_SOUND and (
+                self.opposed or self.reveal_target_on_success or self.initially_hidden_from_observer_confirmed):
+            raise ValueError('faint sound provides GM information without a visual reveal or opposed Stealth Test')
         if self.opposed and not self.test_required:
             raise ValueError('an opposed observation needs a real Awareness Test')
 
@@ -137,8 +146,11 @@ def validate_perception_source(talents, owner_facts, source):
         if type(owner_facts) is not TalentOwnerFacts:
             raise TypeError('visual perception retains its actual initial acquisition facts')
         replace(owner_facts)
-    if not any(type(row) is AcquiredTalent and row.id is TalentId.KEEN_EYED for row in talents):
-        raise ValueError('exceptional visual opportunities require actual Keen Eyed acquisition')
+    required = {row.kind.talent_id for row in source.opportunities}
+    if source.known_languages or not required:
+        required.add(TalentId.KEEN_EYED)
+    if not required <= {row.id for row in talents if type(row) is AcquiredTalent}:
+        raise ValueError('exceptional perception needs the actual Keen Eyed or Exceptional Hearing acquisition')
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,18 +164,23 @@ class PerceptionRequest:
     target_conditions: ConditionState
     actor_test: TestRequest | None = None
     opposition_test: TestRequest | None = None
+    snake_charmer: SnakeCharmerProtection | None = field(default=None,kw_only=True)
     tie_break: TieBreak = field(default_factory=lambda: TieBreak(
         'RULE-TEST-002:initiator', OpposedSide.INITIATOR), kw_only=True)
+
+    @property
+    def opposition_skill(self):
+        return Skill.STEALTH if self.snake_charmer is None else self.snake_charmer.opportunity.skill
 
     def __post_init__(self):
         _id(self.id)
         _id(self.actor_id)
-        if type(self.talent) is not AcquiredTalent or self.talent.id is not TalentId.KEEN_EYED:
-            raise TypeError('visual perception retains its actual Keen Eyed acquisition')
-        replace(self.talent)
         if type(self.opportunity) is not PerceptionOpportunity:
             raise TypeError('visual perception retains its exact current opportunity')
         replace(self.opportunity)
+        if type(self.talent) is not AcquiredTalent or self.talent.id is not self.opportunity.kind.talent_id:
+            raise TypeError('perception retains the actual acquisition for its observation')
+        replace(self.talent)
         if (self.opportunity.target_id is None or self.opportunity.target_source is not None
                 or not self.opportunity.observation_available_confirmed):
             raise ValueError('visual perception needs an actual observable target')
@@ -179,7 +196,10 @@ class PerceptionRequest:
             raise TypeError('visual perception retains its distinct actual known language sources')
         for language in self.known_languages:
             replace(language)
-        if not keen_eyed_available((self.talent,), self.actor_conditions):
+        if self.opportunity.kind is PerceptionKind.FAINT_SOUND:
+            from towr.domain.exceptional_hearing_models import prepare_exceptional_hearing_awareness
+            prepare_exceptional_hearing_awareness((self.talent,),self.actor_conditions,self.actor_test)
+        elif not keen_eyed_available((self.talent,), self.actor_conditions):
             raise ValueError('exceptional visual perception is unavailable while Blinded')
         if self.opportunity.kind is PerceptionKind.LIP_READING and not keen_eyed_can_read_lips(
                 (self.talent,), self.actor_conditions, spoken_language=self.opportunity.language_id,
@@ -195,6 +215,14 @@ class PerceptionRequest:
             and not self.target_conditions.has(Condition.DEFENCELESS))
         if should_oppose != (self.opposition_test is not None):
             raise ValueError('visual opposition follows its GM source and actual Defenceless state')
+        if self.snake_charmer is not None:
+            if type(self.snake_charmer) is not SnakeCharmerProtection:
+                raise TypeError('visual opposition retains its actual Snake Charmer permission')
+            replace(self.snake_charmer)
+            offer = self.snake_charmer.opportunity
+            if (not should_oppose
+                    or (offer.actor_id,offer.target_id) != (self.opportunity.target_id,self.actor_id)):
+                raise ValueError('visual opposition changed the actual distracting pair')
         if self.opposition_test is not None:
             _test(self.opposition_test)
             if self.opposition_test.id == self.actor_test.id:

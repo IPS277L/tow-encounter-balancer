@@ -43,7 +43,7 @@ def resolve_condition_application(
         )
     return ConditionApplicationResult(
         request_id=request.id,
-        state=request.state.with_condition(request.condition),
+        state=request.state.with_condition(request.condition,fire_hazard_rating=request.fire_hazard_rating),
         condition=request.condition,
         was_already_present=was_already_present,
         blocked=False,

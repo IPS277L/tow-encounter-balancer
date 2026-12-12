@@ -39,14 +39,15 @@ def doctor_patient_source():
     return replace(source,party=tuple(patient if row.actor_id==patient.actor_id else row for row in source.party))
 
 
-def prepared_self_treatment():
-    first=settle(incoming_attack(paid_patient(doctor_patient_source()),(10,)))
+def prepared_self_treatment(source=None, *, end_round_one=False, first_wound=10):
+    first=settle(incoming_attack(paid_patient(source or doctor_patient_source()),(first_wound,)))
     second=settle(strike(start_attack(finish_turn(first)),(8,8)))
     third=settle(strike(start_attack(finish_turn(second)),(1,1,1)))
-    return next_patient_turn(finish_turn(third))
+    ended=finish_turn(third)
+    return ended if end_round_one else next_patient_turn(ended)
 
 
-def surgical_patient_with_nurse():
+def surgical_patient_with_nurse(*, surgery_attempts=(), medical_help=()):
     from tests.unit.test_talent_actor_source import npc
     from towr.domain.injury_models import WoundEntryId
     from towr.domain.minion_defeat_models import MinionDefeatDecision,NpcDefeatDisposition
@@ -66,7 +67,8 @@ def surgical_patient_with_nurse():
         npc_allies=tuple(nurse.participant(actor,side=CombatSide.PLAYERS_AND_ALLIES) for actor in ('surgeon','nurse')),
         player_side_activation_order=('pc','surgeon','patient','nurse'),
         enemy_target_priority=('patient','pc','surgeon','nurse'),
-        npc_defeat_decisions=decisions,max_rounds=3,surgery_risk=SurgeryRiskPolicy('gm:actual-risk',0,0,1))
+        npc_defeat_decisions=decisions,max_rounds=3,surgery_risk=SurgeryRiskPolicy('gm:actual-risk',0,0,1),
+        battlefield=replace(source.battlefield,surgery_attempts=surgery_attempts,medical_help=medical_help))
     state=paid_patient(source)
     state=settle(strike(start_attack(finish_turn(state)),attacker_value=10))
     state=settle(strike(start_attack(finish_turn(state)),attacker_value=10))
@@ -101,9 +103,7 @@ def reserve_clinical_choice(state,actor,kind,sequence):
 
 class FaithMedicalNativeTests(TestCase):
     def test_surgical_death_stays_pending_through_unrelated_npc_treatment_and_suppression_then_contact_loss(self):
-        from towr.domain.pc_medical_models import (
-            build_medical_surgery,complete_medical_surgery,expected_medical_risk,PcMedicalSurgeryProof,PcMedicalRiskProof,
-        )
+        from towr.domain.pc_medical_models import expected_medical_risk,PcMedicalRiskProof
         from towr.domain.faith_morr_surgery_models import MorrSurgeryRisk
         from towr.domain.pc_faith_observation_models import PcFaithGmConsciousnessProof
         from towr.domain.faith_scene_models import FaithConsciousnessFact
@@ -112,17 +112,19 @@ class FaithMedicalNativeTests(TestCase):
         from towr.rules.surgery_failure_resolution import resolve_surgery_failure
         from towr.rules.turn_resolution import start_combat_turn
         from towr.engine.pc_turn_completion import resolve_pc_turn_end
-        before=surgical_patient_with_nurse()
+        from towr.domain.pc_medical_tactics import PcSurgeryAttempt
+        from towr.engine.pc_action_preparation import prepare_pc_action
+        from towr.engine.pc_action_execution import resolve_reserved_pc_step
+        before=surgical_patient_with_nurse(surgery_attempts=(PcSurgeryAttempt('patient','patient',3,2,'gm:operate'),))
         self.assertEqual(tuple(w.table_total for w in before.participant('patient').injury.wounds),(10,17,21))
         # An allied surgeon actually treated W21 on their own preceding
         # Recover. The patient is now able to act and keeps both free hands.
         self.assertTrue(before.participant('patient').injury.wounds[2].treated)
         self.assertFalse(before.participant('patient').injury.conditions.has(Condition.DEFENCELESS))
-        state=reserve_clinical_choice(before,'patient',MedicalActionKind.SURGERY,3)
-        request,hand=build_medical_surgery(state,'patient',3)
-        test=resolve_test(request.dexterity_test,Constant(10),decisions=_Decisions())
-        decline=PcFateDecline('patient',request.dexterity_test.id,'test',state.source.participant('patient').fate_policy)
-        state=commit(state,PcMedicalSurgeryProof(request,hand,complete_medical_surgery(request,test),decline))
+        state=commit(before,prepare_pc_action(before))
+        while not state.round_state.active_turn.action_slots:
+            state=commit(state,prepare_pc_action(state))
+        state=commit(state,resolve_reserved_pc_step(state,Constant(10),_Decisions()))
         risk=expected_medical_risk(state)
         self.assertIsNotNone(risk)
         interrupted=PcFaithGmConsciousnessProof(

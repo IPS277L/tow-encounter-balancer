@@ -33,12 +33,11 @@ def _talent(state, actor):
     return next((row for row in actor_acquired_talents(state,actor) if row.id is TalentId.HOLD_THE_LINE),None)
 
 
-def _can_command(state, actor):
+def _can_command(state, actor, *, current_turn=True):
     from towr.domain.pc_golden_voice_models import _available_body
     if not _available_body(state,actor):return False
-    from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_broken_battlefield_models import pc_broken_run_selected,pc_broken_turn_blocked
-    if pc_broken_run_selected(state) or pc_broken_turn_blocked(state):return False
+    if current_turn and (pc_broken_run_selected(state) or pc_broken_turn_blocked(state)):return False
     if actor in state.source.pc_activation_order:
         description=state.source.participant(actor)
     else:
@@ -48,10 +47,21 @@ def _can_command(state, actor):
     return voice is None or voice.voice_available_confirmed
 
 
-def hold_line_leadership_test(state, actor, identifier):
+def hold_line_leadership_test(state, actor, identifier, *, assisted=False):
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
+    test = _hold_line_leadership_test(state,actor,identifier,assisted=assisted)
+    if assisted and actor not in state.source.pc_activation_order:
+        from towr.domain.pc_actor_models import pc_actor_injury
+        from towr.domain.pc_help_models import apply_skill_help
+        test = apply_skill_help(state,actor,Skill.LEADERSHIP,test,
+            drained=pc_actor_injury(state,actor).conditions.has(Condition.DRAINED))
+    return longbeard_recovery_test(state,actor,test)
+
+
+def _hold_line_leadership_test(state, actor, identifier, *, assisted):
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        return _pc_test(state,actor,identifier,Skill.LEADERSHIP,weapon_use=None)
+        return _pc_test(state,actor,identifier,Skill.LEADERSHIP,weapon_use=None,skill_help=assisted)
     from towr.domain.pc_battlefield_musician_models import musician_leadership_test
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot
     npc=pc_actor_npc_snapshot(state,actor).definition.generated_components
@@ -129,6 +139,16 @@ def pending_pc_hold_line_intent(state,actor=None):
     return None
 
 
+def hold_line_candidates(state, actor, *, current_turn=False):
+    if state.pending or state.pending_wound is not None or state.magic_pending is not None:
+        return ()
+    if _talent(state,actor) is None or not _can_command(state,actor,current_turn=current_turn):
+        return ()
+    from towr.domain.pc_actor_models import pc_actor_side
+    side = pc_actor_side(state,actor)
+    return tuple(row for row in hold_line_targets(state,actor) if row.eligible_for(actor,side))
+
+
 def selected_pc_hold_line(state):
     turn=state.round_state.active_turn
     if turn is None:return False
@@ -136,10 +156,10 @@ def selected_pc_hold_line(state):
             or turn.action_slots[-1].declaration!=hold_line_declaration()):return False
     if pending_pc_hold_line_intent(state) is not None:return True
     actor=turn.actor_id
-    if _talent(state,actor) is None or not _can_command(state,actor):return False
-    from towr.domain.pc_broken_battlefield_models import pc_broken_standard_recover_selected,valour_recover_source
-    if pc_broken_standard_recover_selected(state) and valour_recover_source(state,actor) is not None:return False
-    if state.pending or state.pending_wound is not None or state.magic_pending is not None:return False
+    targets = hold_line_candidates(state,actor,current_turn=True)
+    if not targets:return False
+    from towr.domain.pc_broken_battlefield_models import selected_broken_rally, selected_self_broken_recover
+    if selected_self_broken_recover(state) or selected_broken_rally(state) is not None:return False
     from towr.domain.pc_oath_models import lady_prayer_selected
     if lady_prayer_selected(state):return False
     from towr.domain.pc_medical_tactics import current_medical_choice
@@ -152,9 +172,9 @@ def selected_pc_hold_line(state):
     net=pc_melee_net_recovery(state)
     if pc_melee_briarroot_recovery(state) is not None or net is not None and net.kind is PcNetRecoverKind.RELEASE:
         return False  # These condition Tests replace standard benefits.
-    targets=tuple(row for row in hold_line_targets(state,actor) if row.eligible_for(actor,row.side))
-    if not targets:return False
-    test=hold_line_leadership_test(state,actor,'tactics:hold-line:'+actor)
+    from towr.domain.pc_hold_line_help_models import hold_line_test_id
+    slot = turn.action_slots[-1].index if turn.action_slots else 1
+    test=hold_line_leadership_test(state,actor,hold_line_test_id(state,actor,slot),assisted=True)
     from towr.domain.pc_tactical_models import _distribution
     probabilities=_distribution(test)
     utility=.5*sum(probability*min(successes,len(targets)) for successes,probability in enumerate(probabilities))
@@ -290,8 +310,10 @@ def build_pc_hold_line_request(state):
     if not _can_command(state,intent.actor_id):return None
     targets=hold_line_targets(state,intent.actor_id)
     if not any(row.eligible_for(intent.actor_id,pc_actor_side(state,intent.actor_id)) for row in targets):return None
+    from towr.domain.pc_hold_line_help_models import hold_line_test_id
+    test_id = hold_line_test_id(state,intent.actor_id,intent.slot_index)
     return HoldTheLineRequest(intent.id+':leadership',intent.actor_id,intent.talent,
-        hold_line_leadership_test(state,intent.actor_id,intent.id+':leadership-test'),targets,
+        hold_line_leadership_test(state,intent.actor_id,test_id,assisted=True),targets,
         standard_recover=recover,actor_side=pc_actor_side(state,intent.actor_id))
 
 

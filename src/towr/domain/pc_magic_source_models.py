@@ -16,12 +16,25 @@ from towr.domain.magic_models import (
 
 ELEMENTALISM_LORE_ID = 'elementalism'
 MAGIC_LORE_IDS = ('battle_magic', ELEMENTALISM_LORE_ID, 'illusion', 'necromancy')
+OAKEN_SHIELD=FormalSpellDefinition('RULE-SPELL:oaken-shield','battle_magic',3,
+    SpellTargetKind.SELF,SpellRange.SHORT,SpellDuration.BATTLE)
 
 
 class PcSpellId(str, Enum):
     LIGHTNING_BLAST = 'lightning_blast'
     FIRE_BREATH = 'fire_breath'
     HAMMERHAND = 'hammerhand'
+    FIREBALL = 'fireball'
+    SPONTANEOUS_COMBUSTION = 'spontaneous_combustion'
+    WIND_BLAST = 'wind_blast'
+    OAKEN_SHIELD = 'oaken_shield'
+    FLEETFOOT = 'fleetfoot'
+    RALLY = 'rally'
+    CURSE_OF_COWARDLY_FLIGHT = 'curse_of_cowardly_flight'
+    STAUNCH = 'staunch'
+    IGNITE_MISSILES = 'ignite_missiles'
+    SMASH = 'smash'
+    PIT_OF_DESPAIR = 'pit_of_despair'
 
 
 def _integer(value: int, name: str, minimum: int, maximum: int | None = None) -> None:
@@ -77,10 +90,45 @@ class PcWizardProfile:
 
 def pc_spell_definition(spell: PcSpellId) -> FormalSpellDefinition:
     """Return fresh immutable canonical metadata, independent of actor identity."""
+    from towr.domain.pc_improvised_spell_models import PcPettySpell
+    if type(spell) is PcPettySpell:
+        return spell.casting_definition
     _spell(spell)
     if spell is PcSpellId.HAMMERHAND:
         return FormalSpellDefinition('RULE-SPELL:hammerhand', 'battle_magic',
             1, SpellTargetKind.SELF, SpellRange.SELF, SpellDuration.POTENCY_TURNS)
+    if spell is PcSpellId.OAKEN_SHIELD:
+        return OAKEN_SHIELD
+    if spell is PcSpellId.CURSE_OF_COWARDLY_FLIGHT:
+        from towr.domain.magic_models import COWARDLY_FLIGHT_SPELL_DEFINITION
+        return replace(COWARDLY_FLIGHT_SPELL_DEFINITION, lore_id='battle_magic')
+    if spell is PcSpellId.STAUNCH:
+        return FormalSpellDefinition('RULE-SPELL-002:staunch','battle_magic',
+            2,SpellTargetKind.CREATURE,SpellRange.LONG,SpellDuration.INSTANT)
+    if spell is PcSpellId.IGNITE_MISSILES:
+        from towr.domain.pc_ignite_missiles_models import IGNITE_MISSILES_RULE_ID
+        return FormalSpellDefinition(IGNITE_MISSILES_RULE_ID,'battle_magic',
+            2,SpellTargetKind.OBJECT,SpellRange.CLOSE,SpellDuration.POTENCY_TURNS)
+    if spell is PcSpellId.SMASH:
+        from towr.domain.pc_smash_models import SMASH_RULE_ID
+        return FormalSpellDefinition(SMASH_RULE_ID,'battle_magic',
+            1,SpellTargetKind.OBJECT,SpellRange.CLOSE,SpellDuration.INSTANT)
+    if spell is PcSpellId.PIT_OF_DESPAIR:
+        from towr.domain.pc_pit_of_despair_models import PIT_RULE_ID
+        return FormalSpellDefinition(PIT_RULE_ID,'battle_magic',
+            4,SpellTargetKind.ZONE,SpellRange.LONG,SpellDuration.INSTANT)
+    if spell in (PcSpellId.FLEETFOOT,PcSpellId.RALLY):
+        return FormalSpellDefinition('RULE-SPELL-002:'+spell.value,'battle_magic',
+            2,SpellTargetKind.ZONE,SpellRange.LONG,SpellDuration.POTENCY_TURNS)
+    if spell is PcSpellId.FIREBALL:
+        return FormalSpellDefinition('RULE-SPELL-002:fireball', 'battle_magic',
+            3, SpellTargetKind.CREATURE, SpellRange.LONG, SpellDuration.INSTANT)
+    if spell is PcSpellId.SPONTANEOUS_COMBUSTION:
+        return FormalSpellDefinition('RULE-SPELL-003:spontaneous-combustion', ELEMENTALISM_LORE_ID,
+            2, SpellTargetKind.OTHER, SpellRange.MEDIUM, SpellDuration.INSTANT)
+    if spell is PcSpellId.WIND_BLAST:
+        return FormalSpellDefinition('RULE-SPELL-003:wind-blast', ELEMENTALISM_LORE_ID,
+            3, SpellTargetKind.ZONE, SpellRange.LONG, SpellDuration.INSTANT)
     if spell is PcSpellId.LIGHTNING_BLAST:
         return FormalSpellDefinition('RULE-SPELL-003:lightning-blast', ELEMENTALISM_LORE_ID,
             2, SpellTargetKind.CREATURE, SpellRange.LONG, SpellDuration.INSTANT)
@@ -90,12 +138,25 @@ def pc_spell_definition(spell: PcSpellId) -> FormalSpellDefinition:
 
 def pc_spell_damage(spell: PcSpellId, potency: int, armoured: bool) -> int:
     """Printed direct Damage for an already admitted positive-Potency effect."""
-    _spell(spell)
+    from towr.domain.pc_improvised_spell_models import PcPettySpell, PettyEffect
     _integer(potency, 'spell effect Potency', 1)
     if type(armoured) is not bool:
         raise TypeError('spell target armour must be an exact bool fact')
-    if spell is PcSpellId.HAMMERHAND:
-        raise ValueError('Hammerhand creates a timed unarmed source, not immediate spell Damage')
+    if type(spell) is PcPettySpell and spell.effect is PettyEffect.DAMAGE:
+        return 4 + potency
+    _spell(spell)
+    if spell in (PcSpellId.HAMMERHAND,PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.WIND_BLAST,
+            PcSpellId.OAKEN_SHIELD,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
+            PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.STAUNCH,PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH,
+            PcSpellId.PIT_OF_DESPAIR):
+        raise ValueError('this formal spell has no immediate Damage')
     if spell is PcSpellId.LIGHTNING_BLAST:
         return 4 + potency + int(armoured)
+    if spell is PcSpellId.FIREBALL:
+        return 5 + potency
     return 3 if armoured else 4
+
+
+def wizard_knows_spell(wizard, spell: PcSpellId) -> bool:
+    return wizard is not None and wizard.arcane_paraphernalia and (
+        spell in wizard.memorised_spells or wizard.grimoire is not None and spell in wizard.grimoire.spells)

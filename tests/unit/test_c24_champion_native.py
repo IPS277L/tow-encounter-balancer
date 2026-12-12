@@ -142,10 +142,10 @@ class ChampionNativeTests(unittest.TestCase):
             npc_ranged_policies=(pc_npc_ranged_policy_for_generated(npc,'minion1'),))
         result=self.run_script(source,[1]*4+[10]*2+[1]+[1]*4+[10]*2+[5,5])
         completed=[s for s in result.steps if type(s.proof) is PcWoundCompletionProof][-1]
-        from towr.domain.pc_npc_aim_models import _awareness_test
+        from towr.domain.pc_npc_aim_models import npc_aim_awareness_test
         from towr.domain.pc_npc_ranged_models import npc_ranged_reload_test,npc_ranged_hands_available
         from towr.domain.crushed_rib_test_models import CRUSHED_RIB_TEST_RULE_ID
-        for test in (_awareness_test(completed.state,'minion1','pc1','probe:awareness'),
+        for test in (npc_aim_awareness_test(completed.state,'minion1','pc1'),
                 npc_ranged_reload_test(completed.state,'minion1','probe:dexterity')):
             self.assertTrue(any(q.rule_id==CRUSHED_RIB_TEST_RULE_ID for q in test.quality_modifiers))
         self.assertTrue(npc_ranged_hands_available(completed.state,'minion1',reload=True))

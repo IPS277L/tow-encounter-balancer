@@ -10,6 +10,7 @@ from towr.domain.skill_improvise_models import (
     SkillImproviseActionExecutionResult,
     SkillImproviseConditionResolutionRequest,
     SkillImproviseConditionResolutionResult,
+    SkillImproviseTestResult,
     _expected_condition_application,
     _test_result_id,
     _test_rule_ids,
@@ -18,6 +19,7 @@ from towr.domain.test_models import OpposedTestRequest
 from towr.domain.turn_models import (
     ActionExecutionReceipt,
     CombatActionKind,
+    CombatActionSlot,
     ImproviseKind,
 )
 from towr.rules.condition_effect_resolution import resolve_condition_application
@@ -33,6 +35,15 @@ def execute_skill_improvise_action(
     decisions: TestDecisionProvider | None = None,
 ) -> SkillImproviseActionExecutionResult:
     """Resolve one basic or opposed Skill Test and complete its action slot."""
+    slot = prepare_skill_improvise(request)
+    if isinstance(request.test, OpposedTestRequest):
+        result = resolve_opposed_test(request.test, rng, decisions=decisions)
+    else:
+        result = resolve_test(request.test, rng, decisions=decisions)
+    return complete_skill_improvise(request, result, slot)
+
+
+def prepare_skill_improvise(request: SkillImproviseActionExecutionRequest) -> CombatActionSlot:
     if request.rule_id != SKILL_IMPROVISE_ACTION_RULE_ID:
         raise ValueError("Skill Improvise request uses an unknown source rule")
     turn = request.round_state.active_turn
@@ -60,18 +71,15 @@ def execute_skill_improvise_action(
     if request.actor_conditions.has(Condition.DEFENCELESS):
         raise ValueError("Defenceless characters cannot take actions")
 
-    if isinstance(request.test, OpposedTestRequest):
-        test_result = resolve_opposed_test(
-            request.test,
-            rng,
-            decisions=decisions,
-        )
-    else:
-        test_result = resolve_test(
-            request.test,
-            rng,
-            decisions=decisions,
-        )
+    return slot
+
+
+def complete_skill_improvise(
+    request: SkillImproviseActionExecutionRequest,
+    test_result: SkillImproviseTestResult,
+    slot: CombatActionSlot,
+) -> SkillImproviseActionExecutionResult:
+    turn = request.round_state.active_turn
     condition_application = _expected_condition_application(
         request,
         test_result,

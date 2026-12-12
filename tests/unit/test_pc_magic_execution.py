@@ -110,6 +110,33 @@ class PcMagicExecutionTests(unittest.TestCase):
         self.assertFalse(result.state.participant('pc2').injury.wounds)
         self.assertEqual(len(set(p.task.target_id for p in effects)),2)
 
+    def test_fireball_applies_prone_before_damage_to_its_actual_close_cluster(self):
+        from tests.integration.test_pc_morr_combat import Constant
+        from towr.domain.pc_battlefield_models import PcBattlefieldSpec
+        from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+        from towr.domain.resolution_models import TargetInjuryPolicy
+
+        source=magic_scenario(reason=3,willpower=5,enemies=2,lores=('battle_magic',),
+            spells=(PcSpellId.FIREBALL,))
+        monster=source.enemies[1]
+        monster=replace(monster,definition=replace(monster.definition,id='authored:monstrosity',
+            injury_policy=TargetInjuryPolicy.MONSTROSITY),
+            state=replace(monster.state,definition_id='authored:monstrosity'))
+        source=replace(source,enemies=(source.enemies[0],monster),
+            facts=replace(source.facts,all_opponents_close=False,can_leave_zone=True),
+            battlefield=PcBattlefieldSpec(RangedWeaponRange.LONG,RangedWeaponRange.LONG))
+        result=run_pc_melee_scenario(source,Constant(1))
+        cast,=proofs(result,PcCastingProof)
+        self.assertEqual(cast.targets.selected_target_id,'minion1')
+        self.assertEqual(tuple(row.target_id for row in cast.targets.targets),('minion1','minion2'))
+        effects=proofs(result,PcMagicEffectProof)
+        self.assertEqual(tuple((p.task.target_id,p.task.applied_condition,p.task.value) for p in effects),
+            (('minion1',Condition.PRONE,0),('minion1',None,8),('minion2',None,8)))
+        self.assertEqual(effects[0].result.source_rule_id,'RULE-SPELL-002:fireball')
+        damage_step=next(step for step in result.steps if step.proof is effects[1])
+        self.assertTrue(damage_step.source.enemy('minion1').state.injury.conditions.has(Condition.PRONE))
+        self.assertFalse(result.state.enemy('minion2').state.injury.conditions.has(Condition.PRONE))
+
     def test_nonnumeric_miscasts_keep_their_actual_entry_and_scene_subjects(self):
         for total in (2,3,4,7,8,9,10,15,16,25,26,29,30):
             with self.subTest(total=total):

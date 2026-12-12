@@ -9,17 +9,47 @@ from dataclasses import dataclass,field,replace
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from towr.domain.condition_models import ConditionApplicationRequest,ConditionApplicationResult,Condition
+from towr.domain.condition_models import ConditionApplicationRequest,ConditionApplicationResult,Condition,EffectClassification
+from towr.domain.test_models import TestRequest, TestResult
 from towr.domain.injury_models import CharacterInjuryState,ProfileInjuryState
 from towr.domain.pc_magic_miscast_plan import PcMagicTask,PcMagicTaskKind
+from towr.domain.pc_staunch_models import PcStaunchWound
 from towr.domain.resolution_models import StaggerImpactRequest,StaggerImpactResult
 from towr.domain.faith_prayer_test_models import _same
 from towr.domain.faith_stagger_impact_models import canonical_faith_stagger_impact
 from towr.rules.condition_effect_resolution import resolve_condition_application
 
 if TYPE_CHECKING:
-    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.pc_magic_models import PcMagicEffectProof, PcMagicModifier
+    from towr.domain.pc_ongoing_lifetime_models import PcCastSpellLifetime
     from towr.domain.injury_models import ProfileWoundRequest,ProfileWoundResult
+
+
+@dataclass(frozen=True, slots=True)
+class MorrStaunchWound:
+    battle_id: str
+    task: PcMagicTask
+    treatment: PcStaunchWound
+
+    def __post_init__(self):
+        if (type(self.battle_id) is not str or not self.battle_id.strip()
+                or type(self.task) is not PcMagicTask or self.task.kind is not PcMagicTaskKind.STAUNCH
+                or type(self.treatment) is not PcStaunchWound
+                or self.task.target_id != self.treatment.target_id or self.task.value != self.treatment.potency
+                or not _same(self.treatment, replace(self.treatment))
+                or _same(self.treatment.before, self.treatment.state)):
+            raise ValueError('Morr Staunch requires the actual canonical magical wound change')
+
+    @property
+    def target_id(self): return self.task.target_id
+    @property
+    def source_id(self): return self.task.id
+    @property
+    def previous_state(self): return self.treatment.before
+    @property
+    def state(self): return self.treatment.state
+    @property
+    def wound_sequence(self): return self.treatment.sequence
 
 
 @dataclass(frozen=True,slots=True)
@@ -82,7 +112,8 @@ class MorrMagicProfileWound:
             if self.proof.task.kind not in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.STAGGER):
                 raise ValueError('magical Stagger Wound requires its actual damage/Stagger task')
             actual=actual.profile_wound
-        elif self.proof.task.kind not in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.RANDOM_WOUND,PcMagicTaskKind.FIXED_EARS):
+        elif self.proof.task.kind not in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.RANDOM_WOUND,
+                PcMagicTaskKind.FIXED_EARS,PcMagicTaskKind.SPELL_HAZARD_WOUND):
             raise ValueError('magical Profile Wound requires its actual direct health task')
         if (self.request.id!=self.proof.task.id+':wound' or not _same(actual,self.result)):
             raise ValueError('magical Profile Wound changed its actual effect/task')
@@ -123,12 +154,48 @@ class MorrMagicConditionPhase(str,Enum):
 
 
 @dataclass(frozen=True,slots=True)
+class MorrPettyConditionChange:
+    lifetime: PcCastSpellLifetime
+    modifier: PcMagicModifier
+    previous_state: CharacterInjuryState | ProfileInjuryState
+    step_count: int
+    retaining: bool = False
+    state: CharacterInjuryState | ProfileInjuryState = field(init=False)
+
+    def __post_init__(self):
+        from towr.domain.pc_ongoing_lifetime_models import PcCastSpellLifetime
+        from towr.domain.pc_magic_models import PcMagicModifier
+        if (type(self.lifetime) is not PcCastSpellLifetime or type(self.modifier) is not PcMagicModifier
+                or self.modifier.kind is not PcMagicTaskKind.SPELL_CONDITION
+                or type(self.retaining) is not bool or type(self.step_count) is not int or self.step_count < 1
+                or (self.modifier.source_id in self.lifetime.expired_effect_ids) is self.retaining
+                or not any(effect.target_id == self.modifier.target_id and effect.resolution_id == self.modifier.source_id
+                    for effect in self.lifetime.origin.instance.execution.follow_ups)):
+            raise ValueError('Petty Condition expiry requires its actual completed lifetime and target')
+        from towr.domain.faith_morr_death_models import _injury
+        _injury(self.previous_state)
+        conditions = self.previous_state.conditions
+        conditions = (conditions.with_condition(self.modifier.condition) if self.retaining
+            else conditions.without_condition(self.modifier.condition))
+        object.__setattr__(self,'state',replace(self.previous_state,conditions=conditions))
+
+    @property
+    def target_id(self): return self.modifier.target_id
+
+    @property
+    def battle_id(self): return self.lifetime.origin.instance.battle_id
+
+    @property
+    def source_id(self): return f'{self.modifier.source_id}:condition-clock:{self.step_count}'
+
+
+@dataclass(frozen=True,slots=True)
 class MorrMagicConditions:
     battle_id:str
     task:PcMagicTask
     previous_state:CharacterInjuryState|ProfileInjuryState
-    request:StaggerImpactRequest|ConditionApplicationRequest
-    result:StaggerImpactResult|ConditionApplicationResult
+    request:StaggerImpactRequest|ConditionApplicationRequest|TestRequest
+    result:StaggerImpactResult|ConditionApplicationResult|TestResult
     phase:MorrMagicConditionPhase
     state:CharacterInjuryState|ProfileInjuryState=field(init=False)
 
@@ -167,15 +234,48 @@ class MorrMagicConditions:
         elif type(self.request) is ConditionApplicationRequest:
             if (type(self.result) is not ConditionApplicationResult
                     or self.phase is not MorrMagicConditionPhase.WITHOUT_WOUND
-                    or self.task.kind not in (PcMagicTaskKind.PRONE,PcMagicTaskKind.BLINDED)
+                    or self.task.applied_condition is None
                     or self.request.id!=self.task.id
-                    or self.request.condition is not (Condition.PRONE if self.task.kind is PcMagicTaskKind.PRONE else Condition.BLINDED)
+                    or self.request.condition is not self.task.applied_condition
+                    or self.request.source_rule_id!=self.task.condition_rule_id
+                    or self.request.fire_hazard_rating!=self.task.fire_hazard_rating
                     or not _same(self.request.state,self.previous_state.conditions)
                     or not _same(resolve_condition_application(self.request),self.result)):
                 raise ValueError('magical Conditions changed their actual literal application')
             after=replace(self.previous_state,conditions=self.result.state)
+        elif type(self.request) is TestRequest:
+            from towr.domain.pc_broken_battlefield_models import recovered_broken_injury
+            from towr.domain.talent_bash_attack_models import _completed_test
+            pit = self.task.kind is PcMagicTaskKind.PIT_RESISTANCE
+            suffix = ':athletics' if pit else ':willpower'
+            if (self.task.kind not in (PcMagicTaskKind.RALLY, PcMagicTaskKind.CURSE_RESISTANCE,
+                        PcMagicTaskKind.PIT_RESISTANCE)
+                    or self.phase is not MorrMagicConditionPhase.WITHOUT_WOUND
+                    or self.request.id!=self.task.id+suffix or type(self.result) is not TestResult
+                    or self.result.honour_bound is not None):
+                raise ValueError('magical resistance or recovery requires its actual recipient Test')
+            _completed_test(self.request,self.result)
+            if pit:
+                if self.result.effective_successes < self.task.value:
+                    raise ValueError('only a successful Pit Test applies Prone')
+                after = replace(self.previous_state,conditions=self.previous_state.conditions.with_condition(Condition.PRONE))
+            elif self.task.kind is PcMagicTaskKind.RALLY:
+                if not self.result.succeeded or not self.previous_state.conditions.has(Condition.BROKEN):
+                    raise ValueError('Rally condition removal requires actual successful recipient Willpower')
+                after = recovered_broken_injury(self.previous_state)
+            else:
+                from towr.domain.pc_cowardly_flight_models import CURSE_RULE_ID
+                if self.result.effective_successes >= self.task.value:
+                    raise ValueError('a resisted Curse leaves the body unchanged')
+                application = resolve_condition_application(ConditionApplicationRequest(
+                    self.request.id+':broken', self.previous_state.conditions,
+                    Condition.BROKEN, CURSE_RULE_ID, EffectClassification.PSYCHOLOGICAL))
+                after = replace(self.previous_state, conditions=application.state)
         else:raise TypeError('magical Conditions require an existing typed physical owner')
-        if not _same(replace(after,conditions=self.previous_state.conditions),self.previous_state):
+        body = replace(after,conditions=self.previous_state.conditions)
+        if (self.task.kind is PcMagicTaskKind.RALLY and type(body) is CharacterInjuryState):
+            body = replace(body, active_wound_effects=self.previous_state.active_wound_effects)
+        if not _same(body,self.previous_state):
             raise ValueError('magical Condition receipt cannot alter health, death or anatomy')
         object.__setattr__(self,'state',after)
 

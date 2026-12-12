@@ -14,7 +14,6 @@ from towr.domain.faith_terminal_wound_models import MorrTerminalPrayerRestoratio
 from towr.domain.faith_ongoing_prayer_models import VegetatedPrayerZone,tanglefoot_difficult
 from towr.domain.faith_prayer_effect_source_models import PaidPrayerEffectSource,validate_paid_prayer_effect_source
 from towr.domain.faith_weapon_prayer_models import FaithWeaponPrayerSource
-from towr.domain.faith_favour_models import FaithFavourTestPurpose
 from towr.domain.faith_prayer_test_models import _same
 from towr.domain.injury_models import CharacterInjuryState
 from towr.domain.pc_prayer_rally_models import PcBeaconPrayerEffect
@@ -101,6 +100,29 @@ def _independent_conditions(state,target):
     return conditions
 
 
+def pc_tears_test_request(before,action,injury,sequence,independent):
+    from towr.domain.pc_actor_models import pc_actor_side
+    from towr.domain.faith_favour_models import FaithFavourTestPurpose
+    from towr.domain.faith_healing_prayer_models import _heal
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
+    from towr.domain.pc_prayer_action_models import _pc_prayer_test_request
+    from towr.domain.pc_prayer_test_fate_models import pc_prayer_post_payment_view
+    from towr.domain.talent_actor_models import actor_has_talent
+    from towr.domain.talent_catalog import TalentId
+    from towr.domain.test_models import Skill
+    actor=action.source_request.actor_id
+    view=pc_prayer_post_payment_view(action)
+    request=_pc_prayer_test_request(view,actor,action.id+':willpower',Skill.WILLPOWER,
+        purpose=FaithFavourTestPurpose.ALLEVIATE_INJURY_OR_ILLNESS)
+    target=action.source_request.target_ids[0]
+    if (actor_has_talent(before,actor,TalentId.LONGBEARD)
+            and pc_actor_side(before,actor) is pc_actor_side(before,target)):
+        after=_heal(injury,sequence,independent)
+        if injury.conditions.conditions - after.conditions.conditions:
+            request=replace(request,test=longbeard_recovery_test(view,actor,request.test))
+    return request
+
+
 def _independent_nonconscious_conditions(state,target):
     """Current causes other than the separately replaceable Morr GM observation."""
     from towr.domain.pc_magic_models import external_magic_conditions
@@ -141,7 +163,7 @@ class PcPrayerEffectProof:
     test_fates:tuple[PcPrayerTestFate,...]=field(default=(),kw_only=True)
 
     def __post_init__(self):
-        from towr.domain.pc_prayer_action_models import PcPrayerActionResult,_pc_prayer_test_request
+        from towr.domain.pc_prayer_action_models import PcPrayerActionResult
         from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
         from towr.domain.pc_actor_models import pc_actor_injury
         from towr.domain.test_models import Skill
@@ -205,9 +227,7 @@ class PcPrayerEffectProof:
                     or healing.injury_id!=pc_prayer_injury_id(before,target,healing.wound_sequence)
                     or healing.independent_conditions!=_independent_conditions(before,target)):
                 raise ValueError('native Tears changed the actual patient, injury, period or independent Condition causes')
-            from towr.domain.pc_prayer_test_fate_models import pc_prayer_post_payment_view
-            expected=_pc_prayer_test_request(pc_prayer_post_payment_view(self.action),actor,self.id+':willpower',Skill.WILLPOWER,
-                purpose=FaithFavourTestPurpose.ALLEVIATE_INJURY_OR_ILLNESS)
+            expected=pc_tears_test_request(before,self.action,body,healing.wound_sequence,healing.independent_conditions)
             expected=effective_pc_prayer_test(expected,self.test_fates)
             if healing.test.source!=expected:raise ValueError('native Tears replaced its actual actor Test profile or modifiers')
             validate_pc_melee_source_types(healing.test.source,expected)

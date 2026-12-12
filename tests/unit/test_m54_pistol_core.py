@@ -128,7 +128,8 @@ class M54PistolCoreTests(unittest.TestCase):
         state = reserve(state, ranged_reload_declaration(state, 'pc'))
         request = build_pc_ranged_reload(state)
         self.assertEqual(request.dexterity_test.profile, TestProfile(3, 5))
-        self.assertEqual(request.dexterity_test.id, 'pc-melee:r1:pc:reload:dexterity')
+        self.assertEqual(request.dexterity_test.id,
+            f'pc-melee:r1:pc:reload:{request.weapon_state.reload_cycle_id}:dexterity')
         self.assertEqual(request.id, 'pc-melee:r1:pc:reload:execute')
         self.assertEqual(request.slot_index, 1)
         self.assertIs(request.weapon_state, state.party[0].ranged)

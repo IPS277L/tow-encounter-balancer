@@ -246,7 +246,7 @@ class ReinforcementTalentOwnerTests(TestCase):
         self.assertEqual(deep_formation_supports(view,'pc',actor,Skill.SHOOTING),())
 
     def test_full_careful_aim_application_uses_actual_completed_awareness(self):
-        from towr.domain.pc_npc_aim_models import _awareness_test,_target
+        from towr.domain.pc_npc_aim_models import npc_aim_awareness_test,_target
         from towr.domain.aim_models import AimActionExecutionRequest
         from towr.domain.talent_careful_aim_models import careful_aim_application
         from towr.rules.aim_resolution import execute_aim_action
@@ -257,7 +257,7 @@ class ReinforcementTalentOwnerTests(TestCase):
         self.assertTrue(actor_stagger_removable(view,self.shooter))
         target=_target(view,self.shooter)
         request=AimActionExecutionRequest('component:actual:aim',view.round_state,self.shooter,target,1,
-            _awareness_test(view,self.shooter,target,'component:actual:awareness'))
+            npc_aim_awareness_test(view,self.shooter,target))
         result=execute_aim_action(request,SequenceRandom((1,)*4))
         application=careful_aim_application(view,result)
         self.assertIsNotNone(application)

@@ -6,7 +6,7 @@ from tests.support.pc_melee_fixtures import zero_npc_extra_attack_counts
 from tests.support.pc_melee_fixtures import zero_npc_help_counts
 from tests.support.pc_melee_fixtures import zero_npc_exit_counts
 from copy import deepcopy
-from dataclasses import asdict, replace
+from dataclasses import replace
 from enum import Enum
 import json
 import unittest
@@ -134,22 +134,26 @@ class PcMeleeJsonTests(unittest.TestCase):
         weapons=('staff','sword','dagger','axe','warhammer','morning_star','foot_spear','polearm',
             'pickaxe','flail','billhook','halberd','glaive','greataxe','greatsword','greathammer',
             'pistol','repeater_handbow','repeater_pistol')
-        self.assertEqual(tuple(weapon.value for weapon in PC_EXECUTABLE_WEAPONS),weapons+('shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','sling','blunderbuss','hochland_long_rifle','weighted_net'))
+        self.assertCountEqual(PC_EXECUTABLE_WEAPONS,tuple(PcMeleeWeapon))
         for balance,variable_grip in ((balance,grip) for balance in (False,True)
                 for grip in ('left','right','both')):
             with self.subTest(balance=balance,variable_grip=variable_grip):
                 raw=document(balance=balance,party_size=len(weapons),mixed=True)
                 key='template' if balance else 'scenario'
+                from tests.support.pc_ranged_scenarios import make_pc_ranged_scenario
                 for member,weapon in zip(raw[key]['party'],weapons):
                     member['pc']['weapon']=weapon
                     member['initial_weapon_hand']='both' if weapon in ('pickaxe','flail','billhook','halberd','glaive','greataxe','greatsword','greathammer') else 'left'
                     if weapon in ('foot_spear','polearm'):
                         member['initial_weapon_hand']=variable_grip
                     if weapon in ('pistol','repeater_handbow','repeater_pistol'):
-                        from tests.support.pc_ranged_scenarios import ranged_profile
-                        profile = ranged_profile(weapon=PcMeleeWeapon(weapon), **({'repeater_bonus_policy':None} if weapon=='pistol' else {}))
-                        member['pc']['initiative']=3
-                        member['pc']['ranged']=json.loads(json.dumps({k:v for k,v in asdict(profile).items() if v is not None}))
+                        options={'repeater_bonus_policy':None} if weapon=='pistol' else {}
+                        ranged=make_pc_ranged_scenario(weapon=PcMeleeWeapon(weapon),**options)
+                        loadout=scenario_document(ranged)['party'][0]
+                        for field in ('initiative','dexterity','ranged'):
+                            member['pc'][field]=loadout['pc'][field]
+                        for field in ('initial_weapon_hand','combat_equipment'):
+                            member[field]=loadout[field]
                 for enemy in raw[key]['enemies']:
                     enemy['definition']['protection']['skill']='athletics'
                 parse=wire.parse_pc_melee_balance_request if balance else wire.parse_pc_melee_simulation_request
@@ -632,14 +636,24 @@ class PcMeleeJsonTests(unittest.TestCase):
             del raw['scenario']['enemies'][1]['definition'][missing]
             with self.subTest(missing=missing),self.assertRaises(PcMeleeSimulationInputError):
                 wire.parse_pc_melee_simulation_request(json.dumps(raw))
-        for field,value in (('injury_policy','champion'),('injury_policy','monstrosity'),
-                            ('injury_policy',True),('wound_limit',True),('wound_limit',None),
-                            ('wound_limit',0),('wound_limit',-1)):
+        for field,value in (('injury_policy','invented'),('injury_policy',True),
+                            ('wound_limit',True),('wound_limit',None),('wound_limit',0),('wound_limit',-1)):
             raw=document(mixed=True)
             raw['scenario']['enemies'][1]['definition'][field]=value
             with self.subTest(field=field,value=value),self.assertRaises(PcMeleeSimulationInputError) as caught:
                 wire.parse_pc_melee_simulation_request(json.dumps(raw))
             self.assertEqual(caught.exception.path,'/scenario/enemies/1/definition/'+field)
+        raw=document(mixed=True)
+        definition=raw['scenario']['enemies'][1]['definition']
+        definition['injury_policy']='champion'
+        with self.assertRaises(PcMeleeSimulationInputError) as caught:
+            wire.parse_pc_melee_simulation_request(json.dumps(raw))
+        self.assertEqual(caught.exception.path,'/scenario/enemies/1/definition')
+        self.assertIn('generated_components',str(caught.exception))
+        definition['injury_policy']='monstrosity'
+        scenario=wire.parse_pc_melee_simulation_request(json.dumps(raw)).request.scenario
+        self.assertEqual(scenario.enemies[1].definition.injury_policy.value,'monstrosity')
+        self.assertEqual(scenario.enemies[1].state.injury.wound_limit,definition['wound_limit'])
         raw=document()
         raw['scenario']['enemies'][0]['definition']['wound_limit']=2
         with self.assertRaises(PcMeleeSimulationInputError) as caught:

@@ -189,7 +189,7 @@ class DynamicEncounterJsonTests(unittest.TestCase):
         with self.assertRaises(DynamicEncounterInputError):
             parse_dynamic_encounter_request(json.dumps(raw))
 
-    def test_multiple_held_and_carried_items_compile_without_ignoring_unsupported_features(self):
+    def test_multiple_held_and_carried_items_keep_inventory_and_validate_character_sources(self):
         raw = deepcopy(self.document)
         raw['party'][0]['equipment']['weapons'] = [
             dict(id='sword-left',weapon='sword',location='left_hand'),
@@ -208,15 +208,24 @@ class DynamicEncounterJsonTests(unittest.TestCase):
         self.assertEqual(member.initial_weapon_hand.value,'left')
         self.assertIsNone(member.backup_weapon_policy)
         self.assertEqual(json.loads(command.source_json),raw)
-        for field, value in (('talents',[paid_talent_document(TalentId.LUCKY),
-                paid_talent_document(TalentId.ACROBATIC)]), ('consumables',[
-                dict(id='potion',kind='enhancement_potion',quantity=2,characteristic='ballistic_skill')])):
-            raw = deepcopy(self.document)
-            raw['party'][0][field] = value
-            validate_dynamic_encounter_document(raw)
-            with self.assertRaises(DynamicEncounterInputError) as caught:
-                parse_dynamic_encounter_request(json.dumps(raw))
-            self.assertEqual(caught.exception.path, '/party/0/' + field)
+        member_source=raw['party'][0]
+        member_source['talents']=[paid_talent_document(TalentId.LUCKY),paid_talent_document(TalentId.ACROBATIC)]
+        member_source['characteristics']['agility']=3
+        validate_dynamic_encounter_document(raw)
+        with self.assertRaises(DynamicEncounterInputError) as caught:
+            parse_dynamic_encounter_request(json.dumps(raw))
+        self.assertEqual(caught.exception.path,'/party/0')
+        self.assertIn('printed Requirements',str(caught.exception))
+
+        member_source['characteristics']['agility']=4
+        party=parse_dynamic_encounter_request(json.dumps(raw)).request.party
+        self.assertEqual(tuple(talent.id for talent in party[0].talents),(TalentId.LUCKY,TalentId.ACROBATIC))
+
+        member_source['consumables']=[dict(id='potion',kind='enhancement_potion',quantity=2,characteristic='ballistic_skill')]
+        validate_dynamic_encounter_document(raw)
+        with self.assertRaises(DynamicEncounterInputError) as caught:
+            parse_dynamic_encounter_request(json.dumps(raw))
+        self.assertEqual(caught.exception.path,'/party/0/consumables')
 
     def test_spare_weapon_keeps_generic_inventory_without_fixed_backup_policy(self):
         raw = deepcopy(self.document)

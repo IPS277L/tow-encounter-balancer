@@ -27,20 +27,86 @@ def single_combat_active(state,actor,target):
     from towr.domain.pc_melee_result_models import PcAttackProof,PcHelpProof,PcNpcHelpProof,PcRecoverProof
     from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof
     from towr.domain.pc_magic_models import PcCastingProof
-    from towr.domain.pc_countercasting_models import PcCastingCommitProof,PcCountercastingProof
-    from towr.domain.pc_ongoing_spell_models import PcOngoingDispelCommitProof,ongoing_armour_sources
+    from towr.domain.pc_medical_models import PcMedicalSuppressionProof, PcMedicalSurgeryProof, PcMedicalTreatmentProof
+    from towr.domain.pc_npc_ranged_models import PcNpcRangedReloadProof
+    from towr.domain.pc_ranged_models import PcRangedReloadProof
+    from towr.domain.pc_aim_models import PcAimProof
+    from towr.domain.pc_npc_aim_models import PcNpcAimProof
+    from towr.domain.pc_distraction_models import PcDistractProof
+    from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_scrutiny_models import PcScrutinyProof, scrutiny_test_participants
+    from towr.domain.pc_investigation_models import PcInvestigationProof
+    from towr.domain.pc_hold_line_models import PcHoldLineProof
+    from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
+    from towr.domain.pc_hold_line_help_models import hold_line_test_id
+    from towr.domain.pc_chariot_models import PcChariotControlProof
+    from towr.domain.pc_terrain_models import PcTerrainTraversalProof
+    from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldChargeProof, PcBattlefieldRunProof
+    from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+    from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
+    from towr.domain.pc_musician_effect_models import PcMusicianActionProof
+    from towr.domain.pc_ongoing_spell_models import PcOngoingDispelTestProof
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
+    from towr.domain.pc_distraction_models import PcDistractRecovery
+    from towr.domain.pc_extinguish_models import PcExtinguishProof
+    from towr.domain.pc_briarroot_models import PcBriarrootReleaseProof
+    from towr.domain.pc_weighted_net_models import PcNetReleaseProof
+    from towr.domain.pc_perception_models import PcPerceptionProof, perception_test_participants
+    from towr.domain.pc_countercasting_models import PcCastingCommitProof,PcCastingTestProof,PcCountercastingProof
+    from towr.domain.pc_ongoing_spell_models import PcOngoingDispelCommitProof,armour_spell_instance,ongoing_armour_sources
     from towr.domain.pc_warped_form_models import PcWarpedFormActivationProof
     explicit=any({fact.actor_id,fact.target_id}==pair for fact in state.source.single_combat_pairs)
     if not explicit:
         if len(live)!=2 or state.pending or state.pending_wound is not None or state.magic_pending is not None:
             return False
-        if any(source.instance.caster_id not in pair
+        if any(armour_spell_instance(source).caster_id not in pair
                 for member in pair for source in ongoing_armour_sources(state,member)):
             return False
         # A helper's death does not erase its already committed future Test
         # bonus. Do not label that still-funded attack an isolated duel.
         tested=set()
         for proof in state.history:
+            if type(proof) in (PcCastingProof,PcCastingTestProof):
+                tested.add(proof.request.casting_request.test.id)
+            if type(proof) is PcMedicalTreatmentProof and proof.request.test is not None:
+                tested.add(proof.request.test.id)
+            if type(proof) is PcMedicalSuppressionProof:
+                tested.add(proof.request.recall_test.id)
+            if type(proof) in (PcMedicalSurgeryProof, PcRangedReloadProof, PcNpcRangedReloadProof):
+                tested.add(proof.request.dexterity_test.id)
+            if type(proof) in (PcAimProof,PcNpcAimProof):
+                tested.add(proof.request.awareness_test.id)
+            if type(proof) in (PcDistractProof,PcGroupDistractProof):
+                tested.update(test.id for _,test,_ in proof.tests)
+            if type(proof) is PcScrutinyProof:
+                tested.update(test.id for _,test,_ in scrutiny_test_participants(proof))
+            if type(proof) is PcInvestigationProof and proof.test is not None:
+                tested.add(proof.test.id)
+            if type(proof) is PcHoldLineProof:
+                tested.add(hold_line_test_id(proof.source,proof.actor_id,proof.slot_index))
+            if type(proof) is PcShortSizeHidingProof:
+                tested.update(test.id for _,test,_ in proof.tests)
+            if type(proof) is PcChariotControlProof:
+                tested.add(proof.test.id)
+            if type(proof) is PcTerrainTraversalProof:
+                tested.add(proof.request.athletics_test.id)
+            if type(proof) is PcBattlefieldChargeProof and proof.request.athletics_test is not None:
+                tested.add(proof.request.athletics_test.id)
+            if type(proof) is PcBattlefieldRunProof and proof.extension_request is not None:
+                tested.add(proof.extension_request.athletics_test.id)
+            if type(proof) is PcPortalManoeuvreProof:
+                tested.update(receipt.base.id for receipt in proof.athletics_fates)
+            if type(proof) is PcWaterManoeuvreCompletionProof and proof.athletics is not None:
+                tested.add(proof.athletics.base.id)
+            if type(proof) is PcMusicianActionProof:
+                tested.add(proof.result.source_request.leadership_test.id)
+            if type(proof) is PcOngoingDispelTestProof:
+                tested.add(proof.request.test.id)
+            if type(proof) in (PcConditionRecoverProof,PcDistractRecovery,PcExtinguishProof,
+                    PcBriarrootReleaseProof,PcNetReleaseProof):
+                tested.add(proof.request.choice.test.id)
+            if type(proof) is PcPerceptionProof:
+                tested.update(test.id for _,test,_ in perception_test_participants(proof))
             if type(proof) in pc_kernel_attack_types():
                 attack=proof.request.kernel_request.attack
                 tested.add(attack.attacker_test.id)
@@ -84,7 +150,15 @@ def single_combat_active(state,actor,target):
             if actors&pair and not actors<=pair:
                 return False
         elif type(proof) is PcCastingProof and proof.targets is not None:
-            actors={proof.actor_id,*[victim.target_id for victim in proof.targets.targets]}
+            from towr.domain.pc_magic_source_models import PcSpellId
+            targets = {victim.target_id for victim in proof.targets.targets}
+            if proof.spell_id is PcSpellId.IGNITE_MISSILES:
+                targets = {batch.recipient_id for batch in state.source.battlefield.ignite_missiles
+                    if batch.id in targets}
+            elif proof.spell_id is PcSpellId.SMASH:
+                targets = {row.owner_id for row in state.source.battlefield.smash_objects
+                    if row.id in targets and row.owner_id is not None}
+            actors={proof.actor_id,*targets}
             if actors&pair and not actors<=pair:
                 return False
         elif type(proof) is PcOngoingDispelCommitProof:

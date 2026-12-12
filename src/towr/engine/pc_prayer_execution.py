@@ -199,15 +199,12 @@ def _drowned_effect(before, action, rng, decisions, tests):
 def _tears_effect(before, action, paid, choice, tests):
     from towr.domain.pc_actor_models import pc_actor_injury, pc_actor_character_body
     from towr.domain.pc_prayer_effect_models import (
-        _independent_conditions, pc_prayer_injury_id, pc_prayer_healing_history, PcTearsPrayerEffect,
+        _independent_conditions, pc_prayer_injury_id, pc_prayer_healing_history, pc_tears_test_request, PcTearsPrayerEffect,
     )
     from towr.domain.pc_prayer_healing_lifecycle_models import pc_prayer_current_period
     from towr.domain.faith_healing_prayer_models import (
         _heal, ShallyaTearsAttempt, ShallyaTearsOutcome,
     )
-    from towr.domain.pc_prayer_action_models import _pc_prayer_test_request
-    from towr.domain.faith_favour_models import FaithFavourTestPurpose
-    from towr.domain.test_models import Skill
     from towr.domain.faith_terminal_wound_models import MorrTerminalPrayerRestoration
     target, sequence = _target(choice), choice.wound_sequence
     injury_id = pc_prayer_injury_id(before, target, sequence)
@@ -222,8 +219,7 @@ def _tears_effect(before, action, paid, choice, tests):
         outcome = _one(before.source.battlefield.faith_context.terminal_restorations,
             lambda row: row.target_id == target and row.entry_id is terminal[0].facts.entry_id
                 and row.id == choice.subject_id, 'terminal restoration')
-    request = _pc_prayer_test_request(tests.view, choice.actor_id, action.id+':willpower', Skill.WILLPOWER,
-        purpose=FaithFavourTestPurpose.ALLEVIATE_INJURY_OR_ILLNESS)
+    request = pc_tears_test_request(before,action,pc_actor_injury(tests.view,target),sequence,independent)
     test = tests.roll(request)
     healing = ShallyaTearsAttempt(paid, target, injury_id, pc_prayer_current_period(before),
         pc_actor_injury(tests.view, target), sequence, test, independent)

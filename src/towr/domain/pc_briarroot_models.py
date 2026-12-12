@@ -516,6 +516,9 @@ def apply_briarroot_update(state,proof):
 
 
 def build_briarroot_release(state,binding_id):
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
+    from towr.domain.talent_actor_models import actor_has_talent
+    from towr.domain.talent_catalog import TalentId
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     from towr.domain.pc_weighted_net_models import _recover_actor,_brawn_test,_has_close_enemy
     actor,slot=_recover_actor(state)
@@ -528,8 +531,15 @@ def build_briarroot_release(state,binding_id):
     if not allied or actor!=target and not _close(state,actor,target):
         raise ValueError('Briarroot Recover must free self or an actual Close ally')
     action=pc_melee_action_id(state,actor)+':briarroot:release:'+binding_id
+    test=_brawn_test(state,actor,action+':brawn')
+    if actor_has_talent(state,actor,TalentId.LONGBEARD):
+        remaining=tuple(row for row in state.briarroot_bindings if row.id!=binding_id)
+        can_remove=not _burden_injury(state,target,remaining).conditions.has(Condition.BURDENED)
+        test=longbeard_recovery_test(state,actor,test,can_remove=can_remove)
+    from towr.domain.pc_action_help_models import AssistedAction, apply_action_help
+    test=apply_action_help(state,actor,AssistedAction.BRIARROOT_RELEASE,Skill.BRAWN,test)
     choice=RecoverConditionRemovalChoice(RecoverConditionTarget(target,_injury(state,target).conditions,
-        None if actor==target else True),Condition.BURDENED,_brawn_test(state,actor,action+':brawn'),Skill.BRAWN,True)
+        None if actor==target else True),Condition.BURDENED,test,Skill.BRAWN,True)
     from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
     conditions=_injury(state,actor).conditions
     occupied,valour=recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))

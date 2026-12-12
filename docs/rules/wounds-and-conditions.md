@@ -123,6 +123,8 @@ Healing удаляет все непостоянные эффекты Wound по
 
 K1 хранит treated и healed раздельно. `EndEncounterHealingOpportunity` открывает Catch Your Breath после окончания непосредственной опасности, а `NightsRespiteHealingOpportunity` — после спокойного периода, завершённой ранней ночи и наступления утра. Оба reducers требуют treated/resolved Wounds, сверяют их категорию с Wounds Table, снимают все non-permanent effects и сохраняют permanent/другие источники. Точное число часов и optional досрочная Endurance-проверка не входят в обычную Night’s Respite boundary.
 
+Ускоренное восстановление (Accelerated Recovery) позволяет на той же передышке (Catch Your Breath) дополнительно исцелить одну готовую рану Ночного отдыха (A Night’s Respite). Реальный выбор раны расходует применение. Только вновь объявленный период между приключениями (Downtime) восстанавливает его. Обычная передышка лечит все готовые лёгкие раны и обрабатывает необработанные при подтверждённых припасах. Используется обычный переход раны с сохранением постоянных и независимых источников. Player’s Guide 1.4, гл. III, с. 73, гл. V, с. 121, гл. VI, с. 131. [Ввод сценария](../examples/dynamic/README.md#передышка-и-воздействие-хаоса).
+
 `RestAndRecoveryEndeavourRequest` привязывает Endurance Test к конкретному downtime, target и точному injury snapshot. Только успешный результат может быть источником `RestAndRecoveryHealingRequest`; он исцеляет одну выбранную ready Wound, а не полный набор. Строки `16–19` не принимают лишний surgery proof, а `SURGERY_AND_RECOVERY` (`20–23`) требуют либо успешный `DowntimeSurgeryResult` для той же Wound/цели/state/downtime, либо completed `CombatSurgeonBattleSurgeryProof` для той же цели и стабильной identity Wound. Battle snapshot может отличаться от актуального Endeavour state несвязанными ранами и Conditions; подмена sequence, table entry, roll history или origin запрещена. Application погашает proof перед Endeavour ID и сохраняет permanent consequences. Успех Endeavour также создаёт отдельный `FesteringWoundsRecoveryRequest`; его application consumer погашает именно follow-up ID и удаляет все Festering Wounds цели независимо от ordinary-Wound healing consumer.
 
 Источник: страницы 118, 121–123.
@@ -135,9 +137,9 @@ Condition от ongoing cause нельзя снять, пока не устран
 
 | Condition | Effect | Removal |
 |---|---|---|
-| Ablaze | end turn Endurance против fire Hazard (2) | Athletics stop/drop/roll либо water |
+| Горение (Ablaze) | Выносливость (Endurance) в конце хода против наибольшего активного рейтинга огня. Обычный рейтинг 2, Самовозгорание (Spontaneous Combustion) использует Потенциал (Potency). | Атлетика (Athletics), чтобы упасть и перекатиться, или вода. Снятие состояния сбрасывает рейтинг. |
 | Blinded | visual Tests Grim; полностью sight-only Tests auto-fail | Awareness либо удалить blindfold/source Wound |
-| Broken | turn тратится на максимально быстрое движение в Zone без врага; Recover только там | Willpower либо Leadership другого |
+| Сломленный дух (Broken) | Боец движется к безопасной зоне с максимальной доступной скоростью. Доблесть веков (Valour of Ages) допускает собственное Восстановление (Recover) среди врагов при союзнике в той же зоне. | Своя Сила воли (Willpower) в безопасной зоне или Лидерство (Leadership) слышимого союзника на Близкой дистанции (Close). |
 | Burdened | Manoeuvre запрещён | Brawn либо убрать груз/причину |
 | Critically Injured | end turn Endurance; провал даёт Defenceless, повтор при Defenceless убивает | Treat source Wound через Recall |
 | Deafened | не слышит, Help запрещён, hearing-only Tests auto-fail, hearing abilities не действуют | Awareness либо убрать источник/подождать |
@@ -148,6 +150,12 @@ Condition от ongoing cause нельзя снять, пока не устран
 | Staggered | повтор запускает Give Ground/Prone/Wound | Recover либо получение Wound |
 
 Источник: страницы 122–123. `ConditionState` хранит все 11 значений, но generic application не исполняет turn/action ограничения из таблицы.
+
+В общем бою проверка возвращения храбрости расходует одно Восстановление (Recover) у того, кто бросает кубики. Приём Лидерства (Leadership) возможен и в занятой врагом зоне. Длительная причина раны, недуга или эффекта сохраняет состояние. Из двух доступных вариантов симулятор на собственном ходу сломленного бойца использует Силу воли (Willpower), а на ходу союзника с Лидерством выбирает первого доступного получателя по очереди активации. Источники — Player’s Guide 1.4, гл. III, с. 72, 78 и 81, гл. V, с. 118 и 122. [Согласованный порядок](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#возвращение-храбрости-broken).
+
+Восстановление (Recover) через Бдительность (Awareness) снимает краткое Ослепление (Blinded) или Оглушение (Deafened). Выносливость (Endurance) снимает краткое Истощение (Drained). Можно выбрать себя или одного союзника на Близкой дистанции (Close). Бросок Бдительности для возвращения ориентации не требует зрения или слуха. Длиннобородый (Longbeard) даёт `+1d` тому, кто выполняет проверку. Если бросающий Истощён (Drained), к его пулу применяются ограничения состояния до снятия. Само действие расходуется и при провале.
+
+Исполняются подтверждённые разовые последствия воздействия, включая объявленные Опасности (Hazards), мгновенный эффект Малого заклинания (Petty Spell) и Истощение (Drained) от Ножа скарабея (Scarab Knife). Активная причина от раны, недуга, молитвы, длительного заклинания или профильного последствия ранения сохраняет состояние. Успех снимает фактический устранимый источник без лечения раны. Последующее попадание или воздействие может наложить состояние снова. Источники — Player’s Guide 1.4, гл. III, с. 78, гл. V, с. 118 и 122–123 и приложение, с. 190, Gamemaster’s Guide 1.1, гл. VI, с. 84. [Подтверждённое решение](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#восстановление-после-краткого-воздействия-recover).
 
 `DrainedTestPreparationRequest → Result` является отдельной чистой pre-Test фазой. Она принимает канонический `ConditionState`, готовый `TestRequest` после накопления modifiers и optional проверенный `CombatSurgeonEffectiveEffectsResult`. При effective `Drained` reducer удаляет все положительные `DiceModifier`, включая cap-bypassing, и все обычные источники Glorious, но сохраняет penalties, Grim, fixed-success modifiers, reroll locks и Glorious от Fate. Исключение Fate требует `FateGloriousProof`, привязанный к session/actor/Test/spend и выпускаемый `FateGloriousSpendResult`; строковый Rule ID без proof его не подделывает. Если Combat Surgeon подавил единственный источник `Drained`, Test остаётся неизменным; известный другой wound-effect или explicit внешний источник сохраняет ограничения. Исходные Conditions, injury state и Test не мутируются. Интерактивный момент траты после первоначального броска пока не моделируется.
 
@@ -166,6 +174,8 @@ K1 хранит их в отдельном target-bound `FesteringWoundState`, �
 Источник: страницы 122 и 136.
 
 ## RULE-HEALTH-010 — Surgery
+
+В бою хирург проводит объявленную попытку операции (Surgery) независимо от Помощи (Help). Предшествующее действие помощника даёт кубики одной проверке Ловкости рук (Dexterity) по указанной ране в том же раунде. Бросок хирурга по-прежнему даёт вклад в Протяжённую проверку (Exacting Test) из восьми успехов. Нулевой вклад разрешает риск по политике ведущего. Завершение операции открывает последующее восстановление. Источник — Player’s Guide 1.4, гл. III, с. 74, гл. V, с. 108, 110, 117 и 122. [JSON1](../examples/dynamic/README.md#операция-surgery-и-помощь-help).
 
 Surgery для отмеченных Wounds требует Anatomy Lore, подходящие facilities/tools/time и Dexterity Test; провал рискует disfigurement/death, а даже успех оставляет указанное Wound permanent consequence. Обычная процедура происходит во время Rest and Recovery; Talent Combat Surgeon отдельно задаёт battle Exacting Dexterity (8), одна Test за action.
 

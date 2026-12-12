@@ -44,9 +44,9 @@ from towr.domain.turn_models import CombatActionKind
 
 def project_pc_recovery_step(state,proof,finish,pc_actor,member):
     """Validate Recover/Reload through the caller's unchanged finalizer."""
-    from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof, project_valour_broken_recover
-    if type(proof) is PcValourRecoverProof:
-        return finish(**project_valour_broken_recover(state, proof))
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof, project_condition_recover
+    if type(proof) is PcConditionRecoverProof:
+        return finish(**project_condition_recover(state, proof))
     combat,scenario=state.round_state,state.source
     if type(proof) is PcNpcRecoverProof:
         _ready(state)

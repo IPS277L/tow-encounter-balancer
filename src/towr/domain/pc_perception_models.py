@@ -1,4 +1,4 @@
-"""Real exceptional sight opportunities in the shared native combat clock."""
+"""Real exceptional perception opportunities in the native combat clock."""
 from dataclasses import dataclass, replace
 
 from towr.domain.condition_models import Condition
@@ -22,10 +22,17 @@ def _perception_source(state, actor):
     return owner,source
 
 
+def _perception_rule(opportunity):
+    if opportunity.kind is PerceptionKind.FAINT_SOUND:
+        from towr.domain.exceptional_hearing_models import EXCEPTIONAL_HEARING_RULE_ID
+        return EXCEPTIONAL_HEARING_RULE_ID
+    return PERCEPTION_RULE_ID
+
+
 def perception_declaration(opportunity):
     return CombatActionDeclaration(CombatActionKind.IMPROVISE,
         improvise_kind=ImproviseKind.SKILL,
-        improvise_approach_id=PERCEPTION_RULE_ID+':'+opportunity.id)
+        improvise_approach_id=_perception_rule(opportunity)+':'+opportunity.id)
 
 
 def _perception_targets(state, actor, opportunity):
@@ -128,36 +135,44 @@ def selected_pc_perception(state, actor=None, cost=None):
     turn=state.round_state.active_turn
     if turn is None or actor is not None and actor!=turn.actor_id:
         return None
-    actor=turn.actor_id
+    return attainable_perception(state, turn.actor_id, cost=cost, turn=turn)
+
+
+def attainable_perception(state, actor, *, cost, turn=None):
     if (state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.casting_window is not None or state.ongoing_dispel_window is not None):
         return None
     from towr.domain.pc_golden_voice_models import _available_body
     from towr.domain.pc_broken_battlefield_models import pc_broken_run_selected,pc_broken_turn_blocked
-    if pc_broken_turn_blocked(state) or pc_broken_run_selected(state) or not _available_body(state,actor):
+    if (turn is not None and (pc_broken_turn_blocked(state) or pc_broken_run_selected(state))
+            or not _available_body(state,actor)):
         return None
     owner,source=_perception_source(state,actor)
     if source is None:
         return None
     from towr.domain.keen_eyed_models import keen_eyed_available,keen_eyed_can_read_lips
+    from towr.domain.exceptional_hearing_models import exceptional_hearing_available
     from towr.domain.pc_actor_models import pc_actor_injury
     conditions=pc_actor_injury(state,actor).conditions
-    if not keen_eyed_available(owner.talents,conditions):
-        return None
     from towr.domain.pc_melee_result_models import pc_melee_proof_event
     used={proof.request.opportunity.id for entry in state.history
         if type(proof:=pc_melee_proof_event(entry)) is PcPerceptionProof and proof.actor_id==actor}
     from towr.domain.pc_hatred_models import _physically_present
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
+    slots = () if turn is None else turn.action_slots
     for raw in source.opportunities:
         if (raw.id in used or raw.round_number!=state.round_state.round_number
                 or not raw.observation_available_confirmed or cost is not None and raw.cost is not cost):
             continue
+        auditory = raw.kind is PerceptionKind.FAINT_SOUND
+        available = exceptional_hearing_available if auditory else keen_eyed_available
+        if not available(owner.talents,conditions):
+            continue
         if raw.cost is PerceptionCost.INCIDENTAL:
-            if turn.action_slots:
+            if slots:
                 continue
-        elif turn.action_slots and (len(turn.action_slots)!=1 or turn.action_slots[0].closed
-                or turn.action_slots[0].declaration!=perception_declaration(raw)):
+        elif slots and (len(slots)!=1 or slots[0].closed
+                or slots[0].declaration!=perception_declaration(raw)):
             continue
         for target in _perception_targets(state,actor,raw):
             if target==actor and raw.opposed:
@@ -179,7 +194,7 @@ def selected_pc_perception(state, actor=None, cost=None):
                     else state.battlefield.spatial.placement_for(body).zone_id)!=zone
                     for body,zone in ((actor,raw.observer_zone_id),(target,raw.target_zone_id))):
                 continue
-            if not _independent_sight_available(state,actor,target):
+            if not auditory and not _independent_sight_available(state,actor,target):
                 continue
             if raw.kind is PerceptionKind.LIP_READING and not keen_eyed_can_read_lips(
                     owner.talents,conditions,spoken_language=raw.language_id,
@@ -200,19 +215,24 @@ def prepare_pc_perception(state, *, incidental=False):
     actor=state.round_state.active_turn.actor_id
     owner,source=_perception_source(state,actor)
     from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_perception_help_models import perception_test_id
     from towr.domain.pc_scrutiny_models import _social_test,_scrutiny_tie_break
-    from towr.domain.talent_catalog import TalentId
     identifier=state.source.id+':perception:'+actor+':'+opportunity.id
     actor_conditions=pc_actor_injury(state,actor).conditions
     target_conditions=pc_actor_injury(state,opportunity.target_id).conditions
-    test=(_social_test(state,actor,identifier+':actor',Skill.AWARENESS,
-        opportunity.target_id) if opportunity.test_required else None)
+    test_id = identifier+':actor' if incidental else perception_test_id(state, actor, opportunity)
+    test=(_social_test(state,actor,test_id,Skill.AWARENESS,
+        opportunity.target_id,sight_required=opportunity.kind is not PerceptionKind.FAINT_SOUND,
+        assisted=not incidental) if opportunity.test_required else None)
     opposition=(_social_test(state,opportunity.target_id,identifier+':opposition',Skill.STEALTH,actor)
         if opportunity.opposed and not target_conditions.has(Condition.DEFENCELESS) else None)
-    return PerceptionRequest(identifier,actor,next(row for row in owner.talents if row.id is TalentId.KEEN_EYED),
-        source.known_languages,opportunity,actor_conditions,target_conditions,test,opposition,
+    from towr.domain.pc_distraction_talent_models import select_snake_charmer_test
+    snake,opposition = select_snake_charmer_test(state,actor,opportunity.target_id,opposition)
+    resistance = snake.opportunity.skill if snake is not None else Skill.STEALTH
+    return PerceptionRequest(identifier,actor,next(row for row in owner.talents if row.id is opportunity.kind.talent_id),
+        source.known_languages,opportunity,actor_conditions,target_conditions,test,opposition,snake_charmer=snake,
         tie_break=_scrutiny_tie_break(state,actor,opportunity.target_id,
-            initiator_skill=Skill.AWARENESS, opponent_skill=Skill.STEALTH if opposition is not None else None))
+            initiator_skill=Skill.AWARENESS, opponent_skill=resistance if opposition is not None else None))
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,7 +277,7 @@ def perception_closed_clock(state, request):
             or turn.action_slots[0].closed or turn.action_slots[0].declaration!=perception_declaration(request.opportunity)):
         raise ValueError('paid visual observation needs its actual unused standard Improvise slot')
     slot=turn.action_slots[0]
-    receipt=ActionExecutionReceipt(request.id+':execute',PERCEPTION_RULE_ID,request.id,request.id,
+    receipt=ActionExecutionReceipt(request.id+':execute',_perception_rule(request.opportunity),request.id,request.id,
         request.actor_id,before.round_number,slot.index,slot.declaration)
     return before,replace(before,active_turn=replace(turn,action_slots=(replace(slot,execution=receipt),))),receipt
 
@@ -288,7 +308,7 @@ def project_pc_perception(state, proof):
     updates={}
     for actor,skill,request,test,decline,glorious in (
             (expected.actor_id,Skill.AWARENESS,expected.actor_test,proof.result.actor_test,proof.decline,proof.glorious),
-            (expected.opportunity.target_id,Skill.STEALTH,expected.opposition_test,
+            (expected.opportunity.target_id,expected.opposition_skill,expected.opposition_test,
                 proof.result.opposition_test,proof.opposition_decline,proof.opposition_glorious)):
         if request is None:
             if test is not None or decline is not None or glorious is not None:

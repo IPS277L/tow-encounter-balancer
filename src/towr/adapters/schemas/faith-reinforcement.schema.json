@@ -966,6 +966,9 @@
     "reinforcement": {
       "type": "object",
       "properties": {
+        "beast_or_monster": {
+          "type": ["boolean", "null"]
+        },
         "shallya_merciful": {
           "type": [
             "boolean",

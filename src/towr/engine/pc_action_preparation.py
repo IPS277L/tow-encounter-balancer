@@ -9,7 +9,7 @@ from towr.domain.pc_actor_models import _actor_query_operation
 from towr.domain.condition_models import Condition
 from towr.domain.pc_melee_result_models import (
     PcMeleeState,PcMeleeProof,PcBackupWeaponDrawProof,PcHandSwapProof,
-    pc_melee_action_id,pc_melee_action_declaration,pc_is_casting_action,
+    pc_melee_action_id,pc_melee_action_declaration,pc_melee_selected_action,pc_is_casting_action,
     pc_melee_net_recovery,pc_melee_briarroot_weapon_recovery,
 )
 from towr.domain.pc_potion_models import selected_pc_potion
@@ -23,7 +23,7 @@ from towr.domain.pc_weighted_net_models import (
 )
 from towr.domain.pc_briarroot_weapon_models import expected_briarroot_weapon_approach
 from towr.domain.pc_battlefield_movement_models import expected_pc_action_positioning
-from towr.domain.turn_models import CombatActionSlotRequest,ActionSlotGrant
+from towr.domain.turn_models import CombatActionKind,CombatActionSlotRequest,ActionSlotGrant
 from towr.rules.turn_resolution import reserve_combat_action_slot
 from towr.rules.free_movement_resolution import resolve_free_movement
 
@@ -48,6 +48,12 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
     scenario=state.source
     actor=combat.active_turn.actor_id
     action_id=pc_melee_action_id(state,actor)
+    from towr.domain.pc_pit_of_despair_models import pit_burial, pit_turn_declaration
+    pit_action = pit_turn_declaration(state,actor)
+    if pit_action is not None:
+        return _reserve_standard_action(state,actor,action_id)
+    if pit_burial(state,actor) is not None:
+        return ActionPreparationOutcome.END_TURN
     from towr.domain.pc_beast_command_models import pc_beast_command
     if pc_beast_command(state,actor) is not None:
         return _reserve_standard_action(state,actor,action_id)
@@ -86,6 +92,12 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
             signal=build_pc_musician_signal(state)
             if signal is not None:
                 return PcMusicianSignalProof(issue_battlefield_musician_signal(signal))
+        return _reserve_standard_action(state,actor,action_id)
+    from towr.domain.pc_help_models import selected_scene_help
+    if selected_scene_help(state) is not None and pc_melee_selected_action(state) is CombatActionKind.HELP:
+        positioning = expected_pc_action_positioning(state)
+        if positioning is not None:
+            return positioning
         return _reserve_standard_action(state,actor,action_id)
     from towr.domain.pc_grimoire_models import grimoire_cast_selected,grimoire_pickup_selected,expected_grimoire_preparation
     grimoire_casting=grimoire_cast_selected(state,actor)

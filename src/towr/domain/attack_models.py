@@ -345,13 +345,15 @@ class ConditionOnHitSpec:
 
 @dataclass(frozen=True, slots=True)
 class ConditionOnGiveGroundOrWoundSpec:
-    """Apply a Condition after Give Ground or an accepted Wound."""
+    """Apply a Condition after Give Ground, an accepted Wound or an explicit Stagger."""
 
     condition: Condition
     rule_id: str
     classification: EffectClassification = EffectClassification.UNCLASSIFIED
+    also_when_staggered: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_bool(self.also_when_staggered, "also_when_staggered")
         if not isinstance(self.condition, Condition):
             raise TypeError("condition must be a Condition")
         if self.condition is Condition.STAGGERED:

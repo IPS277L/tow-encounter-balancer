@@ -63,8 +63,23 @@ def project_pc_step(state, proof):
     if not isinstance(state,PcMeleeState):
         raise TypeError('PC transition requires complete typed owner')
     validate_pc_melee_state_shape(state)
-    return _project_pc_step(state,proof,
-        lambda **updates:replace(state,**updates),lambda projector,*args:projector(*args))
+    return project_pc_frame_step(state,proof)
+
+
+def project_pc_frame_step(state,proof):
+    """Project an already admitted public or privately owned combat frame."""
+    def finish(**updates):
+        from towr.domain.pc_ongoing_lifetime_models import refresh_petty_spell_conditions
+        refresh_petty_spell_conditions(state,updates)
+        return replace(state,**updates)
+
+    def delegate(projector,*args):
+        from towr.domain.pc_ongoing_spell_models import project_ongoing_step,project_ongoing_step_updates
+        if projector is project_ongoing_step:
+            return finish(**project_ongoing_step_updates(*args))
+        return projector(*args)
+
+    return _project_pc_step(state,proof,finish,delegate)
 
 
 @_actor_query_operation
@@ -112,12 +127,59 @@ def _project_pc_step_updates(state,proof):
 def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
     spec=state.source.battlefield
+    from towr.domain.pc_pit_of_despair_models import (
+        PcPitDeadline, PcPitRelease, expected_pit_deadline, pit_burial, pit_turn_declaration, project_pit_release,
+    )
+    from towr.domain.turn_models import CombatActionSlotResult
+    if type(proof) is CombatActionSlotResult and state.round_state.active_turn is not None:
+        actor = state.round_state.active_turn.actor_id
+        burial = pit_burial(state,actor)
+        selected = pit_turn_declaration(state,actor)
+        if (burial is not None or selected is not None) and proof.slot.declaration != selected:
+            raise ValueError('Pit actions require the actual release or a permitted action without movement')
+        from towr.domain.pc_pit_of_despair_models import PIT_ESCAPE
+        turn = state.round_state.active_turn
+        if any(slot.declaration == PIT_ESCAPE for slot in turn.action_slots):
+            raise ValueError('escape from the Pit consumes the Monstrosity turn')
+    if spec is not None and (spec.petty_spells or spec.combustible_objects):
+        from towr.domain.pc_petty_hazard_models import validate_petty_hazard_order
+        validate_petty_hazard_order(state,proof)
+    if spec is not None and spec.quick_changes:
+        from towr.domain.pc_social_identity_models import PcQuickChangeProof, expected_quick_change, project_pc_quick_change
+        from towr.domain.turn_models import CombatTurnStartResult
+        if type(proof) is PcQuickChangeProof:
+            return materialize(history=(*state.history,proof),**project_pc_quick_change(state,proof))
+        if type(proof) is CombatTurnStartResult and expected_quick_change(state) is not None:
+            raise ValueError('resolve the confirmed Quick Change before starting the first turn')
     if spec is not None and spec.toxin_exposures and not pc_uses_faith_journal(state):
         plain_materialize=materialize
         def materialize(**updates):
             from towr.domain.pc_ailment_prayer_models import refresh_pc_ailment_conditions
             refresh_pc_ailment_conditions(state,proof,updates)
             return plain_materialize(**updates)
+    if spec is not None and (spec.investigation_opportunities or spec.arcane_observations or spec.spites):
+        from towr.domain.pc_investigation_models import PcInvestigationProof, project_investigation, select_investigation
+        from towr.domain.turn_models import CombatActionSlotResult
+        if type(proof) is PcInvestigationProof:
+            return materialize(history=(*state.history,proof),**project_investigation(state,proof))
+        if type(proof) is CombatActionSlotResult and select_investigation(state,incidental=True) is not None:
+            raise ValueError('settle the actual incidental discovery before taking an action')
+    if spec is not None and spec.distract_opportunities:
+        from towr.domain.turn_models import CombatTurnStartResult, CombatActionSlotResult, CombatRoundAdvanceResult
+        if type(proof) in (CombatTurnStartResult, CombatActionSlotResult, CombatRoundAdvanceResult):
+            from towr.domain.pc_distraction_models import expected_pc_distract_end
+            if expected_pc_distract_end(state) is not None:
+                raise ValueError('settle the actual distraction before continuing the combat clock')
+    if type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,PcAttackProof):
+        from towr.domain.pc_steer_clear_models import expected_pc_steer_clear
+        if expected_pc_steer_clear(state) is not None:
+            raise ValueError('resolve the actual Steer Clear before the next combat action')
+    from towr.domain.pc_chariot_models import PcChariotControlProof, project_chariot_control
+    if type(proof) is PcChariotControlProof:
+        return materialize(history=(*state.history,proof),**project_chariot_control(state,proof))
+    from towr.domain.pc_steer_clear_models import PcSteerClearProof, project_pc_steer_clear
+    if type(proof) is PcSteerClearProof:
+        return materialize(history=(*state.history,proof),**project_pc_steer_clear(state,proof))
     from towr.domain.pc_interceptor_models import project_pc_interceptor,validate_interceptor_clock_order,project_interceptor_strike
     intercepted=project_pc_interceptor(state,proof)
     if intercepted is not None:return materialize(history=(*state.history,proof),**intercepted)
@@ -244,8 +306,14 @@ def _project_pc_step(state,proof,materialize,delegate):
         return delegate(project_ongoing_step,state,proof)
     if type(proof) in CASTING_WINDOW_PROOFS:
         return delegate(project_pc_casting_window,state,proof)
+    if expected_pit_deadline(state) is not None and type(proof) is not PcPitDeadline:
+        raise ValueError('the declared Pit deadline must resolve before ordinary continuation')
     if type(proof) in MAGIC_PROOFS:
         return delegate(project_pc_magic_step,state,proof)
+    if type(proof) is PcPitRelease:
+        updates = project_pit_release(state,proof)
+        updates['magic_modifiers'] = consume_magic_modifiers(state.magic_modifiers,proof)
+        return materialize(history=(*state.history,proof),**updates)
     if type(proof) is PcBoundWeaponDestructionProof:
         updates=weighted_nets_after_equipment(state,proof,project_pc_bound_weapon(state,proof))
         return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
@@ -298,6 +366,19 @@ def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.pc_golden_voice_models import PcGoldenVoiceProof,project_pc_golden_voice
     if type(proof) is PcGoldenVoiceProof:
         return materialize(history=(*state.history,proof),**project_pc_golden_voice(state,proof))
+    from towr.domain.pc_distraction_models import (
+        PcDistractEnded, PcDistractProof, PcDistractRecovery, project_distract_end,
+        project_distract_recovery, project_pc_distract,
+    )
+    if type(proof) is PcDistractRecovery:
+        return materialize(history=(*state.history,proof),**project_distract_recovery(state,proof))
+    if type(proof) is PcDistractProof:
+        return materialize(history=(*state.history,proof),**project_pc_distract(state,proof))
+    from towr.domain.pc_group_distraction_models import PcGroupDistractProof, project_group_distract
+    if type(proof) is PcGroupDistractProof:
+        return materialize(history=(*state.history,proof),**project_group_distract(state,proof))
+    if type(proof) is PcDistractEnded:
+        return materialize(history=(*state.history,proof),**project_distract_end(state,proof))
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,project_pc_scrutiny
     if type(proof) is PcScrutinyProof:
         return materialize(history=(*state.history,proof),**project_pc_scrutiny(state,proof))
@@ -331,6 +412,7 @@ def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_companion_turn_models import companion_uses_recovery_turn
     from towr.domain.pc_broken_battlefield_models import pc_broken_run_selected
+    from towr.domain.pc_condition_recover_models import build_condition_recover, PcConditionRecoverProof
     if (combat.active_turn is not None and pc_companion(state, combat.active_turn.actor_id) is not None
             and companion_uses_recovery_turn(state)
             and not pc_broken_run_selected(state)):
@@ -455,6 +537,9 @@ def _project_pc_step(state,proof,materialize,delegate):
         elif 'pending_actor_id' not in updates:
             updates['pending_actor_id'] = pc_actor
         return materialize(history=(*state.history,proof),**updates)
+    if combat.active_turn is not None and combat.active_turn.action_slots and not state.pending:
+        if type(proof) is not PcConditionRecoverProof and build_condition_recover(state) is not None:
+            raise ValueError('Recover must resolve its selected Condition Test')
     projected=project_pc_music_step(state,proof,finish)
     if projected is not None:
         return projected

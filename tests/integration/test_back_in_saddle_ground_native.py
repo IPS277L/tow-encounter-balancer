@@ -77,6 +77,12 @@ class BackInSaddleGroundNativeTests(unittest.TestCase):
         remount, = (step for step in result.steps if type(step.proof) is PcBackInSaddleRecoverProof)
         self.assertEqual(retained.proof.state.snapshot.state.actor_id, 'minion1:mount')
         self.assertLess(result.steps.index(retained), result.steps.index(remount))
+        from towr.domain.magic_models import MiscastTableEntryId
+        from towr.domain.pc_magic_models import _miscast_tasks_for_state
+        before, after = (_miscast_tasks_for_state(state,MiscastTableEntryId.UNNATURAL_WIND,'wind','pc1')
+            for state in (retained.source,retained.state))
+        self.assertNotIn('minion1:mount',tuple(task.target_id for task in before))
+        self.assertIn('minion1:mount',tuple(task.target_id for task in after))
         self.assertEqual(result.executed_actions, 2)
         self.assertIsNone(result.unsupported)
         replay = initial_pc_melee_state(source)

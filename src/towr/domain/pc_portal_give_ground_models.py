@@ -32,20 +32,26 @@ if TYPE_CHECKING:
     from towr.domain.pc_demigryph_models import PcDemigryphStrikeProof
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
     from towr.domain.pc_riposte_models import PcRiposteProof
+    from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.fate_models import FateGloriousSpendResult
 
 
 @dataclass(frozen=True, slots=True)
 class PendingPortalGiveGround:
     history_index: int
-    producer: PcAttackProof | PcDemigryphStrikeProof | PcImmediateStrikeProof | PcBitterStaggerProof | PcHazardStaggerProof | PcCleavingTargetProof | PcWarpedFormTargetProof | PcBlunderbussTargetProof | PcRiposteProof
-    impact: StaggerImpactRequest
-    selected_stagger: StaggerResult
+    producer: PcAttackProof | PcDemigryphStrikeProof | PcImmediateStrikeProof | PcBitterStaggerProof | PcHazardStaggerProof | PcCleavingTargetProof | PcWarpedFormTargetProof | PcBlunderbussTargetProof | PcRiposteProof | PcMagicEffectProof
+    impact: StaggerImpactRequest | None
+    selected_stagger: StaggerResult | None
     inflictor_id: str | None
     friendly_source: bool
 
     @property
-    def actor_id(self): return self.impact.target_id
+    def actor_id(self):
+        return self.producer.task.target_id if self.impact is None else self.impact.target_id
+
+    @property
+    def source_id(self):
+        return self.producer.task.id if self.impact is None else self.impact.id
 
 
 def _actual_toxin_producer(proof):
@@ -60,9 +66,10 @@ def _actual_toxin_producer(proof):
 def _admitted_retreat(state,proof):
     from towr.domain.pc_water_movement_models import water_scene
     from towr.domain.pc_riposte_models import PcRiposteProof
+    from towr.domain.pc_magic_models import PcMagicEffectProof
     return (bool(getattr(state,'faith_actors',())) or water_scene(state) is not None
         or _actual_toxin_producer(proof.request.pending.producer)
-        or type(proof.request.pending.producer) is PcRiposteProof)
+        or type(proof.request.pending.producer) in (PcRiposteProof,PcMagicEffectProof))
 
 
 def pending_pc_portal_give_ground(state):
@@ -78,11 +85,12 @@ def pending_pc_portal_give_ground(state):
     from towr.domain.pc_warped_form_models import PcWarpedFormTargetProof, PcWarpedFormActivationProof
     from towr.domain.pc_blunderbuss_models import PcBlunderbussTargetProof
     from towr.domain.pc_riposte_models import PcRiposteProof
+    from towr.domain.pc_magic_models import PcMagicEffectProof, _fireball_ground_context, magic_effect_stagger_request
     from towr.rules.kernel import stagger_impact_request_for_kernel
     wanted = state.pending[0]
     for index in range(len(state.history)-1, -1, -1):
         proof = state.history[index]
-        if not physical_routes and type(proof) is not PcRiposteProof and not _actual_toxin_producer(proof):continue
+        if not physical_routes and type(proof) not in (PcRiposteProof,PcMagicEffectProof) and not _actual_toxin_producer(proof):continue
         owner = None
         friendly = False
         if type(proof) in pc_kernel_attack_types():
@@ -93,6 +101,20 @@ def pending_pc_portal_give_ground(state):
             impact = stagger_impact_request_for_kernel(kernel,
                 replace(kernel.target_state, conditions=result.stagger.state))
             owner = proof.request.actor_id
+        elif type(proof) is PcMagicEffectProof:
+            result=proof.result
+            from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+            if proof.task.kind is PcMagicTaskKind.CURSE_RETREAT:
+                if _same(wanted, result) and proof.task.target_id == state.pending_actor_id:
+                    return PendingPortalGiveGround(index, proof, None, None, None, True)
+                continue
+            if proof.task.id!=wanted.resolution_id or type(result) is not StaggerImpactResult or not result.stagger.gave_ground:
+                continue
+            context=_fireball_ground_context(state,proof.task)
+            if context is None:
+                raise ValueError('magical retreat lost its actual Fireball source')
+            impact=magic_effect_stagger_request(state,proof.task)
+            owner,friendly=context.attacker_id,True
         elif type(proof) in (PcRiposteProof, PcBitterStaggerProof, PcHazardStaggerProof, PcCleavingTargetProof,
                 PcWarpedFormTargetProof, PcBlunderbussTargetProof):
             result = proof.result
@@ -210,7 +232,7 @@ def _request_values(state):
     if (not pc_portal_touches_route(state, pending.actor_id, path)
             and not _physical_retreat_owner(state,pending)):
         raise ValueError('ordinary retreat needs no Portal phase')
-    identifier = state.source.id + ':portal-give-ground:' + str(len(state.history)) + ':' + pending.impact.id
+    identifier = state.source.id + ':portal-give-ground:' + str(len(state.history)) + ':' + pending.source_id
     plan = PortalMovementPlan(pending.actor_id, state.round_state, state.battlefield,
         pc_actor_injury(state, pending.actor_id).conditions, pc_battlefield_actor_speed(state, pending.actor_id),
         path, (), PortalMovementBudget.GIVE_GROUND)
@@ -233,7 +255,8 @@ def _physical_retreat_owner(state,pending):
     """Reuse the complete physical/condition phase for actual added bodies."""
     from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
     from towr.domain.pc_riposte_models import PcRiposteProof
-    if type(pending.producer) in (PcHazardStaggerProof, PcRiposteProof):return True
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    if type(pending.producer) in (PcHazardStaggerProof, PcRiposteProof, PcMagicEffectProof):return True
     from towr.domain.pc_summon_defeat_models import summon_attack_pair
     return pending.inflictor_id is not None and summon_attack_pair(
         state,pending.inflictor_id,pending.actor_id)
@@ -406,7 +429,7 @@ def _outcome(request, segment, fallback):
         body = replace(body, conditions=ground.conditions)
         results = []
         for item in request.source.pending[1:]:
-            if type(item) is ConditionAfterGiveGroundRequest and item.resolution_id == request.pending.impact.id:
+            if type(item) is ConditionAfterGiveGroundRequest and item.resolution_id == request.pending.source_id:
                 result = resolve_condition_after_give_ground(item, body)
                 results.append(result); body = result.state
         return ground, tuple(results), None, field
@@ -415,6 +438,10 @@ def _outcome(request, segment, fallback):
         return None, (), None, segment.battlefield
     if not segment.blocked:
         raise ValueError('an unfinished Portal retreat needs its real refusal')
+    if request.pending.impact is None:
+        if fallback is not None:
+            raise ValueError('a refused compulsory retreat has no Staggered replacement price')
+        return None, (), None, segment.battlefield
     actual = _fallback_request(request, segment)
     if type(fallback) is not StaggerImpactResult:
         raise TypeError('a refused retreat must retain the actual original impact price')
@@ -449,7 +476,8 @@ def execute_pc_portal_give_ground(request, rng, decisions=None):
     replace(request)
     segment = execute_pc_portal_segment(request.segment, rng, decisions)
     fallback = None
-    if not _completed(request, segment) and not portal_give_ground_target_dead(request, segment):
+    if (request.pending.impact is not None and not _completed(request, segment)
+            and not portal_give_ground_target_dead(request, segment)):
         from towr.rules.stagger_impact_resolution import resolve_stagger_impact
         from towr.domain.pc_oath_models import LadyWoundDecisions
         from towr.domain.pc_warped_form_models import WarpedFormDecisions
@@ -472,7 +500,7 @@ def _updates(proof):
         append_portal_give_ground_mortality,
     )
     append_portal_give_ground_mortality(proof, updates)
-    remaining = _remaining_queue(proof.source, proof.request.pending.impact.id)
+    remaining = _remaining_queue(proof.source, proof.request.pending.source_id)
     if proof.target_dead:
         pending, wound = remaining, None
     elif proof.give_ground_result is not None:
@@ -481,10 +509,12 @@ def _updates(proof):
         for result in proof.after_give_ground_results: injury = result.state
         _put_injury(proof.source, updates, proof.actor_id, injury)
         pending, wound = remaining, None
-    else:
+    elif proof.fallback_result is not None:
         result = proof.fallback_result
         _put_injury(proof.source, updates, proof.actor_id, result.state)
         pending, wound = (*result.follow_ups, *remaining), result.pending_character_wound
+    else:
+        pending, wound = remaining, None
     updates.update(pending=pending, pending_wound=wound,
         pending_actor_id=_queue_actor(proof.request, pending, wound))
     return updates
@@ -513,7 +543,7 @@ def pc_portal_give_ground_pending_actor(state):
         if not _admitted_retreat(state,proof):continue
         if proof.fallback_result is not None:
             original = (*proof.fallback_result.follow_ups,
-                *_remaining_queue(proof.source, proof.request.pending.impact.id))
+                *_remaining_queue(proof.source, proof.request.pending.source_id))
             if any(_same(state.pending, original[i:]) for i in range(len(proof.fallback_result.follow_ups))):
                 return proof.actor_id
     return None
@@ -541,6 +571,9 @@ def pc_portal_give_ground_profile_decision(proof):
         return None
     result = proof.fallback_result.profile_wound
     if result is None or not result.wounds_inflicted or not result.state.defeated: return None
+    from towr.domain.pc_magic_models import PcMagicEffectProof, _magic_profile_defeat
+    if type(original.producer) is PcMagicEffectProof:
+        return _magic_profile_defeat(proof.source,target,task=original.producer.task)[0]
     from towr.domain.pc_summon_defeat_models import summon_attack_pair,_outcome
     if actor is not None and summon_attack_pair(proof.source,actor,target):
         from towr.domain.minion_defeat_models import MinionDefeatDecision
@@ -556,6 +589,12 @@ def pc_portal_give_ground_profile_disposition(proof):
     from towr.domain.pc_bitter_stagger_models import PcBitterStaggerProof, _paid_for_impact
     from towr.domain.pc_ailment_prayer_models import pc_bitter_treatment
     original = proof.request.pending.producer
+    from towr.domain.pc_magic_models import PcMagicEffectProof, _magic_profile_defeat
+    if type(original) is PcMagicEffectProof:
+        result=proof.fallback_result.profile_wound
+        if result is not None and result.wounds_inflicted and result.state.defeated:
+            return _magic_profile_defeat(proof.source,proof.actor_id,task=original.task)[1]
+        return None
     from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof,hazard_stagger_disposition
     if type(original) is PcHazardStaggerProof:
         return hazard_stagger_disposition(original,proof.fallback_result)
@@ -692,7 +731,7 @@ def pc_portal_give_ground_character_completion(before, proof, updates):
     updates['morr_protections'] = tuple(bank)
     # The original strike may still owe a nearby wave after this price's own
     # anatomy/negation work. Completion never drops that independent tail.
-    tail = _remaining_queue(price.source, price.request.pending.impact.id)
+    tail = _remaining_queue(price.source, price.request.pending.source_id)
     pending = tuple(updates.get('pending', ()))
     if tail and not (len(pending) >= len(tail) and _same(pending[-len(tail):], tail)):
         pending = (*pending, *tail)

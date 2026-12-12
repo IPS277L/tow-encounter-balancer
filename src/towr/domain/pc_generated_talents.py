@@ -152,15 +152,19 @@ def actor_conditions(state: PcMeleeState,actor_id: str) -> ConditionState:
 def actor_stagger_removable(state: PcMeleeState,actor_id: str) -> bool:
     if not actor_conditions(state,actor_id).has(Condition.STAGGERED):
         return False
-    if actor_id in state.source.pc_activation_order:
-        from towr.domain.pc_heavy_wound_models import has_ongoing_condition
-        member=state.participant(actor_id)
-        return not member.injury.dead and not has_ongoing_condition(member.injury,Condition.STAGGERED)
-    from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_heavy_wound_models import has_ongoing_condition
-    injury=pc_actor_injury(state,actor_id)
-    return (not injury_is_defeated(injury) and (type(injury) is not CharacterInjuryState
-        or not has_ongoing_condition(injury,Condition.STAGGERED)))
+    if actor_id in state.source.pc_activation_order:
+        member=state.participant(actor_id)
+        if member.injury.dead or has_ongoing_condition(member.injury,Condition.STAGGERED):
+            return False
+    else:
+        from towr.domain.pc_actor_models import pc_actor_injury
+        injury=pc_actor_injury(state,actor_id)
+        if injury_is_defeated(injury) or (
+                type(injury) is CharacterInjuryState and has_ongoing_condition(injury,Condition.STAGGERED)):
+            return False
+    from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+    return Condition.STAGGERED not in pc_prayer_ongoing_conditions(state,actor_id)
 
 
 def pending_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
@@ -213,6 +217,10 @@ def expected_wild_attack(state: PcMeleeState) -> PcWildAttackProof | None:
             or turn.action_slots[-1].declaration.kind not in (CombatActionKind.ATTACK,CombatActionKind.HELP)):
         return None
     if not actor_has_combat_talent(state,turn.actor_id,TalentId.WILD_ATTACK):return None
+    if turn.action_slots[-1].declaration.kind is CombatActionKind.HELP:
+        from towr.domain.pc_help_models import selected_scene_help
+        if selected_scene_help(state) is not None:
+            return None
     from towr.domain.pc_quick_throw_models import pending_quick_throw
     quick_throw = pending_quick_throw(state)
     if quick_throw is not None:

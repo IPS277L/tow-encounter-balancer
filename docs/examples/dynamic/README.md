@@ -20,7 +20,7 @@
 
 В `search_space.injury_policy` можно явно разрешить `champion` наряду с прежним `minion`. У Чемпиона (Champion) настоящая таблица ран (Wounds Table) и Выносливость (Endurance), без NPC Судьбы (Fate). `allowed_medical_sources` содержит допустимые связки знаний/принадлежностей и физических инструментов; характеристики, навыки, роль и приобретения генерируются отдельно. По умолчанию эти источники пусты, а роль остаётся Minion.
 
-`scene.surgery_risk` по умолчанию отсутствует/null. Для операции GM явно задаёт `id`, целые неотрицательные веса `no_complication`, `permanent_disfigurement`, `death` с положительной суммой и описание при возможном обезображивании. Весов из книги программа не придумывает. Операция (Surgery) доступна в native API реальными действиями с накоплением8успехов; она даёт proof для последующего восстановления, без мгновенного лечения. Автоматическая боевая тактика сейчас выбирает обработку/подавление, но не операцию без немедленной боевой пользы. Это описанный предел тактики.
+`scene.surgery_risk` по умолчанию отсутствует/null. Для операции ведущий явно задаёт `id`, целые неотрицательные веса `no_complication`, `permanent_disfigurement`, `death` с положительной суммой и описание при возможном обезображивании. Операция (Surgery) требует восьми успехов и оплачивает каждую попытку отдельным действием. Успешная операция даёт основание для последующего восстановления. В симуляции попытку назначает ведущий. [Объявление операции](#операция-surgery-и-помощь-help).
 
 Лечение поддерживает PC и NPC обеих сторон: пациент должен быть живым союзником с настоящей табличной раной. Автоматика сравнивает обработку/подавление с атакой (Attack), помощью (Help) и восстановлением (Recover), оценивая максимум два будущих собственных хода пациента и риск смерти от его текущих ран. Прогноз не бросает кубы, не запускает дополнительные Monte Carlo и не обещает последующее лечение/защиту от будущих атак. Пример из двух trial проверяет путь ввода/исполнения, а не точность вероятности победы.
 
@@ -142,7 +142,7 @@ Seed, выбранная точность поиска, режим исполн�
 
 Расходники показаны плоским списком с лёгкими разделителями, без вложенных рамок и подзаголовков. Сверху у каждого одинаковая строка предмет/количество/крестик, ниже — только нужные параметры и короткое описание. Количество обозначает запас предметов и не меняет силу одного применения. Разные эффекты не сдвигают quantity и не смешиваются с соседними предметами.
 
-Расходники редактируются в отдельной группе: например `{"id":"potion:1","kind":"healing_potion","quantity":2,"characteristic":null}`. Для enhancement_potion characteristic обязателен (например strength). Судьба расположена рядом с именем персонажа. Таланты можно вводить и удалять тегами; подсказки открываются под полем, сразу добавляют тег по клику или Enter; поддерживают навигацию стрелками и закрытие Escape. Список содержит59книжных талантов (Talents), без произвольных строковых имён. Подключены Удачливый (Lucky), Волшебник (Wizard), Оборонительная стойка (Defensive Stance), Дикая атака (Wild Attack), Могучий удар (Mighty Blow), Крепкий (Hardy), Быстрая перезарядка (Rapid Reload), Пробой брони (Armour Bane), Братья по оружию (Allies in Arms), Оглушающий удар (Bash Attack), Акробат (Acrobatic), Снова в седле (Back in the Saddle) и Боевой музыкант (Battlefield Musician); прочие сохраняются в черновике с отметкой неподключённого исполнения. У тега раскрываются происхождение покупки и необходимые выборы.
+Расходники редактируются в отдельной группе: например `{"id":"potion:1","kind":"healing_potion","quantity":2,"characteristic":null}`. Для enhancement_potion characteristic обязателен (например strength). Судьба расположена рядом с именем персонажа. Таланты можно вводить и удалять тегами; подсказки открываются под полем, сразу добавляют тег по клику или Enter; поддерживают навигацию стрелками и закрытие Escape. Список содержит 59 книжных талантов (Talents). Точные требования к боевому исполнению и фактам сцены приведены в [матрице талантов](../../implementation-coverage.md#полная-матрица-талантов). У тега раскрываются происхождение покупки и необходимые выборы.
 
 Инвентарь с двумя мечами в руках и глефой carried или другими талантами можно описать и скачать без потери данных. Но расчёт с ещё не реализованными effects/actions отклоняется **до симуляций** с явной причиной. Для рабочего расчёта нужны поддержанный loadout и исполнимые расходники (либо пустой consumables). Это разделение описания и исполнения, а не игнорирование неучтённых предметов. [Текущая граница](../../decisions/ADR-0115-inventory-draft-and-talent-tags.md).
 
@@ -240,6 +240,423 @@ $env:PYTHONPATH = 'src'
 Оба поля и сторона Засады (Ambush) сохраняются в `battlefield` сценария для повтора боя. [Игровые правила](../../rules/talents.md#молниеносные-рефлексы-и-малый-рост).
 
 Для Жителя ночи (Night Dweller) используются существующие `scene.darkness` и направленные факты `scene.visibility`. Приобретение `night_dweller` стоит 2 XP. Для отбора NPC его можно указать в `search_space.allowed_talents`. Способность видеть на Дальней дистанции (Long) действует там, где обзор допускают остальные факты сцены. [Игровые правила](../../rules/talents.md#житель-ночи-night-dweller).
+
+## Передышка и воздействие Хаоса
+
+Добавьте в `scene` массив `aftermath` для последствий после завершённого боя. В нативном повторе те же данные находятся в `scenario.battlefield`. В примере `hero` нужно заменить на `actor_id` бойца. Для броска Силы воли (Willpower) PC или NPC нужны реальные значения Рассудка (Reason) и Силы воли (Willpower).
+
+```json
+{
+  "aftermath": [
+    {
+      "id": "hero-after-battle",
+      "gm_confirmation_id": "gm:threat-ended-and-day-closed",
+      "target_id": "hero",
+      "catch_your_breath": true,
+      "treatment_supplies": true,
+      "accelerate_wound": "first_eligible",
+      "chaos": {
+        "exposures": [{"id": "raw-wyrdstone", "degree": "profane"}],
+        "failure_condition": "drained"
+      }
+    }
+  ]
+}
+```
+
+- Для передышки (Catch Your Breath) ведущий подтверждает, что опасность прошла, и при необходимости объявляет припасы. `accelerate_wound` принимает номер раны (Wound), `first_eligible` или пропуск поля. Если ресурс уже израсходован, передайте выданный ранее `used_opportunity_id` в `recovery_state`. Поле `downtime` с `id` и `gm_confirmation_id` объявляет новый период между приключениями (Downtime) после текущих последствий. Ресурс восстановления возвращается в нативном результате Python.
+- Для конца дня `chaos` принимает все объявленные воздействия Хаоса (Exposure to Chaos) текущего дня. Степени — `subtle`, `profane`, `ruinous`, `soul_searing`. Ведущий выбирает `failure_condition` и при необходимости `additional_penalty` для нескольких воздействий. `previous_stage` передаёт уже приобретённую стадию Порчи (Corruption).
+- Для динамического NPC укажите гарантированный `generated-npc:N`. Оба таланта доступны через `allowed_talents`. Бросок использует `reason` и `willpower` из диапазонов генератора. Параметры переноса расхода и периода между приключениями (Downtime) относятся к конкретному владельцу таланта с заданным профилем. Для фактически прибывших существ доступна типизированная ссылка `target_source` с `owner_id`.
+- Сводка `aftermath_counts` показывает обработанные и исцелённые раны, расходы Ускоренного восстановления (Accelerated Recovery), проверки против Порчи (Corruption), провалы и новые случаи Уязвимости (Vulnerable). Бои, остановленные по лимиту раундов или неполной поддержке, завершаются без последствий этой секции.
+
+## Духи и малые импровизированные заклинания
+
+`scene.spites` хранит объявленных духов (Spites), их `id`, наземную `zone` и необязательные `illusory_concealment` и `willpower`. Видящий духов (Spiteseer) ощущает обычного духа в пределах Средней дистанции (Medium) на своём ходу. При иллюзии задайте в `scene.arcane_observations` запись с `kind: "spite"`, `id`, `actor_id`, `round_number`, `target_id` духа и `gm_confirmation_id`.
+
+Для сделки используйте `kind: "bargain"`, укажите `skill: "charm"` или `"leadership"`, а в `bargain` — `reason`, `payment`, `help`, `payment_confirmed`. При `opposed: true` у духа требуется `willpower` с `characteristic` и `skill`. Успех и подтверждённая оплата записывают помощь в журнале.
+
+Прикосновение Ветров (Touched by the Winds) требует `choice.lore_id` в приобретении. В `scene.arcane_observations` `kind: "spell"` указывает бойца, чьё колдовство или действующий эффект можно распознать. Для `kind: "item"` укажите ID предмета оружия или вид магической брони. Удерживаемый экземпляр считается доступным для касания. Для переносимого или надетого предмета задайте `contact_confirmed: true`. `item_illusion: true` блокирует узнавание.
+
+Для наблюдения на чужом ходу укажите `kind: "spell"` и `observe_casting: true`. Поле `target_id` указывает колдующего, а `gm_confirmation_id` подтверждает разрешение ведущего на попутную Бдительность (Awareness). В указанном раунде объявление срабатывает на первой фактической Проверке колдовства (Casting Test), включая попытку мгновенного заклинания.
+
+Элемент `scene.petty_spells` связывает эффект с действительными участниками.
+
+```json
+{
+  "id": "hurl-stone",
+  "actor_id": "pc",
+  "target_id": "generated-npc:1",
+  "lore_id": "battle_magic",
+  "gm_confirmation_id": "approved-stone",
+  "description": "Бросок камня",
+  "effect": "damage",
+  "range": "close",
+  "arcane_paraphernalia": true
+}
+```
+
+Для `effect: "condition"` передайте `condition` и при необходимости `serious_condition`. Для `effect: "hazard"` передайте `hazard` с навыком избегания `avoidance_skill` (`athletics` или `endurance`), `rating`, `inflicts_wound` и при необходимости `failure_conditions`. `extra_zones` добавляет связанные наземные зоны. Другие эффекты — `stagger` и `narrative`. Движок проверяет дальность, Знание магии (Magic Lore), выбранное через талант или выученное Магом (Wizard), и пригодную руку для колдовства.
+
+Для вредоносной области `area_targets` принимает `all` (значение по умолчанию), `enemies` или `allies`. `allies` охватывает сторону колдующего вместе с ним. Например, `"extra_zones": [1], "area_targets": "enemies"` добавляет зону 1 и ограничивает воздействие противниками. Опорный `target_id` задаёт основную зону. Для расширенных `damage` и `stagger` укажите `profile_defeat_disposition` со значением `killed` или `knocked_out`. Это объявленный ведущим исход возможного поражения профильного NPC.
+
+Длительность для `condition` и `narrative` задаёт ведущий, например `"duration": {"additional_cv": 1, "caster_turns": 2}`. Отсчёт начинается с первого будущего хода колдующего. Если `caster_turns` отсутствует или равен `null`, эффект действует до фактического завершения боя (Battle). Необязательный `duration.accessible_actor_ids` задаёт подтверждённый доступ для Рассеивателя (Dispeller).
+
+Для длительной Опасности (Hazard) дополнительно задайте `hazard.triggers` с одним или несколькими значениями `appearance`, `entry`, `turn_end`. Зона (Zone) фиксируется по положению опорного `target_id` при сотворении. `entry` учитывает фактическое прибытие подкрепления в область. Все три триггера используют `area_targets`. Для длительной или расширенной Опасности (Hazard), способной нанести рану (Wound) или наложить Пошатывание (Staggered), укажите `hazard.profile_defeat_disposition` со значением `killed` или `knocked_out`.
+
+Для генерируемых NPC используйте `search_space.allowed_talents: ["spiteseer"]` и происхождение `wood_elf` либо `search_space.allowed_touched_lore_ids` и допустимые происхождения. Поля сцены редактируются в JSON и сохраняются в повторе. [Источники и текущие границы](../../project-status.md#в-работе-видящий-духов-spiteseer-и-прикосновение-ветров-touched-by-the-winds).
+
+### Помощь при наблюдении духов и магии
+
+Добавьте в `scene.arcane_observation_help` запись, которая ссылается на `id` проверки из `scene.arcane_observations`. Подходит `kind: "spite"` для духа (Spite) под иллюзией или `kind: "spell"` с проверкой на собственном ходу наблюдателя. Помощник и наблюдатель должны присутствовать в каждом составе, а помощник ходит раньше в раунде объявления.
+
+```json
+{
+  "helper_id": "pc:companion",
+  "opportunity_id": "notice-ward",
+  "skill": "recall",
+  "gm_confirmation_id": "identify-the-sign"
+}
+```
+
+Помощь (Help) тратит действие при доступной Импровизации (Improvise) и усиливает только Бдительность (Awareness) по указанной цели. В повторе запись сохраняется в `scenario.battlefield.arcane_observation_help`. [Решение](../../decisions/ADR-0141-all-talents-and-shared-acquisition.md#помощь-при-наблюдении-духов-и-магии).
+
+### Помощь при Убеждении (Persuade) духа (Spite)
+
+Добавьте в `scene.spite_bargain_help` запись, которая ссылается на `id` сделки с `kind: "bargain"` из `scene.arcane_observations`. Помощник и Видящий духов (Spiteseer) должны присутствовать в каждом составе, а помощник ходит раньше в раунде сделки.
+
+```json
+{
+  "helper_id": "pc:companion",
+  "opportunity_id": "bargain",
+  "skill": "recall",
+  "gm_confirmation_id": "remember-its-custom"
+}
+```
+
+Помощь (Help) усиливает одну доступную попытку Обаяния (Charm) или Лидерства (Leadership). Для обещанной услуги духа нужны победа в проверке и `payment_confirmed: true`. В повторе запись сохраняется в `scenario.battlefield.spite_bargain_help`. [Игровое правило](../../rules/investigation-and-social.md#rule-social-003--persuade).
+
+## Помощь при Колдовстве (Casting)
+
+Добавьте в `scene.casting_help` объявление ведущего о прямой помощи. Укажите бойцов одной стороны, которые присутствуют в каждом составе. В этом раунде ход помощника должен предшествовать ходу колдующего.
+
+```json
+{
+  "helper_id": "pc",
+  "caster_id": "pc:companion",
+  "round_number": 1,
+  "skill": "leadership",
+  "gm_confirmation_id": "keep-the-caster-focused"
+}
+```
+
+Поддерживаются `athletics`, `endurance`, `awareness`, `dexterity`, `stealth`, `willpower`, `recall`, `leadership` и `charm`. Нужны действительный профиль помощника и доступное Колдовство (Casting) у получателя. Один помощник может получить одно объявление на раунд. Каждый успех даёт бонус к одной Проверке колдовства (Casting Test) указанного бойца. В повторе PC JSON1 запись сохраняется в `scenario.battlefield.casting_help`. [Правило](../../rules/talents.md#братья-по-оружию-allies-in-arms).
+
+## Помощь при Прицеливании (Aim)
+
+Запись в `scene.aim_help` назначает Помощь (Help) до хода союзного стрелка. Укажите противника и `id` оружия в снаряжении стрелка. Для генерируемого NPC используйте ID компонента, например `item:1`. Стрелку нужны доступный предмет, профиль Бдительности (Awareness) и цель в допустимом диапазоне.
+
+```json
+{
+  "helper_id": "pc",
+  "aimer_id": "pc:companion",
+  "weapon_source_id": "rifle",
+  "target_id": "generated-npc:1",
+  "round_number": 1,
+  "skill": "awareness",
+  "gm_confirmation_id": "spot-the-target"
+}
+```
+
+Помощь расходует действие. Её кубики применяются к Прицеливанию (Aim) только при совпадении стрелка, оружия, цели и раунда. Стрелок выбирает действие по обычной тактике. Следующая подходящая дальняя атака получает кубики по результату Прицеливания. При другом действии стрелка этот результат теряется по обычному правилу. Для повтора запись сохраняется в `scenario.battlefield.aim_help`. [Правило](../../rules/talents.md#братья-по-оружию-allies-in-arms).
+
+## Помощь при Перезарядке (Reload)
+
+Запись в `scene.reload_help` назначает Помощь (Help) в собственном ходу помощника до хода союзного стрелка. `weapon_source_id` — `id` оружия в снаряжении стрелка. Для генерируемого NPC используйте ID компонента, например `item:1`. Оружие должно действительно нуждаться в отдельной Перезарядке (Reload) и быть доступно стрелку в этом бою. Если подходящего предмета нет или он заряжен, объявление пропускается.
+
+```json
+{
+  "helper_id": "pc",
+  "reloader_id": "pc:companion",
+  "weapon_source_id": "pistol",
+  "round_number": 2,
+  "skill": "dexterity",
+  "gm_confirmation_id": "prepare-the-charge"
+}
+```
+
+Успехи помощника дают кубики одной предстоящей проверке Ловкости рук (Dexterity). Стрелок выбирает действие по обычной тактике. При выборе другого действия, оружия или цикла бонус остаётся неиспользованным. В повторе запись сохраняется в `scenario.battlefield.reload_help`. [Правило](../../rules/talents.md#быстрая-перезарядка-rapid-reload).
+
+## Помощь при обработке раны (Treatment)
+
+Добавьте в `scene.medical_help` объявление на один ход лекаря. Укажите помощника, лекаря, пациента и номер раны по порядку её получения. Все трое должны принадлежать одной стороне, а помощник ходит раньше лекаря. Лекарь может обрабатывать свою рану.
+
+```json
+{
+  "helper_id": "pc",
+  "practitioner_id": "pc:companion",
+  "patient_id": "pc:companion",
+  "wound_sequence": 1,
+  "round_number": 2,
+  "skill": "recall",
+  "test": "suppression",
+  "gm_confirmation_id": "assist-the-surgeon"
+}
+```
+
+Используйте `treatment` для обычной проверки Вспоминания (Recall) без Анатомии (Anatomy Lore) или `suppression` для отдельной проверки Боевого хирурга (Combat Surgeon) после обработки. Бонус получает только выбранная проверка указанной раны. В повторе запись сохраняется в `scenario.battlefield.medical_help`. [Правило](../../rules/talents.md#братья-по-оружию-allies-in-arms).
+
+## Операция (Surgery) и Помощь (Help)
+
+Запись `scene.surgery_attempts` назначает одну попытку указанному хирургу на раунд. Хирург и пациент должны принадлежать одной стороне. Нужны `scene.surgery_risk`, фактически обработанная рана (Wound), Боевой хирург (Combat Surgeon), пригодные руки, инструменты и средства восстановления. Если условия не сложились, участник выбирает обычное действие. Для нескольких попыток добавьте записи на разные раунды.
+
+```json
+{
+  "surgery_attempts": [{
+    "practitioner_id": "pc:companion",
+    "patient_id": "pc:companion",
+    "wound_sequence": 1,
+    "round_number": 3,
+    "gm_confirmation_id": "operate-after-treatment"
+  }],
+  "medical_help": [{
+    "helper_id": "pc",
+    "practitioner_id": "pc:companion",
+    "patient_id": "pc:companion",
+    "wound_sequence": 1,
+    "round_number": 3,
+    "skill": "dexterity",
+    "test": "surgery",
+    "gm_confirmation_id": "assist-the-surgeon"
+  }]
+}
+```
+
+Помощь (Help) необязательна. Если помощник действует раньше, его успехи добавляют кубики к одной проверке Ловкости рук (Dexterity) хирурга. Восемь успехов накапливаются только из бросков хирурга. Обе записи сохраняются в `scenario.battlefield` для повтора. [Правило](../../rules/wounds-and-conditions.md#rule-health-010--surgery).
+
+## Зацепки и сведения
+
+Запись в `scene.investigation_opportunities` назначает бойца, раунд и наземную зону. Например, в своей исходной зоне `pc` может найти Зацепку (Clue) и выполнить проверку для открытия Сведений (Insight).
+
+Для объявленной ведущим азартной игры задайте `kind: "gambling"`, `gm_confirmation_id` и фактический `skill`. Удачливый (Lucky) получает Блистательную (Glorious) проверку, если не Истощён (Drained). Для генерируемого NPC талант добавляется в `allowed_talents`.
+
+```json
+[
+  {"id": "tracks", "actor_id": "pc", "round_number": 1, "kind": "clue", "zone": 0},
+  {
+    "id": "interpret-tracks",
+    "actor_id": "pc",
+    "round_number": 1,
+    "kind": "insight",
+    "zone": 0,
+    "skill": "recall",
+    "applicable_lore_ids": ["anatomy", "local_history"],
+    "exchange_lore_dice": true
+  }
+]
+```
+
+Зацепка (Clue) открывается без броска. Сведения (Insight) без `skill` тоже открываются попутно. С `skill` они используют один слот Импровизации (Improvise). Обычная проверка со Знаниями (Lores) имеет `kind: "lore_test"`. `sight_required` требует доступного зрения. Известные Знания задаются в `talent_facts.lores`, а для динамических NPC их наборы задаются в `search_space.allowed_lore_sets`. Таланты `polymath` и `thirst_for_knowledge` включаются через `allowed_talents`.
+
+### Помощь при открытии Сведений (Insight)
+
+Добавьте в `scene.insight_help` запись, которая ссылается на Сведения (Insight) с `skill` из `scene.investigation_opportunities`. В этом примере `pc:companion` помогает с проверкой `interpret-tracks` своим навыком Вспоминания (Recall).
+
+```json
+{
+  "helper_id": "pc:companion",
+  "opportunity_id": "interpret-tracks",
+  "skill": "recall",
+  "gm_confirmation_id": "compare-the-tracks"
+}
+```
+
+Помощник и исследователь принадлежат одной стороне и присутствуют в каждом составе. Помощник ходит раньше, а исследователь должен находиться в объявленной зоне. Даже если Полимат (Polymath) обменивает кубики Знаний (Lores), кубики Помощи (Help) входят в обычный предел пула. В повторе запись сохраняется в `scenario.battlefield.insight_help`. [Игровое правило](../../rules/investigation-and-social.md#rule-investigation-001--clues-insights-и-leads).
+
+## Родословная и маскировка
+
+Для Быстрой смены облика (Quick Change) укажите физический Набор для ухода (Grooming Kit) в `equipment.tools`, фактическое `talent_facts.status`, Инициативу (Initiative) и Ловкость рук (Dexterity). Следующая запись в `scene.quick_changes` объявляет минуту подготовки до боя и заявленное общественное положение (Status).
+
+```json
+{
+  "id": "veil",
+  "actor_id": "pc",
+  "tool_id": "kit",
+  "seconds_available": 60,
+  "apparent_status": "silver"
+}
+```
+
+В записи `scene.social_encounters` с тем же бойцом укажите `quick_change_id: "veil"` и `knows_actor_well: false`, чтобы этот NPC мог принять маскировку при успешной проверке. Для хорошо знакомого NPC укажите `true`. Если Набор для ухода (Grooming Kit) убран, для подготовки должно хватать фактически свободных рук. Эффект ограничен встречами, в которых указан этот ID подготовки. Последующие действия учитывают уже объявленного поручителя.
+
+Для Тайной родословной (Secret Bloodline) укажите `choice: {"bloodline_id": "ancestor"}` у приобретения при создании. В `scene.social_encounters` добавьте `revealed_bloodline_id: "ancestor"` только при фактическом раскрытии. `bloodline_response` принимает `conforms`, `defies` или `neutral`.
+
+Для динамических NPC укажите `search_space.allowed_bloodlines` и `search_space.allowed_grooming_kits`. Генератор может дать соответствующие приобретения из этих источников. `allowed_grooming_kits` принимает записи инструментов с `kind: "grooming_kit"` и `location: "carried"`. Для сцены с маскировкой задайте также допустимое фактическое общественное положение (Status) в `allowed_statuses`.
+
+## Общественные ожидания и поручительство
+
+Добавьте в `scene.social_encounters` решение ведущего, привязанное к существующему словесному Отвлечению (Distract) или Изучению собеседника (Scrutinise) через Обаяние (Fellowship).
+
+```json
+{
+  "meeting_id": "at-the-gate",
+  "actor_id": "pc",
+  "npc_id": "generated-npc:1",
+  "opportunity_id": "plea",
+  "round_number": 1,
+  "status": "gold",
+  "status_response": "conforms",
+  "voucher_id": "voucher",
+  "disgrace_confirmed": true
+}
+```
+
+В примере поручитель `voucher` уже представил `pc` NPC. Поручителю нужны приобретение `vouch_for_them` и фактическое `talent_facts.status: "gold"`. Ведущий оценил поведение по ожиданиям к Золотому общественному положению (Gold Status). Допустимые оценки — `conforms`, `defies`, `neutral`. Для особых ожиданий Длиннобородого (Longbeard) перед NPC-дварфом задайте `longbeard_response`. Одну встречу можно продолжить несколькими действиями или раундами с тем же `meeting_id` и тем же поручителем. Подтверждённая потеря репутации сохраняется для обоих перед данным NPC.
+
+Чтобы поиск создавал обладателей, добавьте соответствующие таланты в `search_space.allowed_talents`. Для Длиннобородого (Longbeard) уточните `allowed_origins`, для Поручиться за них (Vouch For Them) — `allowed_statuses` и диапазон Обаяния (Fellowship).
+
+## Помощь при действии «Двигаться тихо» (Move Quietly)
+
+Добавьте в `scene.move_quietly_help` объявление для союзника, чей ход наступит позже в том же раунде. Для Малого роста (Short Size) задайте `short_size_hiding` с местом укрытия и наблюдателем. Для Авангарда (Vanguard) задайте укрытие или сокрытие в конечной зоне через `zone_features`. Бойцу нужна действительная Скрытность (Stealth), наблюдателю — Бдительность (Awareness).
+
+```json
+{
+  "helper_id": "pc:companion",
+  "mover_id": "pc",
+  "round_number": 1,
+  "skill": "recall",
+  "gm_confirmation_id": "signal-opening"
+}
+```
+
+Помощь (Help) расходуется при доступной попытке и усиливает только Скрытность (Stealth). Кубики применяются при совпадении укрытия, исходной зоны, маршрута и наблюдателя. В повторе запись сохраняется в `scenario.battlefield.move_quietly_help`. [Игровое правило](../../rules/combat.md#rule-combat-014--free-actions-и-manoeuvre).
+
+## Управление колесницей (Chariot)
+
+Добавьте в `scene` переход по сложной местности (Difficult Terrain). Водитель и пассажиры должны быть бойцами одной стороны, начинать переход в `from_zone` и присутствовать в каждом составе, который проверяет поиск. Водителю нужны числовые Инициатива (Initiative) и Ловкость рук (Dexterity). При успехе оба переместятся вместе. При провале Манёвр (Manoeuvre) оплачивается, а группа остаётся на месте.
+
+```json
+{
+  "range": "long",
+  "zone_features": [{"index": 1, "difficult_terrain": true}],
+  "chariot_crossings": [{
+    "id": "advance",
+    "driver_id": "pc",
+    "passenger_ids": ["passenger"],
+    "traction_confirmed": true,
+    "round_number": 1,
+    "from_zone": 0,
+    "to_zone": 1
+  }]
+}
+```
+
+Для Осторожного управления (Steer Clear) добавьте действительное приобретение таланта водителю. Генератор может выбирать `steer_clear` или `vanguard` через `search_space.allowed_talents`. Если колесницу занимают динамические NPC, укажите `search_space.mount: [null]` для этого поиска. Колесница используется для объявленного наземного перехода. Повтор содержит исходное объявление в `scenario.battlefield.chariot_crossings`.
+
+## Помощь при музыке, рассеивании и восстановлении
+
+Добавьте в `scene.action_help` запись для союзника, который ходит раньше исполнителя. В примере союзник поддерживает Боевого музыканта (Battlefield Musician) знакомым припевом.
+
+```json
+{
+  "helper_id": "guard:1",
+  "recipient_id": "musician",
+  "round_number": 1,
+  "skill": "recall",
+  "action": "music",
+  "gm_confirmation_id": "known-refrain"
+}
+```
+
+Для этого примера у `guard:1` нужны Разум (Reason) и Вспоминание (Recall). Укажите `dispel` для оплаченного Рассеивания (Dispelling), `broken` для возвращения храбрости, `refocus` для возвращения внимания, `extinguish` для тушения или `net_release` / `briarroot_release` для освобождения. Для подтверждённой ведущим физической помощи можно выбрать Мощь (Brawn), `brawn`. Помощник платит действие при доступной попытке. Действие получателя по-прежнему выбирает тактика. Кубики получает только совпавшая проверка. В повторе запись сохраняется в `scenario.battlefield.action_help`. [Игровые границы](../../decisions/ADR-0141-all-talents-and-shared-acquisition.md#помощь-при-музыке-рассеивании-и-восстановлении).
+
+Для `broken` получатель сам проверяет Силу воли (Willpower). Для `broken_rally` получатель проверяет Лидерство (Leadership) и возвращает храбрость слышащему союзнику на Близкой дистанции (Close). [Правило](../../decisions/ADR-0141-all-talents-and-shared-acquisition.md#возвращение-храбрости-broken).
+
+Укажите `blinded` или `deafened` для Бдительности (Awareness), `drained` для Выносливости (Endurance). `recipient_id` указывает того, кто будет бросать кубики. Он может восстанавливать себя или близкого союзника. Помощь (Help) привязана к выбранному пациенту и состоянию. Если они меняются, оплаченный бонус остаётся у исходной проверки. Если бросающий Истощён (Drained), бонусных кубиков у него нет. [Правило Восстановления (Recover)](../../rules/wounds-and-conditions.md#rule-health-008--общая-семантика-conditions).
+
+## Помощь при управлении скакуном (Steed) и колесницей (Chariot)
+
+Добавьте в `scene.control_help` запись для союзника, который ходит раньше водителя или всадника. В примере наблюдатель подсказывает водителю маршрут объявленного перехода колесницы (Chariot).
+
+```json
+{
+  "helper_id": "lookout",
+  "recipient_id": "pc",
+  "round_number": 1,
+  "skill": "awareness",
+  "control": "chariot",
+  "gm_confirmation_id": "warn-about-the-ruts"
+}
+```
+
+Для верховой проверки Атлетики (Athletics) выберите `charge` для дальнего Натиска (Charge), `run` для дополнительной зоны Бега (Run) или `terrain` для сложной местности (Difficult Terrain) в составе оплаченного Манёвра (Manoeuvre). Укажите навык и числовой профиль помощника. Для примера выше нужны Инициатива (Initiative) и Бдительность (Awareness) наблюдателя. Союзники должны присутствовать в каждом проверяемом составе. Если динамический всадник в конкретном составе без скакуна, запись остаётся условной. Повтор сохраняет её в `scenario.battlefield.control_help`. [Игровое правило](../../rules/mounts-and-vehicles.md#помощь-help-при-управлении).
+
+## Одиночное Отвлечение (Distract)
+
+В `scene.distract_opportunities` ведущий задаёт уникальный `id`, `actor_id`, раунд `round_number` и конкретный `skill`. Допустимы Обаяние (Charm), Лидерство (Leadership), Грубая сила (Brawn), Атлетика (Athletics) и Ловкость рук (Dexterity). Используйте ровно один из `target_id` и `target_source`. Прямые участники должны присутствовать при каждом допустимом составе. `target_source` использует общую ссылку на настоящее подкрепление, призыв либо отделённого маунта. Текущий нативный повтор сохраняет эти поля в `scenario.battlefield`.
+
+```json
+{
+  "distract_opportunities": [
+    {"id": "challenge", "actor_id": "pc", "target_id": "generated-npc:1", "skill": "charm", "round_number": 1}
+  ],
+  "beasts_and_monsters": ["generated-npc:1"]
+}
+```
+
+Добавьте эти поля к существующему `scene`. Для этого примера игроку нужны Обаяние (Fel) и Обаяние (Charm), противнику — Разум (Re) и Сила воли (Willpower). `beasts_and_monsters` указывают лишь по фактическому подтверждению ведущего. У составного подкрепления тот же факт можно задать в его описании как `beast_or_monster: true`. Разрешите `snake_charmer` или `taunter` в `search_space.allowed_talents`, чтобы генератор мог выбрать талант. [Игровые правила](../../rules/talents.md#заклинатель-змей-snake-charmer-и-провокатор-taunter).
+
+## Групповое Отвлечение (Distract)
+
+Запись в `scene.distract_opportunities` с `audience` задаёт один словесный бросок по аудитории. Укажите хотя бы двух разных исходных участников, присутствующих в каждом составе, и положительный `minimum_successes` для каждого. Допустимы `charm` и `leadership`. `difficulty` уменьшает число кубиков и по умолчанию равен нулю.
+
+```json
+{
+  "id": "shout",
+  "actor_id": "pc",
+  "skill": "leadership",
+  "round_number": 1,
+  "gm_confirmation_id": "crowd-hears-the-warning",
+  "difficulty": -1,
+  "audience": [
+    {"target_id": "generated-npc:1", "minimum_successes": 1},
+    {"target_id": "generated-npc:2", "minimum_successes": 2}
+  ]
+}
+```
+
+Два успеха в примере отвлекут обоих, если они слышат говорящего и восприимчивы к эффекту. Физическая уловка использует одиночное действие. [Правило](../../rules/investigation-and-social.md#rule-social-001--distract).
+
+## Помощь при Отвлечении (Distract)
+
+Добавьте в `scene.distract_help` запись с `id` уже объявленного действия из `scene.distract_opportunities`. Инициатор и раунд берутся из этого действия. Помощник должен быть союзником инициатора и ходить раньше в том же раунде.
+
+```json
+{
+  "helper_id": "pc:companion",
+  "opportunity_id": "shout",
+  "skill": "charm",
+  "gm_confirmation_id": "assist-the-speaker"
+}
+```
+
+Помощь (Help) тратит действие и добавляет кубики к проверке инициатора. Одиночная цель сохраняет свою встречную проверку. В группе один итоговый бросок сравнивается с порогами фактически слышащих участников. Для повтора запись сохраняется в `scenario.battlefield.distract_help`. [Правило](../../rules/investigation-and-social.md#rule-social-001--distract).
+
+## Помощь при Изучении собеседника (Scrutinise)
+
+Добавьте в `scene.scrutiny_help` запись для союзника, чей ход наступит позже в том же раунде. `opportunity_id` и `round_number` должны соответствовать записи `scrutiny.opportunities[]` у инициатора. Для сгенерированного NPC достаточно, чтобы возможность была в одном из `search_space.allowed_scrutiny_sources`. Помощник и инициатор должны присутствовать в каждом составе.
+
+```json
+{
+  "helper_id": "pc:companion",
+  "scrutiniser_id": "pc",
+  "opportunity_id": "study",
+  "round_number": 1,
+  "skill": "awareness",
+  "gm_confirmation_id": "point-out-reaction"
+}
+```
+
+Помощь (Help) тратит действие только при доступной объявленной возможности. Её успехи добавляют кубики к одной проверке инициатора по фактической цели. При победе число вопросов определяется итоговыми успехами инициатора. В повторе запись сохраняется в `scenario.battlefield.scrutiny_help`. [Правило](../../rules/investigation-and-social.md#rule-social-002--scrutinise).
 
 ## Метательное оружие и конечный запас
 
@@ -405,7 +822,7 @@ $env:PYTHONPATH = 'src'
 
 ## Магия персонажей
 
-Добавьте талант Маг (Wizard) в карточке игрока. Появятся Разум (Reason/Re), Воля (Willpower), происхождение (Origin), уровень мага (Wizard Level1–4), запомненные заклинания (Memorised Spells) и магические принадлежности (Arcane Paraphernalia). Знания магии (Magic Lores) допускают Battle Magic, Elementalism, Illusion и Necromancy; исполняемые запомненные заклинания пока только Удар молнии (Lightning Blast) и Огненное дыхание (Fire Breath) школы Elementalism. Пустой список запомненных заклинаний допустим и не создаёт новые эффекты. Снаряжение и зелья остаются в прежних редакторах. В UI и JSON вводятся факты персонажа; момент Casting, выбор заклинания и целей определяет симулятор.
+Добавьте талант Маг (Wizard) в карточке игрока. Появятся Разум (Reason/Re), Воля (Willpower), происхождение (Origin), уровень мага (Wizard Level 1–4), запомненные заклинания (Memorised Spells) и магические принадлежности (Arcane Paraphernalia). В бою доступны Удар молнии (Lightning Blast), Огненное дыхание (Fire Breath), Молотобой (Hammerhand) и три заклинания следующего раздела. Знания магии (Magic Lores) должны включать школу каждого выбранного заклинания. В UI и JSON вводятся факты персонажа. Момент Колдовства (Casting), заклинание и цели выбирает симулятор.
 
 Сила воли (Willpower) — общий навык: `skills.willpower` от1до10 требует настоящий `characteristics.reason`, но не создаёт талант Маг (Wizard). В native PC эти факты находятся в `pc.reason`/`pc.willpower`; в generated NPC — в общих `reason`/`willpower`. Внутри `magic`/native `wizard` рейтинга Willpower нет.
 
@@ -435,6 +852,56 @@ $env:PYTHONPATH = 'src'
 Сцена явно дневная; Dynamic использует описанный выше battlefield против генерируемых Minions. Заклинания проверяют настоящую дальность, а Fire Breath — зону основной и дополнительных целей; наличие магии не превращает все цели в Close. Отдельный stationary native-путь сохраняет свою явную сцену. В скачанном native replay сохраняются полный профиль `wizard` и `facts.daylight_confirmed=true`. Поддержаны боевые строки Miscast1–4/7–16/19–22/25–32/35–36/39+. Результаты5–6/17–18/23–24/33–34/37–38 требуют предметного/пространственного/GM-продолжения: сохраняются настоящий roll и точный `UNSUPPORTED_PATH`. Это не пропущенный эффект. Любой observed unsupported исключает состав из рекомендаций, поэтому `selected` может быть пустым; увеличение trials повышает шанс обнаружить эту границу. Общая магия всей книги и исчерпывающее покрытие Miscasts пока не заявляются.
 
 В статистике UI показаны средние Casting/spells/Miscasts/неподдержанные Miscasts за бой. JSON `magic_counts` содержит суммарные целые `casting_actions`, `spell_casts`, `miscasts`, `unsupported_miscasts` для каждого мага в исходном порядке, включая нули. Эффекты заклинания и Miscast не считаются дополнительными действиями. При отсутствии магов поле отсутствует. Начальные накопления/пулы и запас предметов независимы в каждом trial; replay сохраняет факты и воспроизводит расходы. Автоматические диапазоны NPC учитывают Lightning Blast, ручные ограничения не заменяются. [Принятое решение](../../decisions/ADR-0120-pc-elemental-magic-in-dynamic-encounters.md).
+
+### Мгновенные боевые заклинания (Formal Spells)
+
+Выберите Огненный шар (Fireball) в карточке мага или укажите `fireball` в `memorised_spells` со школой `battle_magic`. Для Самовозгорания (Spontaneous Combustion) и Порыва ветра (Wind Blast) используйте `spontaneous_combustion` и `wind_blast` со школой `elementalism`. Эти же значения доступны разрешённым источникам магии NPC и физическим гримуарам.
+
+Факты ведущего добавляются в `scene` динамического JSON1. Номер зоны отсчитывается от стартовой зоны стороны игроков `0`. Укрытие относится только к указанному участнику, пока он находится в этой зоне. Объявление объекта само по себе не запускает огонь. После фактического возгорания опциональный `hazard` срабатывает на объявленных триггерах `appearance`, `entry` и `turn_end`.
+
+```json
+{
+  "wind_shelters": [{"actor_id": "generated-npc:1", "zone": 1, "gm_confirmation_id": "gm:windbreak"}],
+  "combustible_objects": [{
+    "id": "gm:cart",
+    "zone": 1,
+    "minimum_potency": 2,
+    "gm_confirmation_id": "gm:burnable-cart",
+    "hazard": {
+      "avoidance_skill": "endurance",
+      "rating": 2,
+      "inflicts_wound": true,
+      "triggers": ["entry", "turn_end"],
+      "profile_defeat_disposition": "knocked_out"
+    }
+  }]
+}
+```
+
+Для Горения (Ablaze) на существе выполняется одна проверка Выносливости (Endurance) по самому высокому действующему рейтингу. Числовые источники NPC получают реальный навык из пространства поиска. Опасность (Hazard) от горящего объекта проверяется по отдельно объявленным условиям. [Правила и границы](../../decisions/ADR-0145-instant-formal-spells.md).
+
+### Проклятие и лечение (Battle Magic)
+
+Добавьте `curse_of_cowardly_flight` или `staunch` в `memorised_spells` мага, знающего Боевую магию (Battle Magic, `battle_magic`). Эти варианты доступны в карточках магов обеих сторон. Потенциальным целям Проклятия трусливого бегства (Curse of Cowardly Flight) нужны Разум (Reason) и Сила воли (Willpower). Для генерируемого противника они берутся из диапазонов поиска. Остановка кровотечения (Staunch) использует фактические раны текущего боя. [Правила и выбор цели](../../decisions/ADR-0147-cowardly-flight-and-staunch.md).
+
+### Длительные боевые заклинания (Battle Magic)
+
+В школе Боевой магии (Battle Magic, `battle_magic`) доступны Дубовый щит (Oaken Shield, `oaken_shield`), Быстроногость (Fleetfoot, `fleetfoot`) и Сплочение (Rally, `rally`). Используйте эти значения в `memorised_spells` или в физическом гримуаре (Grimoire).
+
+Добавьте в `scene` объявление ведущего для сотворённых в бою экземпляров. Все ID должны присутствовать в каждом проверяемом составе. Например, первый генерируемый NPC может выбрать Дубовый щит (Oaken Shield) мага `pc` для Рассеивания (Dispelling), если у NPC есть нужный талант и возможность действовать. В воспроизводимом запросе боя объявление находится в `scenario.battlefield`.
+
+```json
+{
+  "runtime_dispel_access": [{
+    "caster_id": "pc",
+    "spell": "oaken_shield",
+    "accessible_actor_ids": ["generated-npc:1"],
+    "gm_confirmation_id": "gm:recognised-ward"
+  }]
+}
+```
+
+Для этого поля также поддержаны `hammerhand`, `fleetfoot` и `rally`. При отсутствии объявления у сотворённого экземпляра пустой список доступа. [Правила и сроки](../../decisions/ADR-0146-formal-battle-buffs.md).
 
 ## Seed и воспроизводимость
 
@@ -659,7 +1126,27 @@ $env:PYTHONPATH = 'src'
 
 Три simulation trials демонстрируют исполнимость источников, не точность Monte Carlo. Противодействие фактическому Casting доступно раз за раунд; ongoing Dispelling требует настоящих действий и explicit per-instance GM access к объявленному действующему spell. Это не общий способ выключить любой магический предмет. Новые конкретные spells и runtime setup C31 остаются за границей текущего каталога Magic.
 
+## Исключительный слух (Exceptional Hearing)
+
 Исключительный слух (Exceptional Hearing), `exceptional_hearing`, доступен партии и обычному пулу генератора. Для платного приобретения задайте реальную Инициативу (Initiative)4+; генератор использует значения из `search_space.initiative` (по умолчанию2/3/4). Пока владелец не Оглохший (Deafened), талант снимает только штраф Ослеплён (Blinded) с Melee Attack/противостояния атаке. Помощь (Help), прицеливание (Aim) и независимые штрафы сохраняются; дополнительных полей сцены не требуется.
+
+Для проверки шёпота, щелчка или разговора за стеной добавьте возможность в `perception.opportunities` наблюдателя. `target_id` указывает участника, с которым связан подтверждённый звук. Ведущий сообщает, что можно услышать и в каком раунде. Можно задать `incidental` для попутной проверки или `improvise` для действия Импровизации (Improvise) с обычной `scene.perception_help`.
+
+```json
+{
+  "id": "quiet-conversation",
+  "gm_confirmation_id": "gm:audible-conversation",
+  "kind": "faint_sound",
+  "cost": "improvise",
+  "target_id": "generated-npc:1",
+  "observation_available_confirmed": true,
+  "information": "За дверью договариваются о смене караула.",
+  "test_required": true,
+  "round_number": 1
+}
+```
+
+Успех сообщает подтверждённый звук даже при Ослеплении (Blinded) или отсутствии линии зрения. Оглушение (Deafened) закрывает возможность. Чтобы дать такое наблюдение генерируемым NPC, добавьте его вместе с приобретением `exceptional_hearing` в `search_space.allowed_perception_sources`. [Правило](../../rules/talents.md#исключительный-слух-exceptional-hearing).
 
 
 ### Вера (Faith)
@@ -832,6 +1319,22 @@ $env:PYTHONPATH = 'src'
 Каждый повод изучения сохраняет истинные ответы GM, фактическое противодействие, условия зрения/слуха и окно раунда/тела. `target_id` может назвать возможный слот `generated-npc:N` до максимума состава: если его нет, повод не исполняется, исходный запрос сохраняется. Для действительно прибывающего существа используется `target_source` с существующей формой источника тела (`mount_companion`, `prayer_summon`, `miracle_reinforcement`); ссылка не создаёт тело и не предсказывает runtime ID. При противодействии исходный PC/союзник должен иметь настоящие Разум (Reason) и Силу воли (Willpower). Подробные правила — [C65](../../decisions/ADR-0141-all-talents-and-shared-acquisition.md#c65-группы-ненависти-команда-восстановления-и-исследование-собеседника--принято).
 
 
+### Помощь при команде Держать строй (Hold the Line)
+
+Добавьте в `scene.hold_line_help` запись для союзника, чей ход наступит позже в том же раунде. Командиру нужен талант Держать строй (Hold the Line) и настоящий профиль Лидерства (Leadership).
+
+```json
+{
+  "helper_id": "pc:companion",
+  "commander_id": "pc",
+  "round_number": 1,
+  "skill": "leadership",
+  "gm_confirmation_id": "relay-the-command"
+}
+```
+
+Помощь (Help) тратит действие при доступной команде. Кубики получает только Лидерство (Leadership) первого обычного действия командира в этом раунде. Если базовое Восстановление (Recover) сняло последнее доступное Пошатывание (Staggered), бросок не нужен. В повторе запись сохраняется в `scenario.battlefield.hold_line_help`. [Решение](../../decisions/ADR-0141-all-talents-and-shared-acquisition.md#помощь-при-команде-держать-строй-hold-the-line).
+
 ## Перехват, проглоченные воздействия и зрение
 
 [interception-ingestion-perception.request.json](interception-ingestion-perception.request.json) — малый пример текущего JSON1: один состав, два боя по одному раунду. Включает Перехватчика (Interceptor), Железный желудок (Iron Gut) и Зоркого (Keen Eyed), настоящий навык Скрытность (Stealth) и разрешённые источники NPC. Это проверка подключения источников, а не репрезентативная оценка баланса; короткий бой не гарантирует Отступление (Give Ground) и перехват.
@@ -841,3 +1344,53 @@ $env:PYTHONPATH = 'src'
 `perception` хранит подтверждённые знакомые языки и конкретные возможности наблюдения. В примере чтение губ выполняется без отдельной проверки по факту GM; `test_required` задаётся явно. Для настоящего противодействия нужны Внимательность (Awareness) наблюдателя и Скрытность (Stealth) цели. Успех не устраняет стены, темноту или Ослепление (Blinded). `allowed_perception_sources` задаёт разрешённые полные источники, а числовые рейтинги генератор выбирает отдельно.
 
 `allowed_origins` разрешает генератору выбирать настоящее происхождение (Origin) независимо от маунта: по умолчанию `[null]` не создаёт такой факт. В примере явно разрешён Human. Обязательные требования оплаченных талантов и законные исключения бесплатного приобретения при создании сохраняются. Подробности — [C66](../../decisions/ADR-0141-all-talents-and-shared-acquisition.md#c66-перехватчик-проглатываемые-воздействия-и-зрительные-возможности--принято).
+
+### Помощь при проверке Зоркого (Keen Eyed)
+
+Добавьте в `scene.perception_help` запись для союзника, который ходит позже в том же раунде. `opportunity_id` и `round_number` должны совпадать с возможностью в `perception.opportunities`, где `cost` равен `improvise`, а `test_required` равен `true`. Для сгенерированного наблюдателя возможность задаётся в `search_space.allowed_perception_sources`.
+
+```json
+{
+  "helper_id": "pc:companion",
+  "observer_id": "pc",
+  "opportunity_id": "observe",
+  "round_number": 1,
+  "skill": "awareness",
+  "gm_confirmation_id": "point-to-motion"
+}
+```
+
+Помощь (Help) расходуется при доступной возможности и усиливает только Бдительность (Awareness) наблюдателя по той же цели. В повторе запись сохраняется в `scenario.battlefield.perception_help`. [Игровое правило](../../rules/talents.md#перехватчик-пищевые-воздействия-и-особое-зрение--c66).
+
+## Боеприпасы и предметы (Battle Magic)
+
+Добавьте `ignite_missiles` или `smash` в список известных заклинаний Мага (Wizard) со Знанием Боевой магии (Battle Magic). В `scene` объявите применимые объекты. Получатель должен иметь оружие, использующее указанные стрелы (`arrows`) или болты (`bolts`).
+
+```json
+{
+  "ignite_missiles": [
+    {"id": "batch-1", "recipient_id": "archer", "ammunition": "arrows", "shot_count": 3, "gm_confirmation_id": "gm:batch-1"}
+  ],
+  "runtime_dispel_access": [
+    {"caster_id": "wizard", "spell": "ignite_missiles", "accessible_actor_ids": ["enemy-wizard"], "gm_confirmation_id": "gm:identified-batch"}
+  ],
+  "smash_objects": [
+    {
+      "id": "door-hinges",
+      "caster_id": "wizard",
+      "zone": 0,
+      "touch_confirmed": true,
+      "mundane_confirmed": true,
+      "size_or_part_confirmed": true,
+      "gm_confirmation_id": "gm:hinges",
+      "thresholds": [{"minimum_potency": 1, "damage": "disabled"}, {"minimum_potency": 3, "damage": "destroyed"}]
+    }
+  ]
+}
+```
+
+Чтобы выбрать оружие, укажите `owner_id` и `weapon_source_id` вместо `zone`. Для партии одинаковых метательных предметов `unit_index` выбирает физическую единицу, начиная с нуля. Чтобы отключить объявленный переход колесницы (Chariot), используйте его ID как ID повреждаемой части. В синтаксисе повторного боя (replay) эти поля находятся в `scenario.battlefield`. [Решение и источники](../../decisions/ADR-0148-battle-object-spells.md).
+
+## Яма отчаяния (Pit of Despair)
+
+Добавьте `pit_of_despair` к известным заклинаниям Боевой магии (Battle Magic). При необходимости задайте в `scene` поле `"pit_death_after_rounds": 2`. Оно оставляет погребённых в бою до начала второго следующего раунда. При отсутствии поля срок гибели отсутствует. Для NPC в выбранной зоне требуется источник Атлетики (Athletics). Раскопка использует собственную Мощь (Brawn) помощника. [Решение и источники](../../decisions/ADR-0149-pit-of-despair.md).

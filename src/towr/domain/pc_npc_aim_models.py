@@ -231,14 +231,13 @@ def npc_needs_aim(state: PcMeleeState, actor: str) -> bool:
     return aim is None or aim.bonus.target_id != target
 
 
-def _awareness_test(state, actor, target, test_id):
+def npc_aim_awareness_test(state, actor, target, *, assisted=True):
+    from towr.domain.pc_aim_help_models import aim_test_id, apply_aim_help
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
-    from towr.domain.pc_npc_ranged_source_models import pc_npc_ranged_profile
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
-    enemy = state.enemy(actor)
     from towr.domain.pc_medical_models import effective_medical_injury
     injury=effective_medical_injury(state,actor)
-    from towr.domain.pc_aim_source_models import actor_awareness_profile
+    from towr.domain.pc_aim_source_models import actor_aim_weapon_use, actor_awareness_profile
     profile = actor_awareness_profile(state, actor)
     if profile is None:
         raise ValueError('NPC Awareness cannot be inferred from Shooting or another Skill')
@@ -250,11 +249,18 @@ def _awareness_test(state, actor, target, test_id):
     body_dice,body_quality=npc_champion_test_modifiers(state,actor,Skill.AWARENESS)
     modifiers=(*modifiers,*body_dice)
     qualities=tuple(dict.fromkeys((*magic_qualities,*body_quality)))
-    if injury.conditions.has(Condition.DRAINED):
+    drained = injury.conditions.has(Condition.DRAINED)
+    if drained:
         modifiers = tuple(modifier for modifier in modifiers if modifier.amount <= 0)
         # An NPC cannot spend PC Fate to preserve Glorious through Drained.
         qualities = tuple(modifier for modifier in qualities if modifier.quality is not TestQuality.GLORIOUS)
-    return filter_honour_test(TestRequest(test_id, profile, modifiers, qualities))
+    use = actor_aim_weapon_use(state,actor)
+    if use is None:
+        raise ValueError('NPC Aim Awareness requires the actual ranged weapon')
+    test = TestRequest(aim_test_id(state,actor,target,use.primary_item_id), profile, modifiers, qualities)
+    if assisted:
+        test = apply_aim_help(state,actor,test,drained=drained)
+    return filter_honour_test(test)
 
 
 def build_npc_aim(state: PcMeleeState) -> AimActionExecutionRequest:
@@ -280,7 +286,7 @@ def build_npc_aim(state: PcMeleeState) -> AimActionExecutionRequest:
         raise ValueError('NPC Aim requires its live legal target')
     action = pc_melee_action_id(state, actor) + ':aim'
     return AimActionExecutionRequest(action, state.round_state, actor, target, len(turn.action_slots) or 1,
-        _awareness_test(state, actor, target, action + ':awareness'))
+        npc_aim_awareness_test(state, actor, target))
 
 
 def npc_aim_attack_modifiers(state: PcMeleeState, actor: str, target: str) -> tuple[DiceModifier, ...]:

@@ -1,8 +1,8 @@
 """Actual ordinary Scrutinise actions, source windows and paid final Tests."""
 from dataclasses import dataclass, replace
-
 from towr.domain.condition_models import Condition
 from towr.domain.injury_models import CharacterInjuryState, injury_wound_count
+from towr.domain.pc_social_expectation_models import PcSocialStanding
 from towr.domain.scrutiny_models import (
     SCRUTINY_RULE_ID, ScrutinyOpportunity, ScrutinyRequest, ScrutinyResult, ScrutinySource,
     validate_scrutiny_source,
@@ -47,13 +47,17 @@ def selected_pc_scrutiny(state, actor=None):
     turn = state.round_state.active_turn
     if turn is None or actor is not None and actor != turn.actor_id:
         return None
-    actor = turn.actor_id
+    return attainable_scrutiny(state,turn.actor_id,turn=turn)
+
+
+def attainable_scrutiny(state, actor, *, turn=None):
     if (state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.casting_window is not None or state.ongoing_dispel_window is not None):
         return None
     from towr.domain.pc_broken_battlefield_models import pc_broken_run_selected, pc_broken_turn_blocked
     from towr.domain.pc_golden_voice_models import _available_body
-    if pc_broken_turn_blocked(state) or pc_broken_run_selected(state) or not _available_body(state, actor):
+    if (turn is not None and (pc_broken_turn_blocked(state) or pc_broken_run_selected(state))
+            or not _available_body(state, actor)):
         return None
     _, source = _source(state, actor)
     if source is None:
@@ -66,7 +70,7 @@ def selected_pc_scrutiny(state, actor=None):
     for raw in source.opportunities:
         if raw.id in used or not raw.closely_inspect_confirmed or raw.round_number != state.round_state.round_number:
             continue
-        if turn.action_slots and (len(turn.action_slots) != 1 or turn.action_slots[0].closed
+        if turn is not None and turn.action_slots and (len(turn.action_slots) != 1 or turn.action_slots[0].closed
                 or turn.action_slots[0].declaration != scrutiny_declaration(raw)):
             continue
         from towr.domain.pc_miracle_patient_models import miracle_patient_ids
@@ -93,11 +97,13 @@ def selected_pc_scrutiny(state, actor=None):
     return None
 
 
-def _social_test(state, actor, identifier, skill, focus, *, sight_required=True):
+def _social_test(state, actor, identifier, skill, focus, *, sight_required=True, ignore_drained=False,
+                 honour=True, assisted=False):
     from towr.domain.pc_actor_models import pc_actor_injury
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        test = _pc_test(state, actor, identifier, skill, weapon_use=None, focus_actor_id=focus)
+        test = _pc_test(state, actor, identifier, skill, weapon_use=None, focus_actor_id=focus,
+            ignore_drained=ignore_drained, honour=honour, skill_help=assisted)
     else:
         from towr.domain.pc_actor_models import pc_companion,pc_actor_npc_snapshot
         from towr.domain.pc_npc_source_registry import pc_npc_creature_source
@@ -114,19 +120,20 @@ def _social_test(state, actor, identifier, skill, focus, *, sight_required=True)
             description=summoned.source.profile
         else:
             description=pc_npc_creature_source(state,actor)
-        if type(description) in (FullCreatureSource,MountCompanionProfile,WhiteWolfProfile):
+        from towr.domain.distraction_models import DISTRACT_SKILLS
+        if skill in (*DISTRACT_SKILLS,Skill.WILLPOWER,Skill.RECALL,Skill.ENDURANCE):
+            from towr.domain.pc_distraction_models import distract_skill_profile
+            definition = pc_actor_npc_snapshot(state,actor).definition if description is None else None
+            profile = distract_skill_profile(description,skill,definition=definition)
+        elif type(description) in (FullCreatureSource,MountCompanionProfile,WhiteWolfProfile):
             from towr.domain.test_models import TestProfile
-            characteristic = description.characteristic_for_skill(skill)
-            profile = TestProfile(characteristic, description.skill_rating(skill))
+            profile = TestProfile(description.characteristic_for_skill(skill),description.skill_rating(skill))
+        elif skill is Skill.STEALTH:
+            from towr.domain.pc_perception_models import declared_perception_stealth_profile
+            profile=declared_perception_stealth_profile(description if description is not None
+                else pc_actor_npc_snapshot(state,actor).definition)
         else:
-            if skill is Skill.STEALTH:
-                from towr.domain.pc_perception_models import declared_perception_stealth_profile
-                profile=declared_perception_stealth_profile(description if description is not None
-                    else pc_actor_npc_snapshot(state,actor).definition)
-            else:
-                profile = {Skill.AWARENESS: 'awareness_profile', Skill.CHARM: 'charm_profile',
-                    Skill.WILLPOWER: 'willpower_profile'}[skill]
-                profile = getattr(description, profile)
+            profile = description.awareness_profile
         from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
         from towr.domain.pc_armour_models import actor_armour_test_modifiers
         from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
@@ -137,15 +144,20 @@ def _social_test(state, actor, identifier, skill, focus, *, sight_required=True)
         body_dice, body_quality = ((),()) if companion is not None else npc_champion_test_modifiers(state, actor, skill)
         dice = (*dice, *body_dice, *actor_armour_test_modifiers(state, actor, skill),
             *pc_npc_distraction_test_modifiers(state, actor, focus))
-        qualities = (*qualities, *body_quality, *honour_quality_modifiers(state, actor))
+        qualities = (*qualities, *body_quality, *(honour_quality_modifiers(state, actor) if honour else ()))
         conditions = pc_actor_injury(state, actor).conditions
         if (sight_required and conditions.has(Condition.BLINDED) and skill is not Skill.WILLPOWER
                 and not any(row.rule_id=='RULE-HEALTH-008:blinded' for row in qualities)):
             qualities = (*qualities, QualityModifier('RULE-HEALTH-008:blinded', TestQuality.GRIM))
-        if conditions.has(Condition.DRAINED):
+        drained = conditions.has(Condition.DRAINED) and not ignore_drained
+        if drained:
             dice = tuple(row for row in dice if row.amount <= 0)
             qualities = tuple(row for row in qualities if row.quality is not TestQuality.GLORIOUS)
-        test = filter_honour_test(TestRequest(identifier, profile, dice, qualities))
+        test = TestRequest(identifier, profile, dice, qualities)
+        if assisted:
+            from towr.domain.pc_help_models import apply_skill_help
+            test = apply_skill_help(state,actor,skill,test,drained=drained)
+        test = filter_honour_test(test)
     if not sight_required:
         test = replace(test, quality_modifiers=tuple(row for row in test.quality_modifiers
             if row.rule_id != 'RULE-HEALTH-008:blinded'))
@@ -180,17 +192,24 @@ def prepare_pc_scrutiny(state):
     owner, _ = _source(state, actor)
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_scrutiny_help_models import scrutiny_test_id
     identifier = pc_melee_action_id(state, actor)+':scrutinise:'+opportunity.id
     target_conditions = pc_actor_injury(state, opportunity.target_id).conditions
-    actor_test = _social_test(state, actor, identifier+':actor', opportunity.skill,
-        opportunity.target_id, sight_required=opportunity.sight_required)
-    opposition = None
-    if opportunity.opposed and not target_conditions.has(Condition.DEFENCELESS):
-        opposition = _social_test(state, opportunity.target_id, identifier+':opposition', Skill.WILLPOWER,
-            actor, sight_required=False)
+    actor_test = _social_test(state, actor, scrutiny_test_id(state,actor,opportunity), opportunity.skill,
+        opportunity.target_id, sight_required=opportunity.sight_required, assisted=True)
+    from towr.domain.pc_social_expectation_models import pc_social_standing, social_expectation_test
+    actor_test = social_expectation_test(actor_test,
+        pc_social_standing(state,actor,opportunity.target_id,opportunity.id,opportunity.skill))
+    from towr.domain.pc_distraction_talent_models import select_snake_charmer_test
+    ordinary = (_social_test(state,opportunity.target_id,identifier+':opposition',Skill.WILLPOWER,
+        actor,sight_required=False) if opportunity.opposed and not target_conditions.has(Condition.DEFENCELESS) else None)
+    snake, opposition = select_snake_charmer_test(state,actor,opportunity.target_id,ordinary)
     talent = next((row for row in owner.talents if row.id is TalentId.INTENSE_SCRUTINY), None)
     return ScrutinyRequest(identifier, actor, talent, opportunity, actor_test, opposition,
-        target_conditions=target_conditions, tie_break=_scrutiny_tie_break(state, actor, opportunity.target_id))
+        target_conditions=target_conditions,snake_charmer=snake,
+        tie_break=_scrutiny_tie_break(state,actor,opportunity.target_id,
+            initiator_skill=opportunity.skill if snake is not None else None,
+            opponent_skill=snake.opportunity.skill if snake is not None else None))
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +224,7 @@ class PcScrutinyProof:
     glorious: object | None = None
     opposition_decline: object | None = None
     opposition_glorious: object | None = None
+    social_standing: PcSocialStanding | None = None
 
     @property
     def id(self):
@@ -257,13 +277,19 @@ def project_pc_scrutiny(state, proof):
     if expected is None or proof.request != expected or proof.source != _source(state, proof.actor_id)[1]:
         raise ValueError('Scrutinise changed its actual source, opportunity, target, profiles, body window or once use')
     validate_pc_melee_source_types(proof.request, expected)
+    from towr.domain.pc_social_expectation_models import pc_social_standing
+    opportunity = expected.opportunity
+    standing = pc_social_standing(state,expected.actor_id,opportunity.target_id,opportunity.id,opportunity.skill)
+    if proof.social_standing != standing:
+        raise ValueError('Scrutinise changed its actual social standing')
+    validate_pc_melee_source_types(proof.social_standing,standing)
     comparison = proof.result.comparison
     party = {row.actor_id: row for row in state.party}
     updates = {}
     for actor, skill, request, test, decline, glorious, action in (
         (expected.actor_id, expected.opportunity.skill, expected.actor_test, comparison.actor_test,
             proof.decline, proof.glorious, CombatActionKind.IMPROVISE),
-        (expected.opportunity.target_id, Skill.WILLPOWER, expected.opposition_test, comparison.opposition_test,
+        (expected.opportunity.target_id, expected.opposition_skill, expected.opposition_test, comparison.opposition_test,
             proof.opposition_decline, proof.opposition_glorious, None)):
         if request is None:
             if test is not None or decline is not None or glorious is not None:

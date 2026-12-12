@@ -51,7 +51,9 @@ def _talent(state, actor):
 
 
 def _external_focus(state, actor):
-    return next((row for row in state.npc_distractions if row.actor_id == actor), None)
+    from towr.domain.pc_distraction_models import active_distract_source
+    return active_distract_source(state,actor) or next(
+        (row for row in state.npc_distractions if row.actor_id == actor), None)
 
 
 def visible_hated_enemies(state, actor, talent):

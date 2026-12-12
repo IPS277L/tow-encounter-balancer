@@ -130,6 +130,9 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
     before=state.battlefield
     given=before is not None and actor in before.spatial.gave_ground_entity_ids
     blocked=PcGiveGroundContext(actor,attacker,False,given,None)
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    if pit_burial(state,actor) is not None:
+        return blocked
     from towr.domain.pc_drowned_prayer_models import pc_drowned_give_ground_prohibited
     if pc_drowned_give_ground_prohibited(state,actor):return blocked
     if before is None or state.source.battlefield is None or given:
@@ -348,6 +351,11 @@ def pc_give_ground_pending_actor(state):
     if type(source) not in (GiveGroundRequest,ConditionAfterGiveGroundRequest):
         return None
     replace(source)
+    if type(source) is GiveGroundRequest and state.magic_pending is not None:
+        from towr.domain.pc_portal_give_ground_models import pending_pc_portal_give_ground
+        actual=pending_pc_portal_give_ground(state)
+        if actual is not None:
+            return actual.actor_id
     index,attack,result=_source_attack(state,source.resolution_id)
     if source not in result.follow_ups:
         raise ValueError('Give Ground pending actor lost its actual K1 follow-up source')

@@ -19,7 +19,11 @@ def medical_external_conditions(state,actor):
         raise TypeError('medical effect views require a real Character Wound patient')
     wound_conditions=frozenset(effect.condition for effect in injury.active_wound_effects
         if type(effect) is WoundConditionEffect)
+    from towr.domain.pc_condition_recover_models import active_transient_conditions
+    from towr.domain.pc_hit_condition_models import active_hit_condition_sources
     external=injury.conditions.conditions-wound_conditions
+    if wound_conditions & {Condition.BLINDED,Condition.DEAFENED,Condition.DRAINED}:
+        external|=active_transient_conditions(state,actor)
     external|=external_magic_conditions(state,actor)
     from towr.domain.pc_prayer_condition_models import pc_prayer_blinded_conditions
     external|=pc_prayer_blinded_conditions(state,actor)
@@ -29,6 +33,9 @@ def medical_external_conditions(state,actor):
     external|=external_briarroot_conditions(state,actor)
     external|=external_inventory_conditions(state,actor)
     if weighted_net_condition_sources(state,actor): external|=frozenset((Condition.BURDENED,))
-    if actor in state.source.pc_activation_order and state.participant(actor).hit_condition_sources:
-        external|=frozenset((Condition.DRAINED,))
+    if injury.conditions.has(Condition.DRAINED):
+        hit_sources = (state.participant(actor).hit_condition_sources if actor in state.source.pc_activation_order
+            else active_hit_condition_sources(state,{actor}))
+        if hit_sources:
+            external |= {Condition.DRAINED}
     return frozenset(external)

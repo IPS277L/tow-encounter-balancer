@@ -128,11 +128,37 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
         raise ValueError('action execution requires an unexecuted reserved slot')
     actor = turn.actor_id
+    from towr.domain.pc_pit_of_despair_models import PIT_DIG, PIT_ESCAPE, PcPitRelease, pit_release_source
+    if turn.action_slots[-1].declaration in (PIT_DIG,PIT_ESCAPE):
+        source = pit_release_source(state)
+        if source is None:
+            raise ValueError('reserved Pit release requires its actual buried creature')
+        identifier,burial,test = source
+        if test is None:
+            return PcPitRelease(identifier,actor,burial)
+        if actor in state.source.pc_activation_order:
+            result,decline,glorious,_ = _resolve_pc_test(state,actor,Skill.BRAWN,test,rng,decisions,allow_honour=False)
+        else:
+            result,decline,glorious = resolve_test(test,rng,decisions=decisions),None,None
+        return PcPitRelease(identifier,actor,burial,result,decline,glorious)
+    if turn.action_slots[-1].declaration.manoeuvre is ManoeuvreKind.CHARIOT_CONTROL:
+        from towr.domain.pc_chariot_models import (
+            PcChariotControlProof, chariot_control_test, selected_pc_chariot_crossing,
+        )
+        crossing = selected_pc_chariot_crossing(state)
+        if crossing is None:
+            raise ValueError('reserved chariot manoeuvre requires its actual available crossing')
+        test = chariot_control_test(state,crossing)
+        if actor in state.source.pc_activation_order:
+            roll,decline,glorious,test = _resolve_pc_test(state,actor,Skill.DEXTERITY,test,rng,decisions)
+        else:
+            roll,decline,glorious = resolve_test(test,rng,decisions=decisions),None,None
+        return PcChariotControlProof(crossing,test,roll,decline,glorious)
     if turn.action_slots[-1].declaration.manoeuvre is ManoeuvreKind.MOVE_QUIETLY:
         from towr.engine.pc_short_size_execution import execute_short_size_hiding
         proof = execute_short_size_hiding(state, rng, decisions)
         if proof is None:
-            raise ValueError('reserved Move Quietly requires its available Short Size spot')
+            raise ValueError('reserved Move Quietly requires its actual hiding opportunity')
         return proof
     if turn.action_slots[-1].quick_throw is not None:
         from towr.domain.pc_npc_shield_models import expected_npc_shield_drop
@@ -143,6 +169,14 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
             or expected_pc_weapon_swap(state) or expected_npc_weapon_equip(state)
             or expected_wild_attack(state)
             or _resolve_attack_step(state, rng, decisions))
+    from towr.domain.pc_help_models import selected_scene_help
+    if (turn.action_slots[-1].declaration.kind is CombatActionKind.HELP
+            and selected_scene_help(state) is not None):
+        return _resolve_help_step(state, rng, decisions)
+    from towr.domain.pc_medical_tactics import committed_medical_intent, MedicalActionKind
+    medical_intent = committed_medical_intent(state)
+    if medical_intent is not None and medical_intent.choice.kind is MedicalActionKind.SURGERY:
+        return _resolve_medical_step(state, rng, decisions, medical_intent)
     from towr.domain.pc_golden_voice_models import build_pc_golden_voice
     voice=build_pc_golden_voice(state)
     if voice is not None:return voice
@@ -152,14 +186,24 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if perception is not None:return perception
     scrutiny=execute_pc_scrutiny(state,rng,decisions)
     if scrutiny is not None:return scrutiny
+    from towr.engine.pc_distraction_execution import execute_pc_distract
+    distract = execute_pc_distract(state, rng, decisions)
+    if distract is not None:
+        return distract
+    from towr.engine.pc_investigation_execution import execute_pc_investigation
+    investigation = execute_pc_investigation(state,rng,decisions,incidental=False)
+    if investigation is not None:
+        return investigation
+    from towr.domain.pc_condition_recover_models import build_condition_recover
+    recovery = build_condition_recover(state)
+    if recovery is not None:
+        return resolve_condition_recover(state,recovery,rng,decisions)
     from towr.domain.pc_hold_line_models import expected_pc_hold_line_intent
     hold_line_intent=expected_pc_hold_line_intent(state)
     if hold_line_intent is not None:return hold_line_intent
     from towr.engine.pc_beast_execution import resolve_pc_beast_reserved
     beast=resolve_pc_beast_reserved(state,rng,decisions)
     if beast is not None:return beast
-    from towr.domain.pc_medical_tactics import committed_medical_intent
-    medical_intent = committed_medical_intent(state)
     if medical_intent is not None:
         return _resolve_medical_step(state, rng, decisions, medical_intent)
     from towr.domain.pc_oath_models import lady_prayer_selected, build_pc_lady_prayer, PcLadyPrayerProof
@@ -369,23 +413,25 @@ def _resolve_reload_step(state, rng, decisions):
         return PcRangedReloadProof(request, result, decline, glorious)
 
 
+def resolve_condition_recover(state, request, rng, decisions):
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
+    test = request.choice.test
+    decline = glorious = None
+    if request.actor_id in state.source.pc_activation_order:
+        result, decline, glorious, test = _resolve_pc_test(
+            state,request.actor_id,request.choice.test_skill,test,rng,decisions)
+    else:
+        result = resolve_test(test,rng,decisions=decisions)
+    choice = replace(request.choice,test=test)
+    completed = _expected_recover_execution(replace(request,choice=choice),
+        _complete_condition_removal_after_test(choice,result))
+    return PcConditionRecoverProof(request,completed,decline,glorious)
+
+
 def _resolve_recover_step(state, rng, decisions):
     """Resolve the selected Recover variant before projecting its proof."""
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
-    from towr.domain.pc_broken_battlefield_models import build_valour_broken_recover, PcValourRecoverProof
-    valour = build_valour_broken_recover(state)
-    if valour is not None:
-        test = valour.choice.test
-        decline = glorious = None
-        if actor in scenario.pc_activation_order:
-            result, decline, glorious, test = _resolve_pc_test(state, actor, Skill.WILLPOWER, test, rng, decisions)
-        else:
-            result = resolve_test(test, rng, decisions=decisions)
-        choice = replace(valour.choice, test=test)
-        completed = _expected_recover_execution(replace(valour, choice=choice),
-            _complete_condition_removal_after_test(choice, result))
-        return PcValourRecoverProof(valour, completed, decline, glorious)
     from towr.domain.pc_summoned_attack_models import pc_wolf_current_body
     natural_wolf=pc_wolf_current_body(state,actor)
     from towr.domain.pc_magic_weapon_models import pc_hammer_retrieval_selected
@@ -436,6 +482,10 @@ def _resolve_recover_step(state, rng, decisions):
         request = build_briarroot_weapon_pickup(state, actor, weapon_recovery.weapon_id)
         actual = execute_recover_action(request, rng)
         return complete_briarroot_weapon_pickup(state, request, actual, weapon_recovery.weapon_id)
+    from towr.engine.pc_distraction_execution import execute_distract_recovery
+    distracted = execute_distract_recovery(state,rng,decisions)
+    if distracted is not None:
+        return distracted
     shield_pickup = build_npc_shield_pickup(state)
     if shield_pickup is not None:
         return complete_npc_shield_pickup(state, shield_pickup, execute_recover_action(shield_pickup, rng))
@@ -502,8 +552,10 @@ def _resolve_help_step(state, rng, decisions):
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
     from towr.domain.pc_allies_in_arms_models import build_allies_in_arms_application
+    from towr.domain.pc_help_models import selected_scene_help
     from towr.domain.pc_npc_help_models import pc_npc_help_beneficiary
-    if actor in scenario.npc_activation_order and pc_npc_help_beneficiary(state) is not None:
+    scene_help = selected_scene_help(state) is not None
+    if not scene_help and actor in scenario.npc_activation_order and pc_npc_help_beneficiary(state) is not None:
         request = build_pc_npc_help_action(state)
         return PcNpcHelpProof(request, execute_automatic_help_action(request))
     else:
@@ -515,7 +567,7 @@ def _resolve_help_step(state, rng, decisions):
             execution = _complete_help_action(request, test)
             decline = glorious = None
             weapon_use = npc_help_weapon_use(state, actor, request.help_skill)
-            item = npc_normal_help_choice(state).beneficiary_weapon_item_id
+            item = None if scene_help else npc_normal_help_choice(state).beneficiary_weapon_item_id
             ranged_use = complete_npc_ranged_help(state, request, execution)
         else:
             request = build_pc_help_action(state)
@@ -524,7 +576,7 @@ def _resolve_help_step(state, rng, decisions):
             from towr.domain.pc_help_models import pc_help_beneficiary_weapon, pc_selected_help_policy, pc_help_weapon_use
             from towr.domain.pc_ranged_models import complete_pc_ranged_help
             weapon_use = pc_help_weapon_use(state)
-            item = pc_help_beneficiary_weapon(state, pc_selected_help_policy(state))
+            item = None if scene_help else pc_help_beneficiary_weapon(state, pc_selected_help_policy(state))
             ranged_use = complete_pc_ranged_help(state, request, replace(request, help_test=effective), execution)
         return PcHelpProof(request, execution, decline, glorious, weapon_use=weapon_use, beneficiary_weapon_item_id=item, ranged_use=ranged_use, allies_in_arms=build_allies_in_arms_application(state, execution))
 

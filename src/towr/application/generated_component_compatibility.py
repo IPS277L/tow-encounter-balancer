@@ -298,6 +298,11 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
         and (npc.charm is None or npc.charm in space.charm)
         and (npc.stealth is None or npc.stealth in space.stealth)
         and generated_origin_is_permitted(space,npc)
+        and (space.allowed_statuses == (None,) or getattr(npc.talent_facts,'status',None) in space.allowed_statuses)
+        and all(getattr(acquisition.choice,'bloodline_id',None) in space.allowed_bloodlines
+            for entry in npc.talents if entry.id is TalentId.SECRET_BLOODLINE for acquisition in entry.acquisitions)
+        and (not any(entry.id is TalentId.QUICK_CHANGE for entry in npc.talents)
+            or any(item in space.allowed_grooming_kits for item in npc.tools))
         and ((npc.scrutiny is None and not any(entry.id is TalentId.INTENSE_SCRUTINY for entry in npc.talents))
             or any(matches_scrutiny_source(npc,source) for source in space.allowed_scrutiny_sources))
         and (not any(entry.id is TalentId.HATRED for entry in npc.talents)
@@ -323,14 +328,19 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
             and item.hands_required in space.musician_instrument_hands
             or any(item in source.tools for source in space.allowed_medical_sources)
             or any(item in source.tools and matches_familiar_source(npc,source)
-                for source in space.allowed_familiar_sources) for item in npc.tools)
+                for source in space.allowed_familiar_sources)
+            or item in space.allowed_grooming_kits for item in npc.tools)
         and (npc.medical is None and not any(item.kind.value=='physickers_kit' for item in npc.tools)
             or any(matches_medical_source(npc,source) for source in space.allowed_medical_sources))
         and (TalentId.BATTLEFIELD_MUSICIAN not in {entry.id for entry in npc.talents}
             or bool(npc.tools) and npc.fellowship is not None and npc.leadership is not None
             and npc.talent_facts is not None
             and TalentLoreFact('music',False) in npc.talent_facts.lores)
+        and all(entry.acquisitions[0].choice.lore_id in space.allowed_touched_lore_ids
+            for entry in npc.talents if entry.id is TalentId.TOUCHED_BY_THE_WINDS)
         and {entry.id for entry in npc.talents if entry.id not in OATH_TALENT_IDS
-            and entry.id not in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,TalentId.GOLDEN_VOICE,TalentId.HATRED,TalentId.INTENSE_SCRUTINY,TalentId.KEEN_EYED)}<=set(space.allowed_talents)
+            and entry.id not in (TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,TalentId.GOLDEN_VOICE,TalentId.HATRED,TalentId.INTENSE_SCRUTINY,TalentId.KEEN_EYED,TalentId.SECRET_BLOODLINE,TalentId.QUICK_CHANGE,TalentId.TOUCHED_BY_THE_WINDS)}
+            <= (set(space.allowed_talents) | {entry.id for source in space.allowed_perception_sources
+                if npc.perception is not None and matches_perception_source(npc,source) for entry in source.talents})
         and ((npc.oath_context is None and not any(entry.id in OATH_TALENT_IDS for entry in npc.talents))
             or any(matches_oath_source(npc,source) for source in space.allowed_oath_sources)))

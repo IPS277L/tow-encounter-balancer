@@ -12,6 +12,7 @@ from towr.domain.movement_models import (
     MovementSpeed,
 )
 from towr.domain.spatial_models import SpatialEntityPlacement
+from towr.domain.talent_vanguard_models import vanguard_rule_ids
 from towr.domain.turn_models import (
     ActionExecutionReceipt,
     CombatActionKind,
@@ -174,6 +175,7 @@ def execute_move_carefully_action(
                     SPEED_MOVEMENT_RULE_ID,
                     ZONE_GRAPH_RULE_ID,
                     *acrobatic_rule_ids(movement.acrobatic,movement.actor_id),
+                    *vanguard_rule_ids(movement.vanguard),
                     *(
                         awareness_result.trace.applied_rule_ids
                         if awareness_result is not None

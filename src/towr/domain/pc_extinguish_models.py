@@ -135,10 +135,14 @@ def build_pc_extinguish(state: PcMeleeState) -> RecoverActionExecutionRequest:
     if not _can_extinguish(state,actor):
         raise ValueError('extinguishing requires a living capable actor with removable Ablaze')
     from towr.domain.pc_melee_result_models import pc_melee_action_id
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
     action_id=pc_melee_action_id(state,actor)+':extinguish'
     conditions=_injury(state,actor).conditions
+    test=longbeard_recovery_test(state,actor,_extinguish_test(state,actor,action_id+':athletics',Skill.ATHLETICS))
+    from towr.domain.pc_action_help_models import AssistedAction, apply_action_help
+    test=apply_action_help(state,actor,AssistedAction.EXTINGUISH,Skill.ATHLETICS,test)
     choice=RecoverConditionRemovalChoice(RecoverConditionTarget(actor,conditions,None),Condition.ABLAZE,
-        _extinguish_test(state,actor,action_id+':athletics',Skill.ATHLETICS),Skill.ATHLETICS,True)
+        test,Skill.ATHLETICS,True)
     from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
     occupied,valour=recover_enemy_zone_source(state,actor,conditions,_enemy_in_zone(state,actor))
     return RecoverActionExecutionRequest(action_id,state.round_state,actor,conditions,
@@ -210,7 +214,8 @@ def extinguish_value(state: PcMeleeState,actor: str) -> float:
     if not _can_extinguish(state,actor):
         return 0.0
     from towr.domain.pc_tactical_models import _distribution
-    athletics=_extinguish_test(state,actor,'tactics:extinguish:'+actor,Skill.ATHLETICS)
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
+    athletics=longbeard_recovery_test(state,actor,_extinguish_test(state,actor,'tactics:extinguish:'+actor,Skill.ATHLETICS))
     endurance=_extinguish_test(state,actor,'tactics:fire-risk:'+actor,Skill.ENDURANCE,environmental=True)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_talent_advice import pc_test_distribution
@@ -218,5 +223,6 @@ def extinguish_value(state: PcMeleeState,actor: str) -> float:
     else:
         distribution=_distribution(athletics)
     success=sum(chance for successes,chance in enumerate(distribution) if successes>0)
-    shortfall=sum(max(0,2-successes)*chance for successes,chance in enumerate(_distribution(endurance)))
+    rating=_injury(state,actor).conditions.ablaze_rating
+    shortfall=sum(max(0,rating-successes)*chance for successes,chance in enumerate(_distribution(endurance)))
     return success*shortfall*2

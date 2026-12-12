@@ -11,6 +11,7 @@ from towr.domain.fate_models import FateSpendKind
 from towr.domain.pc_magic_actor_models import magic_count_actors
 from towr.domain.pc_magic_models import PcMagicUnsupported
 from towr.simulation._pc_melee_observations import PcJournalCounts, observe_pc_journal_step
+from towr.simulation.pc_aftermath_statistics import observe_aftermath
 from towr.simulation.pc_companion_statistics import companion_count_sources, companion_observations
 from towr.simulation.pc_musician_statistics import PcMusicianObserver
 from towr.simulation.pc_npc_ally_statistics import PcNpcAllyObserver
@@ -93,6 +94,7 @@ def build_pc_melee_trial_record(scenario, trial_index, seed, result, counts, *,
             counts.pc_ranged_help[actor],counts.pc_bonus_help[actor],counts.pc_reload[actor],counts.pc_swaps[actor])
             for actor in ranged_actors) if ranged_actors else None),
         npc_ally_counts=npc_ally_counts,
+        aftermath_counts=observe_aftermath(result),
         npc_ranged_counts=(tuple(PcNpcRangedCount(actor,counts.npc_shots[actor],counts.npc_bonus_shots[actor],
             counts.npc_reload[actor]) for actor in ranged_npcs) if ranged_npcs else None))
 

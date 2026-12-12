@@ -591,8 +591,12 @@ def npc_champion_expiry_independent_conditions(state,actor):
     from towr.domain.pc_inventory_conditions import external_inventory_conditions
     from towr.domain.pc_briarroot_models import external_briarroot_conditions
     from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+    from towr.domain.pc_condition_recover_models import active_transient_conditions
+    from towr.domain.pc_hit_condition_models import active_hit_condition_sources
+    transient = active_transient_conditions(state,actor)
+    hit = frozenset(cause.condition for cause in active_hit_condition_sources(state,{actor}))
     return (external_magic_conditions(state,actor)|pc_prayer_ongoing_conditions(state,actor)|external_inventory_conditions(state,actor)
-        |external_briarroot_conditions(state,actor))
+        |external_briarroot_conditions(state,actor)|transient|hit)
 
 
 def _project_npc_champion_turn_end(state,proof,body,finish,same):

@@ -602,6 +602,7 @@ class PortalRouteSegmentResult:
     sides:tuple=field(init=False)
     battlefield:PcBattlefieldState=field(init=False)
     completed_zone_ids:tuple[str,...]=field(init=False)
+    moved:bool=field(init=False)
     blocked:bool=field(init=False)
     interrupted:bool=field(init=False)
     paused_water:bool=field(init=False)
@@ -970,7 +971,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
     if roll is None and (crossindex!=len(crossings) or testindex!=len(test_fates) or waterindex!=len(water_tests)):
         raise ValueError('Portal retains no unused/replayed crossing or Test/Fate receipts')
     values=dict(histories=tuple(histories.values()),sides=tuple(sides.values()),battlefield=changes['battlefield'],
-        completed_zone_ids=tuple(completed),blocked=blocked,interrupted=interrupted,updates=changes,
+        completed_zone_ids=tuple(completed),moved=moved,blocked=blocked,interrupted=interrupted,updates=changes,
         paused_water=paused_water,paused_stand_and_shoot=paused_stand_and_shoot,
         remaining_zone_ids=plan.traversed_zone_ids[len(completed):] if paused_water or paused_stand_and_shoot else (),
         ordered_test_fates=tuple(orderedtests))

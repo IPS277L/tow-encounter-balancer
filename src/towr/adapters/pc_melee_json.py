@@ -181,6 +181,8 @@ def _summary(summary: PcMeleeSimulationSummary) -> dict:
         document['companion_counts'] = [asdict(row) for row in summary.companion_counts]
     if summary.music_counts is not None:
         document['music_counts'] = [asdict(row) for row in summary.music_counts]
+    if summary.aftermath_counts is not None:
+        document['aftermath_counts'] = [asdict(row) for row in summary.aftermath_counts]
     if summary.oath_counts is not None:
         document['oath_counts'] = [asdict(row) for row in summary.oath_counts]
     if summary.npc_aim_counts is not None:

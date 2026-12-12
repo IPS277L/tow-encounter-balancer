@@ -146,9 +146,10 @@ class FullCreatureSource:
         from towr.domain.talent_catalog import TalentId
         from towr.domain.talent_models import TalentOwnerFacts,validate_acquired_talents
         requirements={TalentId.HOLD_THE_LINE:'fellowship',TalentId.INTENSE_SCRUTINY:'initiative',
-            TalentId.KEEN_EYED:'initiative',TalentId.INTERCEPTOR:'agility',
+            TalentId.KEEN_EYED:'initiative',TalentId.EXCEPTIONAL_HEARING:'initiative',
+            TalentId.INTERCEPTOR:'agility',
             TalentId.STAND_AND_SHOOT:'initiative',TalentId.RIPOSTE:'weapon_skill',
-            TalentId.LIGHTNING_REFLEXES:'initiative'}
+            TalentId.LIGHTNING_REFLEXES:'initiative',TalentId.ACCELERATED_RECOVERY:'toughness'}
         facts=self.definition.talent_facts or TalentOwnerFacts()
         updates={}
         for talent in self.definition.talents:
@@ -167,6 +168,10 @@ class FullCreatureSource:
                     raise ValueError('Quick Throw prerequisites differ from actual creature ' + name)
                 updates[name] = actual if actual > 0 else None
         if updates:validate_acquired_talents(self.definition.talents,replace(facts,**updates))
+        perception=self.definition.perception
+        if (perception is not None and self.characteristics.initiative<1
+                and any(row.test_required for row in perception.opportunities)):
+            raise ValueError('creature Awareness requires its actual usable Initiative')
         if self.definition.generated_components is not None:
             raise ValueError('generated creatures retain their actual GeneratedNpc source directly')
         if type(self.speed) is not MovementSpeed:

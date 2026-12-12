@@ -204,3 +204,53 @@ class C66SourceJsonTests(TestCase):
         raw['execution'] = dict(mode='process', workers=2)
         parallel = execute_dynamic_encounter(parse_dynamic_encounter_request(json.dumps(raw)))
         self.assertEqual(sequential, parallel)
+
+    def test_dynamic_faint_sound_bundle_has_actual_hearing_profile_and_executes(self):
+        from tests.integration.test_distract_native import first_step
+        from tests.integration.test_pc_morr_combat import Constant
+        from towr.domain.pc_melee_result_models import pc_melee_proof_event
+
+        raw = document()
+        raw['search_space']['allowed_talents'] = []
+        raw['search_space']['initiative'] = [3,4]
+        raw['search_space']['awareness'] = [5]
+        offer = perception_source('pc',kind=PerceptionKind.FAINT_SOUND,opposed=False,
+            cost=PerceptionCost.INCIDENTAL)
+        offer = replace(offer,known_languages=())
+        bundle = GeneratedPerceptionSource((paid_talent(TalentId.EXCEPTIONAL_HEARING),),offer)
+        raw['search_space']['allowed_perception_sources'] = generated_perception_sources_document((bundle,))
+        member = raw['party'][0]
+        member['talents'] = acquired_talents_document((paid_talent(TalentId.EXCEPTIONAL_HEARING),))
+        member['perception'] = perception_document(replace(offer,opportunities=(
+            replace(offer.opportunities[0],target_id='generated-npc:1'),)))
+        self.assertEqual(parse_character_file(json.dumps(member),'player'),member)
+        invalid_member = deepcopy(member)
+        invalid_member['talents'] = acquired_talents_document((paid_talent(TalentId.KEEN_EYED),))
+        with self.assertRaises(DynamicEncounterInputError):
+            parse_character_file(json.dumps(invalid_member),'player')
+        command = parse_dynamic_encounter_request(json.dumps(raw))
+        request = command.request
+        selected = request.space.sample(Random(0),required_perception=bundle)
+        self.assertTrue(request.space.contains(selected))
+        self.assertEqual((selected.initiative,selected.awareness),(4,5))
+        self.assertEqual(selected.perception,offer)
+        source = request.scenario((selected,),'sound:generated')
+        step = first_step(source,PcPerceptionProof,rng=Constant(1),
+            matches=lambda proof: proof.actor_id == 'generated-npc:1')
+        proof = pc_melee_proof_event(step.proof)
+        self.assertEqual(proof.actor_id,'generated-npc:1')
+        self.assertIsNone(proof.receipt)
+        self.assertIsNone(proof.decline)
+        self.assertEqual(proof.result.information,offer.opportunities[0].information)
+
+        visual = perception_source('pc',opposed=False)
+        mixed = replace(offer,opportunities=(offer.opportunities[0],replace(visual.opportunities[0],id='look')))
+        combined = GeneratedPerceptionSource((free_talent(TalentId.KEEN_EYED),
+            paid_talent(TalentId.EXCEPTIONAL_HEARING)),mixed)
+        pool = replace(request.space,allowed_perception_sources=(combined,))
+        for seed in range(4):
+            candidate = pool.sample(Random(seed),required_perception=combined)
+            self.assertTrue(pool.contains(candidate))
+            self.assertEqual(candidate.initiative,4)
+            self.assertEqual(candidate.talents,combined.talents)
+            self.assertTrue(pool.contains(pool.mutate(candidate,Random(seed))))

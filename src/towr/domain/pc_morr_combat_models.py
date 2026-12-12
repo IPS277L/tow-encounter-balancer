@@ -14,14 +14,14 @@ from towr.domain.talent_models import DeityId
 from towr.domain.pc_demigryph_models import pc_kernel_attack_types
 
 
-def validate_morr_help_preparation(state,actor,skill):
+def validate_morr_help_preparation(state,actor,skill,*,scene_help=False):
     """The same actor/body scope is checked before the real Help RNG."""
     if not state.faith_actors:return
     from towr.domain.test_models import Skill
     faith=next((row for row in state.faith_actors if row.actor_id==actor),None)
     connected=(
         Skill.MELEE,Skill.DEFENCE,Skill.ATHLETICS,Skill.ENDURANCE,Skill.BRAWN,Skill.SHOOTING,Skill.THROWING)
-    if skill not in connected:
+    if skill not in connected and not scene_help:
         raise ValueError('native Faith Help currently requires its connected committed Melee Test'
             if faith is not None else 'ordinary Help requires its connected committed Skill source')
     if faith is not None and faith.current_consciousness is not None and not faith.current_consciousness.conscious:
@@ -44,12 +44,14 @@ def validate_morr_combat_scope(state,proof):
     from towr.domain.faith_morr_inventory_recover_models import inventory_recover_types
     support_voluntary=support_voluntary or type(proof) in inventory_recover_types()
     from towr.domain.pc_scrutiny_models import PcScrutinyProof
-    support_voluntary=support_voluntary or type(proof) is PcScrutinyProof
+    from towr.domain.pc_distraction_models import PcDistractProof,PcDistractRecovery
+    from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    support_voluntary=support_voluntary or type(proof) in (PcScrutinyProof,PcDistractProof,PcGroupDistractProof,PcDistractRecovery)
     from towr.domain.pc_perception_models import PcPerceptionProof
     from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
     support_voluntary=support_voluntary or type(proof) in (PcPerceptionProof, PcShortSizeHidingProof)
-    from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof
-    support_voluntary=support_voluntary or type(proof) is PcValourRecoverProof
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
+    support_voluntary=support_voluntary or type(proof) is PcConditionRecoverProof
     from towr.domain.faith_morr_ranged_action_models import ranged_action_types
     support_voluntary=support_voluntary or type(proof) in ranged_action_types()
     from towr.domain.faith_morr_inventory_preparation_models import inventory_preparation_types
@@ -115,7 +117,9 @@ def validate_morr_combat_scope(state,proof):
                 and not terminal_body_allows_actions(patient)):
             raise ValueError('terminal GM body does not allow this voluntary action')
     if type(proof) is PcHelpProof:
-        validate_morr_help_preparation(state,proof.request.actor_id,proof.request.help_skill)
+        from towr.domain.pc_help_models import selected_scene_help
+        validate_morr_help_preparation(state,proof.request.actor_id,proof.request.help_skill,
+            scene_help=selected_scene_help(state) is not None)
     if type(proof) in pc_kernel_attack_types():
         faith=next((row for row in state.faith_actors if row.actor_id==proof.request.actor_id),None)
         if faith is not None and faith.current_consciousness is not None and not faith.current_consciousness.conscious:
@@ -126,14 +130,40 @@ def validate_morr_combat_scope(state,proof):
 
 
 def project_morr_combat_updates(state,proof,updates):
+    from towr.domain.pc_steer_clear_models import PcSteerClearProof
+    if type(proof) is PcSteerClearProof:
+        from towr.domain.faith_morr_steer_clear_models import MorrSteerClear
+        updates['morr_protections'] = tuple(append_morr_mortality(before,MorrSteerClear(state,proof))
+            if not before.dead and before.target_id == proof.passenger_id else before
+            for before in state.morr_protections)
+        return updates
+    from towr.domain.pc_distraction_models import PcDistractEnded,PcDistractProof,PcDistractRecovery
+    from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_investigation_models import PcInvestigationProof
+    if type(proof) in (PcDistractEnded,PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcInvestigationProof):
+        from towr.domain.faith_morr_distraction_models import MorrDistraction
+        from towr.domain.pc_actor_models import pc_actor_injury
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        view = MorrPhysicalView(state,updates)
+        updates['morr_protections'] = tuple(
+            append_morr_mortality(before,MorrDistraction(state,proof,before.target_id))
+            if not before.dead and pc_actor_injury(view,before.target_id) != before.state else before
+            for before in state.morr_protections)
+        return updates
     from towr.domain.pc_riposte_models import PcRiposteProof, PcRiposteProfileAck, riposte_mortality
     if type(proof) in (PcRiposteProof, PcRiposteProfileAck):
         return riposte_mortality(state, proof, updates)
-    from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof
-    if type(proof) is PcValourRecoverProof:
-        from towr.domain.faith_morr_vow_models import MorrValourRecovery
-        updates['morr_protections'] = tuple(append_morr_mortality(before, MorrValourRecovery(state, proof))
-            if not before.dead and before.target_id == proof.actor_id else before for before in state.morr_protections)
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
+    if type(proof) is PcConditionRecoverProof:
+        from towr.domain.faith_morr_vow_models import MorrConditionRecovery
+        from towr.domain.pc_actor_models import pc_actor_injury
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        view = MorrPhysicalView(state,updates)
+        updates['morr_protections'] = tuple(
+            append_morr_mortality(before,MorrConditionRecovery(state,proof,before.target_id))
+            if not before.dead and before.target_id in (proof.actor_id,proof.target_id)
+            and pc_actor_injury(view,before.target_id) != before.state else before
+            for before in state.morr_protections)
         return updates
     from towr.domain.pc_interceptor_models import INTERCEPTOR_PROOFS
     from towr.domain.pc_interceptor_movement_models import INTERCEPTOR_MOVEMENT_PROOFS
@@ -209,7 +239,8 @@ def project_morr_combat_updates(state,proof,updates):
     from towr.domain.pc_battlefield_manoeuvre_models import BATTLEFIELD_MANOEUVRE_PROOFS
     from towr.domain.pc_beast_movement_models import PcBeastMovementProof
     from towr.domain.pc_beast_command_models import PcBeastDepartureIntentProof,PcBeastDepartureProof
-    if type(proof) in (PcBattlefieldMoveProof,PcBeastMovementProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,*BATTLEFIELD_MANOEUVRE_PROOFS):
+    from towr.domain.pc_chariot_models import PcChariotControlProof
+    if type(proof) in (PcChariotControlProof,PcBattlefieldMoveProof,PcBeastMovementProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,*BATTLEFIELD_MANOEUVRE_PROOFS):
         from towr.domain.faith_morr_battlefield_models import MorrBattlefieldAction
         updates['morr_protections']=tuple(append_morr_mortality(before,MorrBattlefieldAction(state,proof))
             if before.target_id==proof.actor_id else before for before in state.morr_protections)

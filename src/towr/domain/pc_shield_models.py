@@ -192,6 +192,9 @@ def expected_pc_shield_release(state: PcMeleeState) -> PcShieldReleaseProof | No
     if (member.injury.dead or member.injury.conditions.has(Condition.DEFENCELESS)
             or not pc_has_working_shield(member)):
         return None
+    from towr.domain.pc_help_models import selected_scene_help
+    if selected_scene_help(state) is not None:
+        return None
     from towr.domain.pc_potion_models import selected_pc_potion
     if member.potions and selected_pc_potion(state) is not None:
         return None

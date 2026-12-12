@@ -1,6 +1,6 @@
 # Магия
 
-Основной источник: `BOOK-PLAYER-GUIDE`, страницы 78, 152–174. Статус: K1 реализует Casting/action/effect reducers; законченные исполнения ограничены выбранными M8 и PC Elementalism сценами. Это не полный симулятор всей магии книги.
+Основной источник — Player’s Guide 1.4, гл. III, с. 78 и гл. VIII, с. 152–174. Общий бой использует реальные проверки Колдовства (Casting), Потенциал (Potency) по каждой цели и обязательные Осечки (Miscasts). Текущий состав формальных заклинаний и оставшиеся механики перечислены в [матрице](../implementation-coverage.md#magic-and-faith).
 
 ## Исполнимый PC-путь в динамических боях
 
@@ -11,6 +11,8 @@
 Стандартный Recover сначала уменьшает настоящий Miscast Pool, затем при активном Casting применяется одно skipped contribution. Победный spell не отменяет обязательный Miscast. Магические причины Conditions независимы от ран и сохраняются при лечении/истечении чужой причины.
 
 По [ADR-0122](../decisions/ADR-0122-generated-npc-combat-talents.md) generated NPC могут иметь Magic Resistance. Общий target-scoped Potency modifier действует и при Drained. Lightning Blast Damage выводится из уменьшенной Potency, Fire Breath сохраняет исходный предел числа целей и фиксированный Damage при положительной target Potency; при нуле эффект цели отсутствует. Actual pre-Miscast spell использует тот же путь, а сам Miscast не является cast spell. [Native/выбор spell](../../src/towr/domain/pc_magic_models.py), [проверки](../../tests/unit/test_generated_npc_magic_resistance.py).
+
+Сопротивление магии (Magic Resistance) применяется по подтверждённому приобретению у PC и NPC, включая явно описанный профиль. Собственный бросок Осечки (Miscast) использует иной источник. Пространственные последствия Осечки проверяют реально присутствующие тела. Неестественный ветер (Unnatural Wind) исключает Чудовищ (Monstrosities) по Player’s Guide 1.4, гл. VIII, с. 159. При Чародейском зрении (Arcane Sight) проверка Бдительности (Awareness) для распознавания колдовства Блистательна (Glorious) с учётом Истощения (Drained). Источники — Player’s Guide 1.4, гл. III, с. 78 и 81, гл. V, с. 123, гл. VIII, с. 159. [Проверки](../../tests/integration/test_winds_talents_native.py).
 
 ## RULE-MAGIC-006 — публичная магия и Magical Panic
 
@@ -53,6 +55,8 @@ K1 представляет этот контракт как неизменяе�
 2. затем проходит Willpower Test;
 3. при числе успехов меньше Potency получает Broken.
 
+В общем бою заклинание доступно по идентификатору `curse_of_cowardly_flight`. Оно повторно проверяет фактических врагов выбранной зоны к моменту сотворения. Общий владелец маршрута завершает отступления до проверок сопротивления. [Текущий ввод и решение](../decisions/ADR-0147-cowardly-flight-and-staunch.md).
+
 Описания «reach into the minds» и «tapping into their fears» классифицируют весь источник как `PSYCHOLOGICAL`. Совпавший `EffectImmunity` отменяет для конкретной цели всё заклинание до движения и Test, а не только итоговый Broken. `Willpower` сам по себе такой классификации не создаёт — она следует из источника.
 
 K1 принимает одну уже выбранную цель как `CowardlyFlightRequest`. Spatial orchestration отвечает за врагов в Zone, их стабильный порядок, актуальную возможность Give Ground, Willpower-профиль и injury state. Resolver выполняет source-level preflight и при отсутствии блокировки создаёт упорядоченные follow-up:
@@ -91,6 +95,8 @@ K1 временно трактует Potency как эффективное зн�
 `RerollLock(RULE-MAGIC-003, 9)` подключает запрет до принятия решения о перебросах: девятка исключается и из доступных Glorious failures, и из автоматических Grim successes при необычно высоком пороге. Decision provider не может вернуть заблокированный индекс. Проверка завершённого trace в NPC Wizard resolver остаётся защитой границы на случай, если внешний casting pipeline не передал lock.
 
 ## RULE-MAGIC-004 — Casting state и порог Miscast Pool
+
+Прикосновение Ветров (Touched by the Winds) использует тот же ход колдовства, включая накопление успехов, прерывание и разрешение эффекта до обязательной Осечки (Miscast). Без уровней Мага (Wizard) принята ёмкость пула `0`. Источник — Player’s Guide 1.4, гл. III, с. 81, гл. VIII, с. 156–157 и 161. [Решение](../decisions/ADR-0141-all-talents-and-shared-acquisition.md#видящий-духов-spiteseer-и-прикосновение-ветров-touched-by-the-winds).
 
 Miscast срабатывает, только когда после магической проверки число кубов в Miscast Pool строго превышает Wizard Level. Равенство уровню означает лишь `Portent of Doom`, но не бросок таблицы. При срабатывании маг бросает весь пул и складывает результаты; пул очищается после разрешения эффекта Miscast. Источник: Player’s Guide, страницы 157–159.
 
@@ -212,13 +218,19 @@ PG1.4 III74 и VIII157–158 не задают все взаимные фазы;
 
 Исходные девятки и дополнительный actual countercasting die текущей пары не создают две отдельные осечки caster: исполняется его окончательный Pool. При необходимости прежнее Casting разрешает доступное spell по net CV перед таблицей; +1d относится только к такой desperate spell preparation. Countercasting/Dispelling/Maintaining сами этого бонуса не дают. Native owner обязан закончить обе уже возникшие осечки, даже после смерти/terminal outcome, перед следующими реакциями; K1 выдаёт источники/requests, а не поддельное подтверждение исполнения.
 
-Нативное противодействие подключено через `PcCountercastingProof` и журнал настоящих roll/effects/cleanup: текущие источник таланта, enemy/Long/conditions/once-round проверяются заново перед каждым реактором. Арифметическая проекция сохраняет исходные overflowing receipts, а факт исполнения подтверждает native owner. Это зависимость полного таланта: native ongoing Dispelling/Maintaining и Oaken Shield подключены ниже; начальные spells случайных NPC, runtime paid-dispel access/cleanup и полный bound-object inventory ещё требуются; native C27/Hammerhand подключён ниже.
+Нативное противодействие подключено через `PcCountercastingProof` и журнал настоящих roll/effects/cleanup: текущие источник таланта, enemy/Long/conditions/once-round проверяются заново перед каждым реактором. Арифметическая проекция сохраняет исходные overflowing receipts, а факт исполнения подтверждает native owner. Поддержанные действующие формальные заклинания используют объявленный ведущим доступ к Рассеиванию (Dispelling).
 
 ### Связанный предмет (Bound Object): два необходимых факта
 
 PG1.4 III74 требует также разрушить предмет; метод/доступность/цена конкретизированы GM по принятому C26. Поддержанный K1 метод уничтожает собственный реально переносимый trapping за фактическое обычное действие, без проверки либо через Brawn/Exacting с явной целью. Удаляется только полный совпадающий физический объект; остальные вещи сохраняются. Это ограничение реализованного owner, не правило, запрещающее другие GM-методы или чужие предметы.
 
 Завершённые Exacting dispel и physical destruction независимы по порядку. Ни одно из них отдельно не выпускает bound cleanup. Общий completion сверяет full instance, текущий lifetime, точную object reference/реальный inventory transition и разные оплаченные действия; сохраняет обязательные Miscasts и только source effect IDs. Он не отменяет полученные Wounds и не очищает Pool. Подключение к native bank и existing weapon/armour/tool inventory ещё необходимо.
+
+### Длительные формальные заклинания (Formal Spells)
+
+Сотворённый в бою Дубовый щит (Oaken Shield) применяет описанную ниже защиту C29 до конца боя или успешного Рассеивания (Dispelling). Быстроногость (Fleetfoot) поднимает Скорость (Speed) до Быстрой (Fast), сохраняя Медленную (Slow) при действующем ограничении от раны. Сплочение (Rally) даёт немедленную собственную проверку Силы воли (Willpower) и разрешает собственное Восстановление (Recover) через неё среди врагов. Оба зональных эффекта используют срок C27 по итоговому Потенциалу (Potency) каждого получателя.
+
+Доступ к Рассеиванию (Dispelling) сотворённых в бою экземпляров Дубового щита (Oaken Shield), Молотобоя (Hammerhand), Быстроногости (Fleetfoot) и Сплочения (Rally) ведущий объявляет для конкретной пары колдующего и заклинания. Список проверяется при выборе действующего экземпляра. Дальняя дистанция (Long) применяется к встречному Поддержанию (Maintaining) первоначальным колдующим и к Противодействию колдовству (Countercasting). Источники — Player’s Guide 1.4, гл. III, с. 74 и гл. VIII, с. 162–163. [Решение](../decisions/ADR-0146-formal-battle-buffs.md).
 
 ### Начальные действующие заклинания: native PC JSON1
 
@@ -244,7 +256,9 @@ PG1.4 III74 требует также разрушить предмет; мет�
 
 Нативный `PcOngoingDispelWindow` фиксирует выбранный instance до настоящего Willpower Test; затем возможен настоящий Maintaining первоначального живого caster в Long. Поддержание не получает countercasting-лимит раз за раунд. Commit оплачивает один Improvise/Ability slot, применяет net Exacting progress до исходного CV и допустимое снятие effect IDs, затем завершает собственные осечки (Miscasts), инициатор первым. Исходная Potency не пересчитывается. Собственные Fate/Honour/одноразовые источники учитываются один раз; прерывание Casting и девятки действия дают один итоговый Miscast Pool с обоими источниками, без desperate-cast бонуса. Источники оставшихся щитов, предметы и потери Armour Bane сохраняются.
 
-Battle заканчивается при отсутствии одной из активных сторон, после обязательных последствий. Лимит раундов не истекает заклинания автоматически. Native Potency-turn clock по C27 подключён для реального Hammerhand ниже; runtime paid-dispel и полный bound-object owner ещё требуются. Весь Dispeller по-прежнему не допущен; проверки — `test_ongoing_dispelling_native`, `test_ongoing_armour_equipment`, `test_ongoing_dispel_interruption`.
+Помощь (Help) добавляет кубики к одной оплаченной проверке Рассеивания (Dispelling) для фактического экземпляра. Поддержание (Maintaining) сохраняет независимый бросок. Добавленные кубики проходят правило девяти при расчёте Осечек (Miscasts). Player’s Guide 1.4, гл. III, с. 74, гл. V, с. 108 и 117, гл. VIII, с. 156–157. [Объявление помощи](../examples/dynamic/README.md#помощь-при-музыке-рассеивании-и-восстановлении).
+
+Срок «Бой» (Battle) заканчивается при подтверждённой победе (выполнении цели) или поражении партии. Побеждённый Мечом правосудия (Sword of Justice) противник может физически остаться на поле, сохраняя свои раны и жизнь. Достижение лимита раундов само по себе сохраняет заклинания. Player’s Guide 1.4, гл. VII, с. 147 и гл. VIII, с. 155. [Адресные проверки](../project-status.md#проверка-талантов-talents).
 
 ### Молотобой (Hammerhand) и нативная длительность Potency turns
 
@@ -256,4 +270,4 @@ C27: native часы выводятся из завершённого Casting so
 
 Автоматика сравнивает ограниченный выигрыш будущих Unarmed атак с текущими действиями и прежним риском Miscast; она не пересотворяет Hammerhand, пока собственный эффект активен. Это тактика, не общий запрет книги на несколько экземпляров. Общий stacking Hammerhand этим не определён. Начальный GM seed Hammerhand не принимается: оставшийся срок ранее сотворённого spell пока не описан; прошлый Casting не выдумывается.
 
-Ограничение полного Dispeller: runtime Hammerhand пока не является целью оплаченного native Dispelling — ещё нужно объединить live bank с начальным банком и явным GM-доступом, сохраняя независимость сроков и снятия. Подготовленные K1 Dispelling/lifetime не заменяют эту связь. Весь талант не открыт. [Пример динамического ввода](../examples/dynamic/hammerhand.request.json), native tests `test_hammerhand_lifetime_native`/`test_hammerhand_npc_native`, source/clock tests `test_hammerhand_sources`/`test_pc_ongoing_lifetime_clock`.
+Сотворённый в бою Молотобой (Hammerhand) доступен для оплаченного Рассеивания (Dispelling) по объявлению ведущего. [Пример динамического ввода](../examples/dynamic/hammerhand.request.json), native tests `test_hammerhand_lifetime_native`/`test_hammerhand_npc_native`, source/clock tests `test_hammerhand_sources`/`test_pc_ongoing_lifetime_clock`.

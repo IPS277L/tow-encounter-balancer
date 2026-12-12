@@ -122,7 +122,7 @@ def append_portal_give_ground_mortality(proof, updates):
     bank = list(updates.get('morr_protections', proof.source.morr_protections))
     for index, ledger in enumerate(bank):
         if ledger.target_id != proof.actor_id: continue
-        if proof.target_dead: continue
+        if proof.target_dead or proof.give_ground_result is None and proof.fallback_result is None: continue
         receipt = MorrPortalGiveGroundConditions(proof, ledger.state)
         if not _same(receipt.state, ledger.state): ledger = append_morr_mortality(ledger, receipt)
         if proof.fallback_result is not None and proof.fallback_result.profile_wound is not None:

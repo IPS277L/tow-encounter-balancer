@@ -390,6 +390,8 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         values['faith_combat_steps']=(*values['faith_combat_steps'],record)
         physical_source=record.source
     else:
+        from towr.domain.pc_petty_hazard_models import validate_petty_hazard_order
+        validate_petty_hazard_order(preceding,proof)
         if record is not None:
             raise ValueError('native Faith combat binding cannot replace a GM or Prayer event')
         if replace(proof)!=proof:
@@ -670,6 +672,8 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     refresh_pc_prayer_conditions(MorrPhysicalView(physical_source,preceding_values),proof,values)
     from towr.domain.pc_ailment_prayer_models import refresh_pc_ailment_conditions
     refresh_pc_ailment_conditions(MorrPhysicalView(physical_source,preceding_values),proof,values)
+    from towr.domain.pc_ongoing_lifetime_models import refresh_petty_spell_conditions
+    refresh_petty_spell_conditions(MorrPhysicalView(physical_source,preceding_values),values)
     _refresh_prayer_resilience(source,physical_source,values)
     from towr.domain.pc_familiar_resilience_models import refresh_pc_familiar_resilience
     refresh_pc_familiar_resilience(MorrPhysicalView(physical_source,preceding_values),values)

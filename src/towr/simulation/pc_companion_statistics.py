@@ -112,6 +112,7 @@ def companion_observations(result):
     from towr.domain.pc_back_in_saddle_models import BACK_IN_SADDLE_REMOUNT_PROOFS
     from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldRecoverProof
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
     from towr.domain.pc_broken_battlefield_models import PcBrokenRunProof
     from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldRunProof
     from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
@@ -123,7 +124,7 @@ def companion_observations(result):
         return None
     if type(result.steps) is not tuple:
         raise TypeError('companion observations require the exact ordered journal steps')
-    originals = (*result.source.pc_activation_order,*result.source.npc_activation_order)
+    originals = (*result.source.player_activation_order,*result.source.enemy_activation_order)
     totals = {source.snapshot.state.actor_id:dict.fromkeys(_COUNT_FIELDS,0) for source in sources}
     by_actor = {source.snapshot.state.actor_id:source for source in sources}
     initial_clock = result.steps[0].source.round_state if result.steps else result.state.round_state
@@ -277,7 +278,7 @@ def companion_observations(result):
                     or actor not in proof.result.state.completed_turn_entity_ids):
                 raise ValueError('companion waiting cannot invent an action or omit its completed turn')
             totals[actor]['waits'] += 1
-        elif type(proof) is PcBattlefieldRecoverProof and proof.actor_id in totals:
+        elif type(proof) in (PcBattlefieldRecoverProof,PcConditionRecoverProof) and proof.actor_id in totals:
             replace(proof)
             actor = proof.actor_id
             executed_body_action(proof,CombatActionKind.RECOVER)

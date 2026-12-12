@@ -5,6 +5,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from towr.domain.attack_models import AttackRequest
+from towr.domain.distraction_models import DISTRACT_SKILLS, SNAKE_CHARMER_RULE_ID, SnakeCharmerProtection
 from towr.domain.test_models import Skill, TestRequest
 
 if TYPE_CHECKING:
@@ -41,6 +42,7 @@ class HalflingStealthProtectionPermission:
 class UnopposedReason(str, Enum):
     UNAWARE = "unaware"
     DEFENCELESS = "defenceless"
+    BURIED = "buried"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +57,7 @@ class ProtectionTestOption:
         _non_empty(self.defender_id, "defender_id")
         if not isinstance(self.skill, Skill):
             raise TypeError("protection skill must be a Skill")
-        if self.skill not in PROTECTION_SKILLS:
+        if self.skill not in (*PROTECTION_SKILLS, *DISTRACT_SKILLS):
             raise ValueError("unsupported Protection Skill")
         if not isinstance(self.test, TestRequest):
             raise TypeError("protection test must be a TestRequest")
@@ -75,6 +77,8 @@ class ProtectionPreparationRequest:
     options: tuple[ProtectionTestOption, ...]
     rule_id: str = PROTECTION_PREPARATION_RULE_ID
     halfling_stealth_permission: HalflingStealthProtectionPermission | None = field(default=None, kw_only=True)
+    snake_charmer: SnakeCharmerProtection | None = field(default=None, kw_only=True)
+    buried: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         _non_empty(self.id, "protection preparation id")
@@ -86,7 +90,7 @@ class ProtectionPreparationRequest:
         if self.attack_skill not in ATTACK_SKILLS:
             raise ValueError("unsupported incoming attack skill")
         for value in (self.defender_is_aware, self.defender_is_defenceless,
-                      self.defender_wields_weapon, self.defender_holds_shield):
+                      self.defender_wields_weapon, self.defender_holds_shield,self.buried):
             if not isinstance(value, bool):
                 raise TypeError("protection facts must be explicit booleans")
         if self.selected_skill is not None and not isinstance(self.selected_skill, Skill):
@@ -104,6 +108,17 @@ class ProtectionPreparationRequest:
             raise ValueError("protection Test ID must differ from attacker Test ID")
         if self.rule_id != PROTECTION_PREPARATION_RULE_ID:
             raise ValueError("unknown protection preparation rule")
+        special = self.snake_charmer
+        if special is not None:
+            if type(special) is not SnakeCharmerProtection:
+                raise TypeError('Snake Charmer Protection retains its exact permission')
+            replace(special)
+            if (special.opportunity.actor_id != self.defender_id
+                    or special.opportunity.skill is not self.selected_skill):
+                raise ValueError('Snake Charmer Protection changed its actual actor or Skill')
+        if any(option.skill not in PROTECTION_SKILLS
+                and (special is None or option.skill is not special.opportunity.skill) for option in options):
+            raise ValueError('additional Protection Skill requires the actual Snake Charmer source')
         object.__setattr__(self, "options", options)
         _expected_protection(self)
 
@@ -149,11 +164,12 @@ def _expected_protection(request: ProtectionPreparationRequest) -> tuple[
     reasons = (
         *((UnopposedReason.UNAWARE,) if not request.defender_is_aware else ()),
         *((UnopposedReason.DEFENCELESS,) if request.defender_is_defenceless else ()),
+        *((UnopposedReason.BURIED,) if request.buried else ()),
     )
     rules = (request.rule_id, PROTECTION_ELIGIBILITY_RULE_ID)
     if reasons:
         if request.selected_skill is not None:
-            raise ValueError("unaware or Defenceless target cannot select opposition")
+            raise ValueError("an unopposed target cannot select opposition")
         return replace(request.attack, defender_test=None), (), reasons, rules
 
     # Close combat describes the incoming Skill, not a restriction to Close Range:
@@ -168,6 +184,11 @@ def _expected_protection(request: ProtectionPreparationRequest) -> tuple[
         eligible.append(Skill.MELEE)
     if permission is not None:
         eligible.append(Skill.STEALTH)
+    if request.snake_charmer is not None:
+        special_skill = request.snake_charmer.opportunity.skill
+        if special_skill not in eligible:
+            eligible.append(special_skill)
+        rules = (*rules, SNAKE_CHARMER_RULE_ID)
     if request.selected_skill not in eligible:
         raise ValueError("selected protection skill is not eligible in this context")
     option = next((item for item in request.options if item.skill is request.selected_skill), None)

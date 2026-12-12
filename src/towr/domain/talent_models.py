@@ -90,6 +90,9 @@ class MagicLoreChoice:
 
     def __post_init__(self):
         _identifier(self.lore_id, 'Touched by the Winds Magic Lore')
+        from towr.domain.pc_magic_source_models import MAGIC_LORE_IDS
+        if self.lore_id not in MAGIC_LORE_IDS:
+            raise ValueError('Touched by the Winds requires a canonical Magic Lore')
 
 
 TalentChoice = (DeityChoice | FamiliarEffectChoice | HatredGroupChoice |

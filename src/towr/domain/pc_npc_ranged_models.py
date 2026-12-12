@@ -444,6 +444,7 @@ def npc_ranged_reload_declaration(state: PcMeleeState, actor: str):
 
 def build_pc_npc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
     from towr.domain.pc_melee_result_models import pc_melee_action_id
+    from towr.domain.pc_reload_help_models import reload_test_id
     if state.round_state.active_turn is None or state.pending or state.pending_wound is not None:
         raise ValueError('NPC Reload requires its actual own turn after mandatory work')
     actor = state.round_state.active_turn.actor_id
@@ -457,10 +458,10 @@ def build_pc_npc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequ
     from towr.domain.pc_medical_models import effective_medical_injury
     return ReloadActionExecutionRequest(action+':reload:execute',state.round_state,actor,
         effective_medical_injury(state,actor).conditions,1,weapon,
-        npc_ranged_reload_test(state,actor,action+':reload:dexterity'))
+        npc_ranged_reload_test(state,actor,reload_test_id(state,actor,weapon),assisted=True))
 
 
-def npc_ranged_reload_test(state: PcMeleeState,actor_id: str,test_id: str) -> TestRequest:
+def npc_ranged_reload_test(state: PcMeleeState,actor_id: str,test_id: str,*,assisted=False) -> TestRequest:
     """One prepared Dexterity Test for execution and finite forecast, no RNG."""
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
@@ -476,8 +477,13 @@ def npc_ranged_reload_test(state: PcMeleeState,actor_id: str,test_id: str) -> Te
     body_dice,body_quality=npc_champion_test_modifiers(state,actor_id,Skill.DEXTERITY)
     modifiers=(*modifiers,*magic_dice,*body_dice)
     qualities=tuple(dict.fromkeys((*qualities,*body_quality)))
-    if effective_medical_injury(state,actor_id).conditions.has(Condition.DRAINED):
+    drained = effective_medical_injury(state,actor_id).conditions.has(Condition.DRAINED)
+    if drained:
         modifiers=tuple(m for m in modifiers if m.amount<=0)
         qualities=tuple(q for q in qualities if q.quality is not TestQuality.GLORIOUS)
     from towr.domain.pc_oath_models import filter_honour_test
-    return filter_honour_test(TestRequest(test_id,profile.dexterity_profile,modifiers,qualities))
+    test = TestRequest(test_id,profile.dexterity_profile,modifiers,qualities)
+    if assisted:
+        from towr.domain.pc_reload_help_models import apply_reload_help
+        test = apply_reload_help(state,actor_id,test,drained=drained)
+    return filter_honour_test(test)

@@ -343,6 +343,7 @@ def ranged_reload_declaration(state: PcMeleeState, actor: str) -> CombatActionDe
 
 def build_pc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
     from towr.domain.pc_melee_result_models import _pc_test, pc_melee_action_id
+    from towr.domain.pc_reload_help_models import reload_test_id
     turn = state.round_state.active_turn
     if turn is None:
         raise ValueError('PC ranged Reload requires its own active turn')
@@ -364,7 +365,7 @@ def build_pc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
         actor_conditions=member.injury.conditions,
         slot_index=1,
         weapon_state=weapon,
-        dexterity_test=_pc_test(state, actor, action+':reload:dexterity', Skill.DEXTERITY),
+        dexterity_test=_pc_test(state, actor, reload_test_id(state, actor, weapon), Skill.DEXTERITY, reload_help=True),
     )
 
 

@@ -106,6 +106,9 @@ class PcPrayerActionRequest:
         faith_prayer_declaration(self.prayer_id)
         morr=self.prayer_id is PrayerId.STAY_MORRS_HAND
         owner=_validate_native_prayer_source(self.id,self.source,self.actor_id,self.second_action,morr=morr)
+        from towr.domain.pc_pit_of_despair_models import pit_allows_prayer
+        if not pit_allows_prayer(self.source,self.actor_id,self.prayer_id):
+            raise ValueError('burial prevents using hands for this Prayer')
         if type(self.target_ids) is not tuple or not self.target_ids:
             raise TypeError('native Prayer retains exact nonempty immutable target IDs')
         for target in self.target_ids:_id(target)
@@ -234,15 +237,15 @@ def execute_pc_prayer_action(request:PcPrayerActionRequest)->PcPrayerActionResul
     return PcPrayerActionResult(request,*_pc_prayer_values(request))
 
 
-def pc_prayer_test_request(state:PcMeleeState,actor_id:str,test_id:str,skill,*,purpose=None)->PrayerTestRequest:
+def pc_prayer_test_request(state:PcMeleeState,actor_id:str,test_id:str,skill,*,purpose=None,focus_actor_id=None)->PrayerTestRequest:
     """Actual PC/NPC/companion preparation; no invented stats, RNG or Casting."""
     from towr.domain.pc_melee_result_models import PcMeleeState,validate_pc_melee_state_source
     if type(state) is not PcMeleeState:raise TypeError('native Prayer Test requires its complete actual before-frame')
     validate_pc_melee_state_source(state)
-    return _pc_prayer_test_request(state,actor_id,test_id,skill,purpose=purpose)
+    return _pc_prayer_test_request(state,actor_id,test_id,skill,purpose=purpose,focus_actor_id=focus_actor_id)
 
 
-def _pc_prayer_test_request(state,actor_id:str,test_id:str,skill,*,purpose=None)->PrayerTestRequest:
+def _pc_prayer_test_request(state,actor_id:str,test_id:str,skill,*,purpose=None,focus_actor_id=None)->PrayerTestRequest:
     """Pure preparation for the physical owner's actual post-payment/Test view."""
     from towr.domain.pc_melee_result_models import _pc_test
     from towr.domain.test_models import Skill
@@ -259,9 +262,9 @@ def _pc_prayer_test_request(state,actor_id:str,test_id:str,skill,*,purpose=None)
         test=companion_test_request(state,actor_id,test_id,skill)
     elif skill is Skill.WILLPOWER:
         from towr.domain.pc_magic_actor_models import actor_willpower_test
-        test=actor_willpower_test(state,actor_id,test_id)
+        test=actor_willpower_test(state,actor_id,test_id,focus_actor_id=focus_actor_id)
     elif actor_id in state.source.pc_activation_order:
-        test=_pc_test(state,actor_id,test_id,skill,weapon_use=None)
+        test=_pc_test(state,actor_id,test_id,skill,weapon_use=None,focus_actor_id=focus_actor_id)
     else:
         from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_test,npc_champion_test_modifiers
         from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
@@ -272,7 +275,7 @@ def _pc_prayer_test_request(state,actor_id:str,test_id:str,skill,*,purpose=None)
             body_dice,body_quality=npc_champion_test_modifiers(state,actor_id,skill)
             test=replace(test,dice_modifiers=(*test.dice_modifiers,*body_dice),
                 quality_modifiers=(*test.quality_modifiers,*body_quality))
-        focus=pc_npc_distraction_test_modifiers(state,actor_id,None)
+        focus=pc_npc_distraction_test_modifiers(state,actor_id,focus_actor_id)
         test=replace(test,dice_modifiers=(*test.dice_modifiers,
             *(modifier for modifier in focus if modifier not in test.dice_modifiers)))
     from towr.domain.pc_oath_models import filter_honour_test

@@ -30,6 +30,7 @@ from towr.domain.reload_models import ranged_weapon_is_loaded
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.test_models import DiceModifier, Skill, TestRequest
 from towr.domain.turn_models import CombatActionKind, ManoeuvreKind
+from towr.domain.talent_vanguard_models import actor_vanguard_movement
 from towr.rules.charge_action_execution import _complete_charge_movement_after_test, CHARGE_MELEE_BONUS_RULE_ID
 from towr.rules.run_action_execution import execute_run_action, _complete_run_athletics_extension_after_test
 from towr.rules.move_carefully_resolution import execute_move_carefully_action
@@ -53,16 +54,22 @@ class PcBattlefieldManoeuvreProposal:
 
 
 def pc_battlefield_actor_speed(state: PcMeleeState, actor: str) -> MovementSpeed:
+    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_formal_buff_models import active_formal_effects
+    from towr.domain.pc_magic_source_models import PcSpellId
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     from towr.domain.pc_summon_registry_models import pc_summon
+    from towr.domain.pc_heavy_wound_models import restriction_sources
+    from towr.domain.injury_models import CharacterInjuryState
+    injury=pc_actor_injury(state,actor)
+    if type(injury) is CharacterInjuryState and restriction_sources(injury,WoundRestriction.SPEED_IS_SLOW):
+        return MovementSpeed.SLOW
+    if active_formal_effects(state,PcSpellId.FLEETFOOT,actor):
+        return MovementSpeed.FAST
     summoned = pc_summon(state, actor)
     if summoned is not None:
         return summoned.source.profile.speed
-    if actor in state.source.pc_activation_order:
-        from towr.domain.pc_heavy_wound_models import restriction_sources
-        if restriction_sources(state.participant(actor).injury,WoundRestriction.SPEED_IS_SLOW):
-            return MovementSpeed.SLOW
-    elif actor not in pc_npc_actor_ids(state):
+    if actor not in state.source.pc_activation_order and actor not in pc_npc_actor_ids(state):
         from towr.domain.pc_companion_effect_models import companion_profile
         return companion_profile(state,actor).speed
     from towr.domain.pc_mount_models import pc_mount_speed
@@ -71,8 +78,7 @@ def pc_battlefield_actor_speed(state: PcMeleeState, actor: str) -> MovementSpeed
     sources=pc_active_prayer_sources(state)
     if sources:
         from towr.domain.faith_ongoing_prayer_models import paid_stags_leap_speed
-        from towr.domain.pc_actor_models import pc_actor_injury
-        speed=paid_stags_leap_speed(sources,actor,speed,pc_actor_injury(state,actor),
+        speed=paid_stags_leap_speed(sources,actor,speed,injury,
             battle_id=state.source.id,battlefield=state.battlefield)
     return speed
 
@@ -151,17 +157,21 @@ def _careful_route(state,actor,target,speed):
         if zone==target_zone and high is RangedWeaponRange.CLOSE:rank=0
         return max(_rank(low)-rank,0,rank-_rank(high))
     from towr.domain.pc_terrain_models import terrain_test_required_for_route
+    allowance = speed.free_move_zone_limit
+    extra = actor_vanguard_movement(state,actor,ManoeuvreKind.MOVE_CAREFULLY) is not None
     queue=deque(((origin,()),));options=[]
     while queue:
         current,path=queue.popleft()
-        if len(path)>=speed.free_move_zone_limit:continue
+        if len(path) >= allowance + extra:
+            continue
         for zone in spatial.graph.adjacent_zone_ids(current):
             if zone==origin or zone in path:continue
             route=(*path,zone)
             close=(target,) if zone==target_zone and high is RangedWeaponRange.CLOSE else ()
             if not battlefield_path_available(state,actor,route,close_to_ids=close):continue
             queue.append((zone,route))
-            if deviation(zone)<deviation(origin) and terrain_test_required_for_route(state,actor,route):
+            if deviation(zone) < deviation(origin) and (
+                    extra and len(route) > allowance or terrain_test_required_for_route(state,actor,route)):
                 options.append(route)
     return min(options,key=lambda path:(_portal_route_preference(state,actor,path),
         deviation(path[-1]),len(path))) if options else None
@@ -253,9 +263,12 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
     if not targets or any(pc_battlefield_attack_available(state,actor,target) for target in targets):
         return None
     free_available = actor not in state.battlefield.spatial.free_move_used_entity_ids
-    if free_available and state.source.battlefield.zone_features:
+    if free_available and (state.source.battlefield.zone_features
+            or actor_vanguard_movement(state,actor,ManoeuvreKind.MOVE_CAREFULLY) is not None):
         for target in targets:
-            if _careful_route(state,actor,target,actual_speed) is not None and _careful_is_useful(state,actor):
+            route = _careful_route(state,actor,target,actual_speed)
+            if route is not None and (len(route) > actual_speed.free_move_zone_limit
+                    or _careful_is_useful(state,actor)):
                 return PcBattlefieldManoeuvreProposal(actor,target,ManoeuvreKind.MOVE_CAREFULLY)
     if can_charge:
         for target in targets:
@@ -343,11 +356,17 @@ def _charge_route(state, actor, target):
 def build_pc_battlefield_careful(state: PcMeleeState,target_id: str, *, speed=None):
     actor,speed=_ready(state,target_id,ManoeuvreKind.MOVE_CAREFULLY,speed)
     route=_careful_route(state,actor,target_id,speed)
-    if route is None:raise ValueError('Move Carefully needs actual reachable Difficult Terrain')
+    if route is None:
+        raise ValueError('Move Carefully requires actual Difficult Terrain or a legal Vanguard route')
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     identifier=pc_melee_action_id(state,actor)+':battlefield:careful'
+    vanguard = (actor_vanguard_movement(state,actor,ManoeuvreKind.MOVE_CAREFULLY)
+        if len(route) > speed.free_move_zone_limit else None)
+    from towr.domain.pc_terrain_models import terrain_test_required_for_route
     movement=FreeMovementRequest(identifier+':movement',state.round_state,state.battlefield.spatial,
-        actor,speed,_conditions(state,actor),route,crosses_difficult_terrain=True,acrobatic=actor_acrobatic_source(state,actor),path_entity_ids=pc_enemy_path_blockers(state,actor,route))
+        actor,speed,_conditions(state,actor),route,crosses_difficult_terrain=terrain_test_required_for_route(state,actor,route),
+        acrobatic=actor_acrobatic_source(state,actor),vanguard=vanguard,
+        path_entity_ids=pc_enemy_path_blockers(state,actor,route))
     return MoveCarefullyActionExecutionRequest(identifier,movement,len(state.round_state.active_turn.action_slots),
         MoveCarefullySearchChoice.DECLINE,None,None,state.round_state,state.battlefield.spatial)
 
@@ -366,6 +385,9 @@ def build_pc_battlefield_charge(state: PcMeleeState,target_id: str, *, speed=Non
     if distance is RangedWeaponRange.LONG:
         intermediate = route[0]
         test = _athletics(state,actor,action+':athletics')
+        from towr.domain.pc_control_help_models import ControlCheck, mounted_control_test
+        origin = spatial.placement_for(actor).zone_id
+        test = mounted_control_test(state,actor,ControlCheck.CHARGE,test,(origin,*route),target=target_id)
     from towr.domain.pc_terrain_models import terrain_test_required_for_route
     terrain=terrain_test_required_for_route(state,actor,route)
     return ChargeMovementRequest(action,state.round_state,spatial,actor,target_id,
@@ -449,7 +471,9 @@ def _run_athletics(state, base_run, destination, target_id):
     qualities = (() if pc_summon(state,base_run.actor_id) is not None else
         actor_armour_quality_modifiers(state,base_run.actor_id,tracking_or_pursuit=pursuing))
     test = replace(test,quality_modifiers=(*test.quality_modifiers,*qualities))
-    return test
+    from towr.domain.pc_control_help_models import ControlCheck, mounted_control_test
+    return mounted_control_test(state,base_run.actor_id,ControlCheck.RUN,test,
+        (base_run.origin_zone_id,origin,destination),target=target_id)
 
 
 def build_pc_battlefield_run_extension(state: PcMeleeState,base_run: RunActionExecutionResult,

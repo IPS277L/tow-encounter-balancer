@@ -210,7 +210,9 @@ def _validate_order(order, clock):
         raise TypeError('lifetime requires an explicit canonical activation order')
     if len(set(order)) != len(order) or set(order) != {actor.entity_id for actor in clock.participants}:
         raise ValueError('activation order must include every actual participant exactly once')
-    ordered = tuple(actor for side in clock.side_order for actor in order if clock.participant_for(actor).side is side)
+    priority = frozenset(clock.opening_priority_entity_ids)
+    ordered = tuple(actor for opening in (True,False) for side in clock.side_order for actor in order
+        if (actor in priority) is opening and clock.participant_for(actor).side is side)
     if ordered != order:
         raise ValueError('activation order must preserve the actual side order')
     eligible = tuple(actor for actor in order if actor not in clock.excluded_turn_entity_ids)

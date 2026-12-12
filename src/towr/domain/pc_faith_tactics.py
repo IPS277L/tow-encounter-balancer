@@ -445,12 +445,15 @@ def choose_pc_faith_prayer(state)->PcFaithPrayerChoice|None:
         if any(state.battlefield.spatial.placement_for(target).zone_id==state.battlefield.spatial.placement_for(actor).zone_id
                 for target in foes):return None
         return _beacon(state,actor,allies) if P.BEACON_OF_RIGHTEOUS_VIRTUE in granted else None
+    from towr.domain.pc_pit_of_despair_models import pit_allows_prayer
     from towr.domain.pc_morr_hand_models import pc_morr_hand_intent
     from towr.domain.pc_bitter_hand_models import pc_bitter_hand_intent
-    if pc_morr_hand_intent(state,actor) is not None:return _morr(state,actor,allies)
-    if pc_bitter_hand_intent(state,actor) is not None:return _bitter(state,actor,allies)
+    if pit_allows_prayer(state,actor,P.STAY_MORRS_HAND) and pc_morr_hand_intent(state,actor) is not None:
+        return _morr(state,actor,allies)
+    if pit_allows_prayer(state,actor,P.BITTER_CARTHASIS) and pc_bitter_hand_intent(state,actor) is not None:
+        return _bitter(state,actor,allies)
     for prayer in PRAYER_PRIORITY:
-        if prayer not in granted:continue
+        if prayer not in granted or not pit_allows_prayer(state,actor,prayer):continue
         choice=_prayer_choice(state,actor,prayer,allies,foes)
         if choice is not None:return choice
     return None

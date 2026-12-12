@@ -38,6 +38,13 @@ if TYPE_CHECKING:
 
 
 def _movement_parts(proof):
+    from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof, field_after_quiet_hiding
+    if type(proof) is PcShortSizeHidingProof:
+        movement = proof.result.free_movement_result
+        if movement is not None:
+            return (proof.actor_id,proof.result.round_state,proof.battlefield,
+                field_after_quiet_hiding(proof),movement.traversed_zone_ids)
+        return None
     from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof
     from towr.domain.pc_water_rescue_models import PcWaterRescueProof
     from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
@@ -262,6 +269,9 @@ def expected_pc_terrain_traversal(state):
         from towr.domain.pc_actor_models import pc_actor_injury
         injury=pc_actor_injury(state,actor)
         test=_terrain_test(state,actor,identifier+':athletics',staff)
+        if state.source.battlefield.control_help:
+            from towr.domain.pc_control_help_models import mounted_terrain_test
+            test = mounted_terrain_test(state,actor,test,clock,before.spatial.placement_for(actor).zone_id,path,move)
         traversal=DifficultTerrainTraversalRequest(identifier,state.round_state,before.spatial,actor,
             injury.conditions,test,after.spatial.placement_for(actor).zone_id,
             completed_crossing=after.spatial,acrobatic=actor_acrobatic_source(state,actor),path_entity_ids=pc_enemy_path_blockers(state,actor,path,battlefield=before))

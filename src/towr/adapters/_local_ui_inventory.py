@@ -21,7 +21,7 @@ _TALENT_TRANSLATIONS = dict(zip(
 
 
 def _talent_metadata():
-    from towr.domain.talent_actor_models import PC_EXECUTABLE_TALENTS,GENERATED_TALENT_POOL
+    from towr.domain.talent_actor_models import PC_EXECUTABLE_TALENTS,NPC_EXECUTABLE_TALENTS,GENERATED_TALENT_POOL
     result = {}
     for entry in TALENT_DEFINITIONS:
         requirements = entry.requirements
@@ -32,6 +32,7 @@ def _talent_metadata():
             selection=entry.selection.value if entry.selection is not None else None,
             creation_only=entry.creation_only,
             pc_executable=entry.id in PC_EXECUTABLE_TALENTS,
+            generated_executable=entry.id in NPC_EXECUTABLE_TALENTS,
             generated_order=(GENERATED_TALENT_POOL.index(entry.id)
                 if entry.id in GENERATED_TALENT_POOL else None),
             characteristics={name: getattr(requirements, name) for name in

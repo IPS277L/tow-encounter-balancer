@@ -259,15 +259,12 @@ class _PcRuntimeOwner:
         """Derive and commit internally; callers cannot supply a purported after."""
         from towr.domain.pc_actor_models import _actor_query_operation
         from towr.domain.pc_melee_result_models import _project_pc_melee_transition
-        from towr.domain._pc_melee_projection import _project_pc_step
+        from towr.domain._pc_melee_projection import project_pc_frame_step
         self.require_current(before)
-        def ordinary(state,actual):
-            return _project_pc_step(state,actual,
-                lambda **updates:replace(state,**updates),lambda projector,*args:projector(*args))
         @_actor_query_operation
         def derive():
             with self.projection(before,proof):
-                return _project_pc_melee_transition(before,proof,ordinary,self.require_frame)
+                return _project_pc_melee_transition(before,proof,project_pc_frame_step,self.require_frame)
         after=derive()
         from towr.domain.pc_melee_result_models import pc_proof_executes_action
         self.require_current(before)

@@ -474,6 +474,10 @@ def pc_npc_distraction_test_modifiers(state,actor_id,target_id):
         raise ValueError('grudge encounter must precede Test preparation')
     if expected_pc_npc_distraction_expiry(state) is not None:
         raise ValueError('confirmed focus death must expire Distracted before Test preparation')
+    from towr.domain.pc_distraction_models import distract_test_modifiers
+    modifiers = distract_test_modifiers(state,actor_id,target_id)
+    if modifiers is not None:
+        return modifiers
     cause=next((cause for cause in state.npc_distractions if cause.actor_id==actor_id),None)
     if cause is None:
         from towr.domain.pc_hatred_models import pc_hatred_distraction_modifiers
@@ -504,7 +508,20 @@ def validate_pc_npc_distractions(state):
     selected={policy.actor_id for policy in state.source.npc_grudge_policies}
     encounter_order=tuple(enemy.state.actor_id for enemy in state.source.npc_sources if enemy.state.actor_id in selected)
     ordinary_started=False
+    from towr.domain.pc_distraction_models import PcDistractProof,active_distract_source
+    from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_investigation_models import PcInvestigationProof, clue_restarted_attention
+    from towr.domain.pc_melee_result_models import pc_melee_proof_event
     for index,proof in enumerate(state.history):
+        event = pc_melee_proof_event(proof)
+        if (type(event) is PcDistractProof and event.condition is not None
+                and not event.condition.application.blocked):
+            expected = [row for row in expected if row.actor_id != event.offer.target_id]
+        if type(event) is PcGroupDistractProof:
+            targets = {effect.target_id for effect in event.effects if not effect.application.blocked}
+            expected = [row for row in expected if row.actor_id not in targets]
+        if type(event) is PcInvestigationProof and clue_restarted_attention(state,event,event.actor_id):
+            expected = [row for row in expected if row.actor_id != event.actor_id]
         if type(proof) is PcNpcGrudgeEncounterProof:
             if ordinary_started:
                 raise ValueError('grudge encounter cannot be deferred into an ordinary combat phase')
@@ -565,6 +582,7 @@ def validate_pc_npc_distractions(state):
     # acquired Hatred. Its passive owner authenticates that bank independently.
     actors.update(row.actor_id for row in state.hatred if row.owns_condition)
     for enemy in state.enemies:
-        if (enemy.definition.id in supported
-                and enemy.state.injury.conditions.has(Condition.DISTRACTED)!=(enemy.state.actor_id in actors)):
+        actor = enemy.state.actor_id
+        if (enemy.definition.id in supported and enemy.state.injury.conditions.has(Condition.DISTRACTED)
+                != (actor in actors or active_distract_source(state,actor) is not None)):
             raise ValueError('NPC Distracted flag differs from its source/focus bank')

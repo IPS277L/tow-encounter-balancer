@@ -13,12 +13,38 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_arcane_observation_models import PcArcaneObservation, PcSpite
+    from towr.domain.pc_action_help_models import PcActionHelp
+    from towr.domain.pc_arcane_observation_help_models import PcArcaneObservationHelp
+    from towr.domain.pc_casting_help_models import PcCastingHelp
+    from towr.domain.pc_control_help_models import PcControlHelp
+    from towr.domain.pc_medical_help_models import PcMedicalHelp
+    from towr.domain.pc_reload_help_models import PcReloadHelp
+    from towr.domain.pc_aim_help_models import PcAimHelp
+    from towr.domain.pc_distract_help_models import PcDistractHelp
+    from towr.domain.pc_scrutiny_help_models import PcScrutinyHelp
+    from towr.domain.pc_insight_help_models import PcInsightHelp
+    from towr.domain.pc_hold_line_help_models import PcHoldLineHelp
+    from towr.domain.pc_move_quietly_help_models import PcMoveQuietlyHelp
+    from towr.domain.pc_perception_help_models import PcPerceptionHelp
+    from towr.domain.pc_spite_bargain_help_models import PcSpiteBargainHelp
+    from towr.domain.pc_medical_tactics import PcSurgeryAttempt
+    from towr.domain.pc_improvised_spell_models import PcPettySpell
+    from towr.domain.pc_formal_spell_scene_models import PcCombustibleObject, PcRuntimeDispelAccess, PcWindShelter
+    from towr.domain.pc_ignite_missiles_models import PcIgniteMissilesBatch
+    from towr.domain.pc_smash_models import PcSmashObject
+    from towr.domain.pc_aftermath_models import PcAftermathOpportunity
+    from towr.domain.pc_social_expectation_models import PcSocialEncounter
+    from towr.domain.pc_social_identity_models import PcQuickChangePreparation
+    from towr.domain.pc_investigation_models import PcInvestigationOpportunity
     from towr.domain.water_scene_models import WaterScene
 from itertools import combinations
 
+from towr.domain.pc_chariot_models import ChariotCrossing
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.turn_models import CombatSide
 from towr.domain.short_size_models import ShortSizePassage, ShortSizeHidingSpot
+from towr.domain.distraction_models import DistractOpportunity, GroupDistractOpportunity
 from towr.domain.pc_companion_policy_models import DismountedMountPolicy
 from towr.domain.pc_scene_feature_models import (PcZoneFeatures,PcVisibilityFact,validate_scene_feature_source)
 from towr.domain.faith_scene_models import FaithSceneContext
@@ -109,8 +135,59 @@ class PcBattlefieldSpec:
     ambushing_side: CombatSide | None = field(default=None, kw_only=True)
     short_size_passages: tuple[ShortSizePassage, ...] = field(default=(), kw_only=True)
     short_size_hiding: tuple[ShortSizeHidingSpot, ...] = field(default=(), kw_only=True)
+    distract_opportunities: tuple[DistractOpportunity | GroupDistractOpportunity, ...] = field(default=(), kw_only=True)
+    beasts_and_monsters: tuple[str, ...] = field(default=(), kw_only=True)
+    chariot_crossings: tuple[ChariotCrossing, ...] = field(default=(),kw_only=True)
+    social_encounters: tuple[PcSocialEncounter, ...] = field(default=(),kw_only=True)
+    quick_changes: tuple[PcQuickChangePreparation, ...] = field(default=(),kw_only=True)
+    investigation_opportunities: tuple[PcInvestigationOpportunity, ...] = field(default=(),kw_only=True)
+    aftermath: tuple[PcAftermathOpportunity, ...] = field(default=(), kw_only=True)
+    spites: tuple[PcSpite, ...] = field(default=(), kw_only=True)
+    arcane_observations: tuple[PcArcaneObservation, ...] = field(default=(), kw_only=True)
+    petty_spells: tuple[PcPettySpell, ...] = field(default=(), kw_only=True)
+    wind_shelters: tuple[PcWindShelter, ...] = field(default=(), kw_only=True)
+    combustible_objects: tuple[PcCombustibleObject, ...] = field(default=(), kw_only=True)
+    ignite_missiles: tuple[PcIgniteMissilesBatch, ...] = field(default=(), kw_only=True)
+    smash_objects: tuple[PcSmashObject, ...] = field(default=(), kw_only=True)
+    pit_death_after_rounds: int | None = field(default=None,kw_only=True)
+    runtime_dispel_access: tuple[PcRuntimeDispelAccess, ...] = field(default=(), kw_only=True)
+    casting_help: tuple[PcCastingHelp, ...] = field(default=(), kw_only=True)
+    medical_help: tuple[PcMedicalHelp, ...] = field(default=(), kw_only=True)
+    reload_help: tuple[PcReloadHelp, ...] = field(default=(), kw_only=True)
+    aim_help: tuple[PcAimHelp, ...] = field(default=(), kw_only=True)
+    distract_help: tuple[PcDistractHelp, ...] = field(default=(), kw_only=True)
+    scrutiny_help: tuple[PcScrutinyHelp, ...] = field(default=(), kw_only=True)
+    insight_help: tuple[PcInsightHelp, ...] = field(default=(), kw_only=True)
+    perception_help: tuple[PcPerceptionHelp, ...] = field(default=(), kw_only=True)
+    spite_bargain_help: tuple[PcSpiteBargainHelp, ...] = field(default=(), kw_only=True)
+    hold_line_help: tuple[PcHoldLineHelp, ...] = field(default=(), kw_only=True)
+    arcane_observation_help: tuple[PcArcaneObservationHelp, ...] = field(default=(), kw_only=True)
+    move_quietly_help: tuple[PcMoveQuietlyHelp, ...] = field(default=(), kw_only=True)
+    control_help: tuple[PcControlHelp, ...] = field(default=(), kw_only=True)
+    action_help: tuple[PcActionHelp, ...] = field(default=(), kw_only=True)
+    surgery_attempts: tuple[PcSurgeryAttempt, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
+        from towr.domain.pc_casting_help_models import validate_casting_help_scene
+        validate_casting_help_scene(self.casting_help)
+        from towr.domain.pc_medical_help_models import validate_medical_help_scene
+        from towr.domain.pc_reload_help_models import validate_reload_help_scene
+        from towr.domain.pc_aim_help_models import validate_aim_help_scene
+        validate_medical_help_scene(self.medical_help)
+        validate_reload_help_scene(self.reload_help)
+        validate_aim_help_scene(self.aim_help)
+        from towr.domain.pc_medical_tactics import validate_surgery_attempts
+        validate_surgery_attempts(self.surgery_attempts)
+        from towr.domain.pc_aftermath_models import validate_aftermath_opportunities
+        validate_aftermath_opportunities(self.aftermath)
+        from towr.domain.pc_social_expectation_models import validate_social_encounters
+        from towr.domain.pc_social_identity_models import validate_identity_preparations
+        validate_social_encounters(self.social_encounters)
+        validate_identity_preparations(self.quick_changes)
+        prepared={(row.actor_id,row.id) for row in self.quick_changes}
+        if any(row.quick_change_id is not None and (row.actor_id,row.quick_change_id) not in prepared
+                for row in self.social_encounters):
+            raise ValueError('social encounter refers to an undeclared Quick Change')
         if self.ambushing_side is not None and type(self.ambushing_side) is not CombatSide:
             raise TypeError('Ambush requires its actual side')
         if type(self.toxin_exposures) is not tuple:
@@ -146,12 +223,75 @@ class PcBattlefieldSpec:
         if self.two_handed_max_range is RangedWeaponRange.CLOSE:
             raise ValueError('two-handed shooting maximum must be Short or further')
         validate_scene_feature_source(self.zone_features,self.visibility,self.darkness,self.initial_range)
+        if type(self.distract_opportunities) is not tuple or any(
+                type(row) not in (DistractOpportunity, GroupDistractOpportunity) for row in self.distract_opportunities):
+            raise TypeError('Distract needs exact immutable opportunities')
+        for row in self.distract_opportunities:
+            replace(row)
+        if len({row.id for row in self.distract_opportunities}) != len(self.distract_opportunities):
+            raise ValueError('Distract opportunity IDs must be unique')
+        if (type(self.beasts_and_monsters) is not tuple or any(type(actor) is not str or not actor.strip()
+                for actor in self.beasts_and_monsters)
+                or len(set(self.beasts_and_monsters)) != len(self.beasts_and_monsters)):
+            raise ValueError('beast and monster confirmations need unique immutable actor IDs')
         for rows, kind in ((self.short_size_passages, ShortSizePassage), (self.short_size_hiding, ShortSizeHidingSpot)):
             if type(rows) is not tuple or any(type(row) is not kind for row in rows):
                 raise TypeError('Short Size scene facts require exact immutable typed rows')
             for row in rows:
                 replace(row)
+        if type(self.chariot_crossings) is not tuple or any(type(row) is not ChariotCrossing
+                for row in self.chariot_crossings):
+            raise TypeError('chariot crossings require immutable typed scene facts')
+        for row in self.chariot_crossings:
+            replace(row)
+        keys = {(row.driver_id,row.round_number) for row in self.chariot_crossings}
+        if len(keys) != len(self.chariot_crossings) or len({row.id for row in self.chariot_crossings}) != len(keys):
+            raise ValueError('one declared chariot crossing per driver and round')
         offset = _INITIAL_ZONE_OFFSETS[self.initial_range]
+        from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_scene
+        validate_formal_spell_scene(self.wind_shelters, self.combustible_objects, self.runtime_dispel_access, offset+3)
+        from towr.domain.pc_formal_spell_scene_models import validate_battle_object_spells
+        validate_battle_object_spells(self.ignite_missiles,self.smash_objects,offset+3)
+        from towr.domain.pc_pit_of_despair_models import validate_pit_deadline
+        validate_pit_deadline(self.pit_death_after_rounds)
+        from towr.domain.pc_arcane_observation_models import validate_arcane_scene
+        validate_arcane_scene(self, offset + 3)
+        from towr.domain.pc_investigation_models import validate_investigation_scene
+        validate_investigation_scene(self.investigation_opportunities,offset+3)
+        from towr.domain.pc_distract_help_models import validate_distract_help_scene
+        from towr.domain.pc_arcane_observation_help_models import validate_arcane_observation_help_scene
+        from towr.domain.pc_help_models import validate_scene_help_turns
+        from towr.domain.pc_control_help_models import validate_control_help_scene
+        from towr.domain.pc_action_help_models import validate_action_help_scene
+        from towr.domain.pc_hold_line_help_models import validate_hold_line_help_scene
+        from towr.domain.pc_insight_help_models import validate_insight_help_scene
+        from towr.domain.pc_move_quietly_help_models import validate_move_quietly_help_scene
+        from towr.domain.pc_perception_help_models import validate_perception_help_scene
+        from towr.domain.pc_scrutiny_help_models import validate_scrutiny_help_scene
+        from towr.domain.pc_spite_bargain_help_models import validate_spite_bargain_help_scene
+        distract_turns = validate_distract_help_scene(self.distract_help,self.distract_opportunities)
+        validate_scrutiny_help_scene(self.scrutiny_help)
+        validate_perception_help_scene(self.perception_help)
+        validate_hold_line_help_scene(self.hold_line_help)
+        validate_move_quietly_help_scene(self)
+        validate_control_help_scene(self)
+        validate_action_help_scene(self.action_help)
+        insight_turns = validate_insight_help_scene(self)
+        bargain_turns = validate_spite_bargain_help_scene(self)
+        observation_turns = validate_arcane_observation_help_scene(self)
+        validate_scene_help_turns(self.casting_help,self.medical_help,self.reload_help,self.aim_help,
+            self.scrutiny_help,self.perception_help,self.hold_line_help,self.move_quietly_help,
+            self.control_help,self.action_help,
+            opportunity_turns=(*distract_turns,*insight_turns,*bargain_turns,*observation_turns))
+        if any(not -3 <= zone <= offset+3 for row in self.chariot_crossings for zone in (row.from_zone,row.to_zone)):
+            raise ValueError('chariot crossing must use actual ground Zones')
+        for row in self.chariot_crossings:
+            if not any(feature.difficult_terrain and feature.index in (row.from_zone,row.to_zone)
+                    for feature in self.zone_features):
+                raise ValueError('chariot control needs declared Difficult Terrain')
+            if any({passage.first_zone,passage.second_zone} == {row.from_zone,row.to_zone}
+                    for passage in self.short_size_passages):
+                raise ValueError('a chariot cannot use a Short Size passage')
         if (len(set(self.short_size_passages)) != len(self.short_size_passages)
                 or len({row.id for row in self.short_size_hiding}) != len(self.short_size_hiding)
                 or any(not -3 <= row.first_zone < row.second_zone <= offset + 3 for row in self.short_size_passages)

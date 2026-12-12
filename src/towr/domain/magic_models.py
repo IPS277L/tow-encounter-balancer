@@ -230,7 +230,7 @@ class CastingDecisionRequest:
         _validate_non_empty_string(self.caster_id, "caster_id")
         if not isinstance(self.state, WizardMagicState):
             raise TypeError("state must be a WizardMagicState")
-        _validate_positive_int(self.wizard_level, "wizard_level")
+        _validate_non_negative_int(self.wizard_level, "wizard_level")
         if not isinstance(self.choice, CastingChoice):
             raise TypeError("choice must be a CastingChoice")
         if self.state.casting_lore_id is None:

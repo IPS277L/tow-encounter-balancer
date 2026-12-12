@@ -15,24 +15,30 @@ from towr.domain.talent_models import (
 
 # These sets describe connected owners, not a catalog of permitted statblocks.
 # Expand only with real execution, source and once-only consumers.
-PC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY, TalentId.WIZARD,TalentId.FAITH,TalentId.FAMILIAR,
+PC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY, TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,TalentId.FAITH,TalentId.FAMILIAR,
     TalentId.FEIGNED_FLIGHT,TalentId.FIGHT_AS_ONE,TalentId.FRIGHTENING,
     TalentId.GOLDEN_VOICE,TalentId.QUESTING_VOW,TalentId.GRAIL_VOW,
-    TalentId.HATRED,TalentId.HOLD_THE_LINE,TalentId.INTENSE_SCRUTINY,
+    TalentId.HATRED,TalentId.HOLD_THE_LINE,TalentId.INTENSE_SCRUTINY,TalentId.SNAKE_CHARMER,TalentId.TAUNTER,
     TalentId.INTERCEPTOR,TalentId.IRON_GUT,TalentId.KEEN_EYED,
-    TalentId.RESOLUTE,TalentId.UNBREAKABLE,TalentId.VALOUR_OF_AGES,
-    TalentId.QUICK_THROW,TalentId.RIPOSTE,TalentId.STAND_AND_SHOOT,TalentId.LIGHTNING_REFLEXES,TalentId.SHORT_SIZE,TalentId.NIGHT_DWELLER,
+    TalentId.RESOLUTE,TalentId.UNBREAKABLE,TalentId.VALOUR_OF_AGES,TalentId.LONGBEARD,TalentId.VOUCH_FOR_THEM,
+    TalentId.SECRET_BLOODLINE,TalentId.QUICK_CHANGE,TalentId.POLYMATH,TalentId.THIRST_FOR_KNOWLEDGE,
+    TalentId.ACCELERATED_RECOVERY,TalentId.RESISTANCE_TO_CORRUPTION,
+    TalentId.SPITESEER,TalentId.TOUCHED_BY_THE_WINDS,
+    TalentId.QUICK_THROW,TalentId.RIPOSTE,TalentId.STAND_AND_SHOOT,TalentId.LIGHTNING_REFLEXES,TalentId.SHORT_SIZE,TalentId.NIGHT_DWELLER,TalentId.VANGUARD,TalentId.STEER_CLEAR,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.HARDY,
     TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
     TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
-NPC_EXECUTABLE_TALENTS = frozenset((TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,TalentId.FAITH,TalentId.FAMILIAR,
+NPC_EXECUTABLE_TALENTS = frozenset((TalentId.LUCKY,TalentId.WIZARD,TalentId.MAGIC_RESISTANCE,TalentId.FAITH,TalentId.FAMILIAR,
     TalentId.FEIGNED_FLIGHT,TalentId.FIGHT_AS_ONE,TalentId.FRIGHTENING,
     TalentId.GOLDEN_VOICE,TalentId.QUESTING_VOW,TalentId.GRAIL_VOW,
-    TalentId.HATRED,TalentId.HOLD_THE_LINE,TalentId.INTENSE_SCRUTINY,
+    TalentId.HATRED,TalentId.HOLD_THE_LINE,TalentId.INTENSE_SCRUTINY,TalentId.SNAKE_CHARMER,TalentId.TAUNTER,
     TalentId.INTERCEPTOR,TalentId.IRON_GUT,TalentId.KEEN_EYED,
-    TalentId.RESOLUTE,TalentId.UNBREAKABLE,TalentId.VALOUR_OF_AGES,
-    TalentId.QUICK_THROW,TalentId.RIPOSTE,TalentId.STAND_AND_SHOOT,TalentId.LIGHTNING_REFLEXES,TalentId.SHORT_SIZE,TalentId.NIGHT_DWELLER,
+    TalentId.RESOLUTE,TalentId.UNBREAKABLE,TalentId.VALOUR_OF_AGES,TalentId.LONGBEARD,TalentId.VOUCH_FOR_THEM,
+    TalentId.SECRET_BLOODLINE,TalentId.QUICK_CHANGE,TalentId.POLYMATH,TalentId.THIRST_FOR_KNOWLEDGE,
+    TalentId.ACCELERATED_RECOVERY,TalentId.RESISTANCE_TO_CORRUPTION,
+    TalentId.SPITESEER,TalentId.TOUCHED_BY_THE_WINDS,
+    TalentId.QUICK_THROW,TalentId.RIPOSTE,TalentId.STAND_AND_SHOOT,TalentId.LIGHTNING_REFLEXES,TalentId.SHORT_SIZE,TalentId.NIGHT_DWELLER,TalentId.VANGUARD,TalentId.STEER_CLEAR,
     TalentId.DEFENSIVE_STANCE, TalentId.WILD_ATTACK,TalentId.MIGHTY_BLOW,TalentId.HARDY,TalentId.RAPID_RELOAD,TalentId.ARMOUR_BANE,TalentId.ALLIES_IN_ARMS,TalentId.BASH_ATTACK,TalentId.ACROBATIC,
     TalentId.BACK_IN_THE_SADDLE,TalentId.BATTLEFIELD_MUSICIAN,
     TalentId.HONOUR_BOUND,TalentId.BLESSINGS_OF_THE_LADY,TalentId.CAREFUL_AIM,TalentId.CLEAVING_BLOW,TalentId.COMBAT_SURGEON,TalentId.DEEP_FORMATION,TalentId.DISPELLER,TalentId.EXCEPTIONAL_HEARING))
@@ -100,11 +106,21 @@ def wizard_talent_facts(supplied: TalentOwnerFacts | None, wizard) -> TalentOwne
     return supplied
 
 
+def _grooming_kit_facts(facts, tools):
+    from towr.domain.tool_inventory_models import ToolKind
+    from towr.domain.talent_catalog import TalentEquipmentRequirement
+    if not any(tool.kind is ToolKind.GROOMING_KIT for tool in tools):
+        return facts
+    actual = facts or TalentOwnerFacts()
+    kit = TalentEquipmentRequirement.GROOMING_KIT
+    return replace(actual,equipment=(*actual.equipment,kit)) if kit not in actual.equipment else actual
+
+
 def pc_talent_owner_facts(member) -> TalentOwnerFacts:
     """Resolve acquisition facts from the actual character, without backfilling it."""
     ranged = member.pc.ranged
     wizard = member.wizard
-    supplied = wizard_talent_facts(member.talent_facts, wizard)
+    supplied = _grooming_kit_facts(wizard_talent_facts(member.talent_facts, wizard),member.pc.tools)
     return talent_facts_for_actor(supplied,
         weapon_skill=member.pc.weapon_skill, strength=member.pc.strength,
         toughness=member.pc.toughness, agility=member.pc.agility,
@@ -156,7 +172,7 @@ def validate_pc_talent_source(member) -> None:
 def generated_talent_owner_facts(npc) -> TalentOwnerFacts:
     """Resolve the same source facts for generated actors of either battle side."""
     ranged = npc.ranged
-    return talent_facts_for_actor(wizard_talent_facts(npc.talent_facts,npc.wizard),
+    return talent_facts_for_actor(_grooming_kit_facts(wizard_talent_facts(npc.talent_facts,npc.wizard),npc.tools),
         weapon_skill=npc.weapon_skill, strength=npc.strength, toughness=npc.toughness,
         agility=npc.agility, ballistic_skill=npc.ballistic_skill if ranged is None else ranged.ballistic_skill,
         initiative=npc.initiative, reason=npc.reason, fellowship=npc.fellowship,medical=npc.medical)

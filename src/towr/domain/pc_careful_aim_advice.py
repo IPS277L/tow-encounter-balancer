@@ -14,19 +14,17 @@ def _eligible(state, actor):
         and actor_stagger_removable(state, actor) and actor_can_aim(state, actor))
 
 
-def player_careful_aim_value(state, actor):
+def player_careful_aim_value(state, actor, *, assisted=True):
     from towr.domain._pc_runtime_frame import pc_forecast_frame
     if not _eligible(state, actor):
         return None
-    from towr.domain.pc_aim_models import pc_aim_target
-    from towr.domain.pc_melee_result_models import _pc_test
+    from towr.domain.pc_aim_models import pc_aim_awareness_test, pc_aim_target
     from towr.domain.pc_tactical_models import _distribution
     from towr.domain.pc_ranged_advice import pc_attack_value
-    from towr.domain.test_models import Skill
     target = pc_aim_target(state, actor)
     if target is None:
         return None
-    test = _pc_test(state, actor, 'tactics:careful-aim', Skill.AWARENESS,focus_actor_id=target)
+    test = pc_aim_awareness_test(state,actor,target,assisted=assisted)
     values = _distribution(test)
     member = state.participant(actor)
     cleared = replace(member, injury=replace(member.injury,
@@ -43,13 +41,13 @@ def npc_careful_aim_action(state, actor):
     from towr.domain._pc_runtime_frame import pc_forecast_frame
     if not _eligible(state, actor):
         return None
-    from towr.domain.pc_npc_aim_models import _target, _awareness_test
+    from towr.domain.pc_npc_aim_models import _target, npc_aim_awareness_test
     from towr.domain.pc_npc_weapon_inventory import _utility
     from towr.domain.pc_tactical_models import _distribution
     target = _target(state, actor)
     if target is None:
         return None
-    values = _distribution(_awareness_test(state, actor, target, 'tactics:npc-careful-aim'))
+    values = _distribution(npc_aim_awareness_test(state,actor,target))
     enemy = state.enemy(actor)
     cleared = replace(enemy, state=replace(enemy.state, injury=replace(enemy.state.injury,
         conditions=enemy.state.injury.conditions.without_condition(Condition.STAGGERED))))

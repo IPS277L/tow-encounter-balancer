@@ -65,28 +65,28 @@ class MorrGiveGroundConditions:
 
 
 @dataclass(frozen=True,slots=True)
-class MorrValourRecovery:
+class MorrConditionRecovery:
     source: object
     proof: object
+    target_id: str
     previous_state: CharacterInjuryState | ProfileInjuryState = field(init=False)
     state: CharacterInjuryState | ProfileInjuryState = field(init=False)
 
     def __post_init__(self):
         from towr.domain.pc_actor_models import pc_actor_injury
-        from towr.domain.pc_broken_battlefield_models import PcValourRecoverProof, project_valour_broken_recover
+        from towr.domain.pc_condition_recover_models import PcConditionRecoverProof, project_condition_recover
         from towr.domain.pc_melee_result_models import PcMeleeState
         from towr.domain.pc_morr_body_models import MorrPhysicalView
-        if type(self.source) is not PcMeleeState or type(self.proof) is not PcValourRecoverProof:
-            raise TypeError('protected Valour Recover needs its actual preceding frame and Test')
-        updates = project_valour_broken_recover(self.source, self.proof)
+        if type(self.source) is not PcMeleeState or type(self.proof) is not PcConditionRecoverProof:
+            raise TypeError('protected Condition Recover needs its actual preceding frame and Test')
+        if self.target_id not in (self.proof.actor_id,self.proof.target_id):
+            raise ValueError('protected Condition Recover requires an actual participant in this action')
+        updates = project_condition_recover(self.source, self.proof)
         object.__setattr__(self, 'previous_state', pc_actor_injury(self.source, self.target_id))
         object.__setattr__(self, 'state', pc_actor_injury(MorrPhysicalView(self.source, updates), self.target_id))
-
-    @property
-    def target_id(self): return self.proof.actor_id
 
     @property
     def battle_id(self): return self.source.source.id
 
     @property
-    def source_id(self): return self.proof.request.id + ':morr-valour-recover'
+    def source_id(self): return self.proof.request.id + ':morr-condition-recover'

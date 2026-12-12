@@ -51,10 +51,16 @@ def prepare_pc_drowned(before,action)->DrownedManPrayerRequest:
     source=PaidPrayerEffectSource(action.prayer,action.prayer.observance,before.battlefield)
     willpower=PrayerTestRequest(actor,Skill.WILLPOWER,
         actor_willpower_test(_paid_body_view(before,action),actor,action.source_request.id+':willpower',focus_actor_id=target))
-    endurance=pc_prayer_test_request(before,target,action.source_request.id+':endurance',Skill.ENDURANCE)
+    identifier = action.source_request.id+':endurance'
+    endurance = pc_prayer_test_request(before,target,identifier,Skill.ENDURANCE,focus_actor_id=actor)
+    from towr.domain.pc_distraction_talent_models import select_snake_charmer_test
+    snake, resistance = select_snake_charmer_test(before,actor,target,endurance.test)
+    if snake is not None:
+        endurance = PrayerTestRequest(target,snake.opportunity.skill,resistance)
     opposed=OpposedTestRequest(action.source_request.id+':opposed',willpower.test,endurance.test,
         pc_opposed_tie_break(before,actor,target))
-    return DrownedManPrayerRequest(source,target,willpower,endurance,opposed,injury.conditions)
+    return DrownedManPrayerRequest(source,target,willpower,endurance,opposed,injury.conditions,
+        snake_charmer=snake)
 
 
 def pc_drowned_test_results(result):

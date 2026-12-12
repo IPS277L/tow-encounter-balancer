@@ -168,12 +168,15 @@ def _ordinary_application_conditions(state,actor):
     from towr.domain.pc_npc_wound_models import profile_wound_condition_sources
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     from towr.domain.recover_models import RecoverStandardResult
-    from towr.domain.pc_ingestion_models import ingestion_condition_application
+    from towr.domain.pc_investigation_models import PcInvestigationProof, clue_restarted_attention
+    from towr.domain.pc_melee_result_models import pc_melee_proof_event
+    from towr.domain.pc_condition_recover_models import PcConditionRecoverProof, transient_condition_application
     active=set()
-    for index,proof in enumerate(state.history):
-        ingestion=ingestion_condition_application(proof)
-        if ingestion is not None:
-            target,added,removed=ingestion
+    for index,entry in enumerate(state.history):
+        proof=pc_melee_proof_event(entry)
+        application=transient_condition_application(proof)
+        if application is not None:
+            target,added,removed=application
             if target==actor:
                 active.difference_update(removed);active.update(added)
             continue
@@ -191,6 +194,8 @@ def _ordinary_application_conditions(state,actor):
             if proof.request.target_id==actor and wound is not None and wound.wounds_inflicted:
                 active.discard(Condition.STAGGERED)
         elif type(proof) is PcProfileWoundProof:
+            if actor in state.source.pc_activation_order:
+                continue
             record=next((row for row in state.faith_combat_steps if row.proof is proof or _same(row.proof,proof)),None)
             if record is None or record.source.pending_actor_id!=actor:continue
             snapshot=pc_actor_npc_snapshot(record.source,actor)
@@ -214,6 +219,10 @@ def _ordinary_application_conditions(state,actor):
             if proof.result.profile_wound is not None and proof.result.profile_wound.wounds_inflicted:active.discard(Condition.STAGGERED)
         elif type(proof) is PcExtinguishProof and proof.request.actor_id==actor:
             if proof.result.resolution.removed:active.discard(proof.result.resolution.source.condition)
+        elif type(proof) is PcConditionRecoverProof and proof.target_id == actor and proof.result.resolution.removed:
+            active.discard(proof.request.choice.condition)
+        elif type(proof) is PcInvestigationProof and clue_restarted_attention(state,proof,actor):
+            active.difference_update((Condition.DRAINED,Condition.DISTRACTED))
         elif type(proof) in (PcRecoverProof,PcNpcChampionRecoverProof,PcNpcShieldRecoverProof,PcNpcMagicRecoverProof):
             resolution=proof.execution.resolution if type(proof) is PcNpcMagicRecoverProof else proof.result.resolution
             if type(resolution) is RecoverStandardResult:
@@ -247,6 +256,9 @@ def pc_ailment_independent_conditions(state,actor):
         from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
         current|=companion_wound_band_injury(companion_profile(state,actor),
             replace(injury,conditions=ConditionState())).conditions.conditions
+    from towr.domain.pc_distraction_models import active_distract_source
+    if active_distract_source(state,actor) is not None:
+        current|=frozenset((Condition.DISTRACTED,))
     if weighted_net_condition_sources(state,actor):current|=frozenset((Condition.BURDENED,))
     if actor in state.source.pc_activation_order and state.participant(actor).hit_condition_sources:
         current|=frozenset((Condition.DRAINED,))
@@ -272,8 +284,12 @@ class PcBitterPrayerEffect:
 
 
 def pc_bitter_test_request(before,action)->PrayerTestRequest:
+    from towr.domain.pc_actor_models import pc_actor_side
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
     from towr.domain.pc_prayer_action_models import _pc_prayer_test_request
     from towr.domain.pc_prayer_test_fate_models import pc_prayer_post_payment_view
+    from towr.domain.talent_actor_models import actor_has_talent
+    from towr.domain.talent_catalog import TalentId
     from towr.domain.faith_favour_models import FaithFavourTestPurpose
     from towr.domain.test_models import Skill
     # Hands must be physically prepared before payment. The actual payment
@@ -282,9 +298,20 @@ def pc_bitter_test_request(before,action)->PrayerTestRequest:
     # unconsumed next-Test restriction remains present until the real roll.
     if not _same(before,action.source_request.source):
         raise ValueError('Bitter Prayer Test changed its actual paid before source')
-    return _pc_prayer_test_request(pc_prayer_post_payment_view(action),action.source_request.actor_id,
+    source=action.source_request
+    actor=source.actor_id
+    view=pc_prayer_post_payment_view(action)
+    request=_pc_prayer_test_request(view,actor,
         action.source_request.id+':endurance',Skill.ENDURANCE,
         purpose=FaithFavourTestPurpose.ALLEVIATE_INJURY_OR_ILLNESS)
+    if actor_has_talent(before,actor,TalentId.LONGBEARD):
+        target=source.target_ids[0]
+        if pc_actor_side(before,actor) is pc_actor_side(before,target):
+            patient=pc_ailment_state(before,target)
+            retained=replace(patient,ailments=tuple(row for row in patient.ailments if row.id not in source.ailment_ids))
+            if patient.conditions-retained.conditions-pc_ailment_independent_conditions(before,target):
+                request=replace(request,test=longbeard_recovery_test(view,actor,request.test))
+    return request
 
 
 def validate_pc_bitter_effect(before,action,effect,*,test_fates=()):

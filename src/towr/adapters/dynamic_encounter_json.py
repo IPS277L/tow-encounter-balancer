@@ -37,11 +37,11 @@ from towr.application.encounter_inventory import (
     ConsumableItem, ConsumableKind,
 )
 from towr.domain.generated_npc_models import GeneratedAbility, GeneratedWeapon
-from towr.domain.talent_catalog import TalentOrigin, TalentId
+from towr.domain.talent_catalog import TalentOrigin, TalentId, TalentStatusTier
 from towr.domain.talent_models import TalentOwnerFacts
 from towr.domain.talent_actor_models import PC_EXECUTABLE_TALENTS
 from towr.adapters._talent_json import parse_acquired_talents, parse_talent_owner_facts
-from towr.adapters._tool_json import parse_tool_item_sources
+from towr.adapters._tool_json import parse_tool_item_sources, tool_item_source_document
 from towr.domain.minion_defeat_models import NpcDefeatDisposition
 from towr.domain.pc_melee_models import (PcMeleeFacts,PcMeleeWeapon,PcRangedProfile,PC_THROWING_WEAPONS,
     PcRangedReloadHandPolicy,PcRepeaterBonusPolicy)
@@ -286,6 +286,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 tuple(RangedWeaponHands(v) for v in values) if name == 'weapon_grip' else
                 tuple(None if v is None else CombatMount(v) for v in values) if name == 'mount' else
                 tuple(None if v is None else TalentOrigin(v) for v in values) if name=='allowed_origins' else
+                tuple(None if v is None else TalentStatusTier(v) for v in values) if name=='allowed_statuses' else
                 tuple(None if v is None else BodyArmour(v) for v in values) if name in ('armour','secondary_armour') else
                 tuple(None if v is None else HelmetKind(v) for v in values) if name == 'helmet' else
                 tuple(None if v is None else ShieldKind(v) for v in values) if name == 'shield' else
@@ -298,6 +299,9 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 parse_generated_perception_sources(values,path='/search_space/allowed_perception_sources',error_type=DynamicEncounterInputError) if name=='allowed_perception_sources' else
                 parse_group_sources(values,path='/search_space/allowed_group_sources',error_type=DynamicEncounterInputError) if name=='allowed_group_sources' else
                 parse_hatred_sources(values,path='/search_space/allowed_hatred_sources',error_type=DynamicEncounterInputError) if name=='allowed_hatred_sources' else
+                parse_tool_item_sources(values,path_prefix='/search_space/allowed_grooming_kits',error_type=DynamicEncounterInputError) if name=='allowed_grooming_kits' else
+                tuple(parse_talent_owner_facts({'lores':group},path=f'/search_space/allowed_lore_sets/{index}',
+                    error_type=DynamicEncounterInputError).lores for index,group in enumerate(values)) if name=='allowed_lore_sets' else
                 parse_generated_voice_sources(values,path='/search_space/allowed_voice_sources',error_type=DynamicEncounterInputError) if name == 'allowed_voice_sources' else
                 parse_generated_familiar_sources(values,path='/search_space/allowed_familiar_sources',error_type=DynamicEncounterInputError) if name == 'allowed_familiar_sources' else
                 parse_generated_faith_sources(values,path='/search_space/allowed_faith_sources',error_type=DynamicEncounterInputError) if name == 'allowed_faith_sources' else
@@ -357,6 +361,8 @@ def candidate_document(request,candidate):
         replay=dict(schema_version='1', kind='pc_melee_simulation', request_id=source.scenario.id,
             ruleset='towr-pg1.4-gmg1.1', scenario=scenario_document(source.scenario),
             simulation=dict(master_seed=str(source.master_seed), trials=source.trials), execution=dict(mode='sequential')))
+    if candidate.summary.aftermath_counts is not None:
+        document['aftermath_counts'] = [asdict(row) for row in candidate.summary.aftermath_counts]
     if candidate.summary.npc_ally_counts is not None:
         document['npc_ally_counts']=[asdict(item) for item in candidate.summary.npc_ally_counts]
     if candidate.summary.potion_use_counts is not None:
@@ -404,6 +410,7 @@ def encode_dynamic_encounter_result(command, result):
             allowed_perception_sources=generated_perception_sources_document(command.request.space.allowed_perception_sources),
             allowed_group_sources=group_sources_document(command.request.space.allowed_group_sources),
             allowed_hatred_sources=hatred_sources_document(command.request.space.allowed_hatred_sources),
+            allowed_grooming_kits=[tool_item_source_document(item) for item in command.request.space.allowed_grooming_kits],
             allowed_medical_sources=generated_medical_sources_document(command.request.space.allowed_medical_sources),
             allowed_oath_sources=generated_oath_sources_document(command.request.space.allowed_oath_sources)),
         target_criteria=dict(basis='point_estimates',win_rate_tolerance=WIN_RATE_TOLERANCE,

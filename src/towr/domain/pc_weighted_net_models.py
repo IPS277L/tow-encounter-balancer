@@ -397,6 +397,9 @@ def _brawn_test(state,actor,test_id):
 
 
 def build_weighted_net_release(state,target_id,item_id):
+    from towr.domain.pc_longbeard_models import longbeard_recovery_test
+    from towr.domain.talent_actor_models import actor_has_talent
+    from towr.domain.talent_catalog import TalentId
     actor,slot = _recover_actor(state)
     item = weighted_net_item(state,item_id)
     if (item is None or item.location is not PcNetLocation.BOUND or item.bound_target_id != target_id
@@ -405,8 +408,14 @@ def build_weighted_net_release(state,target_id,item_id):
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     action = pc_melee_action_id(state,actor)+':net:release:'+item_id
     target = RecoverConditionTarget(target_id,_conditions(state,target_id),None if actor == target_id else True)
-    choice = RecoverConditionRemovalChoice(target,Condition.BURDENED,
-        _brawn_test(state,actor,action+':brawn'),Skill.BRAWN,True)
+    test = _brawn_test(state,actor,action+':brawn')
+    if actor_has_talent(state,actor,TalentId.LONGBEARD):
+        remaining=tuple(row for row in state.weighted_nets if row.item_id!=item_id)
+        can_remove=not _release_target_injury(state,target_id,remaining).conditions.has(Condition.BURDENED)
+        test = longbeard_recovery_test(state,actor,test,can_remove=can_remove)
+    from towr.domain.pc_action_help_models import AssistedAction, apply_action_help
+    test = apply_action_help(state,actor,AssistedAction.NET_RELEASE,Skill.BRAWN,test,target_id=target_id)
+    choice = RecoverConditionRemovalChoice(target,Condition.BURDENED,test,Skill.BRAWN,True)
     from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
     conditions=_conditions(state,actor)
     occupied,valour=recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))

@@ -1,4 +1,4 @@
-"""Permitted exceptional sight provenance and truthful GM opportunities."""
+"""Permitted exceptional perception and truthful GM opportunities."""
 from dataclasses import dataclass, fields, replace
 
 from towr.domain.perception_models import PerceptionSource, validate_perception_source
@@ -13,11 +13,13 @@ class GeneratedPerceptionSource:
     talent_facts: TalentOwnerFacts | None = None
 
     def __post_init__(self):
-        if (type(self.talents) is not tuple or len(self.talents) != 1
-                or type(self.talents[0]) is not AcquiredTalent
-                or self.talents[0].id is not TalentId.KEEN_EYED):
-            raise TypeError('allowed perception retains its exact Keen Eyed acquisition')
-        replace(self.talents[0])
+        if (type(self.talents) is not tuple or not self.talents
+                or any(type(row) is not AcquiredTalent or row.id not in (
+                    TalentId.KEEN_EYED,TalentId.EXCEPTIONAL_HEARING) for row in self.talents)
+                or len({row.id for row in self.talents}) != len(self.talents)):
+            raise TypeError('allowed perception requires distinct actual sensory talents')
+        for talent in self.talents:
+            replace(talent)
         if type(self.perception) is not PerceptionSource:
             raise TypeError('allowed perception requires its concrete complete opportunity source')
         if self.talent_facts is not None:
@@ -35,8 +37,9 @@ def matches_perception_source(npc, source):
     if type(source) is not GeneratedPerceptionSource:
         raise TypeError('perception membership retains its exact permitted bundle')
     replace(source)
+    supplied_ids = {entry.id for entry in source.talents}
     if (npc.perception != source.perception
-            or tuple(row for row in npc.talents if row.id is TalentId.KEEN_EYED) != source.talents):
+            or tuple(row for row in npc.talents if row.id in supplied_ids) != source.talents):
         return False
     if source.talent_facts is None:
         return True

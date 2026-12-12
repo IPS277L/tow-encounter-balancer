@@ -21,7 +21,7 @@ from towr.domain.magic_models import (
 from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
 from towr.domain.pc_magic_models import (
     PcCastingProof,PcMagicEffectProof,PcMiscastRollProof,PcMagicCleanupProof,
-    generated_spell_potency_modifiers,spell_choice,
+    talent_spell_potency_modifiers,spell_choice,
 )
 from towr.domain.pc_countercasting_models import completed_casting_proofs,PcCastingCommitProof
 from towr.domain.pc_magic_source_models import PcSpellId,pc_spell_definition
@@ -68,7 +68,7 @@ class GeneratedNpcMagicResistanceTests(unittest.TestCase):
             source=SpellCastRequest('scope:cast','caster',definition.rule_id,
                 definition.lore_id,definition.casting_value,potency,'RULE-MAGIC-004:cast-or-wait')
             request=SpellCastExecutionRequest('scope:targets',source,enemy.state.actor_id,
-                (IdentifiedSpellTarget(enemy.state.actor_id,generated_spell_potency_modifiers(enemy)),))
+                (IdentifiedSpellTarget(enemy.state.actor_id,talent_spell_potency_modifiers(enemy.definition.talents)),))
             result=resolve_spell_cast_targets(request)
             with self.subTest(potency=potency):
                 target=result.targets[0]
@@ -116,8 +116,23 @@ class GeneratedNpcMagicResistanceTests(unittest.TestCase):
             snapshot=replace(state,enemies=(current,))
             with self.subTest(conditions=conditions):
                 self.assertEqual(spell_choice(snapshot,'pc1',1),(None,(),0.0))
-                self.assertEqual(generated_spell_potency_modifiers(current)[0].amount,-1)
+                self.assertEqual(talent_spell_potency_modifiers(current.definition.talents)[0].amount,-1)
                 self.assertEqual(spell_choice(snapshot,'pc1',2)[1:], (('minion1',),1.0))
+
+    def test_authored_npc_consumes_its_declared_magic_resistance_in_native_casting(self):
+        source = scenario((npc(),))
+        target, = source.enemies
+        from tests.support.pc_melee_fixtures import make_pc_melee_scenario
+        authored, = make_pc_melee_scenario().enemies
+        authored = replace(authored,definition=replace(authored.definition,talents=target.definition.talents,
+            resilience=target.definition.resilience),
+            state=replace(authored.state,current_resilience=target.state.current_resilience))
+        source = replace(source,enemies=(authored,))
+        from tests.integration.test_casting_window_native import PrefixDice
+        result = run_pc_melee_scenario(source,PrefixDice((1,1)))
+        cast, = proofs(result,PcCastingProof)
+        self.assertEqual(cast.targets.targets[0].potency.effective_potency,1)
+        self.assertEqual(proofs(result,PcMagicEffectProof)[0].task.value,5)
 
     def test_native_last_roll_one_fire_chooses_nonresistant_foe_without_false_hit_on_resistant(self):
         source=scenario((npc(toughness=3),npc(resistant=False,toughness=3)),

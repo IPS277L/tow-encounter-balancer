@@ -775,15 +775,16 @@ class ProfileDecapitationCause:
 
 @dataclass(frozen=True, slots=True)
 class ProfileDirectDeathCause:
-    """PG159 direct death is not a fabricated profile Wound or threshold fill."""
+    """Direct death from a closed source, without an invented profile Wound."""
     source_id: str
     rule_id: str = 'RULE-MISCAST-TABLE:catastrophic_death'
 
     def __post_init__(self) -> None:
         if type(self.source_id) is not str or not self.source_id.strip():
             raise TypeError('direct profile death requires its exact actual effect source')
-        if self.rule_id != 'RULE-MISCAST-TABLE:catastrophic_death' or type(self.rule_id) is not str:
-            raise ValueError('direct profile death requires its printed catastrophic Miscast source')
+        if type(self.rule_id) is not str or self.rule_id not in (
+                'RULE-MISCAST-TABLE:catastrophic_death','RULE-SPELL-002:pit-of-despair'):
+            raise ValueError('direct profile death requires its actual fatal rule')
 
 
 @dataclass(frozen=True, slots=True)

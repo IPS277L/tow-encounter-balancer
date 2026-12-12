@@ -47,6 +47,9 @@ class LocalUiAssetsTests(unittest.TestCase):
         for entry in TALENT_DEFINITIONS:
             self.assertEqual(metadata[entry.id.value]['name'], entry.name)
             self.assertEqual(metadata[entry.id.value]['page'], entry.page)
+        for talent in ('longbeard','vouch_for_them'):
+            self.assertTrue(metadata[talent]['generated_executable'])
+            self.assertIsNone(metadata[talent]['generated_order'])
 
     def test_resource_loader_only_accepts_exact_public_asset_names(self):
         for path in ('/assets/default-request.json', '/assets/base.js', '/assets/../local_ui.py',

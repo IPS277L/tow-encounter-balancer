@@ -3,7 +3,6 @@ from __future__ import annotations
 from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
 from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_source_snapshots
 
-from towr.domain.pc_demigryph_models import pc_kernel_attack_types
 from towr.domain.pc_ongoing_lifetime_models import PcSpellRoundAdvanceProof
 from towr.domain.pc_combat_equipment_models import validate_pc_weapon_inventory
 from towr.domain.weapon_inventory_models import WeaponInventoryState, WeaponItemLocation, WeaponGrip
@@ -33,8 +32,10 @@ from towr.domain.potion_recover_models import HealingPotionRecoverSource
 from towr.domain.pc_potion_models import (PcPotionRecoverProof, ENHANCEMENT_CHARACTERISTICS,
     pc_effective_definition, selected_pc_potion)
 from towr.domain.pc_magic_models import (PcMagicPending,PcMagicModifier,PcMagicTask,
-    PcCastingProof,PcMagicInterruptionProof,PcMiscastRollProof,PcMagicEffectProof,PcMagicCleanupProof,PcNpcMagicRecoverProof,
+    PcCastingProof,PcMagicInterruptionProof,PcMiscastRollProof,PcMagicEffectProof,PcMagicCleanupProof,PcNpcMagicRecoverProof,PcPettyHazardExposure,
     PcMagicUnsupported,pc_magic_unsupported,expected_magic_interruption)
+from towr.domain.pc_smash_models import PcSmashOpposition
+from towr.domain.pc_pit_of_despair_models import PcPitDeadline, PcPitRelease
 from towr.domain.pc_countercasting_models import (PcCastingTestProof,PcCastingCommitProof,
     PcCountercastingProof,PcCountercastingMiscastProof,expected_countercasting_miscast,
     PcCastingWindow,validate_casting_window)
@@ -56,6 +57,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_aftermath_models import PcAftermathResult
     from towr.domain.pc_familiar_models import PcFamiliarState
     from towr.domain.pc_faith_models import PcFaithActor
     from towr.domain.pc_reinforcement_models import PcReinforcementState
@@ -99,8 +101,7 @@ from towr.domain.pc_npc_shield_models import (PcNpcShieldState,PcNpcShieldDropPr
     initial_npc_shields,validate_npc_shields,build_npc_shield_pickup)
 from towr.domain.pc_briarroot_models import (PcBriarrootBinding,PcBriarrootProof,PcBriarrootReleaseProof,
     validate_briarroot_bindings)
-from towr.domain.pc_demigryph_models import (PcDemigryphIntentProof,PcDemigryphStrikeProof,
-    pc_kernel_resolution)
+from towr.domain.pc_demigryph_models import PcDemigryphIntentProof,PcDemigryphStrikeProof
 from towr.domain.pc_falling_models import (PcFallingProof,PcFallingAcknowledgementProof,
     expected_pc_falling_request,falling_acknowledgement_source)
 from towr.domain.pc_throwing_inventory_models import PcThrowingInventoryReceipt
@@ -116,7 +117,8 @@ from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
 from towr.domain.pc_give_ground_models import PcGiveGroundProof,PcAfterGiveGroundProof
 from towr.domain.pc_brawn_displacement_models import PcBrawnShoveProof
 from towr.domain.brawn_impact_models import BrawnDisplacementRequest
-from towr.domain.pc_broken_battlefield_models import (PcBrokenMoveProof,PcBrokenRunProof,PcBrokenBlockedProof,PcValourRecoverProof,
+from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
+from towr.domain.pc_broken_battlefield_models import (PcBrokenMoveProof,PcBrokenRunProof,PcBrokenBlockedProof,
     expected_pc_broken_battlefield_step)
 from towr.domain.pc_mount_attack_models import (PcMountedAttackIntent,pc_uses_mount_attack,
     build_pc_mounted_attack_intent,prepare_pc_mounted_attack)
@@ -154,7 +156,7 @@ from towr.domain.pc_blunderbuss_models import (PcBlunderbussNearbyProof, PcBlund
     current_pc_blunderbuss_wave,pc_blunderbuss_pending_npc_target,validate_pc_blunderbuss_history)
 from towr.domain.pc_net_models import (PcNetConditionSource, PcNpcNetDrawProof,
     net_condition_sources_from_attack, selected_pc_npc_net_attack, expected_pc_npc_net_draw)
-from towr.domain.pc_hit_condition_models import (PcHitConditionSource,hit_condition_sources_from_attack,
+from towr.domain.pc_hit_condition_models import (PcHitConditionSource,active_hit_condition_sources,
     retain_pc_hit_conditions)
 from towr.domain.pc_backup_weapon_models import (pc_active_weapon, pc_preferred_weapon_hand,
     pc_active_weapon_item_id)
@@ -448,7 +450,9 @@ class _PcMeleeFrame:
                 raise TypeError('PC pending magic must be typed')
             replace(self.magic_pending)
             from towr.domain.pc_magic_actor_models import actor_magic_capable
-            if not actor_magic_capable(self,self.magic_pending.caster_id):
+            exposure = any(type(proof) is PcPettyHazardExposure and proof.id == self.magic_pending.source_id
+                and proof.caster_id == self.magic_pending.caster_id for proof in self.history)
+            if not exposure and not actor_magic_capable(self,self.magic_pending.caster_id):
                 raise ValueError('pending magic must belong to an actual source Wizard')
         validate_npc_magic(self)
         validate_casting_window(self)
@@ -504,10 +508,12 @@ class _PcMeleeFrame:
             has_hit_effects=any(enemy.definition.generated_components is not None
                 and any(item.kind is WeaponKind.SCARAB_KNIFE
                     for item in enemy.definition.generated_components.weapons) for enemy in pc_npc_source_snapshots(self))
-        hit_causes = (tuple(cause for proof in self.history
-            if type(proof) in pc_kernel_attack_types() and proof.request.target_id in self.source.pc_activation_order
-            for cause in hit_condition_sources_from_attack(proof.request,pc_kernel_resolution(proof)))
-            if has_hit_effects else ())
+        if not has_hit_effects and self.reinforcements:
+            from towr.domain.weapon_catalog import WeaponKind
+            has_hit_effects = any(item.kind is WeaponKind.SCARAB_KNIFE for arrival in self.reinforcements
+                for item in arrival.source.npc.weapons)
+        hit_causes = (active_hit_condition_sources(self,self.source.pc_activation_order)
+            if has_hit_effects or any(member.hit_condition_sources for member in self.party) else ())
         for member, source in zip(self.party, self.source.party):
             replace(member)
             from towr.domain.pc_armour_models import external_armour_conditions
@@ -550,8 +556,8 @@ class _PcMeleeFrame:
             for proof in self.history:
                 from towr.domain.pc_ranald_luck_models import pc_ranald_fate_after_proof
                 expected_fate=pc_ranald_fate_after_proof(member.actor_id,expected_fate,proof)
-                glorious = (proof.glorious if isinstance(proof,(PcMedicalTreatmentProof,PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMusicianActionProof,PcHoldLineProof,PcIngestionProof,PcInterceptorTerrainProof,PcAttackProof,PcDemigryphStrikeProof,PcImmediateStrikeProof,PcFallingProof,PcWeaponHazardProof,PcWaterHazardProof,PcExtinguishProof,PcValourRecoverProof,PcTerrainTraversalProof,PcHammerRetrievalProof,PcEnduranceProof,PcHelpProof,PcRangedReloadProof,PcAimProof,PcCastingProof,PcCastingTestProof,PcCountercastingProof,PcOngoingDispelTestProof,PcOngoingMaintenanceProof,PcBattlefieldChargeProof,PcBattlefieldRunProof,PcNetReleaseProof,PcBriarrootReleaseProof)) else
-                    proof.glorious if isinstance(proof,PcHoarfrostReactionProof) else
+                glorious = (proof.glorious if isinstance(proof,(PcMedicalTreatmentProof,PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMusicianActionProof,PcHoldLineProof,PcIngestionProof,PcInterceptorTerrainProof,PcAttackProof,PcDemigryphStrikeProof,PcImmediateStrikeProof,PcFallingProof,PcWeaponHazardProof,PcWaterHazardProof,PcExtinguishProof,PcConditionRecoverProof,PcTerrainTraversalProof,PcHammerRetrievalProof,PcEnduranceProof,PcHelpProof,PcRangedReloadProof,PcAimProof,PcCastingProof,PcCastingTestProof,PcCountercastingProof,PcSmashOpposition,PcPitRelease,PcOngoingDispelTestProof,PcOngoingMaintenanceProof,PcBattlefieldChargeProof,PcBattlefieldRunProof,PcNetReleaseProof,PcBriarrootReleaseProof)) else
+                    proof.glorious if isinstance(proof,(PcHoarfrostReactionProof,PcMagicEffectProof)) else
                     proof.critical.glorious if isinstance(proof,(PcTurnEndProof,PcIncapacitatedTurnEndProof,PcBeastTurnEndProof))
                     and proof.critical is not None else None)
                 if glorious is not None and glorious.previous_state.actor_id == member.actor_id:
@@ -563,8 +569,8 @@ class _PcMeleeFrame:
                     if defender_glorious.previous_state!=expected_fate:
                         raise ValueError('defender Fate spend must extend its own actual resource history')
                     expected_fate=defender_glorious.state
-                if type(proof) in (PcScrutinyProof,PcPerceptionProof,PcShortSizeHidingProof):
-                    for spend in (proof.glorious,proof.opposition_glorious):
+                if type(proof) in (PcScrutinyProof,PcPerceptionProof,PcShortSizeHidingProof,PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof):
+                    for spend in (proof.glorious,getattr(proof,'opposition_glorious',None)):
                         if spend is not None and spend.previous_state.actor_id==member.actor_id:
                             if spend.previous_state!=expected_fate:
                                 raise ValueError('Scrutinise Fate must extend its actual Test owner resource history')
@@ -982,6 +988,12 @@ from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
 from towr.domain.pc_hold_line_models import PcHoldLineIntentProof,PcHoldLineProof
 from towr.domain.pc_golden_voice_models import PcGoldenVoiceProof
 from towr.domain.pc_scrutiny_models import PcScrutinyProof
+from towr.domain.pc_chariot_models import PcChariotControlProof
+from towr.domain.pc_social_identity_models import PcQuickChangeProof
+from towr.domain.pc_investigation_models import PcInvestigationProof
+from towr.domain.pc_steer_clear_models import PcSteerClearProof
+from towr.domain.pc_distraction_models import PcDistractEnded, PcDistractProof, PcDistractRecovery
+from towr.domain.pc_group_distraction_models import PcGroupDistractProof
 from towr.domain.pc_perception_models import PcPerceptionProof
 from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
 from towr.domain.pc_ingestion_models import PcIngestionProof,PcIngestionCompletionProof,PcIngestionAilmentProof
@@ -989,7 +1001,7 @@ from towr.domain.pc_ingestion_models import PcIngestionProof,PcIngestionCompleti
 PcMeleeProof = (
     PcInterceptorOpenProof | PcInterceptorDecisionProof | PcInterceptorAdvanceProof | PcInterceptorEndProof | PcInterceptorMovementProof | PcInterceptorTerrainProof |
     PcHatredProof |
-    PcHoldLineIntentProof | PcHoldLineProof | PcGoldenVoiceProof | PcScrutinyProof | PcPerceptionProof | PcShortSizeHidingProof |
+    PcHoldLineIntentProof | PcHoldLineProof | PcGoldenVoiceProof | PcScrutinyProof | PcDistractProof | PcGroupDistractProof | PcDistractEnded | PcDistractRecovery | PcSteerClearProof | PcChariotControlProof | PcQuickChangeProof | PcInvestigationProof | PcPerceptionProof | PcShortSizeHidingProof |
     PcIngestionProof | PcIngestionCompletionProof | PcIngestionAilmentProof |
     PcFeignedFlightProof |
     PcFamiliarObservationProof | PcFamiliarDestructionProof | PcFamiliarReturnProof | PcGrimoireEquipmentProof | PcGrimoireRecoverProof |
@@ -1008,7 +1020,7 @@ PcMeleeProof = (
     PcMedicalIntentProof | PcMedicalEquipmentProof | PcMedicalToolRecoverProof | PcGrimoireEquipmentProof | PcGrimoireRecoverProof |
     PcMedicalTreatmentProof | PcMedicalTreatmentApplicationProof | PcMedicalSuppressionProof | PcMedicalSurgeryProof | PcMedicalRiskProof |
     PcScarabChargeProof | PcScarabHealingProof | PcTerrainTraversalProof | PcHammerRetrievalProof | PcGiveGroundProof | PcAfterGiveGroundProof | PcBrokenMoveProof | PcBrokenRunProof | PcBrokenBlockedProof | PcBrawnShoveProof |
-    PcWeaponAreaConditionProof | PcWeaponAreaEndProof | PcWeaponHazardProof | PcWeaponHazardCompletionProof | PcExtinguishProof | PcValourRecoverProof |
+    PcWeaponAreaConditionProof | PcWeaponAreaEndProof | PcWeaponHazardProof | PcWeaponHazardCompletionProof | PcExtinguishProof | PcConditionRecoverProof |
     CombatTurnStartResult | CombatActionSlotResult | PcAttackProof | PcDemigryphIntentProof | PcDemigryphStrikeProof | PcBashDecisionProof | PcImmediateStrikeProof | PcFallingProof | PcFallingAcknowledgementProof | PcWoundCompletionProof | PcNpcBloodRageProof
     | PcNpcRecoverProof | PcFlagellantMissWoundProof | PcWildAttackProof | PcDefensiveStanceProof
     | PcCleavingStartProof | PcCleavingTargetProof | PcCleavingProfileProof
@@ -1016,8 +1028,8 @@ PcMeleeProof = (
     | PcWarpedFormActivationProof | PcWarpedFormTargetProof | PcWarpedFormProfileProof
     | PcWarpedFormMinionDefeatProof | PcWarpedFormEndProof
     | PcEnduranceProof | PcHandDropProof | PcAttackerStaggerProof | PcProfileWoundProof
-    | PcRecoverProof | PcPotionRecoverProof | PcCastingProof | PcCastingTestProof | PcCastingCommitProof | PcCountercastingProof | PcCountercastingMiscastProof | PcOngoingDispelTestProof | PcOngoingMaintenanceProof | PcOngoingDispelCommitProof | PcOngoingMiscastProof | PcOngoingBattleEndProof | PcMagicInterruptionProof | PcMiscastRollProof | PcWeaponSwapProof | PcNpcWeaponEquipProof
-    | PcMagicEffectProof | PcMagicCleanupProof | PcNpcMagicRecoverProof | PcMusicianActionProof | PcMusicianSignalProof | PcMusicianIntentProof | PcMusicianEquipmentProof | PcMusicianRecoverProof
+    | PcRecoverProof | PcPotionRecoverProof | PcCastingProof | PcCastingTestProof | PcCastingCommitProof | PcCountercastingProof | PcCountercastingMiscastProof | PcSmashOpposition | PcPitRelease | PcPitDeadline | PcOngoingDispelTestProof | PcOngoingMaintenanceProof | PcOngoingDispelCommitProof | PcOngoingMiscastProof | PcOngoingBattleEndProof | PcMagicInterruptionProof | PcMiscastRollProof | PcWeaponSwapProof | PcNpcWeaponEquipProof
+    | PcMagicEffectProof | PcMagicCleanupProof | PcNpcMagicRecoverProof | PcPettyHazardExposure | PcMusicianActionProof | PcMusicianSignalProof | PcMusicianIntentProof | PcMusicianEquipmentProof | PcMusicianRecoverProof
     | PcTurnEndProof | PcIncapacitatedTurnEndProof | PcBodyConsequenceProof | PcMinionStaggerDefeatProof | PcNpcHelpProof
     | PcWoundChoiceProof | PcHandSwapProof | PcBackupWeaponDrawProof | PcHelpProof | PcNpcExitProof | CombatRoundAdvanceResult | PcSpellRoundAdvanceProof
     | PcNpcDistractionExpiredProof
@@ -1056,6 +1068,7 @@ class PcMeleeScenarioResult:
     steps: tuple[PcMeleeStep, ...]
     outcome: PcMeleeOutcome
     unsupported: PcMeleeUnsupported | PcNpcBrokenTurnUnsupported | PcNpcBrokenWaveTurnUnsupported | PcRangedCloseUnsupported | None = None
+    aftermath: tuple[PcAftermathResult, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self):
         validate_pc_melee_scenario_admission(self.source)
@@ -1084,6 +1097,8 @@ class PcMeleeScenarioResult:
         if not steps:
             raise ValueError('PC encounter cannot finish without an executed action')
         validate_pc_melee_terminal(current,self.outcome,self.unsupported)
+        from towr.domain.pc_aftermath_models import validate_pc_aftermath
+        validate_pc_aftermath(current, self.outcome, self.aftermath)
         object.__setattr__(self, 'steps', steps)
 
     @property
@@ -1150,15 +1165,17 @@ def pc_proof_executes_action(proof):
     if type(proof) in (PcInterceptorOpenProof,PcInterceptorDecisionProof,PcInterceptorAdvanceProof,PcInterceptorEndProof,PcInterceptorMovementProof,PcInterceptorTerrainProof):return False
     if type(proof) in (PcHoldLineIntentProof,PcHoldLineProof):return False
     if type(proof) is PcGoldenVoiceProof:return proof.receipt is not None
-    if type(proof) is PcScrutinyProof:return True
+    if type(proof) in (PcScrutinyProof,PcDistractProof,PcGroupDistractProof,PcDistractRecovery):return True
+    if type(proof) is PcDistractEnded:return False
+    if type(proof) is PcInvestigationProof:return proof.test is not None and proof.casting_request_id is None
     if type(proof) is PcPerceptionProof:return proof.receipt is not None
-    if type(proof) is PcShortSizeHidingProof:return True
+    if type(proof) in (PcShortSizeHidingProof,PcChariotControlProof,PcPitRelease):return True
     if type(proof) is PcGrimoireRecoverProof:return True
     if type(proof) is PcFaithVigilProof:return True
     if type(proof) is PcBeastMovementProof:return proof.intent.run
     if type(proof) in (PcPrayerEffectProof,PcInitialMorrPrayerResult,PcMorrPrayerResult):return True
     if type(proof) is PcMiracleProof:return proof.offer.cost is MiracleCost.ACTION
-    return (isinstance(proof, (PcMedicalTreatmentProof,PcMedicalSurgeryProof,PcMedicalToolRecoverProof,PcLadyPrayerProof, PcMusicianActionProof, PcMusicianRecoverProof, PcAimProof, PcNpcAimProof, PcAttackProof, PcCastingProof, PcCastingTestProof, PcOngoingDispelCommitProof, PcNpcMagicRecoverProof, PcRecoverProof, PcExtinguishProof,PcValourRecoverProof, PcPotionRecoverProof, PcScarabHealingProof, PcHammerRetrievalProof, PcHelpProof, PcNpcHelpProof, PcNpcRecoverProof, PcRangedReloadProof, PcNpcRangedReloadProof, PcBattlefieldRecoverProof,PcNpcChampionRecoverProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof,PcBrokenRunProof,PcNetReleaseProof,PcNetPickupProof,PcNpcShieldRecoverProof,PcBriarrootReleaseProof,PcBriarrootWeaponPickupProof))
+    return (isinstance(proof, (PcMedicalTreatmentProof,PcMedicalSurgeryProof,PcMedicalToolRecoverProof,PcLadyPrayerProof, PcMusicianActionProof, PcMusicianRecoverProof, PcAimProof, PcNpcAimProof, PcAttackProof, PcCastingProof, PcCastingTestProof, PcOngoingDispelCommitProof, PcNpcMagicRecoverProof, PcRecoverProof, PcExtinguishProof,PcConditionRecoverProof, PcPotionRecoverProof, PcScarabHealingProof, PcHammerRetrievalProof, PcHelpProof, PcNpcHelpProof, PcNpcRecoverProof, PcRangedReloadProof, PcNpcRangedReloadProof, PcBattlefieldRecoverProof,PcNpcChampionRecoverProof,PcBattlefieldRunProof,PcBattlefieldCarefulProof,PcBrokenRunProof,PcNetReleaseProof,PcNetPickupProof,PcNpcShieldRecoverProof,PcBriarrootReleaseProof,PcBriarrootWeaponPickupProof))
             or type(proof) is PcBattlefieldChargeProof and not proof.result.attack_allowed)
 
 
@@ -1190,8 +1207,14 @@ def validate_pc_melee_terminal(current,outcome,unsupported,*,_settling_summons=F
     from towr.domain.pc_hoarfrost_models import pending_pc_hoarfrost
     if pending_pc_hoarfrost(current) is not None:
         raise ValueError('terminal result skipped its actual immediate Hoarfrost target Test')
+    from towr.domain.pc_steer_clear_models import expected_pc_steer_clear
+    if expected_pc_steer_clear(current) is not None:
+        raise ValueError('terminal result skipped its actual successful Steer Clear')
     actual_stop = pc_melee_unsupported(current)
     from towr.domain.pc_hatred_models import expected_pc_hatred
+    from towr.domain.pc_distraction_models import expected_pc_distract_end
+    if actual_stop is None and expected_pc_distract_end(current) is not None:
+        raise ValueError('terminal result must settle the actual Distract expiry')
     if actual_stop is None and expected_pc_hatred(current) is not None:
         raise ValueError('terminal result skipped its actual visible Hatred source refresh')
     from towr.domain.pc_companion_departure_models import expected_companion_departure
@@ -1213,6 +1236,9 @@ def validate_pc_melee_terminal(current,outcome,unsupported,*,_settling_summons=F
         raise ValueError('terminal result skipped mandatory ongoing spell continuation')
     if actual_stop is None and expected_ongoing_battle_end(current) is not None:
         raise ValueError('terminal result skipped actual Battle-duration spell expiry')
+    from towr.domain.pc_petty_hazard_models import expected_petty_hazard_exposure
+    if actual_stop is None and expected_petty_hazard_exposure(current) is not None:
+        raise ValueError('terminal result skipped an actual due Petty Hazard exposure')
     if actual_stop is None and current_pc_blunderbuss_wave(current) is not None:
         raise ValueError('terminal result skipped its actual nearby targets or consequences')
     if actual_stop is None and (current_cleaving_wave(current) is not None or expected_cleaving_start(current) is not None):
@@ -1501,11 +1527,18 @@ def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
     if beast is not None:return beast
     from towr.domain.pc_bound_object_models import selected_bound_weapon_instance
     if selected_bound_weapon_instance(state) is not None:return CombatActionKind.IMPROVISE
+    from towr.domain.pc_medical_tactics import committed_medical_intent, MedicalActionKind
+    medical_intent = committed_medical_intent(state)
+    if medical_intent is not None and medical_intent.choice.kind is MedicalActionKind.SURGERY:
+        return CombatActionKind.IMPROVISE
     from towr.domain.pc_broken_battlefield_models import pc_broken_run_selected,pc_broken_standard_recover_selected
     if pc_broken_run_selected(state):
         return CombatActionKind.MANOEUVRE
     if pc_broken_standard_recover_selected(state):
         return CombatActionKind.RECOVER
+    from towr.domain.pc_chariot_models import selected_pc_chariot_crossing
+    if selected_pc_chariot_crossing(state) is not None:
+        return CombatActionKind.MANOEUVRE
     from towr.domain.pc_short_size_hiding import selected_short_size_hiding
     if selected_short_size_hiding(state) is not None:
         return CombatActionKind.MANOEUVRE
@@ -1518,18 +1551,28 @@ def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
     if selected_pc_perception(state,cost=PerceptionCost.IMPROVISE) is not None:return CombatActionKind.IMPROVISE
     from towr.domain.pc_scrutiny_models import selected_pc_scrutiny
     if selected_pc_scrutiny(state) is not None:return CombatActionKind.IMPROVISE
+    from towr.domain.pc_distraction_models import selected_pc_distract
+    if selected_pc_distract(state) is not None:
+        return CombatActionKind.IMPROVISE
+    from towr.domain.pc_investigation_models import select_investigation
+    if select_investigation(state,incidental=False) is not None:
+        return CombatActionKind.IMPROVISE
+    from towr.domain.pc_improvised_spell_models import selected_petty_lore
+    if selected_petty_lore(state,state.round_state.active_turn.actor_id) is not None:
+        return CombatActionKind.IMPROVISE
     from towr.domain.pc_hold_line_models import selected_pc_hold_line
     if selected_pc_hold_line(state):return CombatActionKind.RECOVER
+    from towr.domain.pc_condition_recover_models import selected_transient_recover
+    from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_summon_tactics_models import pc_summon_selected_action
     summon_action=pc_summon_selected_action(state)
     if summon_action is not None:return summon_action
-    from towr.domain.pc_actor_models import pc_companion
     if (state.round_state.active_turn is not None
             and pc_companion(state, state.round_state.active_turn.actor_id) is not None):
         return CombatActionKind.RECOVER
     if lady_prayer_selected(state):
         return CombatActionKind.IMPROVISE
-    from towr.domain.pc_medical_tactics import current_medical_choice,MedicalActionKind
+    from towr.domain.pc_medical_tactics import current_medical_choice
     medical=current_medical_choice(state)
     if medical is not None:
         return (CombatActionKind.IMPROVISE if medical.kind is MedicalActionKind.SURGERY
@@ -1538,10 +1581,17 @@ def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
     committed_music=committed_musician_intent(state)
     if committed_music is not None:
         return committed_music.choice.action
+    from towr.domain.pc_help_models import selected_scene_help
+    from towr.domain.pc_broken_battlefield_models import selected_broken_rally
+    if selected_broken_rally(state) is not None or selected_transient_recover(state) is not None:
+        return CombatActionKind.HELP if selected_scene_help(state) is not None else CombatActionKind.RECOVER
     from towr.domain.pc_magic_weapon_models import pc_hammer_retrieval_selected
     if pc_hammer_retrieval_selected(state):
         return CombatActionKind.RECOVER
     if pc_melee_briarroot_recovery(state) is not None or pc_melee_briarroot_weapon_recovery(state) is not None:
+        return CombatActionKind.RECOVER
+    from towr.domain.pc_distraction_models import selected_distract_recovery
+    if selected_distract_recovery(state) is not None:
         return CombatActionKind.RECOVER
     actor_id = turn.actor_id
     from towr.domain.pc_back_in_saddle_models import available_remount
@@ -1551,6 +1601,8 @@ def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
     music_intent=committed_musician_intent(state,actor_id)
     if music_intent is not None:
         return music_intent.choice.action
+    if selected_scene_help(state) is not None:
+        return CombatActionKind.HELP
     if actor_id in pc_npc_actor_ids(state):
         music=npc_music_choice(state,actor_id)
         if music is not None:
@@ -1645,7 +1697,23 @@ def pc_melee_selected_action(state: PcMeleeState) -> CombatActionKind:
 
 def pc_melee_action_declaration(state):
     actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_pit_of_despair_models import pit_turn_declaration
+    pit = pit_turn_declaration(state,actor)
+    if pit is not None:
+        return pit
     kind = pc_melee_selected_action(state)
+    if kind is CombatActionKind.HELP:
+        return CombatActionDeclaration(kind)
+    from towr.domain.pc_medical_tactics import committed_medical_intent, MedicalActionKind
+    medical_intent = committed_medical_intent(state)
+    if kind is CombatActionKind.IMPROVISE and medical_intent is not None and medical_intent.choice.kind is MedicalActionKind.SURGERY:
+        from towr.domain.turn_models import ImproviseKind
+        from towr.domain.combat_surgeon_models import COMBAT_SURGEON_RULE_ID
+        return CombatActionDeclaration(kind,improvise_kind=ImproviseKind.ABILITY,
+            improvise_approach_id=COMBAT_SURGEON_RULE_ID)
+    from towr.domain.pc_chariot_models import CHARIOT_MANOEUVRE, selected_pc_chariot_crossing
+    if kind is CombatActionKind.MANOEUVRE and selected_pc_chariot_crossing(state) is not None:
+        return CHARIOT_MANOEUVRE
     from towr.domain.pc_short_size_hiding import SHORT_SIZE_HIDING, selected_short_size_hiding
     if kind is CombatActionKind.MANOEUVRE and selected_short_size_hiding(state) is not None:
         return SHORT_SIZE_HIDING
@@ -1661,6 +1729,19 @@ def pc_melee_action_declaration(state):
     if kind is CombatActionKind.IMPROVISE and perception is not None:return perception_declaration(perception)
     scrutiny=selected_pc_scrutiny(state)
     if kind is CombatActionKind.IMPROVISE and scrutiny is not None:return scrutiny_declaration(scrutiny)
+    from towr.domain.pc_distraction_models import distract_declaration, selected_pc_distract
+    distract = selected_pc_distract(state)
+    if kind is CombatActionKind.IMPROVISE and distract is not None:
+        return distract_declaration(distract)
+    from towr.domain.pc_investigation_models import investigation_declaration, select_investigation
+    investigation=select_investigation(state,incidental=False)
+    if kind is CombatActionKind.IMPROVISE and investigation is not None:
+        return investigation_declaration(investigation)
+    from towr.domain.pc_improvised_spell_models import selected_petty_lore
+    petty = selected_petty_lore(state,actor)
+    if kind is CombatActionKind.IMPROVISE and petty is not None:
+        from towr.domain.turn_models import ImproviseKind
+        return CombatActionDeclaration(kind,improvise_kind=ImproviseKind.SPELL,improvise_approach_id=petty)
     from towr.domain.pc_hold_line_models import selected_pc_hold_line,hold_line_declaration
     if kind is CombatActionKind.RECOVER and selected_pc_hold_line(state):return hold_line_declaration(state)
     from towr.domain.pc_beast_command_models import pc_beast_selected_action
@@ -1682,13 +1763,6 @@ def pc_melee_action_declaration(state):
     if lady_prayer_selected(state):
         from towr.domain.talent_lady_prayer_models import lady_prayer_declaration
         return lady_prayer_declaration()
-    from towr.domain.pc_medical_tactics import current_medical_choice,MedicalActionKind
-    medical=current_medical_choice(state)
-    if medical is not None and medical.kind is MedicalActionKind.SURGERY and not medical.pickup_tool:
-        from towr.domain.turn_models import ImproviseKind
-        from towr.domain.combat_surgeon_models import COMBAT_SURGEON_RULE_ID
-        return CombatActionDeclaration(kind,improvise_kind=ImproviseKind.ABILITY,
-            improvise_approach_id=COMBAT_SURGEON_RULE_ID)
     if kind is CombatActionKind.MANOEUVRE:
         from towr.domain.pc_broken_battlefield_models import pc_broken_run_selected
         if pc_broken_run_selected(state):
@@ -1740,8 +1814,8 @@ def pc_is_casting_action(state):
         from towr.domain.pc_magic_actor_models import npc_magic_tactic
         return npc_magic_tactic(state,turn.actor_id) is CombatActionKind.IMPROVISE
     source=state.source.participant(turn.actor_id)
-    from towr.domain.pc_grimoire_models import grimoire_available_spells
-    if (source.wizard is None or not source.wizard.arcane_paraphernalia or not grimoire_available_spells(state,turn.actor_id,preparable=True)
+    from towr.domain.pc_improvised_spell_models import casting_spells
+    if (not casting_spells(state,turn.actor_id,preparable=True)
             or pc_melee_selected_action(state) is not CombatActionKind.IMPROVISE):
         return False
     if source.policy is PcMeleePolicy.AUTOMATIC_COMBAT:
@@ -1780,7 +1854,9 @@ def _pc_test(state: PcMeleeState, actor_id: str, test_id: str, skill: Skill,
              dice_modifiers: tuple[DiceModifier, ...] = (), *, oppose_attack: bool = False,
              control_mount: bool = False, weapon_use=_SELECT_WEAPON_USE, incoming_attack_skill=None,
              casting: bool = False, magical_reaction: bool = False, attack: bool = False,
-             focus_actor_id: str | None = None) -> TestRequest:
+             focus_actor_id: str | None = None, ignore_drained: bool = False,
+             honour: bool = True, medical_help: bool = False, reload_help: bool = False,
+             aim_help: bool = False, skill_help: bool = False) -> TestRequest:
     from towr.domain.pc_medical_models import medical_effective_body
     member = medical_effective_body(state,actor_id)
     pc = pc_effective_definition(state, actor_id)
@@ -1807,7 +1883,7 @@ def _pc_test(state: PcMeleeState, actor_id: str, test_id: str, skill: Skill,
     else:
         profile = {Skill.MELEE: pc.melee_profile, Skill.DEFENCE: pc.defence_profile,
             Skill.ATHLETICS: pc.athletics_profile, Skill.ENDURANCE: pc.endurance_profile}[skill]
-    drained = member.injury.conditions.has(Condition.DRAINED)
+    drained = member.injury.conditions.has(Condition.DRAINED) and not ignore_drained
     turn=state.round_state.active_turn
     charge=current_pc_charge(state,turn.actor_id) if turn is not None else None
     from towr.domain.pc_weapon_inventory import pc_attack_weapon_use,pc_protection_weapon_use
@@ -1829,8 +1905,12 @@ def _pc_test(state: PcMeleeState, actor_id: str, test_id: str, skill: Skill,
     modifiers = (*dice_modifiers,*weapon_modifiers,*magic_dice,
         *actor_armour_test_modifiers(state,actor_id,skill,oppose_attack=oppose_attack,control_mount=control_mount))
     from towr.domain.pc_hatred_models import pc_hatred_melee_modifiers,pc_hatred_distraction_modifiers
-    modifiers=(*modifiers,*pc_hatred_distraction_modifiers(state,actor_id,
-        () if focus_actor_id is None else (focus_actor_id,)))
+    from towr.domain.pc_distraction_models import distract_test_modifiers
+    distraction = distract_test_modifiers(state,actor_id,focus_actor_id)
+    if distraction is None:
+        distraction = pc_hatred_distraction_modifiers(state,actor_id,
+            () if focus_actor_id is None else (focus_actor_id,))
+    modifiers = (*modifiers,*distraction)
     if attack or oppose_attack:
         modifiers=(*modifiers,*pc_hatred_melee_modifiers(state,actor_id,focus_actor_id,skill))
     if oppose_attack and turn is not None:
@@ -1864,8 +1944,25 @@ def _pc_test(state: PcMeleeState, actor_id: str, test_id: str, skill: Skill,
     from towr.domain.weapon_use_models import WeaponUse
     area_weapon = (not oppose_attack and type(weapon_use) is WeaponUse
         and weapon_use.kind in (WeaponKind.BLASTING_CHARGE, WeaponKind.OIL_FLASK, WeaponKind.BLUNDERBUSS))
-    return prepare_pc_honour_test(state, actor_id,
-        filter_honour_test(TestRequest(test_id, profile, modifiers, tuple(qualities))),
+    test = TestRequest(test_id, profile, modifiers, tuple(qualities))
+    if casting:
+        from towr.domain.pc_casting_help_models import apply_casting_help
+        test = apply_casting_help(state, actor_id, test)
+    if medical_help:
+        from towr.domain.pc_medical_help_models import apply_medical_help
+        test = apply_medical_help(state, actor_id, skill, test)
+    if reload_help:
+        from towr.domain.pc_reload_help_models import apply_reload_help
+        test = apply_reload_help(state, actor_id, test, drained=drained)
+    if aim_help:
+        from towr.domain.pc_aim_help_models import apply_aim_help
+        test = apply_aim_help(state, actor_id, test, drained=drained)
+    if skill_help:
+        from towr.domain.pc_help_models import apply_skill_help
+        test = apply_skill_help(state, actor_id, skill, test, drained=drained)
+    if not honour:
+        return test
+    return prepare_pc_honour_test(state, actor_id, filter_honour_test(test),
         rule_of_nine=casting or magical_reaction, area_weapon=area_weapon)
 
 
@@ -2066,6 +2163,9 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
         skill=intent.protection_skill
         if skill is None:
             defender = None
+        elif intent.snake_charmer is not None:
+            from towr.domain.pc_distraction_talent_models import snake_charmer_alternative
+            defender = snake_charmer_alternative(state,intent.snake_charmer,action_id+':protection')
         elif target_is_pc:
             defender=_pc_test(state,target,action_id+':protection',skill,
                 oppose_attack=True,incoming_attack_skill=intent.attack_skill,weapon_use=intent.protection_use,focus_actor_id=actor)
@@ -2100,7 +2200,8 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
             profile=intent.natural_attack
         from towr.domain.pc_npc_source_registry import pc_npc_creature_source
         from towr.domain.faith_creature_source_models import FullCreatureSource
-        creature=pc_npc_creature_source(state,actor)
+        from towr.domain.faith_summon_models import SummonedNpcSource
+        creature=None if type(wolf) is SummonedNpcSource else pc_npc_creature_source(state,actor)
         npc_strength=(creature.characteristics.strength if type(creature) is FullCreatureSource else
             getattr(creature,'strength',None))
         if creature is not None and intent.attack_use is not None:
@@ -2169,6 +2270,9 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
         skill = intent.protection_skill
         if skill is None:
             defender = None
+        elif intent.snake_charmer is not None:
+            from towr.domain.pc_distraction_talent_models import snake_charmer_alternative
+            defender = snake_charmer_alternative(state,intent.snake_charmer,action_id+':protection')
         elif target_is_pc:
             defender = _pc_test(state, target, action_id + ':protection', skill,
                 oppose_attack=True,incoming_attack_skill=profile.skill,weapon_use=intent.protection_use,focus_actor_id=actor)
@@ -2245,9 +2349,12 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
     elif intent.hammerhand_effect is not None:
         strength=(pc.strength if pc_attacks else npc_strength)
         impact=hammerhand_impact(intent.hammerhand_effect,actor,actual_use,strength,resilience)
+    ammunition_effects = ()
     if isinstance(impact,DamageImpactSpec):
         from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
         impact=pc_faith_weapon_impact(state,actual_use,target,impact)
+        from towr.domain.pc_ignite_missiles_models import prepare_ignited_shot
+        impact,ammunition_effects=prepare_ignited_shot(state,actual_use,impact,dragon_fire=intent.dragon_fire)
     from towr.domain.pc_magic_weapon_models import magic_weapon_attack_test
     attacker=replace(attacker,dice_modifiers=(*attacker.dice_modifiers,*visibility.modifiers))
     attacker=night_dweller_attack_test(attacker,night_dweller,attacker_conditions)
@@ -2261,7 +2368,8 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
         attacker=pc_ulric_attack_test(state,actual_use,attacker,
             actor_id=actor if actual_skill is Skill.MELEE else None)
     from towr.domain.pc_oath_models import filter_honour_test
-    attacker=filter_honour_test(attacker)
+    from towr.domain.pc_distraction_talent_models import taunter_attack_test
+    attacker=filter_honour_test(taunter_attack_test(state,actor,target,attacker))
     weapon_effects=(() if actual_use is None else preparation.secondary_effects)
     from towr.domain.pc_hammer_prayer_models import pc_hammer_hit_effects
     prayer_effects=pc_hammer_hit_effects(state,actual_use)
@@ -2282,7 +2390,7 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
             if pc_attacks and shooting and weapon is PcMeleeWeapon.BLUNDERBUSS else () if pc_attacks else profile.secondary_effects),
             *pc_mounted_attack_effects(state,actor,target,is_charge=charge is not None,
                 attack_skill=intent.attack_skill if pc_attacks else profile.skill,using_mount_attack=intent.mount_attack),
-            *weapon_effects,*prayer_effects,*summon_effects,*frightening_effects,*outcome_effects))))
+            *weapon_effects,*prayer_effects,*summon_effects,*frightening_effects,*outcome_effects,*ammunition_effects))))
     if not intent.mount_attack:
         from towr.domain.talent_actor_models import actor_acquired_talents
         from towr.domain.talent_vow_models import vow_talent
@@ -2292,14 +2400,17 @@ def prepare_pc_weapon_kernel(state: PcMeleeState,weapon_intent,action_id: str,*,
     from towr.domain.protection_models import HalflingStealthProtectionPermission
     from towr.domain.pc_opening_models import pc_protection_aware
     aware = pc_protection_aware(state, actor, target, skill)
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    burial = pit_burial(state,target)
+    buried = burial is not None and not burial.monstrosity
+    opposed = aware and not defenceless and not buried
     stealth_permission = (HalflingStealthProtectionPermission(target,target_snapshot.definition)
         if not target_is_pc and skill is Skill.STEALTH else None)
     protection = ProtectionPreparationRequest(action_id + ':prepare-protection', target, attack,
         intent.attack_skill if pc_attacks else profile.skill,
         aware, defenceless, target_armed, pc_has_working_shield(state.participant(target)) if target_is_pc else target_snapshot.state.holds_shield,
-        skill if aware and not defenceless else None,
-        (ProtectionTestOption(target,skill,defender),) if aware and not defenceless else (),
-        halfling_stealth_permission=stealth_permission)
+        skill if opposed else None,(ProtectionTestOption(target,skill,defender),) if opposed else (),
+        halfling_stealth_permission=stealth_permission, snake_charmer=intent.snake_charmer, buried=buried)
     from towr.domain.protection_models import _expected_protection
     prepared_attack = _expected_protection(protection)[0]
     from towr.domain.pc_briarroot_models import briarroot_allows_give_ground

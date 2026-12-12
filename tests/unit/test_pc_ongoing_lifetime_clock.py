@@ -4,7 +4,7 @@ Casts use actual admitted Wizard sources and canonical Casting/Test/Commit
 execution. Later completed prefixes, exclusions and clinical Conditions are
 explicit input boundaries; their causes are deliberately not invented here.
 """
-from dataclasses import dataclass,replace
+from dataclasses import replace
 from unittest import TestCase
 
 from tests.helpers import SequenceRandom
@@ -31,14 +31,6 @@ from towr.rules.test_resolution import resolve_test
 from towr.rules.turn_resolution import (
     start_combat_turn,reserve_combat_action_slot,advance_combat_round,
 )
-
-
-@dataclass(frozen=True)
-class ClockView:
-    """Only source membership and retained clock evidence, no staged actor body."""
-    source: object
-    history: tuple
-    companions: tuple=()
 
 
 def two_opponents(*,caster_last=False):
@@ -78,8 +70,10 @@ def cast_boundary(source,actor):
 
 
 def view(state,*events,cast=None,companions=None):
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
     history=state.history if cast is None else (cast,)
-    return ClockView(state.source,(*history,*events),state.companions if companions is None else companions)
+    return MorrPhysicalView(state, dict(history=(*history,*events),
+        companions=state.companions if companions is None else companions))
 
 
 def actionless_pc_end(state,participants=None):

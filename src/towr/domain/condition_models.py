@@ -142,6 +142,7 @@ class ConditionImmunity:
 class ConditionState:
     conditions: frozenset[Condition] = field(default_factory=frozenset)
     immunities: tuple[ConditionImmunity, ...] = field(default=(), kw_only=True)
+    fire_hazard_rating: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         values = frozenset(self.conditions)
@@ -157,27 +158,44 @@ class ConditionState:
             raise ValueError('specific Condition immunities cannot repeat')
         if any(row.condition in values for row in self.immunities):
             raise ValueError('an immune Condition cannot be present')
+        if self.fire_hazard_rating is not None and (Condition.ABLAZE not in values
+                or type(self.fire_hazard_rating) is not int or self.fire_hazard_rating < 1):
+            raise ValueError('a fire Hazard rating requires its actual Ablaze Condition')
 
     def immunity(self, condition):
         return next((row for row in self.immunities if row.condition is condition), None)
 
     def replacing(self, conditions):
         """Keep the actor's actual immunities when replacing physical causes."""
-        return ConditionState(frozenset(conditions)-frozenset(row.condition for row in self.immunities),
-            immunities=self.immunities)
+        values=frozenset(conditions)-frozenset(row.condition for row in self.immunities)
+        rating=self.fire_hazard_rating if Condition.ABLAZE in values else None
+        return ConditionState(values,immunities=self.immunities,fire_hazard_rating=rating)
 
     def has(self, condition: Condition) -> bool:
         return condition in self.conditions
 
-    def with_condition(self, condition: Condition) -> ConditionState:
+    @property
+    def ablaze_rating(self) -> int:
+        return (self.fire_hazard_rating or 2) if self.has(Condition.ABLAZE) else 0
+
+    def with_condition(self, condition: Condition, *, fire_hazard_rating: int | None = None) -> ConditionState:
         if not isinstance(condition, Condition):
             raise TypeError("condition must be a Condition")
-        return ConditionState(self.conditions if self.immunity(condition) else self.conditions | {condition}, immunities=self.immunities)
+        if fire_hazard_rating is not None and (condition is not Condition.ABLAZE
+                or type(fire_hazard_rating) is not int or fire_hazard_rating < 1):
+            raise ValueError('only Ablaze takes a positive fire Hazard rating')
+        if self.immunity(condition) is not None:
+            return self
+        rating=self.fire_hazard_rating
+        if condition is Condition.ABLAZE:
+            strongest=max(self.ablaze_rating,fire_hazard_rating or 2)
+            rating=None if strongest==2 else strongest
+        return ConditionState(self.conditions | {condition},immunities=self.immunities,fire_hazard_rating=rating)
 
     def without_condition(self, condition: Condition) -> ConditionState:
         if not isinstance(condition, Condition):
             raise TypeError("condition must be a Condition")
-        return ConditionState(self.conditions - {condition}, immunities=self.immunities)
+        return self.replacing(self.conditions - {condition})
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +206,7 @@ class ConditionApplicationRequest:
     source_rule_id: str
     classification: EffectClassification = EffectClassification.UNCLASSIFIED
     immunities: tuple[EffectImmunity, ...] = field(default_factory=tuple)
+    fire_hazard_rating: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Condition application id")
@@ -195,6 +214,9 @@ class ConditionApplicationRequest:
             raise TypeError("state must be a ConditionState")
         if not isinstance(self.condition, Condition):
             raise TypeError("condition must be a Condition")
+        if self.fire_hazard_rating is not None and (self.condition is not Condition.ABLAZE
+                or type(self.fire_hazard_rating) is not int or self.fire_hazard_rating < 1):
+            raise ValueError('a fire Hazard rating requires its own Ablaze application')
         _validate_non_empty_string(self.source_rule_id, "source_rule_id")
         if not isinstance(self.classification, EffectClassification):
             raise TypeError(

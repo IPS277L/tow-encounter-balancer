@@ -136,6 +136,12 @@ def pc_npc_drained_profile_wound_state(definition: NpcDefinition,injury: Profile
     return replace(injury,conditions=injury.conditions.with_condition(Condition.DRAINED))
 
 
+def pc_npc_wound_band_retains_drained(definition, injury):
+    return type(injury) is ProfileInjuryState and (
+        definition.id in _FIRST_WOUND_DRAINED_DEFINITIONS and injury.wounds >= 1
+        or definition.id == 'pc-book-npc:great_stag' and injury.wounds >= 2)
+
+
 def pc_npc_prone_profile_wound_state(definition: NpcDefinition,injury: ProfileInjuryState,
         change: ProfileStateChangeRequest) -> ProfileInjuryState:
     """Centigor falls Prone only while acknowledging its actual first Wound."""

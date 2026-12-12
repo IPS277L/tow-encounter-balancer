@@ -4,6 +4,7 @@ Only the choices are frozen. Test modifiers still use the current Conditions
 after paying a price; a price never licenses selecting different implements.
 """
 from towr.domain.injury_models import injury_is_defeated
+from towr.domain.distraction_models import SnakeCharmerProtection
 from dataclasses import dataclass, replace, field
 
 from towr.domain.npc_roster_models import NpcProtectionProfile
@@ -31,6 +32,7 @@ class PcAttackWeaponIntent:
     brawn_effect: BrawnAttackEffect = field(default=BrawnAttackEffect.STAGGER,kw_only=True)
     hammerhand_effect: SpellEffectApplicationRequest | None = field(default=None,kw_only=True)
     natural_attack: NpcAttackProfile | None = field(default=None,kw_only=True)
+    snake_charmer: SnakeCharmerProtection | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip()
@@ -58,6 +60,15 @@ class PcAttackWeaponIntent:
             replace(self.npc_protection)
             if self.protection_skill is not None and self.npc_protection.skill is not self.protection_skill:
                 raise ValueError('NPC Protection profile changed its selected Skill')
+        if self.snake_charmer is not None:
+            if type(self.snake_charmer) is not SnakeCharmerProtection:
+                raise TypeError('weapon intent requires an exact Snake Charmer permission')
+            replace(self.snake_charmer)
+            offer = self.snake_charmer.opportunity
+            if ((offer.actor_id, offer.target_id, offer.skill) != (
+                    self.target_id, self.actor_id, self.protection_skill)
+                    or self.protection_use is not None or self.npc_protection is not None):
+                raise ValueError('Snake Charmer Protection belongs to its actual distracting Skill')
         if self.natural_attack is not None:
             from towr.domain.npc_attack_preparation_models import NpcAttackProfile
             if (type(self.natural_attack) is not NpcAttackProfile or self.natural_attack.skill is not Skill.MELEE
@@ -194,8 +205,9 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     skill = (pc_mount_weapon_skill(selected_pc_mount_weapon(state,actor,target)) if mounted else pc_attack_skill(state, actor) if pc_attacks
         else pc_selected_npc_attack_profile(state, actor).skill)
     from towr.domain.pc_actor_models import pc_companion
-    companion=pc_companion(state,actor)
-    use = (None if mounted or companion is not None else pc_attack_weapon_use(state, actor, target) if pc_attacks
+    from towr.domain.pc_summon_registry_models import pc_summon
+    use = (None if mounted or pc_companion(state,actor) is not None or pc_summon(state,actor) is not None
+        else pc_attack_weapon_use(state, actor, target) if pc_attacks
         else npc_attack_weapon_use(state, actor, target)
         if pc_npc_creature_source(state,actor) is not None else None)
     if weapon_use is not _SELECT_EXPLICIT_USE:
@@ -221,7 +233,10 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     surprised = pc_attack_surprises(state, actor, target)
     reflex = pc_reflex_athletics(state, target, body.conditions)
     profile = None
-    if body.conditions.has(Condition.DEFENCELESS) or surprised and not reflex:
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    burial = pit_burial(state,target)
+    if (body.conditions.has(Condition.DEFENCELESS) or surprised and not reflex
+            or burial is not None and not burial.monstrosity):
         protection_skill, protection_use = None, None
     elif target not in state.source.pc_activation_order:
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
@@ -238,7 +253,8 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
         profile, _ = npc_protection_test(state, target, actor, action_id+':protection', profile, attack_skill=skill)
         protection_skill = profile.skill
         protection_use = (npc_protection_weapon_use(state, target, protection_skill, skill)
-            if pc_companion(state,target) is None and pc_npc_creature_source(state,target) is not None else None)
+            if pc_companion(state,target) is None and pc_summon(state,target) is None
+            and pc_npc_creature_source(state,target) is not None else None)
     else:
         from towr.domain.pc_melee_result_models import pc_protection_skill
         member = state.participant(target)
@@ -258,6 +274,23 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
                 from towr.domain.pc_generated_ranged_advice import pc_reflex_melee_protection
                 protection_skill = pc_reflex_melee_protection(state, target, actor, action_id+':protection')
         protection_use = pc_protection_weapon_use(member, protection_skill, skill)
+    from towr.domain.pc_distraction_talent_models import (snake_charmer_permission,
+        snake_charmer_alternative, preferred_snake_charmer_test)
+    snake = snake_charmer_permission(state,actor,target) if not surprised and not mounted else None
+    if snake is not None:
+        identifier = action_id+':protection'
+        if target in state.source.pc_activation_order:
+            from towr.domain.pc_melee_result_models import _pc_test
+            normal = _pc_test(state,target,identifier,protection_skill,oppose_attack=True,
+                weapon_use=protection_use,incoming_attack_skill=skill,focus_actor_id=actor)
+        else:
+            _,normal = npc_protection_test(state,target,actor,identifier,profile,
+                attack_skill=skill,weapon_use=protection_use)
+        alternate = snake_charmer_alternative(state,snake,identifier)
+        if preferred_snake_charmer_test(alternate,normal):
+            protection_skill,protection_use,profile = snake.opportunity.skill,None,None
+        else:
+            snake = None
     from towr.domain.pc_magic_weapon_models import magic_weapon_intent_facts
     context, dragon_fire = magic_weapon_intent_facts(state,actor,target,use)
     from towr.domain.pc_brawn_displacement_models import selected_brawn_effect
@@ -267,7 +300,7 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     return PcAttackWeaponIntent(action_id, actor, target, skill, use,
         protection_skill, protection_use, profile, mounted,
         magic_context=context,dragon_fire=dragon_fire,brawn_effect=brawn,hammerhand_effect=hammerhand,
-        natural_attack=natural_attack)
+        natural_attack=natural_attack,snake_charmer=snake)
 
 
 def weapon_use_hand(use):

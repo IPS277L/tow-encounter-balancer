@@ -1,4 +1,4 @@
-"""Execute real exceptional sight Tests with explicit RNG and resource owners."""
+"""Execute real exceptional perception Tests with explicit RNG and resource owners."""
 from dataclasses import replace
 
 from towr.domain.perception_models import PerceptionResult
@@ -15,7 +15,7 @@ def execute_pc_perception(state, rng, decisions, *, incidental=False):
     effective=request
     values=[]
     for actor,skill,test in ((request.actor_id,Skill.AWARENESS,request.actor_test),
-            (request.opportunity.target_id,Skill.STEALTH,request.opposition_test)):
+            (request.opportunity.target_id,request.opposition_skill,request.opposition_test)):
         if test is None:
             values.append((None,None,None))
             continue

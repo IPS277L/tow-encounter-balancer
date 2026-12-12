@@ -1,7 +1,7 @@
 """Specific Knightly Vow grants, PG1.4 II66/III76/79; ADR-0141 C64."""
 from dataclasses import dataclass, replace
 
-from towr.domain.condition_models import Condition, ConditionImmunity, ConditionState
+from towr.domain.condition_models import Condition, ConditionImmunity
 from towr.domain.talent_catalog import TalentId, TalentOrigin
 from towr.domain.talent_models import AcquiredTalent, has_talent
 
@@ -33,7 +33,7 @@ def initial_vow_conditions(conditions, talents, definition=None):
     expected = actor_condition_immunities(talents, definition)
     if conditions.immunities and conditions.immunities != expected:
         raise ValueError('initial Condition immunity replaced its actual acquired actor source')
-    return ConditionState(conditions.conditions, immunities=expected)
+    return replace(conditions,immunities=expected)
 
 
 def questing_lance_forbidden(talents):

@@ -43,6 +43,8 @@ def actor_moved_this_turn(state: PcMeleeState, actor: str) -> bool:
     from towr.domain.pc_broken_battlefield_models import PcBrokenMoveProof
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_brawn_displacement_models import PcBrawnShoveProof
+    from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
+    from towr.domain.pc_water_hazard_models import _movement_segments
     from towr.domain.pc_turn_start_models import pc_turn_start_evidence
     turn = state.round_state.active_turn
     if turn is None or turn.actor_id != actor:
@@ -63,6 +65,10 @@ def actor_moved_this_turn(state: PcMeleeState, actor: str) -> bool:
         if type(proof) is PcFallingProof and proof.actor_id == actor:
             return True
         if type(proof) is PcBrawnShoveProof and proof.request.target_id == actor:
+            return True
+        if type(proof) is PcFaithFreeMoveResult and proof.request.actor_id == actor:
+            return True
+        if any(segment.request.plan.actor_id == actor and segment.moved for segment in _movement_segments(proof)):
             return True
     raise ValueError('Rapid Reload requires its actual turn-start journal source')
 

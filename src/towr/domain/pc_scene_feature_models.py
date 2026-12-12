@@ -75,6 +75,22 @@ def validate_scene_visibility_actors(spec,actor_ids):
     known=set(actor_ids)
     if any(fact.observer_id not in known or fact.target_id not in known for fact in spec.visibility):
         raise ValueError('scene visibility requires actual actors at every admitted NPC count')
+    if not set(spec.beasts_and_monsters) <= known:
+        raise ValueError('Distract scene facts require actual actors at every admitted NPC count')
+
+    from towr.domain.distraction_models import GroupDistractOpportunity
+    offers = () if spec.faith_context is None else spec.faith_context.miracle_offers
+    for opportunity in spec.distract_opportunities:
+        if opportunity.actor_id not in known:
+            raise ValueError('Distract scene facts require actual actors at every admitted NPC count')
+        if type(opportunity) is GroupDistractOpportunity:
+            if any(member.target_id not in known for member in opportunity.audience):
+                raise ValueError('Distract audience requires actual actors at every admitted NPC count')
+        elif opportunity.target_id is not None and opportunity.target_id not in known:
+            raise ValueError('Distract scene facts require actual actors at every admitted NPC count')
+        elif opportunity.target_source is not None:
+            opportunity.target_source.validate_actors(known)
+            opportunity.target_source.validate_offers(offers)
 
 
 def scene_zone_features(state,zone_id):

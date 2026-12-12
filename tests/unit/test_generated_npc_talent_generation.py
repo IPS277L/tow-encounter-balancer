@@ -133,12 +133,11 @@ class GeneratedNpcTalentGenerationTests(unittest.TestCase):
                 dict(talents=(TalentId.WILD_ATTACK,)),dict(talents=[])):
             with self.subTest(change=change),self.assertRaises((TypeError,ValueError)):
                 replace(npc,**change)
-        # A known descriptive acquisition remains distinct from executable
-        # NPC support and membership in the generator's permitted pool.
-        unsupported=replace(npc,talents=(free_talent(TalentId.LUCKY),))
-        self.assertFalse(space().contains(unsupported))
+        # An executable acquisition can still fall outside this search pool.
+        lucky=replace(npc,talents=(free_talent(TalentId.LUCKY),))
+        self.assertFalse(space().contains(lucky))
         from towr.domain.talent_actor_models import validate_generated_talent_execution
-        with self.assertRaises((TypeError,ValueError)):validate_generated_talent_execution(unsupported)
+        validate_generated_talent_execution(lucky)
         forged=deepcopy(npc)
         object.__setattr__(forged,'strength',3)
         with self.assertRaises(ValueError):
@@ -147,7 +146,7 @@ class GeneratedNpcTalentGenerationTests(unittest.TestCase):
 
     def test_pool_is_typed_unique_and_mutation_admits_before_spending_rng(self):
         for invalid in ([],('unknown',),(TalentId.WILD_ATTACK,)*2,(True,),
-                (TalentId.LUCKY,),(paid_talent(TalentId.WILD_ATTACK),)):
+                (TalentId.WIZARD,),(paid_talent(TalentId.WILD_ATTACK),)):
             with self.subTest(invalid=invalid),self.assertRaises(ValueError):
                 space(allowed_talents=invalid)
         source=space(allowed_talents=())
