@@ -225,12 +225,16 @@ class FaithWorldContextTests(TestCase):
     def test_every_offline_schema_reference_is_local_and_resolves(self):
         schema=json.loads(Path('src/towr/adapters/schemas/faith-world-common.schema.json').read_text(encoding='utf-8'))
         self.assertEqual(schema['$id'],'urn:towr:faith-world:common:1')
+        from referencing import Registry, Resource
+        documents = [json.loads(path.read_text(encoding='utf-8'))
+            for path in Path('src/towr/adapters/schemas').glob('*.schema.json')]
+        registry = Registry().with_resources((doc['$id'],Resource.from_contents(doc)) for doc in documents)
         def walk(value):
             if type(value) is dict:
                 if '$ref' in value:
-                    reference=value['$ref'];self.assertTrue(reference.startswith('#/'))
-                    target=schema
-                    for part in reference[2:].split('/'):target=target[part]
+                    reference=value['$ref']
+                    self.assertTrue(reference.startswith(('#/','urn:towr:')))
+                    registry.resolver(base_uri=schema['$id']).lookup(reference)
                 for child in value.values():walk(child)
             elif type(value) is list:
                 for child in value:walk(child)

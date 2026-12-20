@@ -55,7 +55,7 @@ def view(*, shield=ShieldKind.SHIELD, weapon=GeneratedWeapon.PISTOL,
     source = SimpleNamespace(id='shield-fixture', enemies=(enemy,),
         npc_sources=(enemy,),npc_allies=(),npc_activation_order=('enemy',),
         player_activation_order=('pc',),ongoing_spells=(),
-        pc_activation_order=('pc',), enemy_activation_order=('enemy',),
+        pc_activation_order=('pc',), enemy_activation_order=('enemy',), battlefield=None,
         npc_ranged_policies=(policy,), enemy=lambda actor: enemy,
         facts=SimpleNamespace(zone_id='arena', all_opponents_close=True))
     clock = CombatRoundState(1, (CombatTurnParticipant('pc', CombatSide.PLAYERS_AND_ALLIES),

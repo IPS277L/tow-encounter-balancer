@@ -7,28 +7,30 @@ from dataclasses import dataclass,field,replace
 
 from towr.domain.faith_catalog import PrayerId
 from towr.domain.magic_models import CastingTestRequest
+from towr.domain.pc_necromancy_item_models import NECROMANCY_ITEMS
 from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS,PcSpellId,pc_spell_definition
-from towr.domain.pc_improvised_spell_models import PcPettySpell, casting_spells
+from towr.domain.pc_spatial_illusion_models import BEAST,spatial_illusion_definition
+from towr.domain.pc_improvised_spell_models import PcImprovisedSpell, casting_spells
 
 
 @dataclass(frozen=True,slots=True)
 class PcCastingIntent:
-    spell_id:PcSpellId | PcPettySpell
+    spell_id:PcSpellId | PcImprovisedSpell
     target_priority:tuple[str,...]
     zone_id:str|None=field(default=None,kw_only=True)
     wind_zones:tuple[str,...]=field(default=(),kw_only=True)
 
     def __post_init__(self):
-        if type(self.spell_id) not in (PcSpellId, PcPettySpell):
+        if type(self.spell_id) not in (PcSpellId, PcImprovisedSpell):
             raise TypeError('Casting intent requires its exact learned spell')
         if (type(self.target_priority) is not tuple
-                or not self.target_priority and not (type(self.spell_id) is PcPettySpell and self.spell_id.standing_hazard)
+                or not self.target_priority and not (type(self.spell_id) is PcImprovisedSpell and self.spell_id.standing_hazard)
                 or any(type(actor) is not str or not actor.strip() for actor in self.target_priority)
                 or len(set(self.target_priority))!=len(self.target_priority)):
             raise ValueError('Casting intent retains its distinct actual targets in order')
         area = self.spell_id in (PcSpellId.FIRE_BREATH,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
             PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.PIT_OF_DESPAIR,PcSpellId.PLAGUE_OF_RUST) or (
-            type(self.spell_id) is PcPettySpell and self.spell_id.area_effect)
+            type(self.spell_id) is PcImprovisedSpell and self.spell_id.area_effect)
         if self.zone_id is not None and (not area
                 or type(self.zone_id) is not str or not self.zone_id.strip()):
             raise ValueError('only an actual area spell retains its selected Zone')
@@ -48,13 +50,14 @@ def _ward_sources(state):
 def _traits(state,actor,lore,test,targets,sources):
     if not sources:return ()
     from towr.domain.faith_ongoing_prayer_models import heed_not_the_witch_traits
+    from towr.domain.pc_bilocation_combat import bilocation_body_owners
     from towr.domain.pc_magic_actor_models import actor_magic_state
     # The ward inspects the actual targets, independently of Casting's own
     # Rule of Nine reroll lock, which its Test owner installs afterwards.
     probe=replace(test,reroll_locks=tuple(lock for lock in test.reroll_locks if lock.value!=9))
     casting=CastingTestRequest(test.id+':intent',actor,lore,probe,actor_magic_state(state,actor))
     return heed_not_the_witch_traits(sources,casting,targets,
-        battle_id=state.source.id,battlefield=state.battlefield)
+        battle_id=state.source.id,battlefield=state.battlefield,body_owners=bilocation_body_owners(state))
 
 
 def committed_spell_choice(state,actor,potency,intent,*,available_successes=None,maximum_targets=None,preparable=False):
@@ -81,8 +84,9 @@ def committed_spell_plan(state,actor,potency,intent,*,available_successes=None,m
         present={row.entity_id for row in state.battlefield.spatial.placements}
         if intent.spell_id is PcSpellId.CURSE_OF_COWARDLY_FLIGHT:
             from towr.domain.pc_magic_models import _spell_target_ids
-            targets = tuple(dict.fromkeys((*targets, *_spell_target_ids(state, actor))))
-        if type(intent.spell_id) is PcPettySpell:
+            from towr.domain.pc_bilocation_combat import physical_spell_targets
+            targets = tuple(dict.fromkeys((*targets, *physical_spell_targets(state,_spell_target_ids(state, actor)))))
+        if type(intent.spell_id) is PcImprovisedSpell:
             anchor = intent.spell_id.target_id
             if anchor not in present or state.battlefield.spatial.placement_for(anchor).zone_id != intent.zone_id:
                 return SpellChoice()
@@ -115,6 +119,12 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
     for spell in spells:
         if pc_spell_definition(spell).lore_id!=lore:continue
         probe_potency = max(1,len(pc_active_actor_ids(state)))
+        if spell in (PcSpellId.DESTROY_UNDEAD, PcSpellId.VANHELS_DANSE_MACABRE) and state.battlefield is not None:
+            probe_potency = max(probe_potency, len(state.battlefield.spatial.placements) + len(state.companions))
+        if spell in (PcSpellId.THE_FINAL_ACT,PcSpellId.RAISE_THE_DEAD,*NECROMANCY_ITEMS) and state.source.battlefield is not None:
+            probe_potency = max(1, len(state.source.battlefield.necromancy_corpses))
+        if spell is PcSpellId.SPECTRAL_STEED and state.source.battlefield is not None:
+            probe_potency = max(1, len(state.source.battlefield.spectral_steeds))
         if spell in (PcSpellId.WIND_BLAST,PcSpellId.SPONTANEOUS_COMBUSTION):
             probe_potency = max(3,probe_potency)
         if spell in ENVIRONMENT_SPELLS:
@@ -145,8 +155,12 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
             from towr.domain.pc_elemental_weather_models import environment_affected_actors
             affected = environment_affected_actors(state,spell,targets)
         elif spell in (PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH,PcSpellId.FLAMING_SWORD,
-                PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT):
+                PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.FOOLS_GOLD,PcSpellId.THROW_VOICE,
+                PcSpellId.THE_FINAL_ACT,PcSpellId.RAISE_THE_DEAD,PcSpellId.SEANCE_OF_THE_STOLEN_VOICE,PcSpellId.SPECTRAL_STEED,*NECROMANCY_ITEMS,BEAST):
             affected = ()
+        elif spell is PcSpellId.THE_DWELLERS_BELOW:
+            affected = tuple(row.entity_id for row in state.battlefield.spatial.placements
+                if row.zone_id == targets[0])
         elif spell is PcSpellId.FIERY_AEGIS and sources:
             from towr.domain.pc_actor_models import pc_companion
             present = {row.entity_id for row in state.battlefield.spatial.placements}
@@ -158,14 +172,15 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
         # protected actor merely present elsewhere in the scene.
         if spell not in ENVIRONMENT_SPELLS and spell not in (PcSpellId.FIREBALL,PcSpellId.WIND_BLAST,PcSpellId.SPONTANEOUS_COMBUSTION,
                 PcSpellId.OAKEN_SHIELD,PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH,PcSpellId.FLAMING_SWORD,
-                PcSpellId.FIERY_AEGIS,PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT):
+                PcSpellId.FIERY_AEGIS,PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.FOOLS_GOLD,
+                PcSpellId.THROW_VOICE,PcSpellId.THE_DWELLERS_BELOW,PcSpellId.THE_FINAL_ACT,PcSpellId.RAISE_THE_DEAD,PcSpellId.SEANCE_OF_THE_STOLEN_VOICE,PcSpellId.SPECTRAL_STEED,*NECROMANCY_ITEMS,BEAST):
             targets=tuple(sorted(targets,key=lambda target:
                 not bool(_traits(state,actor,lore,test,(target,),sources))))
-        zone = plan.zone_id
+        zone = None if spell is PcSpellId.THE_DWELLERS_BELOW else plan.zone_id
         if state.battlefield is not None and (spell in (PcSpellId.FIRE_BREATH,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
                 PcSpellId.CURSE_OF_COWARDLY_FLIGHT) or
-                type(spell) is PcPettySpell and spell.area_effect):
-            anchor = spell.target_id if type(spell) is PcPettySpell else targets[0]
+                type(spell) is PcImprovisedSpell and spell.area_effect):
+            anchor = spell.target_id if type(spell) is PcImprovisedSpell else targets[0]
             zone = state.battlefield.spatial.placement_for(anchor).zone_id
         intent=PcCastingIntent(spell,targets,zone_id=zone,wind_zones=wind_zones)
         qualities=_traits(state,actor,lore,test,affected,sources) if affected else ()
@@ -182,17 +197,22 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
 
 
 def casting_choice_value(state,actor,distribution,lore,*,intent=None,preparable=False):
-    """Existing bounded two-Test forecast, with the same committed targets."""
+    """Estimate a release with the current pool and the same committed targets."""
     from towr.domain.pc_magic_actor_models import actor_magic_state
     from towr.domain.pc_magic_models import spell_choice
     accumulated=actor_magic_state(state,actor).casting_successes
-    minimum=(pc_spell_definition(intent.spell_id).casting_value if intent is not None else
-        min(pc_spell_definition(spell).casting_value for spell in casting_spells(state,actor,preparable=preparable)
+    minimum=(spatial_illusion_definition(state,actor,intent.spell_id).casting_value if intent is not None else
+        min(spatial_illusion_definition(state,actor,spell).casting_value for spell in casting_spells(state,actor,preparable=preparable)
             if pc_spell_definition(spell).lore_id==lore))
     def utility(potency,total):
         if intent is not None:
             return committed_spell_choice(state,actor,potency,intent,available_successes=total,preparable=preparable)[2]
         return spell_choice(state,actor,potency,lore_id=lore,available_successes=total,preparable=preparable)[2]
+    best_roll = max((successes for successes, chance in enumerate(distribution) if chance), default=0)
+    needed = minimum - accumulated
+    if needed > 2 * best_roll:
+        remaining_turns = state.source.max_rounds - state.round_state.round_number + 1
+        return _long_casting_value(distribution, utility, accumulated, needed, best_roll, remaining_turns)
     value=0.
     for successes,probability in enumerate(distribution):
         if accumulated+successes>=minimum:
@@ -200,4 +220,31 @@ def casting_choice_value(state,actor,distribution,lore,*,intent=None,preparable=
         elif state.round_state.round_number<state.source.max_rounds:
             value+=probability*.6*sum(chance*utility(final,accumulated+successes+final)
                 for final,chance in enumerate(distribution) if accumulated+successes+final>=minimum)
+    return value
+
+
+def _long_casting_value(distribution, utility, accumulated, needed, best_roll, remaining_turns):
+    """Propagate only pools that could still pay for their release."""
+    if needed > best_roll * remaining_turns:
+        return 0.
+    rolls = tuple((successes, chance) for successes, chance in enumerate(distribution) if chance)
+    pending = {0: 1.}
+    value = 0.
+    release_values = {}
+    for turns_left in range(remaining_turns - 1, -1, -1):
+        following = {}
+        for progress, probability in pending.items():
+            for successes, chance in rolls:
+                total = progress + successes
+                weight = probability * chance
+                if total >= needed:
+                    key = (successes, accumulated + total)
+                    if key not in release_values:
+                        release_values[key] = utility(*key)
+                    value += weight * release_values[key]
+                elif total + turns_left * best_roll >= needed:
+                    following[total] = following.get(total, 0.) + .6 * weight
+        pending = following
+        if sum(pending.values()) < 1e-12:
+            break
     return value

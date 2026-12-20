@@ -65,6 +65,7 @@ def active(*, target_zone='b', used_free=False, conditions=(), wounds=0):
     state.pending = ()
     state.pending_wound = None
     state.magic_pending = None
+    state.ongoing_dispel_window = None
     state.briarroot_bindings = ()
     state.weighted_nets = ()
     state.live_party = state.party

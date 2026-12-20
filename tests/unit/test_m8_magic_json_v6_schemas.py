@@ -119,7 +119,12 @@ class MagicJsonV6SchemaTests(unittest.TestCase):
             for kind in ('request', 'result', 'error'):
                 validator = production._validator(kind, family)
                 self.assertEqual(validator.schema['$id'], f'urn:towr:magic-{family}:{kind}:6')
-                self.assertEqual(len(validator._registry), 7)
+                self.assertEqual(set(validator._registry), {
+                    'urn:towr:magic:common', 'urn:towr:talent:common:1',
+                    *(f'urn:towr:magic-{root_family}:{root_kind}:6'
+                        for root_family in ('simulation', 'balance')
+                        for root_kind in ('request', 'result', 'error')),
+                })
                 for uri, resource in validator._registry.items():
                     for ref in references(resource.contents):
                         validator._registry.resolver(uri).lookup(ref)

@@ -2,7 +2,7 @@
 from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass,replace
 from towr.domain.pc_actor_models import _actor_query_operation
-from towr.domain.pc_musician_effect_models import musician_defends_ties
+from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie
 
 from towr.domain.condition_models import Condition
 from towr.domain.weapon_catalog import WeaponGroup,WeaponKind,weapon_profile
@@ -369,6 +369,9 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
         elif not ignore_aim:
             mods = (*mods, *npc_aim_attack_modifiers(view, actor, target))
     attacker=TestRequest('tactics:npc-inventory',profile.test_profile,mods)
+    if profile.skill is Skill.MELEE:
+        from towr.domain.pc_necromancy_models import vanhel_melee_test
+        attacker=vanhel_melee_test(view,actor,attacker)
     from towr.domain.pc_night_dweller_models import night_dweller_forecast_test
     attacker=night_dweller_forecast_test(view,actor,target,profile.skill,attacker,actor_conditions)
     target_is_pc=target in view.source.pc_activation_order
@@ -393,7 +396,7 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
         from towr.domain.pc_bash_advice import bash_follow_up_value
         return (stagger_attack_value(_distribution(attacker),opposed,
             member.injury.conditions.has(Condition.STAGGERED),
-            defender_wins_ties=musician_defends_ties(view,target))
+            defender_wins_ties=special_attack_defender_wins_tie(view,target))
             +(bash_follow_up_value(view,actor,target,_distribution(attacker),opposed) if use is not None else 0))*(1 if available else .5)
     if profile.skill is Skill.THROWING and use is not None:
         from towr.domain.pc_weapon_area_models import throwing_special_value
@@ -424,7 +427,7 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
         base,resistance,
         damage_profile.success_multiplier,member.injury.conditions.has(Condition.STAGGERED),
         member.injury.conditions.has(Condition.DEFENCELESS),
-        defender_wins_ties=musician_defends_ties(view,target))
+        defender_wins_ties=special_attack_defender_wins_tie(view,target))
     if profile.skill is Skill.BRAWN and use is not None:
         from towr.domain.pc_bash_advice import bash_follow_up_value
         value+=bash_follow_up_value(view,actor,target,_distribution(attacker),opposed,
@@ -460,6 +463,12 @@ class PcNpcWeaponEquipProof:
 
 @_actor_query_operation
 def expected_npc_weapon_equip(state):
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:
+        return None  # The first phase operates on the shared, already ready equipment.
+    from towr.domain.pc_apparition_models import apparition_restricts_preparation
+    if apparition_restricts_preparation(state):
+        return None
     from towr.domain.pc_pit_of_despair_models import pit_restricts_preparation
     turn = state.round_state.active_turn
     if turn is not None and pit_restricts_preparation(state,turn.actor_id):
@@ -479,9 +488,20 @@ def expected_npc_weapon_equip(state):
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     if (turn is None or turn.actor_id not in pc_npc_actor_ids(state) or turn.action_slots
             or state.pending or state.pending_wound is not None or state.magic_pending is not None):return None
+    from towr.domain.pc_earth_spirit_models import selected_earth_spirit_order
+    from towr.domain.pc_spatial_illusion_models import selected_beast_action
+    from towr.domain.pc_screaming_skull_models import selected_skull_strike
+    from towr.domain.pc_vitae_models import selected_vitae
+    if (selected_beast_action(state,paid=True) is not None or selected_earth_spirit_order(state,paid=True) is not None
+            or selected_skull_strike(state) is not None or selected_vitae(state) is not None):
+        return None  # These actions use the currently ready equipment, if any.
     actor=turn.actor_id;enemy=state.enemy(actor);inventory=enemy.state.weapon_inventory
     from towr.domain.pc_help_models import selected_scene_help
     if selected_scene_help(state) is not None:
+        return None
+    from towr.domain.pc_raise_dead_models import raised_skeleton
+    from towr.domain.pc_npc_help_models import pc_npc_help_beneficiary
+    if raised_skeleton(state,actor) is not None and pc_npc_help_beneficiary(state) is not None:
         return None
     source=_creature_source(state,actor)
     from towr.domain.pc_medical_models import effective_medical_injury

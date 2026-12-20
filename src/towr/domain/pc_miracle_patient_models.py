@@ -36,8 +36,10 @@ def miracle_patient_ids(state,actor,recovery):
         pairs=tuple((row.source.actor_id,row.source.summoner_id) for row in pc_summon_bank(state))
     else:
         from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
+        from towr.domain.pc_miracle_models import PcMiracleProof
         pairs=tuple((row.source.actor_id,row.source.summoner_id) for row in pc_reinforcement_bank(state)
-            if row.source.proof.offer.id==source.offer_id and row.source.arrival.spec.id==source.reinforcement_id)
+            if type(row.source.proof) is PcMiracleProof and row.source.proof.offer.id==source.offer_id
+            and row.source.arrival.spec.id==source.reinforcement_id)
     side=pc_actor_side(state,actor)
     return tuple(target for target,owner in pairs if (source.owner_id is None or owner==source.owner_id)
         and (not source.same_side_only or pc_actor_side(state,target) is side))

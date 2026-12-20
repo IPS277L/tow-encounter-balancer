@@ -3,6 +3,7 @@ from towr.domain.pc_investigation_models import (
     PcInvestigationProof, investigation_opposition, investigation_skill, investigation_test, select_investigation,
     select_casting_observation,
 )
+from towr.domain.pc_arcane_observation_models import PcArcaneObservation, spoken_bargain_reason
 from towr.engine.pc_test_execution import resolve_pc_test
 from towr.rules.test_resolution import resolve_test
 
@@ -34,6 +35,7 @@ def _roll_investigation(state,opportunity,rng,decisions,*,casting_request_id=Non
     else:
         roll,decline,glorious = resolve_test(test,rng,decisions=decisions),None,None
     opposition = investigation_opposition(state, opportunity)
+    words = spoken_bargain_reason(state,opportunity) if type(opportunity) is PcArcaneObservation else None
     return PcInvestigationProof(opportunity,test,roll,decline,glorious,
         None if opposition is None else resolve_test(opposition,rng,decisions=decisions),
-        casting_request_id=casting_request_id)
+        casting_request_id=casting_request_id,spoken_reason=words)

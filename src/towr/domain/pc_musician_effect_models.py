@@ -57,6 +57,11 @@ def musician_defends_ties(state, target_id: str) -> bool:
     return any(target_id in source.beneficiary_ids for source in active_music_sources(state))
 
 
+def special_attack_defender_wins_tie(state,target_id):
+    from towr.domain.pc_illusion_spell_models import glittering_robe_effects
+    return musician_defends_ties(state,target_id) or bool(glittering_robe_effects(state,target_id))
+
+
 def pc_attack_tie_break(state, attacker_id: str, target_id: str, *, attack_skill=None,
         protection_skill=None) -> TieBreak | None:
     from towr.domain.short_size_models import AGILITY_SKILLS, STRENGTH_SKILLS, short_size_tie_preferences
@@ -65,6 +70,9 @@ def pc_attack_tie_break(state, attacker_id: str, target_id: str, *, attack_skill
     preferences = tuple(TieBreak('RULE-TALENT-002:battlefield-musician:'
         + str(len(source.source_request.id)) + ':' + source.source_request.id,
         OpposedSide.OPPONENT) for source in sources)
+    from towr.domain.pc_illusion_spell_models import ROBE_RULE_ID, glittering_robe_effects
+    if glittering_robe_effects(state,target_id):
+        preferences += (TieBreak(ROBE_RULE_ID,OpposedSide.OPPONENT),)
     if protection_skill is not None and (attack_skill in STRENGTH_SKILLS
             or protection_skill in (*AGILITY_SKILLS, *STRENGTH_SKILLS)):
         from towr.domain.pc_actor_models import pc_actor_side

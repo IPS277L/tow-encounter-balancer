@@ -45,10 +45,16 @@ def available_remount(state, actor):
         from towr.domain.pc_heavy_wound_models import has_ongoing_condition
         if has_ongoing_condition(rider, Condition.PRONE):
             return None
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prevent_standing
+    if rider.conditions.has(Condition.PRONE) and dwellers_prevent_standing(state, actor):
+        return None
     return source, row, mount
 
 
 def configure_back_in_saddle_recover(state, actor, action_id, choice):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prevent_standing
+    if choice.prone_target is not None and dwellers_prevent_standing(state, choice.prone_target.entity_id):
+        choice = replace(choice, prone_target=None)
     if choice.mount is not None:
         from towr.domain.pc_portal_prayer_models import validate_pc_portal_remount
         validate_pc_portal_remount(state, actor, choice.mount.mount_id)

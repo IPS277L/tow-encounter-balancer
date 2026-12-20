@@ -34,3 +34,13 @@ class ChargeContinuationClockTests(TestCase):
         already_excluded=execute_charge_movement(replace(request,round_state=after),NoRoll())
         self.assertFalse(charge_movement_clock_matches(already_excluded,clock))
         with self.assertRaises(ValueError):replace(attack,charge_movement=already_excluded,state=clock)
+
+    def test_next_round_cannot_reuse_charge_after_a_previously_activated_bystander_falls(self):
+        request = charge()
+        clock = replace(request.round_state, participants=(*request.round_state.participants,
+            CombatTurnParticipant('bystander', CombatSide.OPPOSITION)),
+            completed_turn_entity_ids=('bystander',))
+        phase = execute_charge_movement(replace(request, round_state=clock), NoRoll())
+        later = replace(clock, round_number=clock.round_number + 1,
+            completed_turn_entity_ids=(), excluded_turn_entity_ids=('bystander',))
+        self.assertFalse(charge_movement_clock_matches(phase, later))

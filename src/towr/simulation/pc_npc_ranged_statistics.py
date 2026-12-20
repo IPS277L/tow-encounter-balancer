@@ -19,7 +19,7 @@ class PcNpcRangedCount:
             raise ValueError('Repeater bonus count cannot exceed actual shots')
 
 
-def validate_npc_ranged_counts(counts,scenario,*,started_rounds: int,actions: int,rapid_reload_counts=None):
+def validate_npc_ranged_counts(counts,scenario,*,started_rounds: int,actions: int,rapid_reload_counts=None,trials=1):
     from towr.simulation.pc_rapid_reload_statistics import rapid_reload_count_by_actor
     rapid=rapid_reload_count_by_actor(rapid_reload_counts,scenario)
     from towr.domain.pc_npc_ranged_source_models import (
@@ -36,13 +36,16 @@ def validate_npc_ranged_counts(counts,scenario,*,started_rounds: int,actions: in
     if (type(counts) is not tuple or any(type(row) is not PcNpcRangedCount for row in counts)
             or tuple(row.actor_id for row in counts)!=actors):
         raise ValueError('NPC ranged counts must preserve the complete source order, including zeros')
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     for row in counts:
         replace(row)
+        channels = bilocation_channel_budget(scenario,row.actor_id,started_rounds,trials=trials)
+        extra_reloads = min(row.reload_actions,channels)
         definition=scenario.enemy(row.actor_id).definition
         # Rapid Reload can pair one Reload with a second-action shot. Merely
         # owning it cannot authorize two shots or two Reloads in one turn.
         paired=min(rapid.get(row.actor_id,0),row.shots,row.reload_actions)
-        if row.shots+row.reload_actions>started_rounds+paired:
+        if row.shots+row.reload_actions>started_rounds+paired+extra_reloads:
             raise ValueError('NPC ranged counts exceed its actual turn budget')
         components=definition.generated_components
         # Rows aggregate every selected unit in the battle, not just the first

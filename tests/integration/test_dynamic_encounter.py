@@ -91,7 +91,7 @@ class DynamicEncounterTests(unittest.TestCase):
     def test_single_configuration_stops_without_filling_duplicates(self):
         space = NpcSearchSpace(weapon_count=(1,), weapon_skill=(2,),strength=(2,),toughness=(2,),agility=(2,),
             melee=(4,),athletics=(4,),defence=(4,),weapon=(GeneratedWeapon.STAFF,),
-            armour=(None,),shield=(None,),abilities=((),),allowed_talents=(),brawn=(4,))
+            armour=(None,),shield=(None,),abilities=((),),allowed_talents=(),brawn=(4,),endurance=(4,))
         result = search_dynamic_encounter(request(space=space))
         self.assertEqual(len(result.explored), 1)
         self.assertTrue(result.proposal_limit_reached)
@@ -128,12 +128,13 @@ class DynamicEncounterTests(unittest.TestCase):
     def test_mutation_changes_one_allowed_component(self):
         space, rng = NpcSearchSpace(weapon_count=(1,), ), Random(7)
         npc = space.sample(rng)
-        mutated = space.mutate(npc, rng)
+        mutated = space.mutate(npc, Random(5))
         # Changing an implement also changes the actor preparation it needs;
         # both facts are one admitted equipment mutation, not two independent edits.
         self.assertNotEqual(mutated.weapons,npc.weapons)
         self.assertNotEqual(mutated.ranged,npc.ranged)
-        self.assertEqual(replace(npc,weapons=mutated.weapons,ranged=mutated.ranged),mutated)
+        self.assertEqual(replace(npc,weapons=mutated.weapons,ranged=mutated.ranged,
+            initiative=mutated.initiative,dexterity=mutated.dexterity),mutated)
         self.assertTrue(space.contains(mutated))
         from towr.domain.generated_npc_models import GENERATED_RANGED_WEAPONS,validate_generated_definition
         self.assertEqual(mutated.ranged is not None,

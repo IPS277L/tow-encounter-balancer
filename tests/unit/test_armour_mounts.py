@@ -63,7 +63,8 @@ def mounted_view(mount=CombatMount.HORSE, *, rider_kind=None,
             conditions=enemy.state.injury.conditions.with_condition(Condition.PRONE))))
     source = SimpleNamespace(id='mount-armour', party=party, enemies=(enemy,),
         npc_sources=(enemy,),npc_allies=(),pc_activation_order=('rider',),npc_activation_order=('enemy',),
-        enemy_activation_order=('enemy',), battlefield=object(),
+        enemy_activation_order=('enemy',),
+        battlefield=PcBattlefieldSpec(RangedWeaponRange.CLOSE,RangedWeaponRange.LONG),
         participant=lambda queried: party[0])
     injury = CharacterInjuryState(conditions=ConditionState(
         frozenset((Condition.PRONE,)) if prone and actor == 'rider' else frozenset()))

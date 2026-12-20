@@ -46,6 +46,10 @@ class PcReinforcementMorrTests(TestCase):
             state.source.id+':r1:advance',state.round_state,pc_melee_round_participants(state))))
         state=settle(strike(start_attack(state)))
         self.assertFalse(state.live_enemies)
+        from towr.domain.pc_faith_battle_end_models import expected_pc_faith_battle_end
+        prayers = expected_pc_faith_battle_end(state)
+        self.assertIsNotNone(prayers)
+        state = PcMeleeStep(state, prayers).state
         ending=expected_pc_reinforcement_battle_end(state)
         state=PcMeleeStep(state,ending).state
         archived=state.morr_protections[0]

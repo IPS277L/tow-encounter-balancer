@@ -324,9 +324,14 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         PcWorldObservationProof,PcDeceptionObservationProof,PcFaithGmJudgementProof,PcFaithGmConsciousnessProof,PcMiracleProof)
     from towr.domain.pc_miracle_life_models import returned_body_allows_actions
     if type(proof) in (PcMiracleProof,PcPrayerEffectProof,PcMorrPrayerResult):
+        from towr.domain.pc_bilocation_combat import active_bilocation_channel
         acting=(proof.actor_id if type(proof) is PcMiracleProof else
             proof.action.source_request.actor_id if type(proof) is PcPrayerEffectProof else proof.source_request.actor_id)
-        if not returned_body_allows_actions(MorrPhysicalView(physical_source,preceding_values),acting):
+        view = MorrPhysicalView(physical_source,preceding_values)
+        channel = active_bilocation_channel(view)
+        if channel is not None and channel.focus.turn_actor_id == acting:
+            raise ValueError('Bilocation channel cannot perform the wizard’s ordinary divine action')
+        if not returned_body_allows_actions(view,acting):
             raise ValueError('the actual restored body prohibits this voluntary divine intervention')
     if type(proof) in ordinary and pc_justice_pending_effect(MorrPhysicalView(physical_source,preceding_values)) is not None:
         raise ValueError('the accepted Sword of Justice Wound consequence must precede ordinary continuation')

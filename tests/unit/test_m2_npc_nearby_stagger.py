@@ -116,7 +116,7 @@ class M2NpcNearbyStaggerTests(unittest.TestCase):
                 target = source.resolution.targets[0]
                 source = replace(source, resolution=replace(source.resolution, targets=(replace(target,
                     impact=replace(target.impact, can_target_leave_zone=can_leave, target_has_given_ground_this_round=used)),)))
-                decisions = TargetDecisions(stagger_choices={"impact:brigand:1:stagger": choice}) if choice else Mock()
+                decisions = TargetDecisions(stagger_choices={"impact:brigand:1:stagger": choice}) if choice else Mock(spec_set=['choose_repeated_stagger'])
                 if expected == "invalid":
                     with self.assertRaises(InvalidStaggerDecisionError):
                         nearby.execute_npc_nearby_stagger(source, Mock(), decisions=decisions)

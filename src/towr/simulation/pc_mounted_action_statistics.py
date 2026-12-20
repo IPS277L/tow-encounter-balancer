@@ -90,4 +90,67 @@ def mounted_action_budget(scenario,started_rounds,companion_counts,*,trials=1):
         if capacity:
             budget+=max(0,capacity*row.started_turns-row.recover_actions-row.movement_actions)
     budget+=reinforcement_action_capacity(scenario)*max(0,started_rounds-trials)
+    budget+=spectral_action_budget(scenario,started_rounds,trials=trials)
+    return budget
+
+def daemon_action_budget(scenario, magic_counts, started_rounds):
+    """Bound possible daemon actions by the declared combat branch and Miscasts."""
+    from towr.domain.miscast_effect_models import MiscastDaemonInitialCourse
+
+    scene = scenario.battlefield
+    if scene is None or not scene.daemon_rifts:
+        return 0
+    actors = {row.caster_id for row in scene.daemon_rifts
+        if row.course is MiscastDaemonInitialCourse.ACT_IMMEDIATELY}
+    double = {row.caster_id for row in scene.bilocations}
+    per_arrival = min(scenario.max_rounds, started_rounds)
+    return sum((row.miscasts - row.unsupported_miscasts) * per_arrival * (1 + int(row.actor_id in double))
+        for row in magic_counts or () if row.actor_id in actors)
+
+
+def skeleton_action_budget(scenario, started_rounds, *, trials=1):
+    """Bound independent skeleton turns by actual declarations and Wizard capacity."""
+    from towr.domain.pc_magic_actor_models import source_actor_wizard
+    from towr.domain.pc_magic_source_models import PcSpellId, wizard_knows_spell
+
+    scene = scenario.battlefield
+    if scene is None or not scene.necromancy_corpses:
+        return 0
+    budget = 0
+    for actor in (*scenario.pc_activation_order,*scenario.npc_activation_order):
+        initial = sum(len(row.target_item_ids) for row in scenario.ongoing_spells
+            if row.spell_id is PcSpellId.RAISE_THE_DEAD and row.instance.caster_id == actor)
+        wizard = source_actor_wizard(scenario,actor)
+        if wizard_knows_spell(wizard,PcSpellId.RAISE_THE_DEAD):
+            available = sum(row.raising is not None and actor in row.ritual_access_actor_ids
+                for row in scene.necromancy_corpses)
+            budget += initial * min(started_rounds,trials)
+            budget += min(wizard.wizard_level,available) * max(0,started_rounds-trials)
+        else:
+            budget += initial * started_rounds
+    return budget
+
+def spectral_action_budget(scenario, started_rounds, *, trials):
+    """Spectral bodies can act after detachment and grant real mounted follow-ups."""
+    from towr.domain.pc_magic_actor_models import source_actor_wizard
+    from towr.domain.pc_magic_source_models import PcSpellId, wizard_knows_spell
+    from towr.domain.pc_spectral_steed_models import initial_spectral_sources
+
+    scene = scenario.battlefield
+    if scene is None or not scene.spectral_steeds:
+        return 0
+    initial = {steed.rider_id:steed for steed in initial_spectral_sources(scenario)}
+    choices = {}
+    for steed in scene.spectral_steeds:
+        if wizard_knows_spell(source_actor_wizard(scenario,steed.caster_id),PcSpellId.SPECTRAL_STEED):
+            choices.setdefault(steed.rider_id,[]).append(steed)
+    budget = 0
+    for actor in initial.keys() | choices.keys():
+        member = scenario.participant(actor) if actor in scenario.pc_activation_order else scenario.enemy(actor).definition.generated_components
+        fight = member is not None and has_talent(member.talents,TalentId.FIGHT_AS_ONE)
+        def capacity(steed):
+            return 1 + int(fight) + int(steed.mount is CombatMount.GREAT_STAG)
+        first = capacity(initial[actor]) if actor in initial else 0
+        later = max((first,*(capacity(steed) for steed in choices.get(actor,()))))
+        budget += first * min(started_rounds,trials) + later * max(0,started_rounds-trials)
     return budget

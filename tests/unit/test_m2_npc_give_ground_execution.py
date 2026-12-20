@@ -76,7 +76,7 @@ class M2NpcGiveGroundExecutionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "already consumed"):
                     resolution.execute_npc_give_ground(replace(source, id="another",
                         current=replace(current, pending_follow_ups=source.current.pending_follow_ups),
-                        spatial_state=snapshot, movement=replace(source.movement, state=snapshot)))
+                        spatial_state=snapshot, movement=source.movement))
                 move.assert_not_called()
 
     def test_illegal_routes_are_rejected_by_existing_reducer_without_registration(self):
@@ -85,17 +85,24 @@ class M2NpcGiveGroundExecutionTests(unittest.TestCase):
                        {"path_entity_ids": ("brigand:0",)}, {"destination_zone_id": "zone:c"},
                        {"destination_zone_id": "zone:a"}):
             with self.subTest(change=change):
-                request = replace(source, movement=replace(source.movement, **change))
-                before = deepcopy(request)
+                before = deepcopy(source)
+                request = None
                 with (
                     patch.object(resolution, "resolve_give_ground", wraps=resolution.resolve_give_ground) as move,
                     patch.object(resolution, "consume_npc_give_ground") as consume,
                 ):
                     with self.assertRaises(ValueError):
+                        request = replace(source, movement=replace(source.movement, **change))
+                        before_request = deepcopy(request)
                         resolution.execute_npc_give_ground(request)
-                move.assert_called_once_with(request.movement)
+                if change == {"destination_zone_id": "zone:a"}:
+                    move.assert_not_called()  # Same-zone retreat is rejected at source admission.
+                else:
+                    move.assert_called_once_with(request.movement)
                 consume.assert_not_called()
-                self.assertEqual(request, before)
+                self.assertEqual(source, before)
+                if request is not None:
+                    self.assertEqual(request, before_request)
 
     def test_other_pending_and_prior_acknowledgement_history_are_preserved(self):
         source = pending_context()

@@ -154,7 +154,7 @@ class PcHochlandJsonTests(unittest.TestCase):
         counts = PcAimCounts((PcAimCount('pc1',1),),(PcAimCount('pc1',1),))
         glorious = (PcGloriousSpendCount('pc1',1),)
         validate_aim_counts(counts,lucky,trials=1,actions=2,started_rounds=1,glorious_counts=glorious)
-        paid = replace(lucky,party=(replace(lucky.party[0],fate=replace(lucky.party[0].fate,has_lucky=False)),))
+        paid = replace(lucky,party=(replace(lucky.party[0],fate=replace(lucky.party[0].fate,has_lucky=False),talents=()),))
         with self.assertRaises(ValueError):
             validate_aim_counts(counts,paid,trials=1,actions=2,started_rounds=1,glorious_counts=glorious)
 

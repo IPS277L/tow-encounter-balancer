@@ -54,7 +54,7 @@ def source_for(*components):
     enemies = tuple(npc.participant('npc'+str(index)) for index,npc in enumerate(components,1))
     policies = tuple(pc_npc_ranged_policy_for_generated(npc,enemy.state.actor_id)
         for npc,enemy in zip(components,enemies) if npc.ranged is not None)
-    source=NpcSource(enemies=enemies,npc_ranged_policies=policies,
+    source=NpcSource(enemies=enemies,npc_ranged_policies=policies,ongoing_spells=(),
         pc_activation_order=(),enemy_activation_order=tuple(row.state.actor_id for row in enemies))
     source.enemy=lambda actor: next(row for row in source.enemies if row.state.actor_id==actor)
     return source
@@ -251,6 +251,7 @@ class PcNpcWeaponInventoryTests(unittest.TestCase):
     def test_independent_inventory_owner_does_not_waive_equipment_availability_guards(self):
         from towr.domain.pc_minion_defeat_models import validate_pc_minion_defeat_equipment
         state = view(source_for(component(GeneratedWeapon.SWORD)))
+        state.source.battlefield = None
         state.npc_shields = ()
         validate_pc_minion_defeat_equipment(state)
         original = state.enemies[0]

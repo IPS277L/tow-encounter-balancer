@@ -227,6 +227,7 @@ class PcMorrNpcPatientTests(TestCase):
         description=allied_source(champion=True)
         priest=priest_source().party[0]
         context=replace(description.battlefield.faith_context,
+            creatures=(FaithCreatureFact('minion1',False),),
             consciousness=(*description.battlefield.faith_context.consciousness,
                 FaithConsciousnessFact('gm:pc-awake','pc',True)),
             terminal_wounds=tuple(replace(fact,id=fact.id+':'+fact.target_id)

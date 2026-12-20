@@ -45,7 +45,7 @@ class ExplicitWeaponKernelTests(unittest.TestCase):
         state=initial_pc_melee_state(replace(source,enemies=(npc.participant('minion1'),)))
         enemy=state.enemy('minion1')
         inventory=replace(enemy.state.weapon_inventory,active_item_id=None)
-        view=_NpcInventoryView(state,(replace(enemy,state=replace(enemy.state,weapon_inventory=inventory)),))
+        view=_NpcInventoryView(state,{'enemies':(replace(enemy,state=replace(enemy.state,weapon_inventory=inventory)),)})
         use=build_weapon_use('minion1',inventory,inventory.items[0].id)
         action='prepared:npc:immediate'
         intent=build_pc_explicit_attack_weapon_intent(view,'minion1','pc',action,weapon_use=use)

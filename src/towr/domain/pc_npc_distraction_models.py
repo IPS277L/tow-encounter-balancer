@@ -373,9 +373,9 @@ def _confirmed_death_source(history,actor):
                     raise ValueError('Drowned death disposition lost its actual paid Wound and prior history')
                 return proof.id+':defeat'
         if type(proof) is PcMagicEffectProof and proof.task.target_id==actor:
-            if (proof.task.kind is PcMagicTaskKind.DEATH and proof.previous_injury is not None
+            if (proof.task.kind in (PcMagicTaskKind.DEATH, PcMagicTaskKind.DESTROY_UNDEAD)
+                    and proof.result is None and proof.previous_injury is not None
                     and not injury_is_defeated(proof.previous_injury)):
-                # PG159 is explicit death; it needs no imaginary attacker or Wound.
                 return proof.task.id
             result_state=getattr(proof.result,'state',None)
             if type(result_state) is ProfileInjuryState and result_state.defeated:

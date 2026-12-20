@@ -18,6 +18,7 @@ from towr.domain.magic_models import (
     MiscastPoolOutcome,
     MiscastPoolResolutionRequest,
     SpellCastRequest,
+    MIXING_WINDS_RULE_ID,
 )
 from towr.domain.turn_models import (
     ActionExecutionReceipt,
@@ -94,6 +95,8 @@ def _complete_casting_attempt_after_test(
     turn, slot = _validate_casting_attempt(request)
     if casting.request_id != request.casting_request.id:
         raise ValueError("Casting Test result does not belong to the request")
+    if casting.mixing_winds_dice != request.casting_request.mixing_winds_dice:
+        raise ValueError("Casting Test result changed its committed Mixing the Winds dice")
 
     executed_slot = replace(
         slot,
@@ -259,14 +262,19 @@ def _validate_casting_follow_ups(
     execution: CastingAttemptExecutionResult,
 ) -> None:
     casting: CastingTestResult = execution.casting
-    expected_nines = casting.test.trace.final_values.count(9)
-    if casting.miscast_dice_added != expected_nines:
+    mixing = casting.mixing_winds_dice
+    if (type(mixing) is not int or mixing < 0
+            or bool(mixing) != (MIXING_WINDS_RULE_ID in casting.test.trace.applied_rule_ids)
+            or bool(mixing) != (MIXING_WINDS_RULE_ID in casting.applied_rule_ids)):
+        raise ValueError("Casting result changed its Mixing the Winds source")
+    expected_increase = casting.test.trace.final_values.count(9) + mixing
+    if casting.miscast_dice_added != expected_increase:
         raise ValueError("Casting result Miscast count does not match roll")
     if casting.state.casting_lore_id != casting.lore_id:
         raise ValueError("Casting result state uses another Magic Lore")
     if execution.slot.declaration.improvise_approach_id != casting.lore_id:
         raise ValueError("Casting result Lore does not match action slot")
-    if not expected_nines:
+    if not expected_increase:
         if casting.follow_ups:
             raise ValueError("Casting result has an unexpected follow-up")
         return
@@ -275,14 +283,16 @@ def _validate_casting_follow_ups(
     source = casting.follow_ups[0]
     if source.target_id != execution.actor_id:
         raise ValueError("Miscast Pool follow-up targets another actor")
-    if source.amount != expected_nines:
+    if source.amount != expected_increase:
         raise ValueError("Miscast Pool follow-up has the wrong amount")
     if source.source_kind is not MiscastPoolIncreaseSourceKind.TEST:
         raise ValueError("Rule of Nine follow-up must reference a Test")
     if source.source_id != casting.test.trace.request_id:
         raise ValueError("Miscast Pool follow-up belongs to another Test")
-    if source.resolution_id != f"{casting.request_id}:rule-of-nine":
+    if source.resolution_id != (f"{casting.request_id}:casting-pool" if mixing else f"{casting.request_id}:rule-of-nine"):
         raise ValueError("Miscast Pool follow-up belongs to another casting")
+    if source.rule_id != (MIXING_WINDS_RULE_ID if mixing else "RULE-MAGIC-003:rule-of-nine"):
+        raise ValueError("Miscast Pool follow-up uses another rule")
 
 
 def _validate_preparation_follow_ups(

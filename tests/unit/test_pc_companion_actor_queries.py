@@ -79,7 +79,8 @@ class PcCompanionActorQueryTests(unittest.TestCase):
         for invalid in (None, True, 1, ''):
             with self.subTest(identifier=invalid), self.assertRaises(TypeError):
                 mount_companion_actor_id(invalid)
-        for invalid in (True, '1', 0, -1):
+        self.assertEqual(replace(row,retained_since_round=0).retained_since_round,0)
+        for invalid in (True, '1', -1):
             with self.subTest(round=invalid), self.assertRaises((TypeError, ValueError)):
                 replace(row, retained_since_round=invalid)
         for changes in (dict(snapshot=True), dict(rider_id=True)):

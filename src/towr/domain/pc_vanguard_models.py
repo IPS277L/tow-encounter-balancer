@@ -1,4 +1,4 @@
-"""Automatic selection of a real covered destination for Vanguard."""
+"""Automatic selection of a real covered destination for Move Quietly."""
 from dataclasses import dataclass
 
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -7,21 +7,20 @@ from towr.domain.turn_models import ManoeuvreKind
 
 
 @dataclass(frozen=True, slots=True)
-class VanguardHiding:
-    movement: VanguardMovement
+class CoveredHiding:
+    actor_id: str
     route: tuple[str, ...]
     observer_ids: tuple[str, ...]
-
-    @property
-    def actor_id(self):
-        return self.movement.actor_id
+    movement: VanguardMovement | None
+    zone_id: str
 
     @property
     def position_id(self):
-        return 'vanguard:cover:'+self.route[-1]
+        prefix = 'vanguard:cover:' if self.movement is not None else 'cover:'
+        return prefix+self.zone_id
 
 
-def vanguard_hiding(state, actor, speed, used_positions):
+def covered_hiding(state, actor, speed, used_positions, *, ordinary_cover=False):
     from towr.domain.pc_actor_models import pc_opponent_ids, pc_actor_injury
     from towr.domain.pc_aim_source_models import actor_awareness_profile
     from towr.domain.condition_models import Condition
@@ -32,7 +31,7 @@ def vanguard_hiding(state, actor, speed, used_positions):
     from towr.domain.pc_water_movement_models import water_touches_route
 
     movement = actor_vanguard_movement(state,actor,ManoeuvreKind.MOVE_QUIETLY)
-    if movement is None:
+    if movement is None and not ordinary_cover:
         return None
     spatial = state.battlefield.spatial
     origin = spatial.placement_for(actor).zone_id
@@ -53,7 +52,12 @@ def vanguard_hiding(state, actor, speed, used_positions):
 
     routes = [(origin,())]
     choices = []
-    limit = speed.free_move_zone_limit + 1
+    limit = speed.free_move_zone_limit + int(movement is not None)
+    if ordinary_cover:
+        local = CoveredHiding(actor,(),observers,None,origin)
+        cover = scene_zone_features(state,origin)
+        if cover is not None and (cover.cover or cover.concealment) and local.position_id not in used_positions:
+            choices.append(local)
     for current, route in routes:
         for zone in spatial.graph.adjacent_zone_ids(current):
             if zone == origin or zone in route:
@@ -63,12 +67,14 @@ def vanguard_hiding(state, actor, speed, used_positions):
                 continue
             if len(path) < limit:
                 routes.append((zone,path))
+            if len(path) < limit and not ordinary_cover:
                 continue
             cover = scene_zone_features(state,zone)
-            intent = VanguardHiding(movement,path,observers)
+            extension = movement if len(path) > speed.free_move_zone_limit else None
+            intent = CoveredHiding(actor,path,observers,extension,zone)
             if (cover is not None and (cover.cover or cover.concealment)
                     and intent.position_id not in used_positions and deviation(zone) <= deviation(origin)
                     and not pc_portal_touches_route(state,actor,path)
                     and not water_touches_route(state,actor,path)):
                 choices.append(intent)
-    return min(choices,key=lambda item: deviation(item.route[-1])) if choices else None
+    return min(choices,key=lambda item: deviation(item.zone_id)) if choices else None

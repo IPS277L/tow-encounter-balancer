@@ -61,6 +61,8 @@ def pc_battlefield_actor_speed(state: PcMeleeState, actor: str) -> MovementSpeed
     from towr.domain.pc_summon_registry_models import pc_summon
     from towr.domain.pc_heavy_wound_models import restriction_sources
     from towr.domain.injury_models import CharacterInjuryState
+    from towr.domain.pc_necromancy_models import scene_undead_creature, vanhel_speed
+    from towr.domain.pc_raise_dead_models import raised_skeleton
     injury=pc_actor_injury(state,actor)
     if type(injury) is CharacterInjuryState and restriction_sources(injury,WoundRestriction.SPEED_IS_SLOW):
         return MovementSpeed.SLOW
@@ -69,11 +71,16 @@ def pc_battlefield_actor_speed(state: PcMeleeState, actor: str) -> MovementSpeed
     summoned = pc_summon(state, actor)
     if summoned is not None:
         return summoned.source.profile.speed
+    skeleton = raised_skeleton(state,actor)
+    if skeleton is not None:
+        return vanhel_speed(state,actor,skeleton.source.npc.speed)
     if actor not in state.source.pc_activation_order and actor not in pc_npc_actor_ids(state):
         from towr.domain.pc_companion_effect_models import companion_profile
-        return companion_profile(state,actor).speed
+        return vanhel_speed(state, actor, companion_profile(state,actor).speed)
     from towr.domain.pc_mount_models import pc_mount_speed
-    speed=pc_mount_speed(state,actor,MovementSpeed.NORMAL)
+    undeath = scene_undead_creature(state.source.battlefield, actor)
+    base = MovementSpeed.NORMAL if undeath is None or undeath.speed is None else undeath.speed
+    speed = vanhel_speed(state, actor, pc_mount_speed(state, actor, base))
     from towr.domain.pc_prayer_effect_models import pc_active_prayer_sources
     sources=pc_active_prayer_sources(state)
     if sources:
@@ -97,7 +104,8 @@ def _began_close(state,actor):
     from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
     from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
     previous=state.battlefield
-    for proof in state.history:
+    from towr.domain.pc_bilocation_combat import bilocation_body_history
+    for _,proof in bilocation_body_history(state,actor):
         if type(proof) is PcBattlefieldMoveProof:
             mover,clock,field=proof.actor_id,proof.source_round,proof.previous
         elif type(proof) in (PcPortalMovementProof,PcPortalDismountMovementProof):
@@ -157,6 +165,9 @@ def _careful_route(state,actor,target,speed):
         if zone==target_zone and high is RangedWeaponRange.CLOSE:rank=0
         return max(_rank(low)-rank,0,rank-_rank(high))
     from towr.domain.pc_terrain_models import terrain_test_required_for_route
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
+    from towr.domain.pc_portal_prayer_models import pc_portal_positioning_path_known
+    bilocated=current_bilocation_target(state,actor) is not None
     allowance = speed.free_move_zone_limit
     extra = actor_vanguard_movement(state,actor,ManoeuvreKind.MOVE_CAREFULLY) is not None
     queue=deque(((origin,()),));options=[]
@@ -169,6 +180,7 @@ def _careful_route(state,actor,target,speed):
             route=(*path,zone)
             close=(target,) if zone==target_zone and high is RangedWeaponRange.CLOSE else ()
             if not battlefield_path_available(state,actor,route,close_to_ids=close):continue
+            if bilocated and not pc_portal_positioning_path_known(state,actor,route,close):continue
             queue.append((zone,route))
             if deviation(zone) < deviation(origin) and (
                     extra and len(route) > allowance or terrain_test_required_for_route(state,actor,route)):
@@ -196,6 +208,10 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
     Long prefers an unused free move. Once that move is spent, Long Charge is
     available with its actual Athletics risk. Existing legal attacks win here.
     """
+    from towr.domain.pc_fascinating_rift_models import active_fascinating_rift, expected_rift_run
+    turn = state.round_state.active_turn
+    if turn is not None and (rift := active_fascinating_rift(state, turn.actor_id)) is not None:
+        return expected_rift_run(state, rift)
     from towr.domain.pc_beast_command_models import pc_beast_command
     if (state.round_state.active_turn is not None
             and pc_beast_command(state,state.round_state.active_turn.actor_id) is not None):return None
@@ -207,6 +223,12 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
     if turn is None or len(turn.action_slots) > 1 or any(slot.closed for slot in turn.action_slots):
         return None
     actor = turn.actor_id
+    from towr.domain.pc_raise_dead_models import current_skeleton_order
+    order = current_skeleton_order(state, actor)
+    if order is not None and order.target_id is None:
+        return None
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    channel = active_bilocation_channel(state)
     from towr.domain.pc_summon_registry_models import pc_summon
     summoned = pc_summon(state, actor)
     from towr.domain.pc_portal_prayer_models import pc_portal_failed_voluntary_intent
@@ -219,7 +241,7 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
     if actual_speed is MovementSpeed.SLOW or any(conditions.has(condition) for condition in (
             Condition.BURDENED,Condition.PRONE,Condition.DEFENCELESS,Condition.BROKEN)):
         return None
-    if actor in state.source.pc_activation_order:
+    if channel is None and actor in state.source.pc_activation_order:
         from towr.domain.pc_heavy_wound_models import usable_weapon_hand
         from towr.domain.pc_melee_result_models import _pc_recover_needed
         from towr.domain.pc_backup_weapon_models import pc_preferred_weapon_hand
@@ -235,14 +257,14 @@ def proposed_pc_battlefield_manoeuvre(state: PcMeleeState, *,
         if (not mount_attack and pc_active_weapon(state,actor) in PC_RANGED_WEAPONS
                 and member.ranged is not None and not ranged_weapon_is_loaded(member.ranged)):
             return None
-    elif summoned is None:
+    elif channel is None and summoned is None:
         from towr.domain.pc_npc_ranged_models import pc_npc_ranged_weapon
         weapon = pc_npc_ranged_weapon(state,actor)
         if not mount_attack and weapon is not None and not ranged_weapon_is_loaded(weapon):
             return None
     targets = _enemies(state,actor)
     attack_skill = _attack_skill(state,actor)
-    can_charge = attack_skill in (Skill.MELEE,Skill.BRAWN,Skill.THROWING) and not _began_close(state,actor)
+    can_charge = channel is None and attack_skill in (Skill.MELEE,Skill.BRAWN,Skill.THROWING) and not _began_close(state,actor)
     if can_charge and attack_skill is Skill.THROWING:
         from towr.domain.talent_actor_models import actor_has_talent
         from towr.domain.talent_catalog import TalentId
@@ -290,10 +312,13 @@ def _ready(state,target,kind,speed):
     if state.source.battlefield is None or state.battlefield is None:
         raise ValueError('Manoeuvre requires the complete actual battlefield')
     turn = state.round_state.active_turn
+    from towr.domain.pc_fascinating_rift_models import active_fascinating_rift
+    rift_target = (turn is not None and kind is ManoeuvreKind.RUN
+        and active_fascinating_rift(state, turn.actor_id, target) is not None)
     if (turn is None or not turn.action_slots or turn.action_slots[-1].closed
             or turn.action_slots[-1].declaration.kind is not CombatActionKind.MANOEUVRE
             or turn.action_slots[-1].declaration.manoeuvre is not kind
-            or target not in _enemies(state,turn.actor_id)):
+            or not rift_target and target not in _enemies(state,turn.actor_id)):
         raise ValueError('Manoeuvre requires its actual unused reserved action and living target')
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         raise ValueError('mandatory consequences must finish before a Manoeuvre')
@@ -346,10 +371,14 @@ def _charge_route(state, actor, target):
     else:
         return None
     from towr.domain.pc_terrain_models import terrain_test_required_for_route
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
+    from towr.domain.pc_portal_prayer_models import pc_portal_positioning_path_known
+    bilocated=current_bilocation_target(state,actor) is not None
     terrain_used=actor in battlefield.spatial.difficult_terrain_tested_entity_ids
     options=tuple(sorted(options,key=lambda path:_portal_route_preference(state,actor,path)))
     return next((path for path in options if battlefield_path_available(state, actor, path,
-        close_to_ids=(target,)) and (distance is not RangedWeaponRange.LONG or not terrain_used
+        close_to_ids=(target,)) and (not bilocated or pc_portal_positioning_path_known(state,actor,path,(target,)))
+        and (distance is not RangedWeaponRange.LONG or not terrain_used
             and not terrain_test_required_for_route(state,actor,path))), None)
 
 
@@ -420,6 +449,12 @@ def pc_charge_attack_modifiers(state: PcMeleeState,actor: str,target: str) -> tu
 
 
 def _run_destination(state,actor,target,spatial):
+    from towr.domain.pc_fascinating_rift_models import active_fascinating_rift, rift_approach_route
+    if (rift := active_fascinating_rift(state, actor, target)) is not None:
+        origin = spatial.placement_for(actor).zone_id
+        current = replace(with_actor_placement(state.battlefield, actor, origin), spatial=spatial)
+        route = rift_approach_route(state, actor, rift, 1, current)
+        return route[0] if route else None
     low,high,_,_ = _ranges(state,actor)
     origin,target_zone = (spatial.placement_for(entity).zone_id for entity in (actor,target))
     def deviation(zone):
@@ -433,11 +468,14 @@ def _run_destination(state,actor,target,spatial):
             close_to_ids=(target,) if zone == target_zone and high is RangedWeaponRange.CLOSE else ())
             and deviation(zone)<deviation(origin))
     flight = _ranged_flight_preference(state, actor)
-    from towr.domain.pc_portal_prayer_models import PortalPhysicalView
+    from towr.domain.pc_portal_prayer_models import PortalPhysicalView, pc_portal_positioning_path_known
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     query=MorrPhysicalView(state,{'battlefield':current})
     if type(state) is PortalPhysicalView:
         query=PortalPhysicalView(query,state.histories,state.sides)
+    if current_bilocation_target(state,actor) is not None:
+        options = tuple(zone for zone in options if pc_portal_positioning_path_known(query,actor,(zone,),()))
     destination = min(options, key=lambda zone: (_portal_route_preference(query,actor,(zone,)),deviation(zone), 0 if flight
         and battlefield_is_midair(current, zone, zone=True) else 1)) if options else None
     return destination if destination is not None and deviation(destination) < deviation(origin) else None
@@ -462,10 +500,14 @@ def _run_athletics(state, base_run, destination, target_id):
         raise TypeError('Run Athletics requires its exact executed base Run')
     test = _athletics(state,base_run.actor_id,base_run.request_id+':extension:athletics')
     spatial = base_run.spatial_state
-    origin, target = (spatial.placement_for(actor).zone_id for actor in (base_run.actor_id, target_id))
-    if target_id not in _enemies(state,base_run.actor_id) or not spatial.graph.are_adjacent(origin,destination):
+    from towr.domain.pc_fascinating_rift_models import active_fascinating_rift
+    rift = active_fascinating_rift(state, base_run.actor_id, target_id)
+    origin = spatial.placement_for(base_run.actor_id).zone_id
+    if (rift is None and target_id not in _enemies(state,base_run.actor_id)
+            or not spatial.graph.are_adjacent(origin,destination)):
         raise ValueError('Run Athletics context requires its actual enemy and adjacent destination')
-    pursuing = _zone_distance(spatial.graph,destination,target) < _zone_distance(spatial.graph,origin,target)
+    target = rift.zone_id if rift is not None else spatial.placement_for(target_id).zone_id
+    pursuing = rift is None and _zone_distance(spatial.graph,destination,target) < _zone_distance(spatial.graph,origin,target)
     from towr.domain.pc_armour_models import actor_armour_quality_modifiers
     from towr.domain.pc_summon_registry_models import pc_summon
     qualities = (() if pc_summon(state,base_run.actor_id) is not None else
@@ -473,7 +515,7 @@ def _run_athletics(state, base_run, destination, target_id):
     test = replace(test,quality_modifiers=(*test.quality_modifiers,*qualities))
     from towr.domain.pc_control_help_models import ControlCheck, mounted_control_test
     return mounted_control_test(state,base_run.actor_id,ControlCheck.RUN,test,
-        (base_run.origin_zone_id,origin,destination),target=target_id)
+        (base_run.origin_zone_id,origin,destination),target=None if rift is not None else target_id)
 
 
 def build_pc_battlefield_run_extension(state: PcMeleeState,base_run: RunActionExecutionResult,
@@ -503,10 +545,12 @@ def build_pc_battlefield_run_extension(state: PcMeleeState,base_run: RunActionEx
 
 
 def _after(state,spatial,actor,target,*,charge=False):
-    target_zone = spatial.placement_for(target).zone_id
+    from towr.domain.pc_fascinating_rift_models import active_fascinating_rift
+    rift = active_fascinating_rift(state, actor, target)
+    target_zone = rift.zone_id if rift is not None else spatial.placement_for(target).zone_id
     destination = spatial.placement_for(actor).zone_id
     _,high,_,_ = _ranges(state,actor)
-    close = (target,) if charge or destination == target_zone and high is RangedWeaponRange.CLOSE else ()
+    close = (target,) if rift is None and (charge or destination == target_zone and high is RangedWeaponRange.CLOSE) else ()
     after = replace(with_actor_placement(state.battlefield,actor,destination,close_to_ids=close), spatial=spatial)
     from towr.domain.pc_battlefield_movement_models import movement_keeps_briarroot_close
     if not movement_keeps_briarroot_close(state, actor, after):

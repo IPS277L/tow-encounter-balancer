@@ -58,11 +58,13 @@ def _pc_source(scenario, member, context):
     access = validate_faith_battle_source(member.talents, member.faith,
         owner_facts=pc_talent_owner_facts(member), caster_capable=member.wizard is not None)
     actor = member.actor_id
+    from towr.domain.pc_necromancy_models import scene_undead_creature
     return _BodySource(actor, CombatSide.PLAYERS_AND_ALLIES, actor, pc=member,
         access=access, active=access is not None and member.faith.strictures_observed,
         conscious=None if context is None else next((row.conscious for row in context.consciousness
             if row.actor_id == actor), None),
-        undead=None if context is None else context.undead_status(actor),
+        undead=True if scene_undead_creature(scenario.battlefield, actor) is not None
+            else None if context is None else context.undead_status(actor),
         shallya_merciful=(None if context is None or context.shallya_merciful_actor_ids is None
             else actor in context.shallya_merciful_actor_ids),
         terminal_entries=frozenset(() if context is None else (row.entry_id for row in context.terminal_wounds
@@ -82,13 +84,15 @@ def _npc_source(label, side, actor, npc, definition, *, conscious=None, undead=N
 
 
 def _sources(scenario, context):
+    from towr.domain.pc_necromancy_models import scene_undead_creature
     bodies = [_pc_source(scenario, member, context) for member in scenario.party]
     for snapshot in scenario.npc_sources:
         actor = snapshot.state.actor_id
         bodies.append(_npc_source(actor, snapshot.state.side, actor, snapshot.definition.generated_components,
             snapshot.definition, conscious=None if context is None else next((row.conscious
                 for row in context.consciousness if row.actor_id == actor), None),
-            undead=None if context is None else context.undead_status(actor),
+            undead=True if scene_undead_creature(scenario.battlefield, actor) is not None
+                else None if context is None else context.undead_status(actor),
             shallya_merciful=(None if context is None or context.shallya_merciful_actor_ids is None
                 else actor in context.shallya_merciful_actor_ids),
             terminal_entries=frozenset(() if context is None else (row.entry_id for row in context.terminal_wounds

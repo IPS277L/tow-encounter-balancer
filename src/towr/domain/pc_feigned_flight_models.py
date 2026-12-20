@@ -152,7 +152,8 @@ class PcFeignedFlightProof:
                     for effect in kernel.attack.secondary_effects:
                         if type(effect) is not ConditionAfterGiveGroundSpec:continue
                         request=ConditionAfterGiveGroundRequest(kernel.id,effect.condition,effect.rule_id,
-                            effect.classification,kernel.target_effect_immunities)
+                            effect.classification,kernel.target_effect_immunities,
+                            broken_recovery_threshold=effect.broken_recovery_threshold)
                         result=resolve_condition_after_give_ground(request,injury)
                         after.append(result);injury=result.state
         object.__setattr__(self,'ground',actual)

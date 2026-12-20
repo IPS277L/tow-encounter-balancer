@@ -18,6 +18,7 @@ from towr.domain.faith_undead_prayer_models import PortalSide,UndeadMind
 from towr.domain.npc_roster_models import NpcParticipantSnapshot
 from towr.domain.spatial_models import SpatialEntityPlacement
 from towr.domain.turn_models import CombatSide
+from towr.domain.undead_creature_models import UndeadForm
 
 if TYPE_CHECKING:
     from towr.domain.pc_battlefield_models import PcBattlefieldState
@@ -75,6 +76,7 @@ class MiracleReinforcementSpec:
     conscious: bool|None=field(default=None,kw_only=True)
     undead: bool|None=field(default=None,kw_only=True)
     undead_mind: UndeadMind|None=field(default=None,kw_only=True)
+    undead_form: UndeadForm|None=field(default=None,kw_only=True)
     shallya_merciful: bool|None=field(default=None,kw_only=True)
     beast_or_monster: bool|None=field(default=None,kw_only=True)
 
@@ -101,6 +103,9 @@ class MiracleReinforcementSpec:
         if self.undead_mind is not None:
             if type(self.undead_mind) is not UndeadMind or known is not True:
                 raise ValueError('Miracle undead mind requires an explicitly undead creature source')
+        if self.undead_form is not None:
+            if type(self.undead_form) is not UndeadForm or known is not True:
+                raise ValueError('Miracle undead form requires an explicitly undead creature source')
 
 
 @dataclass(frozen=True,slots=True)

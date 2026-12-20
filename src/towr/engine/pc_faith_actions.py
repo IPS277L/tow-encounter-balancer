@@ -10,6 +10,9 @@ def resolve_pc_faith_action(state, rng, decisions, *, free_only=False):
         return None
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         return None
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:
+        return None
     from towr.domain.pc_pit_of_despair_models import PIT_ESCAPE, selected_pit_action
     if not free_only:
         pit = selected_pit_action(state,turn.actor_id)

@@ -27,12 +27,14 @@ class EffectClassification(str, Enum):
 _MAGICAL_IGNITION_RULES = frozenset((
     'RULE-SPELL-002:ignite-missiles', 'RULE-SPELL-003:flaming-sword',
     'RULE-SPELL-003:spontaneous-combustion', 'RULE-MAGIC-ITEM-003:dragon-fire-arrow',
-    'RULE-FAITH-003:hammer-of-sigmar-first-hit', 'RULE-SPELL-001:petty',
+    'RULE-FAITH-003:hammer-of-sigmar-first-hit', 'RULE-SPELL-005:screaming-skull',
 ))
 
 
 def magical_ignition(rule_id: str) -> bool:
-    return rule_id in _MAGICAL_IGNITION_RULES
+    category, _, tier = rule_id.partition(':')
+    return rule_id in _MAGICAL_IGNITION_RULES or (
+        category == 'RULE-SPELL-001' and tier.partition(':')[0] in ('petty', 'cardinal', 'advanced', 'master'))
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,9 +159,13 @@ class ConditionState:
     fire_hazard_rating: int | None = field(default=None, kw_only=True)
     magical_fire_hazard_rating: int = field(default=0, kw_only=True)
     mundane_fire_hazard_rating: int | None = field(default=None, kw_only=True)
+    broken_recovery_threshold: int = field(default=1, kw_only=True)
 
     def __post_init__(self) -> None:
         values = frozenset(self.conditions)
+        if (type(self.broken_recovery_threshold) is not int or self.broken_recovery_threshold < 1
+                or self.broken_recovery_threshold > 1 and Condition.BROKEN not in values):
+            raise ValueError('only active Broken can retain an elevated recovery threshold')
         if not all(isinstance(item, Condition) for item in values):
             raise TypeError("conditions must contain Condition values")
         object.__setattr__(self, "conditions", values)
@@ -191,7 +197,8 @@ class ConditionState:
         burning = Condition.ABLAZE in values
         return ConditionState(values,immunities=self.immunities,fire_hazard_rating=rating,
             magical_fire_hazard_rating=self.magical_fire_hazard_rating if burning else 0,
-            mundane_fire_hazard_rating=self.mundane_fire_hazard_rating if burning else None)
+            mundane_fire_hazard_rating=self.mundane_fire_hazard_rating if burning else None,
+            broken_recovery_threshold=self.broken_recovery_threshold if Condition.BROKEN in values else 1)
 
     def has(self, condition: Condition) -> bool:
         return condition in self.conditions
@@ -224,7 +231,8 @@ class ConditionState:
         strongest = max(magic,mundane)
         return ConditionState(self.conditions | {condition},immunities=self.immunities,
             fire_hazard_rating=None if strongest == 2 else strongest, magical_fire_hazard_rating=magic,
-            mundane_fire_hazard_rating=mundane if magic else None)
+            mundane_fire_hazard_rating=mundane if magic else None,
+            broken_recovery_threshold=self.broken_recovery_threshold)
 
     def without_condition(self, condition: Condition) -> ConditionState:
         if not isinstance(condition, Condition):

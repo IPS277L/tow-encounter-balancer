@@ -121,6 +121,19 @@ def _run_pc_melee_loop(state,rng,consume,complete):
             if preparation is ActionPreparationOutcome.END_TURN:
                 state = consume(state,resolve_pc_turn_end(state, rng, decisions))
             else:
+                from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
+                if type(preparation) is PcBattlefieldMoveProof:
+                    from towr.domain.pc_bilocation_combat import current_bilocation_target
+                    from towr.domain.pc_portal_prayer_models import (
+                        build_pc_portal_movement, execute_pc_portal_movement, pc_portal_touches_route,
+                    )
+                    actor = preparation.actor_id
+                    route = () if preparation.movement_request is None else preparation.movement_request.traversed_zone_ids
+                    from towr.domain.pc_fascinating_rift_models import active_fascinating_rift
+                    if ((current_bilocation_target(state,actor) is not None
+                            or active_fascinating_rift(state,actor,preparation.target_id) is not None)
+                            and pc_portal_touches_route(state,actor,route)):
+                        preparation = execute_pc_portal_movement(build_pc_portal_movement(state,preparation),rng,decisions)
                 state = consume(state,preparation)
             continue
         if not turn.action_slots[-1].closed:

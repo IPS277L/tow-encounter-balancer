@@ -57,7 +57,7 @@ def project_pc_recovery_step(state,proof,finish,pc_actor,member):
         canonical = expected_pc_standard_recover(request)
         actor = combat.active_turn.actor_id
         before = state.enemy(actor).state.injury
-        expected = PcNpcRecoverProof(request,canonical,before,flagellant_recovered_injury(before))
+        expected = PcNpcRecoverProof(request,canonical,before,flagellant_recovered_injury(before,canonical))
         _same(proof,expected,'NPC Recover changed its actor, receipt, heal or source')
         return finish(round_state=canonical.round_state,enemies=_enemy_update(state,actor,expected.injury))
     if type(proof) is PcBattlefieldRecoverProof:
@@ -129,7 +129,8 @@ def project_pc_recovery_step(state,proof,finish,pc_actor,member):
             party=tuple(canonical.after if member.actor_id == canonical.actor_id else member for member in state.party))
     if isinstance(proof,PcRecoverProof):
         _ready(state)
-        if selected_pc_potion(state) is not None:
+        from towr.domain.pc_bilocation_combat import active_bilocation_channel
+        if active_bilocation_channel(state) is None and selected_pc_potion(state) is not None:
             raise ValueError('potion Recover must retain its full use and supply proof')
         if pc_melee_selected_action(state) is not CombatActionKind.RECOVER:
             raise ValueError('Recover must be the selected PC action')

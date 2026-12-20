@@ -58,7 +58,7 @@ class PcInventorySourceContractTests(unittest.TestCase):
         items=(PcWeaponItem('pick',W.PICKAXE,L.HELD,PcTwoHandedGrip.BOTH),
             PcWeaponItem('spare',W.SWORD,L.CARRIED,None),
             PcWeaponItem('unused-gun',W.PISTOL,L.CARRIED,None,initially_loaded=True))
-        member=replace(member,pc=replace(member.pc,ranged=firearm_facts()),
+        member=replace(member,pc=replace(member.pc,ranged=firearm_facts(),initiative=3,dexterity=4),
             combat_equipment=items,backup_weapon_policy=PcBackupWeaponPolicy(W.SWORD,H.LEFT))
         enemies=tuple(replace(enemy,definition=replace(enemy.definition,
             protection=(replace(enemy.definition.protection[0],skill=Skill.ATHLETICS),)))

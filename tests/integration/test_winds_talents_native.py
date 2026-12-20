@@ -19,7 +19,7 @@ from towr.domain.pc_arcane_observation_models import ArcaneObservationKind as Ki
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
 from towr.domain.pc_countercasting_models import PcCastingCommitProof
 from towr.domain.pc_improvised_spell_models import (
-    PcPettySpell, PettyAreaTargets, PettyDuration, PettyEffect, PettyHazard, PettyHazardTrigger,
+    PcImprovisedSpell, PettyAreaTargets, PettyDuration, PettyEffect, PettyHazard, PettyHazardTrigger,
 )
 from towr.domain.pc_investigation_models import PcInvestigationProof
 from towr.domain.pc_magic_models import PcMagicEffectProof, PcMiscastRollProof
@@ -55,13 +55,13 @@ def run(source, values):
 
 
 def stone():
-    return PcPettySpell('stone','pc','gm','battle_magic','minion1',PettyEffect.DAMAGE,
+    return PcImprovisedSpell('stone','pc','gm','battle_magic','minion1',PettyEffect.DAMAGE,
         'Hurl a stone',SpellRange.CLOSE,arcane_paraphernalia=True)
 
 
 class WindsTalentTests(TestCase):
     def test_selected_unlearned_lore_casts_and_first_nine_causes_real_miscast(self):
-        source = battle(petty_spells=(stone(),))
+        source = battle(improvised_spells=(stone(),))
         source = parse_pc_melee_simulation_request(json.dumps(native(source))).request.scenario
         plain = run(source,(1,1,1))
         self.assertEqual(plain.outcome,PcMeleeOutcome.OBJECTIVE_ACHIEVED)
@@ -96,7 +96,7 @@ class WindsTalentTests(TestCase):
         spell = replace(stone(),actor_id=actor.actor_id,target_id=target,effect=PettyEffect.CONDITION,
             condition=Condition.BLINDED,duration=PettyDuration(additional_cv=0))
         source = replace(source,party=(actor,ally),facts=replace(source.facts,can_leave_zone=True),
-            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,petty_spells=(spell,)))
+            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,improvised_spells=(spell,)))
         result = run_pc_melee_scenario(source,PrefixDice((1,1,1,1,1,1,1,10,10)))
         self.assertIs(result.outcome,PcMeleeOutcome.OBJECTIVE_ACHIEVED)
         ending = next(step for step in result.steps if type(step.proof) is PcOngoingBattleEndProof)
@@ -106,14 +106,14 @@ class WindsTalentTests(TestCase):
 
     def test_only_selected_lore_and_actual_trappings_grant_petty_casting(self):
         for changed in (replace(stone(),lore_id='elementalism'),replace(stone(),arcane_paraphernalia=False)):
-            result = run(battle(petty_spells=(changed,)),(1,1,1,10,10))
+            result = run(battle(improvised_spells=(changed,)),(1,1,1,10,10))
             self.assertFalse(any(type(step.proof) is PcCastingCommitProof for step in result.steps))
 
     def test_wizard_can_use_a_declared_petty_spell_from_an_actually_learned_lore(self):
         from tests.integration.test_casting_window_native import PrefixDice
         from towr.domain.pc_magic_source_models import PcWizardProfile
         spell = replace(stone(),arcane_paraphernalia=False)
-        source = battle(petty_spells=(spell,))
+        source = battle(improvised_spells=(spell,))
         member = replace(source.party[0],talents=(paid_talent(TalentId.WIZARD),),
             talent_facts=TalentOwnerFacts(origin=TalentOrigin.HUMAN),
             wizard=PcWizardProfile('human',1,('battle_magic',),(),True),
@@ -188,8 +188,8 @@ class WindsTalentTests(TestCase):
         raw['search_space'].update(allowed_origins=['wood_elf'],allowed_talents=['spiteseer'],
             allowed_touched_lore_ids=['battle_magic'],reason=[5],willpower=[7])
         raw['scene'].update(range='close',spites=[{'id':'spirit','zone':0}],
-            petty_spells=[{'id':'stone','actor_id':actor_id,'target_id':raw['party'][0]['actor_id'],
-                'gm_confirmation_id':'gm','lore_id':'battle_magic','effect':'damage',
+            improvised_spells=[{'id':'stone','actor_id':actor_id,'target_id':raw['party'][0]['actor_id'],
+                'gm_confirmation_id':'gm','lore_id':'battle_magic','tier':'petty','effect':'damage',
                 'description':'Hurl a stone','range':'close','arcane_paraphernalia':True}])
         command = parse_dynamic_encounter_request(json.dumps(raw))
         rng = Random(12)
@@ -220,8 +220,8 @@ class WindsTalentTests(TestCase):
         raw['npc_count'] = {'minimum':1,'maximum':1}
         raw['search_space'].update(allowed_origins=['human'],allowed_talents=[],
             allowed_touched_lore_ids=['illusion'],initiative=[2],awareness=[5])
-        raw['scene'].update(range='close',petty_spells=[{'id':'stone','actor_id':caster['actor_id'],
-            'target_id':actor_id,'gm_confirmation_id':'gm','lore_id':'battle_magic','effect':'damage',
+        raw['scene'].update(range='close',improvised_spells=[{'id':'stone','actor_id':caster['actor_id'],
+            'target_id':actor_id,'gm_confirmation_id':'gm','lore_id':'battle_magic','tier':'petty','effect':'damage',
             'description':'Hurl a stone','range':'close','arcane_paraphernalia':True}],
             arcane_observations=[{'id':'notice','actor_id':actor_id,'round_number':1,'kind':'spell',
                 'target_id':caster['actor_id'],'gm_confirmation_id':'gm:watch','observe_casting':True}])
@@ -247,17 +247,24 @@ class WindsTalentTests(TestCase):
         from towr.domain.magic_models import MiscastTableEntryId
         from towr.domain.test_models import TestQuality
         source = automatic_source(pc_count=2,enemy_count=1,rounds=1)
-        actor, observer = tuple(replace(member,talents=(generated_touched_talent('battle_magic'),),
+        from tests.support.pc_magic_scenarios import magic_scenario
+        from towr.domain.pc_magic_source_models import PcSpellId
+        first, second = source.party
+        wizard_source = magic_scenario(level=1,spells=(PcSpellId.LIGHTNING_BLAST,),enemies=1)
+        wizard = wizard_source.party[0]
+        actor = replace(first,talents=wizard.talents,wizard=wizard.wizard,
+            pc=replace(first.pc,reason=3,willpower=10,initiative=2,awareness=5))
+        observer = replace(second,talents=(generated_touched_talent('battle_magic'),),
             talent_facts=TalentOwnerFacts(origin=TalentOrigin.HUMAN),
-            pc=replace(member.pc,reason=3,willpower=5,initiative=2,awareness=5)) for member in source.party)
-        target = source.npc_activation_order[0]
-        spells = tuple(replace(stone(),id=f'stone-{member.actor_id}',actor_id=member.actor_id,target_id=target)
-            for member in source.party)
+            pc=replace(second.pc,reason=3,willpower=5,initiative=2,awareness=5))
+        spell = replace(stone(),id='stone-observer',actor_id=observer.actor_id,
+            target_id=source.npc_activation_order[0])
         observation = PcArcaneObservation('watch-casting',actor.actor_id,1,Kind.SPELL,
             observer.actor_id,'gm:notice',observe_casting=True)
-        source = replace(source,party=(actor,observer),facts=replace(source.facts,can_leave_zone=True),
-            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,petty_spells=spells,arcane_observations=(observation,)))
-        result = run_pc_melee_scenario(source,PrefixDice((9,9,9,9,9,9,1,1,1,1,1)))
+        source = replace(source,party=(actor,observer),enemies=wizard_source.enemies,
+            facts=replace(source.facts,can_leave_zone=True,daylight_confirmed=True),
+            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,improvised_spells=(spell,),arcane_observations=(observation,)))
+        result = run_pc_melee_scenario(source,PrefixDice((9,9,9,7,7,7,6,1,1,1,1,1)))
         roll, = (step.proof for step in result.steps if type(step.proof) is PcMiscastRollProof)
         self.assertIs(roll.result.entry.id,MiscastTableEntryId.ARCANE_SIGHT)
         notice, = (step.proof for step in result.steps if type(step.proof) is PcInvestigationProof)
@@ -313,7 +320,7 @@ class WindsTalentTests(TestCase):
         spell = replace(stone(),actor_id=actor.actor_id,target_id=target)
         observation = PcArcaneObservation('watch-casting',observer.actor_id,1,Kind.SPELL,
             actor.actor_id,'gm:notice',observe_casting=True)
-        spec = PcBattlefieldSpec(Range.CLOSE,Range.LONG,petty_spells=(spell,),arcane_observations=(observation,))
+        spec = PcBattlefieldSpec(Range.CLOSE,Range.LONG,improvised_spells=(spell,),arcane_observations=(observation,))
         source = replace(source,party=(actor,observer),facts=replace(source.facts,can_leave_zone=True),battlefield=spec)
         source = parse_pc_melee_simulation_request(json.dumps(native(source))).request.scenario
         rng = PrefixDice((1,1,1,1,10))
@@ -349,7 +356,7 @@ class WindsTalentTests(TestCase):
     def test_petty_condition_is_applied_after_casting_at_its_modified_cost(self):
         from tests.integration.test_casting_window_native import PrefixDice
         spell = replace(stone(),effect=PettyEffect.CONDITION,condition=Condition.BLINDED)
-        result = run_pc_melee_scenario(battle(petty_spells=(spell,)),PrefixDice((1,1,1)))
+        result = run_pc_melee_scenario(battle(improvised_spells=(spell,)),PrefixDice((1,1,1)))
         step = next(step for step in result.steps if type(step.proof) is PcMagicEffectProof)
         self.assertEqual(spell.casting_definition.casting_value,3)
         self.assertTrue(step.state.enemy('minion1').state.injury.conditions.has(Condition.BLINDED))
@@ -359,7 +366,7 @@ class WindsTalentTests(TestCase):
         from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
         spell = replace(stone(),effect=PettyEffect.CONDITION,condition=Condition.BLINDED,
             duration=PettyDuration(additional_cv=1,caster_turns=1))
-        base = battle(petty_spells=(spell,))
+        base = battle(improvised_spells=(spell,))
         actor = replace(base.party[0],pc=replace(base.party[0].pc,reason=4))
         enemy, = base.enemies
         resilience = replace(enemy.definition.resilience,toughness=20)
@@ -402,7 +409,7 @@ class WindsTalentTests(TestCase):
         enemy = replace(enemy,definition=replace(enemy.definition,resilience=resilience),
             state=replace(enemy.state,current_resilience=resilience))
         source = replace(source,party=party,enemies=(enemy,),facts=replace(source.facts,can_leave_zone=True),
-            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,petty_spells=spells))
+            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,improvised_spells=spells))
         result = run_pc_melee_scenario(source,PrefixDice((1,)*6))
         first, second = pc_cast_spell_lifetimes(result.state)
         self.assertFalse(first.active_effects)
@@ -421,7 +428,7 @@ class WindsTalentTests(TestCase):
         spell = replace(stone(),effect=PettyEffect.CONDITION,condition=Condition.BLINDED,
             duration=PettyDuration(0,caster_turns=2),range=SpellRange.MEDIUM)
         scene = replace(scene,party=(actor,),max_rounds=3,
-            battlefield=replace(scene.battlefield,petty_spells=(spell,)))
+            battlefield=replace(scene.battlefield,improvised_spells=(spell,)))
         result = run_pc_melee_scenario(scene,PrefixDice((1,1,1,1)))
         lifetime, = pc_cast_spell_lifetimes(result.state)
         earlier, boundary = lifetime.boundaries
@@ -486,7 +493,7 @@ class WindsTalentTests(TestCase):
             condition=Condition.BLINDED,duration=PettyDuration(0,accessible_actor_ids=(dispeller.actor_id,)))
         source = replace(source,party=(victim,dispeller),enemies=(npc,),
             facts=replace(source.facts,can_leave_zone=True,daylight_confirmed=True),
-            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,petty_spells=(spell,)))
+            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,improvised_spells=(spell,)))
         result = run_pc_melee_scenario(source,PrefixDice((10,)*6+(1,)*3+(10,)*10+(1,)*10))
         step = next(step for step in result.steps if type(step.proof) is PcOngoingDispelCommitProof)
         self.assertEqual(step.proof.result.progress.required_successes,3)
@@ -519,7 +526,7 @@ class WindsTalentTests(TestCase):
             hazard=hazard,duration=PettyDuration(0,accessible_actor_ids=(dispeller.actor_id,)))
         source = replace(source,party=(victim,dispeller),enemies=(npc,),
             facts=replace(source.facts,can_leave_zone=True,daylight_confirmed=True),
-            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,petty_spells=(spell,)))
+            battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,improvised_spells=(spell,)))
         result = run_pc_melee_scenario(source,PrefixDice((10,)*6+(1,)*4+(10,)*13+(1,)+(1,)*24))
         step = next(step for step in result.steps if type(step.proof) is PcOngoingDispelCommitProof)
         self.assertTrue(step.proof.result.ended)
@@ -540,7 +547,7 @@ class WindsTalentTests(TestCase):
         protection = replace(enemy.definition.protection[0],skill=Skill.ATHLETICS,test_profile=InlineProfile(3,4))
         enemy = replace(enemy,definition=replace(enemy.definition,protection=(protection,)))
         source = replace(base,party=(actor,),enemies=(enemy,),
-            battlefield=replace(base.battlefield,petty_spells=(spell,)))
+            battlefield=replace(base.battlefield,improvised_spells=(spell,)))
         source = parse_pc_melee_simulation_request(json.dumps(native(source))).request.scenario
         for value in (1,10):
             with self.subTest(value=value):
@@ -573,7 +580,7 @@ class WindsTalentTests(TestCase):
         enemy = replace(enemy,definition=replace(enemy.definition,protection=(protection,),resilience=resilience),
             state=replace(enemy.state,current_resilience=resilience))
         source = replace(base,party=(actor,),enemies=(enemy,),
-            battlefield=replace(base.battlefield,petty_spells=(spell,)))
+            battlefield=replace(base.battlefield,improvised_spells=(spell,)))
         source = parse_pc_melee_simulation_request(json.dumps(native(source))).request.scenario
         result = run_pc_melee_scenario(source,PrefixDice((1,1,1,1)))
         exposure_steps = [step for step in result.steps if type(step.proof) is PcPettyHazardExposure]
@@ -586,7 +593,7 @@ class WindsTalentTests(TestCase):
         self.assertEqual(phases[0].task.hazard_cast_id,starts[0].cast_id)
         self.assertEqual(tuple(row.task.id for row in phases[2:]),tuple(row.id for row in starts))
         end = next(step for step in result.steps if type(step.proof) is PcTurnEndProof)
-        with self.assertRaisesRegex(ValueError,'settle the actual Petty Hazard'):
+        with self.assertRaisesRegex(ValueError,'settle the actual magical Hazard'):
             PcMeleeStep(exposure_steps[0].source,end.proof)
         prepared = run_prepared_pc_melee(prepare_pc_melee_scenario(source),PrefixDice((1,1,1,1)))
         try:
@@ -610,7 +617,7 @@ class WindsTalentTests(TestCase):
         protection = replace(enemy.definition.protection[0],skill=Skill.ATHLETICS,test_profile=InlineProfile(3,4))
         enemy = replace(enemy,definition=replace(enemy.definition,protection=(protection,)))
         source = replace(base,party=(actor,),enemies=(enemy,),max_rounds=1,
-            battlefield=replace(base.battlefield,petty_spells=(spell,)))
+            battlefield=replace(base.battlefield,improvised_spells=(spell,)))
         draws = (1,)*4 + (10,)*actor.pc.agility + (1,)*actor.pc.agility
 
         result = run_pc_melee_scenario(source,PrefixDice(draws))
@@ -646,7 +653,7 @@ class WindsTalentTests(TestCase):
         other = replace(base.enemies[1],definition=enemy.definition)
         source = replace(base,party=(actor,),enemies=(enemy,other),
             facts=replace(base.facts,all_opponents_close=False,can_leave_zone=True),
-            battlefield=PcBattlefieldSpec(Range.MEDIUM,Range.LONG,petty_spells=(spell,)))
+            battlefield=PcBattlefieldSpec(Range.MEDIUM,Range.LONG,improvised_spells=(spell,)))
         result = run_pc_melee_scenario(source,PrefixDice((1,)*5+(10,)*7))
         cast = next(step for step in result.steps if type(step.proof) is PcCastingCommitProof)
         self.assertIsNone(cast.state.magic_pending)
@@ -672,7 +679,7 @@ class WindsTalentTests(TestCase):
                 spell = replace(stone(),actor_id=actor.actor_id,target_id=target,extra_zones=(1,),
                     effect=PettyEffect.CONDITION,condition=Condition.BLINDED,area_targets=selected)
                 scenario = replace(source,party=(actor,ally),facts=replace(source.facts,can_leave_zone=True),
-                    battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,petty_spells=(spell,)))
+                    battlefield=PcBattlefieldSpec(Range.CLOSE,Range.LONG,improvised_spells=(spell,)))
                 scenario = parse_pc_melee_simulation_request(json.dumps(native(scenario))).request.scenario
                 result = run_pc_melee_scenario(scenario,PrefixDice((1,)*6))
                 cast = next(step.proof.casting for step in result.steps if type(step.proof) is PcCastingCommitProof)
@@ -688,8 +695,8 @@ class WindsTalentTests(TestCase):
     def test_petty_json_rejects_a_side_filter_without_a_harmful_area(self):
         from towr.adapters.pc_melee_json_errors import PcMeleeSimulationInputError
 
-        document = native(battle(petty_spells=(stone(),)))
-        spell = document['scenario']['battlefield']['petty_spells'][0]
+        document = native(battle(improvised_spells=(stone(),)))
+        spell = document['scenario']['battlefield']['improvised_spells'][0]
         spell['area_targets'] = 'enemies'
         with self.assertRaises(PcMeleeSimulationInputError):
             parse_pc_melee_simulation_request(json.dumps(document))
@@ -713,7 +720,7 @@ class WindsTalentTests(TestCase):
         source = replace(base,party=(member,),npc_allies=(ally,),player_side_activation_order=('pc','ally'),
             enemy_target_priority=('pc','ally'),npc_defeat_decisions=(
                 MinionDefeatDecision('ally','minion1',defeat,True),MinionDefeatDecision('minion1','ally',defeat,True)),
-            max_rounds=1,battlefield=replace(base.battlefield,petty_spells=(spell,)))
+            max_rounds=1,battlefield=replace(base.battlefield,improvised_spells=(spell,)))
         source = parse_pc_melee_simulation_request(json.dumps(native(source))).request.scenario
         result = run_pc_melee_scenario(source,PrefixDice((1,)*6))
         effects = {step.proof.task.target_id:step.proof for step in result.steps if type(step.proof) is PcMagicEffectProof}
@@ -752,7 +759,7 @@ class WindsTalentTests(TestCase):
                 area_targets=PettyAreaTargets.ENEMIES))
         for spell in spells:
             with self.subTest(effect=spell.effect,targets=spell.area_targets):
-                scene = replace(source,battlefield=replace(field,petty_spells=(spell,)))
+                scene = replace(source,battlefield=replace(field,improvised_spells=(spell,)))
                 result = run_pc_melee_scenario(scene,PrefixDice((1,)*8))
                 proofs = tuple(step.proof.proof if type(step.proof) is PcFaithCombatProof else step.proof
                     for step in result.steps)
@@ -788,9 +795,9 @@ class WindsTalentTests(TestCase):
         raw['max_rounds'] = 1
         raw['targets']['started_rounds']['numerator'] = 1
         raw['scene']['range'] = 'close'
-        raw['scene']['petty_spells'] = [{'id':'stone','actor_id':member['actor_id'],
+        raw['scene']['improvised_spells'] = [{'id':'stone','actor_id':member['actor_id'],
             'target_id':'generated-npc:1','gm_confirmation_id':'gm','lore_id':'battle_magic',
-            'effect':'condition','condition':'blinded','description':'Dust in the eyes',
+            'tier':'petty','effect':'condition','condition':'blinded','description':'Dust in the eyes',
             'range':'close','arcane_paraphernalia':True,
             'extra_zones':[1],'area_targets':'enemies'}]
         raw['search'].update(max_candidates=1,exploration_trials=2,finalist_trials=2,top_k=1,max_total_trials=4)
@@ -799,8 +806,8 @@ class WindsTalentTests(TestCase):
         result = report['validations'][0]
         self.assertGreater(result['magic_counts'][0]['casting_actions'],0)
         replay = parse_pc_melee_simulation_request(json.dumps(result['replay']))
-        self.assertEqual(replay.request.scenario.battlefield.petty_spells[0].id,'stone')
-        self.assertIs(replay.request.scenario.battlefield.petty_spells[0].area_targets,PettyAreaTargets.ENEMIES)
+        self.assertEqual(replay.request.scenario.battlefield.improvised_spells[0].id,'stone')
+        self.assertIs(replay.request.scenario.battlefield.improvised_spells[0].area_targets,PettyAreaTargets.ENEMIES)
         sequential = run_pc_melee_simulation(replay.request)
         with PcMeleeProcessSession(workers=2,batch_size=1) as session:
             self.assertEqual(sequential,session.run(replay.request))

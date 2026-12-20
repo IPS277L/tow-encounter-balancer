@@ -82,8 +82,10 @@ class NpcPistolSourceTests(unittest.TestCase):
 
     def test_gm_ogre_weapon_preserves_thirteen_player_weapon_rows(self):
         for catalog in (RANGED_WEAPON_COMBAT_PROFILES,RANGED_WEAPON_RELOAD_PROFILES):
-            self.assertEqual(len(catalog),14)
-            self.assertEqual(len(tuple(p for p in catalog if p.weapon_id is not RangedWeaponId.OGRE_PISTOL)),13)
+            self.assertEqual(len(catalog),15)
+            self.assertEqual(len(tuple(p for p in catalog if p.weapon_id not in
+                (RangedWeaponId.OGRE_PISTOL,RangedWeaponId.DRAGON_BOW))),13)
+            self.assertEqual(sum(p.weapon_id is RangedWeaponId.DRAGON_BOW for p in catalog),1)
         pistol = ranged_weapon_combat_profile(RangedWeaponId.PISTOL)
         ogre = ranged_weapon_combat_profile(RangedWeaponId.OGRE_PISTOL)
         self.assertIs(pistol.optimum_range_max,RangedWeaponRange.SHORT)

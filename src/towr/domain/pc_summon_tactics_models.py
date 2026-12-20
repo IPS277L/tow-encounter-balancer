@@ -120,6 +120,7 @@ def pc_summon_selected_action(state) -> CombatActionKind | None:
 
 
 def build_pc_summon_recover(state) -> RecoverActionExecutionRequest:
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     row = _active_summon(state)
     if row is None or pc_summon_selected_action(state) is not CombatActionKind.RECOVER:
         raise ValueError('no actual summoned self Recover is selected')
@@ -140,4 +141,4 @@ def build_pc_summon_recover(state) -> RecoverActionExecutionRequest:
     return RecoverActionExecutionRequest(pc_melee_action_id(state, actor)+':summon:recover',
         state.round_state, actor, conditions, enemy_in_zone, 1, RecoverMode.STANDARD,
         RecoverStandardChoice(WizardMagicState(), staggered_target=target(Condition.STAGGERED),
-            prone_target=target(Condition.PRONE)))
+            prone_target=dwellers_prone_target(state, target(Condition.PRONE))))

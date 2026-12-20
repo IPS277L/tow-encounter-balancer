@@ -439,6 +439,7 @@ def _pickup_hands(state,actor):
 
 
 def build_weighted_net_pickup(state,item_id):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     actor,slot = _recover_actor(state)
     item = weighted_net_item(state,item_id)
     if (item is None or item.owner_id != actor or not weighted_net_item_close(state,actor,item_id)
@@ -453,7 +454,7 @@ def build_weighted_net_pickup(state,item_id):
             actor in state.source.pc_activation_order and has_ongoing_condition(_injury(state,actor),condition)) else None
     magic = state.participant(actor).magic if actor in state.source.pc_activation_order else None
     choice = RecoverStandardChoice(magic if magic is not None else WizardMagicState(),
-        staggered_target=self_target(Condition.STAGGERED),prone_target=self_target(Condition.PRONE),
+        staggered_target=self_target(Condition.STAGGERED),prone_target=dwellers_prone_target(state, self_target(Condition.PRONE)),
         object_interaction=RecoverObjectInteractionFollowUp(action+':object',actor,item_id,True))
     from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
     occupied,valour=recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))
@@ -985,6 +986,24 @@ def _bound_net_destruction_bank(bank,proof):
         if proof.result.destroyed else bank)
 
 
+def _material_net_destruction_bank(source,bank,proof):
+    if not bank:
+        return bank
+    from towr.domain.pc_rust_models import destroyed_rust_object
+    from towr.domain.pc_smash_models import PcSmashEffect, PcInitialSmash
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    rust = destroyed_rust_object(source,proof)
+    weapon_id = rust.weapon_id if rust is not None else None
+    if type(proof) in (PcMagicEffectProof,PcInitialSmash) and type(proof.result) is PcSmashEffect:
+        weapon_id = proof.result.target.weapon_id
+    item=next((item for item in bank if item.item_id == weapon_id),None)
+    if item is None:
+        return bank
+    if item.location not in (PcNetLocation.HELD,PcNetLocation.CARRIED):
+        raise ValueError('material Net destruction requires its actual held or carried source')
+    return _replace_item(bank,replace(item,location=PcNetLocation.SPENT))
+
+
 def weighted_nets_after_equipment(state,proof,updates):
     """Atomic final inventory/bank synchronisation after a validated owner step."""
     from towr.domain.pc_net_models import PcNpcNetDrawProof
@@ -992,6 +1011,7 @@ def weighted_nets_after_equipment(state,proof,updates):
     from towr.domain.pc_melee_models import PcMeleeWeapon
     values = dict(updates)
     bank = _bound_net_destruction_bank(values.get('weighted_nets',state.weighted_nets),proof)
+    bank = _material_net_destruction_bank(state.source,bank,proof)
     if hasattr(proof,'weighted_net_drops'):
         expected = _expected_net_drops(state,proof)
         _same(proof.weighted_net_drops,expected)
@@ -1216,6 +1236,7 @@ def _weighted_net_history_bank(state,source):
                 raise ValueError('physical destruction action was already consumed')
             destruction_actions.add(result.action.id);destruction_slots.add(slot)
         bank=_bound_net_destruction_bank(bank,proof)
+        bank=_material_net_destruction_bank(state.source,bank,proof)
         for drop in getattr(proof,'weighted_net_drops',()):
             if type(drop) is not PcNetDrop:
                 raise TypeError('Net drop history requires its exact physical receipt')

@@ -124,6 +124,11 @@ class PcSummonMorrTests(TestCase):
         self.assertFalse(state.live_enemies)
         self.assertTrue(state.morr_protections[0].current_contact.active)
 
+        from towr.domain.pc_faith_battle_end_models import expected_pc_faith_battle_end
+        expiry = expected_pc_faith_battle_end(state)
+        self.assertIsNotNone(expiry)
+        state = PcMeleeStep(state, expiry).state
+        self.assertTrue(state.morr_protections[0].current_contact.active)
         ending = expected_pc_summon_battle_end(state)
         self.assertIsNotNone(ending)
         self.assertIs(ending.source, state)

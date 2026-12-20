@@ -177,6 +177,11 @@ def validate_pc_healing_lifecycle(before,proof)->None:
 def apply_pc_healing_lifecycle(before,proof,updates)->None:
     validate_pc_healing_lifecycle(before,proof)
     if type(proof) is PcFaithHealingBoundaryProof:
+        from towr.domain.faith_healing_prayer_models import FaithHealingMoment
+        if proof.boundary.moment is FaithHealingMoment.DOWNTIME:
+            from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+            updates['magic_notes'] = tuple(note for note in before.magic_notes
+                if note.kind not in (PcMagicTaskKind.SUNLIGHT_BLINDNESS,PcMagicTaskKind.TRUTHBOUND))
         from towr.domain.pc_ailment_prayer_models import apply_pc_ailment_boundary
         apply_pc_ailment_boundary(before,proof.boundary,updates)
         from towr.domain.pc_portal_prayer_models import apply_pc_portal_boundary

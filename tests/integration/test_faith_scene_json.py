@@ -79,14 +79,25 @@ class FaithSceneJsonTests(TestCase):
                     parse=parse_pc_melee_simulation_request if family=='native' else parse_dynamic_encounter_request
                     with self.assertRaises(error):parse(json.dumps(document))
 
-    def test_dynamic_facts_can_reference_only_participants_in_every_candidate(self):
+    def test_dynamic_initial_facts_bind_to_actual_possible_participants(self):
         command=parse_dynamic_encounter_request(json.dumps(dynamic_document()))
         request=command.request
         guaranteed='generated-npc:'+str(request.minimum_npcs)
         accepted=replace(request,battlefield=replace(request.battlefield,faith_context=context(guaranteed)))
         self.assertEqual(accepted.battlefield.faith_context,context(guaranteed))
-        absent='generated-npc:'+str(request.minimum_npcs+1)
-        with self.assertRaisesRegex(ValueError,'outside the actual participants'):
+        optional='generated-npc:'+str(request.minimum_npcs+1)
+        conditional=replace(request,battlefield=replace(request.battlefield,faith_context=context(optional)))
+        from random import Random
+        rng=Random(42)
+        composition=tuple(conditional.sample_npc(rng,index=index) for index in range(request.minimum_npcs))
+        scenario=conditional.scenario(composition,'conditional:absent')
+        self.assertFalse(scenario.battlefield.faith_context.consciousness)
+        self.assertFalse(scenario.battlefield.faith_context.terminal_wounds)
+        complete=conditional.scenario((*composition,conditional.sample_npc(rng,index=request.minimum_npcs)),
+            'conditional:present')
+        self.assertEqual(complete.battlefield.faith_context,context(optional))
+        absent='generated-npc:'+str(request.maximum_npcs+1)
+        with self.assertRaisesRegex(ValueError,'outside the possible composition'):
             replace(request,battlefield=replace(request.battlefield,faith_context=context(absent)))
 
     def test_semantically_invalid_terminal_anatomy_is_not_repaired_by_the_codec(self):

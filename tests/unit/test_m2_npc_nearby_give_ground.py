@@ -165,13 +165,17 @@ class M2NpcNearbyGiveGroundTests(unittest.TestCase):
         for change in ({"crosses_obstacle": True}, {"crosses_difficult_terrain": True},
                        {"path_entity_ids": ("brigand:2",)}, {"destination_zone_id": "zone:a"},
                        {"destination_zone_id": "zone:b"}):
-            request = replace(source, movement=replace(source.movement, **change))
-            before = deepcopy(request)
+            before = deepcopy(source)
+            request = None
             with self.subTest(change=change), patch.object(resolution, "consume_npc_nearby_give_ground") as consume:
                 with self.assertRaises(ValueError):
+                    request = replace(source, movement=replace(source.movement, **change))
+                    before_request = deepcopy(request)
                     resolution.execute_npc_nearby_give_ground(request)
                 consume.assert_not_called()
-                self.assertEqual(request, before)
+                self.assertEqual(source, before)
+                if request is not None:
+                    self.assertEqual(request, before_request)
 
     def test_replay_new_id_and_relabelled_batch_impact_cannot_bypass_history(self):
         source = context()
@@ -188,7 +192,10 @@ class M2NpcNearbyGiveGroundTests(unittest.TestCase):
         for batch in (source.batch, new_batch):
             with self.subTest(batch=batch), patch.object(resolution, "resolve_give_ground") as move:
                 with self.assertRaisesRegex(ValueError, "already consumed"):
-                    movement_request(batch, current, spatial)
+                    follow_up, = next(target.impact.follow_ups for target in batch.pending_targets
+                        if target.target_id == source.target_id)
+                    replace(source, batch=batch, current=current, spatial_state=spatial,
+                        movement=replace(source.movement, source=follow_up))
                 move.assert_not_called()
         with self.assertRaisesRegex(ValueError, "already consumed"):
             replace(result.source_request, id="another", current=current)

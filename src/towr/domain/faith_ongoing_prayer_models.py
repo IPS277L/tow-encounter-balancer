@@ -125,7 +125,8 @@ def waterwalk_allows_water_traversal(sources:tuple[PaidPrayerEffectSource,...],a
 
 
 def heed_not_the_witch_traits(sources:tuple[PaidPrayerEffectSource,...],casting:CastingTestRequest,
-        affected_actor_ids:tuple[str,...],*,battle_id:str,battlefield:PcBattlefieldState)->tuple[QualityModifier,...]:
+        affected_actor_ids:tuple[str,...],*,battle_id:str,battlefield:PcBattlefieldState,
+        body_owners:dict[str,str]|None=None)->tuple[QualityModifier,...]:
     """Grim for Casting affecting the owner or an actual current ally Short.
 
     The actual spell owner binds affected IDs to its selected spell source;
@@ -141,13 +142,15 @@ def heed_not_the_witch_traits(sources:tuple[PaidPrayerEffectSource,...],casting:
     for actor in affected_actor_ids:
         _id(actor,'Casting affected actor');battlefield.spatial.placement_for(actor)
     if len(set(affected_actor_ids))!=len(affected_actor_ids):raise ValueError('Casting affected actors cannot repeat')
+    owners = {} if body_owners is None else body_owners
     for source in sources:
         if source.activation.prayer_id is not PrayerId.HEED_NOT_THE_WITCH:continue
         owner=source.activation.actor_id
         if source.activation.target_ids!=(owner,):raise ValueError('the ward belongs to its actual praying owner')
         if not source.active:continue
         placement=battlefield.spatial.placement_for(owner)
-        if any(actor==owner or (battlefield.spatial.placement_for(actor).side_id==placement.side_id
+        if any(owners.get(actor,actor)==owner
+                or (battlefield.spatial.placement_for(actor).side_id==placement.side_id
                 and battlefield_range(battlefield,owner,actor) in (RangedWeaponRange.CLOSE,RangedWeaponRange.SHORT))
                 for actor in affected_actor_ids):
             return (QualityModifier(prayer_definition(PrayerId.HEED_NOT_THE_WITCH).rule_id,TestQuality.GRIM),)

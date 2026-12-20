@@ -410,9 +410,16 @@ def npc_champion_recover_request(state):
     from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
     from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
     enemy_in_zone,valour = recover_enemy_zone_source(state,actor,body.injury.conditions,close)
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel, channel_recover_target
+    channel=active_bilocation_channel(state)
+    staggered = (hold_line_standard_staggered_target(state,target(Condition.STAGGERED)) if channel is None
+        else channel_recover_target(state,actor,Condition.STAGGERED))
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
+    prone = (dwellers_prone_target(state, target(Condition.PRONE)) if channel is None
+        else channel_recover_target(state,actor,Condition.PRONE))
     return RecoverActionExecutionRequest(pc_melee_action_id(state,actor)+':champion:recover',state.round_state,
         actor,body.injury.conditions,enemy_in_zone,1,RecoverMode.STANDARD,
-        RecoverStandardChoice(magic,staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)),prone_target=target(Condition.PRONE)),
+        RecoverStandardChoice(magic,staggered_target=staggered,prone_target=prone),
         valour=valour)
 
 
@@ -634,11 +641,15 @@ def _project_npc_champion_turn_end(state,proof,body,finish,same):
         from towr.domain.pc_terminal_body_models import terminal_body_allows_actions
         terminal=not terminal_body_allows_actions(body)
         justice=actor in pc_justice_defeated_actor_ids(state)
-        if turn.action_slots or not (defenceless or terminal or justice or pc_broken_turn_blocked(state)):
+        from towr.domain.pc_pit_of_despair_models import pit_burial, pit_turn_declaration
+        buried = pit_burial(state,actor) is not None and (pit_turn_declaration(state,actor) is None
+            or defenceless or terminal or justice)
+        if turn.action_slots or not (defenceless or terminal or justice or buried or pc_broken_turn_blocked(state)):
             raise ValueError('actionless Champion end requires actual incapacity')
         rules=('RULE-COMBAT-001:rounds-sides-turns','RULE-HEALTH-008:defenceless-turn' if defenceless else
             'RULE-FAITH-003:terminal-incapacity-turn' if terminal else
-            'RULE-FAITH-003:justice-defeated-turn' if justice else 'RULE-HEALTH-008:broken-blocked-turn')
+            'RULE-FAITH-003:justice-defeated-turn' if justice else
+            'RULE-SPELL-002:pit-of-despair:buried-turn' if buried else 'RULE-HEALTH-008:broken-blocked-turn')
     else:
         if not turn.action_slots or any(not s.closed for s in turn.action_slots): raise ValueError('Champion end skipped its actual action')
         rules=('RULE-COMBAT-001:rounds-sides-turns',)

@@ -84,7 +84,7 @@ class MusicianTieComparisonTests(unittest.TestCase):
                     defenceless=True,defender_wins_ties=protected),1.)
 
     def test_each_literal_comparison_agrees_with_runtime_and_keeps_the_actual_target(self):
-        state=SimpleNamespace(history=(music_proof('protected'),))
+        state=SimpleNamespace(history=(music_proof('protected'),),source=SimpleNamespace(ongoing_spells=()))
         for target in ('protected','ordinary'):
             for attack in range(4):
                 for defence in range(4):

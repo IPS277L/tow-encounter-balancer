@@ -60,6 +60,10 @@ def companion_profile(state, actor: str) -> MountCompanionProfile:
     validate_pc_melee_source_types(snapshot.definition, expected.snapshot.definition)
     if snapshot.definition != expected.snapshot.definition or snapshot.state.side is not expected.snapshot.state.side:
         raise ValueError('companion profile changed its physical definition or source side')
+    from towr.domain.pc_spectral_steed_models import spectral_rider
+    spectral = spectral_rider(state,companion.rider_id)
+    if spectral is not None:
+        return mount_companion_profile(spectral.source.mount)
     if companion.rider_id in state.source.pc_activation_order:
         original=next(mount for mount in initial_pc_mounts(state.source) if mount.actor_id==companion.rider_id)
     else:

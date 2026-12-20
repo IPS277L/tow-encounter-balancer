@@ -8,6 +8,7 @@ import unittest
 from jsonschema import ValidationError
 
 from tests.unit.test_m9_pc_melee_json import aggregate, balance_result, document
+from tests.unit.test_m18_pc_weapon_admission import weapon_sources
 from towr.adapters import pc_melee_json as wire
 from towr.adapters import pc_melee_json_schema as schema
 from towr.adapters._pc_melee_scenario_json import scenario_document
@@ -33,9 +34,17 @@ class PcTwoHandedWeaponJsonTests(unittest.TestCase):
     def test_exact_catalog_and_grip_types_roundtrip_all_weapons(self):
         common=json.loads(files('towr.adapters.schemas').joinpath('pc-melee-common.schema.json')
             .read_text(encoding='utf-8'))
-        self.assertEqual(common['$defs']['pc']['properties']['weapon'],
-            {'enum':list(ONE_HANDED+VARIABLE_GRIP+TWO_HANDED+('pistol','repeater_handbow','repeater_pistol','shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','sling','blunderbuss','hochland_long_rifle','weighted_net'))})
-        self.assertEqual(tuple(weapon.value for weapon in PC_EXECUTABLE_WEAPONS),ONE_HANDED+VARIABLE_GRIP+TWO_HANDED+('pistol','repeater_handbow','repeater_pistol','shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','sling','blunderbuss','hochland_long_rifle','weighted_net'))
+        self.assertCountEqual(common['$defs']['pc']['properties']['weapon']['enum'],
+            [weapon.value for weapon in PC_EXECUTABLE_WEAPONS])
+        self.assertCountEqual(PC_EXECUTABLE_WEAPONS,tuple(PcMeleeWeapon))
+        for source,weapon in weapon_sources():
+            with self.subTest(weapon=weapon,grip=source.party[0].initial_weapon_hand):
+                raw=document()
+                raw['scenario']=scenario_document(source)
+                restored=wire.parse_pc_melee_simulation_request(json.dumps(raw)).request.scenario
+                self.assertEqual(restored,source)
+                self.assertIs(restored.party[0].pc.weapon,weapon)
+                self.assertIs(restored.party[0].initial_weapon_hand,source.party[0].initial_weapon_hand)
         for balance in (False,True):
             raw=armed_document(balance=balance)
             key='template' if balance else 'scenario'

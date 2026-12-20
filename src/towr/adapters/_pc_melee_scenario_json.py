@@ -370,7 +370,7 @@ def _parse_battlefield(data, *, path_prefix, error_type):
         return None
     path = path_prefix + '/battlefield'
     if (type(raw) is not dict or not {'initial_range','two_handed_max_range'} <= raw.keys()
-            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','ambush','short_size_passages','short_size_hiding','distract_opportunities','beasts_and_monsters','chariot_crossings','social_encounters','quick_changes','investigation_opportunities','aftermath','spites','arcane_observations','petty_spells','wind_shelters','combustible_objects','fire_zones','ignite_missiles','smash_objects','rust_objects','environment_zones','environment_boundaries','weather_hazards','earth_spirit_orders','spring_sites','water_needs','pit_death_after_rounds','runtime_dispel_access','casting_help','medical_help','surgery_attempts','reload_help','aim_help','distract_help','scrutiny_help','insight_help','perception_help','spite_bargain_help','hold_line_help','arcane_observation_help','move_quietly_help','control_help','action_help'}):
+            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','illumination','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','ambush','short_size_passages','short_size_hiding','distract_opportunities','beasts_and_monsters','chariot_crossings','social_encounters','quick_changes','investigation_opportunities','aftermath','spites','arcane_observations','improvised_spells','wind_shelters','combustible_objects','initial_burning_actors','fire_zones','ignite_missiles','smash_objects','rust_objects','environment_zones','environment_boundaries','weather_hazards','miscast_hazard','miscast_small_objects','arcane_spills','feared_foes','food_stocks','unnatural_weather','miscast_recast_targets','daemon_rifts','fascinating_rifts','earth_spirit_orders','crystal_columns','shimmering_beasts','shimmering_beast_actions','friendly_faces','fools_gold','glamours','social_illusion_checks','social_illusion_inspections','apparitions','apparition_help','throw_voices','necromancy_corpses','raise_dead_orders','blood_vials','age_facts','initial_ageing','initial_stolen_voices','seances','spectral_steeds','thinking_skulls','skull_orders','skull_strikes','raise_dead_corruption','bilocations','undead_creatures','spring_sites','water_needs','pit_death_after_rounds','initial_pit_burials','runtime_dispel_access','casting_help','mixing_winds','casting_abandonments','medical_help','surgery_attempts','reload_help','aim_help','distract_help','scrutiny_help','insight_help','perception_help','spite_bargain_help','hold_line_help','arcane_observation_help','move_quietly_help','control_help','action_help'}):
         raise error_type(Code.INVALID_INPUT, 'Battlefield requires its complete scene ranges', path=path)
     return build_value(error_type, path, PcBattlefieldSpec,
         RangedWeaponRange(raw['initial_range']), RangedWeaponRange(raw['two_handed_max_range']),
@@ -407,6 +407,8 @@ def parse_scene_features(raw,*,path,error_type):
     from towr.domain.pc_social_identity_models import PcQuickChangePreparation
     from towr.domain.pc_investigation_models import InvestigationKind, PcInvestigationOpportunity
     from towr.domain.pc_casting_help_models import PcCastingHelp
+    from towr.domain.pc_casting_choice_models import PcCastingAbandonment, PcMixingWinds
+    from towr.domain.pc_bilocation_models import BilocationBody
     from towr.domain.pc_medical_help_models import MedicalHelpTest, PcMedicalHelp
     from towr.domain.pc_reload_help_models import PcReloadHelp
     from towr.domain.pc_aim_help_models import PcAimHelp
@@ -445,6 +447,12 @@ def parse_scene_features(raw,*,path,error_type):
         **parse_arcane_scene(raw,path=path,error_type=error_type),
         casting_help=tuple(build_value(error_type,f'{path}/casting_help/{index}',PcCastingHelp,
             **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('casting_help',()))),
+        mixing_winds=tuple(build_value(error_type,f'{path}/mixing_winds/{index}',PcMixingWinds,
+            **dict(row,body=None if row.get('body') is None else BilocationBody(row['body'])))
+            for index,row in enumerate(raw.get('mixing_winds',()))),
+        casting_abandonments=tuple(build_value(error_type,f'{path}/casting_abandonments/{index}',PcCastingAbandonment,
+            **dict(row,body=None if row.get('body') is None else BilocationBody(row['body'])))
+            for index,row in enumerate(raw.get('casting_abandonments',()))),
         medical_help=tuple(build_value(error_type,f'{path}/medical_help/{index}',PcMedicalHelp,
             **dict(row,skill=Skill(row['skill']),test=MedicalHelpTest(row['test'])))
             for index,row in enumerate(raw.get('medical_help',()))),
@@ -979,6 +987,8 @@ def _parse_scenario(data, *, path_prefix, error_type):
         rows=parse_initial_ongoing_spells(data['ongoing_spells'],scenario,
             path=path_prefix+'/ongoing_spells',error_type=error_type)
         scenario=build(path_prefix,replace,scenario,ongoing_spells=rows)
+    from towr.domain.pc_bilocation_models import validate_bound_initial_bodies
+    build(path_prefix,validate_bound_initial_bodies,scenario)
     return scenario
 
 
@@ -1001,18 +1011,34 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         for name in ('armour','rider_kind','agilulf_code_confirmed'):
             if member[name] is None:
                 del member[name]
-        for name in ('throwing','brawn','ballistic_skill','fellowship','leadership','charm','stealth'):
+        for name in ('throwing','brawn','ballistic_skill','fellowship','leadership','charm','stealth',
+                'initiative','awareness','willpower','medical'):
             if member['pc'][name] is None:
                 del member['pc'][name]
         if member['mount'] is None:
             del member['mount']
         if member['combat_equipment'] is None:
             del member['combat_equipment']
+        else:
+            for item in member['combat_equipment']:
+                if item['quantity'] == 1:
+                    del item['quantity']
+                if item['weapon'] != WeaponKind.SCARAB_KNIFE.value:
+                    del item['initial_charges']
+                if item['gm_fit_confirmed'] is None:
+                    del item['gm_fit_confirmed']
         if not member['talents']:
             del member['talents']
         if member['talent_facts'] is None:
             del member['talent_facts']
-        member['groups']=groups_document(source.groups)
+        if source.groups:
+            member['groups']=groups_document(source.groups)
+        else:
+            del member['groups']
+        if source.familiar is None:
+            del member['familiar']
+        else:
+            member['familiar']=familiar_source_document(source.familiar)
         if source.scrutiny is None:member.pop('scrutiny',None)
         else:member['scrutiny']=scrutiny_document(source.scrutiny)
         if source.perception is None:member.pop('perception',None)
@@ -1059,7 +1085,8 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         owned_talents = acquired_talents_document(definition.talents)
         if owned_talents:
             enemies[-1]['definition']['talents'] = owned_talents
-        enemies[-1]['definition']['groups']=groups_document(definition.groups)
+        if definition.groups:
+            enemies[-1]['definition']['groups']=groups_document(definition.groups)
         if definition.scrutiny is not None:enemies[-1]['definition']['scrutiny']=scrutiny_document(definition.scrutiny)
         if definition.perception is not None:enemies[-1]['definition']['perception']=perception_document(definition.perception)
         if definition.talent_facts is not None:
@@ -1088,7 +1115,9 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
                 enemies[-1]['ranged']['initial_weapon']=weapon_item_source_document(policy.initial_weapon)
         elif definition.generated_components is None and len(definition.attacks)==2 and definition.id!=NET_DEFINITION_ID:
             trample = definition.attacks[1]
-            enemies[-1]['definition']['trample_attack'] = dict(_npc_attack_document(trample),skill=trample.skill.value)
+            document = _npc_attack_document(trample)
+            document.pop('range_min')
+            enemies[-1]['definition']['trample_attack'] = document
     document = {"id": scenario.id, "party": party,
         "day_id": scenario.day_id, "enemies": enemies,
         "facts": facts_document(scenario.facts),
@@ -1147,10 +1176,17 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
                     if value is not None}
         for key, _ in ARCANE_SCENE_FIELDS:
             del document['battlefield'][key]
+        del document['battlefield']['miscast_hazard']
+        del document['battlefield']['daemon_rifts']
+        del document['battlefield']['fascinating_rifts']
         document['battlefield'].update(_plain(arcane_scene_document(scenario.battlefield)))
         if scenario.battlefield.pit_death_after_rounds is None:
             del document['battlefield']['pit_death_after_rounds']
-        for key in ('casting_help', 'medical_help', 'surgery_attempts', 'reload_help', 'aim_help', 'distract_help',
+        for key in ('mixing_winds', 'casting_abandonments'):
+            for row in document['battlefield'][key]:
+                if row['body'] is None:
+                    del row['body']
+        for key in ('casting_help', 'mixing_winds', 'casting_abandonments', 'medical_help', 'surgery_attempts', 'reload_help', 'aim_help', 'distract_help',
                 'scrutiny_help', 'insight_help', 'perception_help', 'spite_bargain_help', 'hold_line_help',
                 'arcane_observation_help', 'move_quietly_help', 'control_help', 'action_help'):
             if not document['battlefield'][key]:

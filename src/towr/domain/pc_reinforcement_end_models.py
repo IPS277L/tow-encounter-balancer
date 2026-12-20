@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from towr.domain._pc_faith_admission import faith_admission_operation
 from towr.domain.faith_miracle_healing_models import _id
-from towr.domain.faith_miracle_reinforcement_models import MiracleReinforcementDisposition
+from towr.domain.faith_miracle_reinforcement_models import MiracleReinforcementArrival, MiracleReinforcementDisposition
 from towr.domain.faith_prayer_test_models import _same
 
 if TYPE_CHECKING:
@@ -43,17 +43,28 @@ def _dead_after_contacts_end(source,actor):
 def _departure_ids(source):
     from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
     return tuple(row.source.actor_id for row in pc_reinforcement_bank(source)
-        if row.source.arrival.spec.disposition is MiracleReinforcementDisposition.LEAVE_AT_BATTLE_END
+        if _leaves_battle(row)
         and not _dead_after_contacts_end(source,row.source.actor_id))
+
+
+def _miracle_bodies(source):
+    from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
+    return tuple(row for row in pc_reinforcement_bank(source)
+        if type(row.source.arrival) is MiracleReinforcementArrival)
+
+
+def _leaves_battle(row):
+    arrival=row.source.arrival
+    return (type(arrival) is MiracleReinforcementArrival
+        and arrival.spec.disposition is MiracleReinforcementDisposition.LEAVE_AT_BATTLE_END)
 
 
 def _header(proof):
     """Authenticate a recorded header; full native admission is journal-owned."""
     from towr.domain.pc_melee_result_models import PcMeleeState,PcMeleeOutcome
-    from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
     if type(proof) is not PcReinforcementBattleEndProof or type(proof.source) is not PcMeleeState:
         raise TypeError('reinforcement ending retains its exact native before source')
-    rows=pc_reinforcement_bank(proof.source)
+    rows=_miracle_bodies(proof.source)
     ids=tuple(row.source.actor_id for row in rows)
     outcome=_outcome(proof.source)
     if (not ids or outcome is None or type(proof.outcome) is not PcMeleeOutcome
@@ -97,13 +108,12 @@ class PcReinforcementBattleEndProof:
         from towr.domain.pc_melee_result_models import (
             PcMeleeState,validate_pc_melee_state_source,validate_pc_melee_terminal,
         )
-        from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
         if type(self.source) is not PcMeleeState:
             raise TypeError('reinforcement ending requires its actual complete native before frame')
         validate_pc_melee_state_source(self.source)
         if _ending(self.source.history) is not None:
             raise ValueError('the actual battle already ended its reinforcement help')
-        rows=pc_reinforcement_bank(self.source)
+        rows=_miracle_bodies(self.source)
         if not rows:raise ValueError('reinforcement ending cannot invent an arrival')
         if any(row.battle_end is not None for row in rows):
             raise ValueError('reinforcement ending cannot repeat a body receipt')
@@ -139,7 +149,7 @@ class PcReinforcementEndReceipt:
 
 
 def expected_pc_reinforcement_battle_end(state):
-    if not getattr(state,'reinforcements',()):return None
+    if not getattr(state,'reinforcements',()) or not _miracle_bodies(state):return None
     if _ending(state.history) is not None:return None
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:return None
     if _outcome(state) is None:return None
@@ -163,11 +173,12 @@ def apply_pc_reinforcement_battle_end(before,proof,updates):
     view=MorrPhysicalView(before,updates)
     rows=view.reinforcements
     actual=tuple(row.source.actor_id for row in rows
-        if row.source.arrival.spec.disposition is MiracleReinforcementDisposition.LEAVE_AT_BATTLE_END
+        if _leaves_battle(row)
         and not _confirmed_dead(view,row.source.actor_id,pc_actor_injury(view,row.source.actor_id)))
     if actual!=proof.departed_actor_ids:
         raise ValueError('reinforcement departure changed its actual post-contact living bodies')
     updates['reinforcements']=tuple(replace(row,
-        battle_end=PcReinforcementEndReceipt(proof,row.source.actor_id)) for row in rows)
+        battle_end=PcReinforcementEndReceipt(proof,row.source.actor_id))
+        if row.source.actor_id in proof.actor_ids else row for row in rows)
     if actual:
         updates['battlefield']=summon_expired_battlefield(view.battlefield,actual)

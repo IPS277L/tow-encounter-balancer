@@ -3,7 +3,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Protocol
 
-from towr.domain.attack_models import ConditionOnGiveGroundOrWoundSpec
+from towr.domain.attack_models import ConditionAfterGiveGroundSpec, ConditionOnGiveGroundOrWoundSpec
+from towr.domain.bilocation_impact_models import BilocationHarm, BilocationImpactReveal
 from towr.domain.condition_models import (
     Condition,
     ConditionApplicationRequest,
@@ -23,6 +24,7 @@ from towr.domain.injury_models import (
     ProfileWoundRequest,
     MinionStaggerDefeatCause,
     MinionStaggerDefeatResult,
+    MinionStaggerDefeatOutcome,
 )
 from towr.domain.resolution_models import (
     ConditionAfterGiveGroundRequest,
@@ -86,6 +88,11 @@ def resolve_stagger_impact(
     if (request.minion_stagger_defeat is not None
             and request.target_state.conditions.has(Condition.STAGGERED)
             and not request.target_state.defeated):
+        if (request.bilocation_target is not None
+                and request.minion_stagger_defeat.outcome is MinionStaggerDefeatOutcome.DESTROYED):
+            reveal = BilocationImpactReveal(request.id, request.bilocation_target, BilocationHarm.DEATH)
+            return StaggerImpactResult(request.id, request.target_state, None, None, None, None, (), (),
+                bilocation_reveal=reveal)
         cause = MinionStaggerDefeatCause(request.id + ':minion-stagger-defeat',
             request.target_id, request.minion_stagger_defeat.rule_id,
             outcome=request.minion_stagger_defeat.outcome)
@@ -118,6 +125,8 @@ def resolve_stagger_impact(
                 rule_id=effect.rule_id,
                 classification=effect.classification,
                 target_effect_immunities=request.target_effect_immunities,
+                broken_recovery_threshold=(effect.broken_recovery_threshold
+                    if type(effect) is ConditionAfterGiveGroundSpec else 1),
             )
             for effect in give_ground_effects
         )
@@ -162,6 +171,10 @@ def _resolve_stagger_wound(
     rng: RandomSource,
     decisions: StaggerImpactDecisionProvider | None,
 ) -> StaggerImpactResult:
+    if request.bilocation_target is not None:
+        reveal = BilocationImpactReveal(request.id, request.bilocation_target, BilocationHarm.WOUND)
+        return StaggerImpactResult(request.id, state, stagger, None, None, None, (), (),
+            bilocation_reveal=reveal)
     follow_ups: list[FollowUpRequest] = []
     if request.target_policy in {
         TargetInjuryPolicy.PLAYER,

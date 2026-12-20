@@ -31,23 +31,30 @@ def staunch_choice(injury, potency):
     return (max(untreated, key=lambda wound: wound.table_total).sequence, False) if untreated else None
 
 
-def staunch_plan(state, actor, potency, priority):
+def staunch_plan(state, actor, potency, priority, *, recast=False):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_injury, pc_actor_side
-    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.pc_bilocation_combat import (
+        physical_spell_targets, shared_spell_target_placements, spell_recipient_owner,
+        bilocation_targets_by_placement, bilocation_body_view,
+    )
     from towr.domain.pc_magic_models import SpellChoice, spell_effect_potency
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 
-    allies = pc_active_actor_ids(state, pc_actor_side(state, actor))
+    eligible = pc_active_actor_ids(state, None if recast else pc_actor_side(state, actor))
     definition = pc_spell_definition(PcSpellId.STAUNCH)
     best = SpellChoice()
-    for candidate in allies if priority is None else priority:
-        if candidate not in allies or (state.battlefield is not None
-                and battlefield_range(state.battlefield, actor, candidate) is RangedWeaponRange.EXTREME):
+    bodies = bilocation_targets_by_placement(state)
+    for candidate in physical_spell_targets(state,eligible) if priority is None else priority:
+        owner = spell_recipient_owner(state,candidate)
+        if owner not in eligible or candidate not in shared_spell_target_placements(state,actor,owner,
+                (RangedWeaponRange.CLOSE,RangedWeaponRange.SHORT,RangedWeaponRange.MEDIUM,RangedWeaponRange.LONG)):
             continue
-        effective = spell_effect_potency(state, candidate, definition, potency)
+        body = bodies.get(candidate)
+        view = state if body is None else bilocation_body_view(state,body)
+        effective = spell_effect_potency(view, owner, definition, potency)
         if not effective:
             continue
-        injury = pc_actor_injury(state, candidate)
+        injury = pc_actor_injury(view, owner)
         selection = staunch_choice(injury, effective)
         # A committed spell still resolves if resistance leaves insufficient
         # Potency to heal a profile wound, or no useful Character wound.

@@ -144,7 +144,7 @@ def _resolve_wave_consequence(state, pending, pc_actor, rng):
         if type(pending) is MinionStaggerDefeatCause:
             return PcWarpedFormMinionDefeatProof(wave.activation_id, pc_actor)
         elif type(pending) is ProfileStateChangeRequest:
-            from towr.domain.pc_warped_form_models import warped_form_profile_decision,warped_form_profile_source
+            from towr.domain.pc_warped_form_models import PcWarpedFormTargetProof,warped_form_profile_decision,warped_form_profile_source
             target=next(row for row in reversed(state.history) if type(row) is PcWarpedFormTargetProof
                 and row.activation_id==wave.activation_id and row.request.target_id==pc_actor)
             decision=warped_form_profile_decision(state,wave,target)

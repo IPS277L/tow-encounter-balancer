@@ -306,8 +306,12 @@ class ConditionAfterGiveGroundSpec:
     condition: Condition
     rule_id: str
     classification: EffectClassification = EffectClassification.UNCLASSIFIED
+    broken_recovery_threshold: int = field(default=1, kw_only=True)
 
     def __post_init__(self) -> None:
+        if (type(self.broken_recovery_threshold) is not int or self.broken_recovery_threshold < 1
+                or self.broken_recovery_threshold > 1 and self.condition is not Condition.BROKEN):
+            raise ValueError('only Broken can impose an elevated recovery threshold')
         if not isinstance(self.condition, Condition):
             raise TypeError("condition must be a Condition")
         if self.condition is Condition.STAGGERED:

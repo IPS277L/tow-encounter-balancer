@@ -1,7 +1,7 @@
-"""Actual paid Miracle reinforcement bodies, separate from Howl's White Wolf.
+"""Actual reinforcement bodies from Miracles or Raise the Dead.
 
 Pure arrival transitions never point back at their invoking proof. This bank
-supplies that full paid provenance after invocation; the native journal owns
+supplies their provenance after invocation; the native journal owns
 source/once admission and every subsequent physical transition.
 """
 from __future__ import annotations
@@ -16,19 +16,45 @@ from towr.domain.spatial_models import SpatialEntityPlacement
 from towr.domain.wound_expiry_models import _readmit_children
 
 if TYPE_CHECKING:
+    from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.pc_miracle_models import PcMiracleProof
     from towr.domain.pc_reinforcement_end_models import PcReinforcementEndReceipt
+    from towr.domain.pc_raise_dead_models import PcSkeletonExpiryProof, PcInitialSkeletonAppearance
+    from towr.domain.pc_daemon_rift_models import PcDaemonDeparture
 
 
 @dataclass(frozen=True,slots=True)
 class PcReinforcementSource:
-    proof:PcMiracleProof
+    proof:PcMiracleProof|PcMagicEffectProof|PcInitialSkeletonAppearance
     index:int
+    raised_history_index:int|None=None
 
     def __post_init__(self):
         from towr.domain.pc_miracle_models import PcMiracleProof
+        from towr.domain.pc_raise_dead_models import raised_skeleton_arrival, PcInitialSkeletonAppearance
+        from towr.domain.pc_daemon_rift_models import daemon_arrival_from_proof
+        daemon = daemon_arrival_from_proof(self.proof)
+        if daemon is not None:
+            replace(daemon)
+            if (type(self.raised_history_index) is not int or self.raised_history_index < 0
+                    or type(self.index) is not int or self.index != 0
+                    or self.proof.task.target_id != daemon.summoner_id):
+                raise ValueError('Daemon arrival must retain its actual Miscast task and history')
+            return
+        raised=raised_skeleton_arrival(self.proof)
+        if raised is not None:
+            replace(raised)
+            if type(self.raised_history_index) is not int or self.raised_history_index<0:
+                raise ValueError('raised reinforcement requires its actual birth history index')
+            if (type(self.index) is not int or self.index!=0
+                    or (type(self.proof) is PcInitialSkeletonAppearance) != (raised.remaining_days is not None)
+                    or type(self.proof) is not PcInitialSkeletonAppearance and self.proof.task.target_id!=raised.corpse.corpse_id):
+                raise ValueError('raised reinforcement must bind its actual corpse effect')
+            return
         if type(self.proof) is not PcMiracleProof:
             raise TypeError('reinforcement retains its exact native Miracle invocation')
+        if self.raised_history_index is not None:
+            raise ValueError('Miracle reinforcement already retains its actual birth history')
         if type(self.index) is not int or not 0<=self.index<len(self.proof.reinforcements):
             raise ValueError('reinforcement requires its actual arrival position in that invocation')
         arrival=self.arrival
@@ -40,7 +66,22 @@ class PcReinforcementSource:
             raise ValueError('reinforcement cannot borrow another invocation, battle, summoner or round')
 
     @property
-    def arrival(self):return self.proof.reinforcements[self.index]
+    def arrival(self):
+        from towr.domain.pc_raise_dead_models import raised_skeleton_arrival
+        from towr.domain.pc_daemon_rift_models import daemon_arrival_from_proof
+        arrival = raised_skeleton_arrival(self.proof) or daemon_arrival_from_proof(self.proof)
+        return arrival if arrival is not None else self.proof.reinforcements[self.index]
+    @property
+    def history_index(self):
+        return len(self.proof.source.history) if self.raised_history_index is None else self.raised_history_index
+    @property
+    def undead_mind(self):
+        arrival=self.arrival
+        return arrival.spec.undead_mind if type(arrival) is MiracleReinforcementArrival else arrival.undead_mind
+    @property
+    def undead_form(self):
+        arrival=self.arrival
+        return arrival.spec.undead_form if type(arrival) is MiracleReinforcementArrival else arrival.undead_form
     @property
     def actor_id(self):return self.arrival.actor_id
     @property
@@ -54,7 +95,8 @@ class PcReinforcementSource:
     @property
     def battle_id(self):return self.arrival.battle_id
     @property
-    def npc(self):return self.arrival.spec.npc
+    def npc(self):
+        return self.arrival.spec.npc if type(self.arrival) is MiracleReinforcementArrival else self.arrival.npc
     @property
     def definition(self):return self.initial_snapshot.definition
     @property
@@ -71,10 +113,12 @@ class PcReinforcementState:
     snapshot:NpcParticipantSnapshot
     placement:SpatialEntityPlacement
     battle_end:PcReinforcementEndReceipt|None=None
+    spell_expiry:PcSkeletonExpiryProof|None=None
+    daemon_departure:PcDaemonDeparture|None=None
 
     def __post_init__(self):
         if type(self.source) is not PcReinforcementSource or not _same(self.source,replace(self.source)):
-            raise TypeError('reinforcement retains its exact complete paid arrival source')
+            raise TypeError('reinforcement retains its exact complete arrival source')
         if type(self.snapshot) is not NpcParticipantSnapshot or not _same(self.snapshot,replace(self.snapshot)):
             raise TypeError('reinforcement retains its exact independent current NPC body')
         _readmit_children(self.snapshot)
@@ -96,15 +140,30 @@ class PcReinforcementState:
                     or not _same(self.battle_end,replace(self.battle_end))
                     or self.battle_end.actor_id!=self.source.actor_id):
                 raise ValueError('reinforcement help ends through its actual source-bound battle ending')
+        if self.spell_expiry is not None:
+            from towr.domain.pc_raise_dead_models import PcSkeletonExpiryProof,RaisedSkeletonArrival
+            if (type(self.source.arrival) is not RaisedSkeletonArrival
+                    or type(self.spell_expiry) is not PcSkeletonExpiryProof
+                    or self.source.actor_id not in self.spell_expiry.skeleton_ids):
+                raise ValueError('only a raised body can have its actual spell expiry receipt')
+
+        if self.daemon_departure is not None:
+            from towr.domain.pc_daemon_rift_models import PcDaemonArrival, PcDaemonDeparture
+            if (type(self.source.arrival) is not PcDaemonArrival or type(self.daemon_departure) is not PcDaemonDeparture
+                    or self.daemon_departure.actor_id != self.source.actor_id
+                    or self.daemon_departure.manifestation_id != self.source.arrival.result.daemon_manifestation.resolution_id):
+                raise ValueError('Daemon departure must retain its actual manifested body')
 
     @property
-    def departed(self):return self.battle_end is not None and self.battle_end.departed
+    def departed(self):
+        return (self.daemon_departure is not None or self.spell_expiry is not None
+            or self.battle_end is not None and self.battle_end.departed)
 
 
 def pc_reinforcement_bank(state)->tuple[PcReinforcementState,...]:
     rows=getattr(state,'reinforcements',())
     if type(rows) is not tuple or any(type(row) is not PcReinforcementState for row in rows):
-        raise TypeError('Miracle reinforcements retain their exact immutable body bank')
+        raise TypeError('reinforcements retain their exact immutable body bank')
     if not rows:return ()
     occupied={*state.source.pc_activation_order,*state.source.npc_activation_order}
     occupied.update(row.snapshot.state.actor_id for row in getattr(state,'companions',()))
@@ -127,13 +186,19 @@ def pc_reinforcement(state,actor:str)->PcReinforcementState|None:
 
 
 def apply_pc_reinforcements(before,proof,updates):
-    if not proof.reinforcements:return
+    sources=tuple(PcReinforcementSource(proof,index)
+        for index in range(len(proof.reinforcements)))
+    register_pc_reinforcement(before,sources,updates)
+
+
+def register_pc_reinforcement(before,sources,updates):
+    if not sources:return
     bank=list(updates.get('reinforcements',getattr(before,'reinforcements',())))
-    for index,arrival in enumerate(proof.reinforcements):
-        source=PcReinforcementSource(proof,index)
+    for source in sources:
+        arrival=source.arrival
         bank.append(PcReinforcementState(source,arrival.initial_snapshot,arrival.initial_placement))
     updates['reinforcements']=tuple(bank)
-    updates['battlefield']=proof.reinforcements[-1].battlefield_after
+    updates['battlefield']=sources[-1].arrival.battlefield_after
     from towr.domain.pc_npc_shield_models import initial_npc_shield_for_source
     from towr.domain.pc_npc_champion_models import initial_npc_champion_for_source
     from towr.domain.pc_mount_models import initial_npc_mount_for_source
@@ -148,9 +213,10 @@ def apply_pc_reinforcements(before,proof,updates):
     oaths=list(updates.get('oaths',before.oaths))
     from towr.domain.pc_weighted_net_models import initial_npc_weighted_nets_for_source
     nets=list(updates.get('weighted_nets',before.weighted_nets))
-    for arrival in proof.reinforcements:
+    for source in sources:
+        arrival=source.arrival
         nets.extend(initial_npc_weighted_nets_for_source(arrival.initial_snapshot))
-        shield=initial_npc_shield_for_source(arrival.initial_snapshot,creature_source=arrival.spec.npc)
+        shield=initial_npc_shield_for_source(arrival.initial_snapshot,creature_source=source.npc)
         if shield is not None:shields.append(shield)
         champion=initial_npc_champion_for_source(arrival.initial_snapshot,before.source.day_id)
         if champion is not None:champions.append(champion)
@@ -171,7 +237,8 @@ def apply_pc_reinforcements(before,proof,updates):
     updates['weighted_nets']=tuple(nets)
     from towr.domain.pc_familiar_models import arriving_npc_familiar
     familiars=list(updates.get('familiars',before.familiars))
-    for arrival in proof.reinforcements:
+    for source in sources:
+        arrival=source.arrival
         component=arriving_npc_familiar(arrival.initial_snapshot,updates['battlefield'])
         if component is not None:
             if any(row.owner_id==component.owner_id or row.facts.id==component.facts.id for row in familiars):
@@ -191,21 +258,33 @@ def refresh_pc_reinforcement_positions(values):
 def validate_pc_reinforcements(state):
     rows=pc_reinforcement_bank(state)
     from towr.domain.pc_miracle_models import PcMiracleProof
+    from towr.domain.pc_raise_dead_models import raised_skeleton_arrival,PcSkeletonExpiryProof
+    from towr.domain.pc_daemon_rift_models import PcDaemonDeparture, daemon_arrival_from_proof
     from towr.domain.pc_reinforcement_end_models import PcReinforcementBattleEndProof,PcReinforcementEndReceipt
     endings=tuple(proof for proof in state.history if type(proof) is PcReinforcementBattleEndProof)
     if len(endings)>1:raise ValueError('reinforcement help ends only once in the actual battle')
-    expected=tuple((proof,index) for proof in state.history if type(proof) is PcMiracleProof
-        for index in range(len(proof.reinforcements)))
+    expected=tuple((proof,index,position) for position,proof in enumerate(state.history)
+        for index in range(len(proof.reinforcements) if type(proof) is PcMiracleProof
+            else int(raised_skeleton_arrival(proof) is not None or daemon_arrival_from_proof(proof) is not None)))
     if len(rows)!=len(expected):
-        raise ValueError('each reinforcement body must bind one actual paid historical arrival')
-    for row,(proof,index) in zip(rows,expected,strict=True):
+        raise ValueError('each reinforcement body must bind one actual historical arrival')
+    for row,(proof,index,position) in zip(rows,expected,strict=True):
         # Native construction/cold admission never inherits query-only reuse.
         if not _same(row,replace(row)):
             raise ValueError('reinforcement changed its canonical actual source or physical body')
-        if row.source.index!=index or not _same(row.source.proof,proof):
-            raise ValueError('reinforcement changed its actual paid source or arrival ordering')
-        receipt=None if not endings else PcReinforcementEndReceipt(endings[0],row.source.actor_id)
+        if row.source.index!=index or row.source.history_index!=position or not _same(row.source.proof,proof):
+            raise ValueError('reinforcement changed its actual source or arrival ordering')
+        receipt=None if not endings or row.source.actor_id not in endings[0].actor_ids else PcReinforcementEndReceipt(
+            endings[0],row.source.actor_id)
         if not _same(row.battle_end,receipt):
             raise ValueError('reinforcement ending lost its actual historical terminal receipt')
+        expiries=tuple(proof for proof in state.history if type(proof) is PcSkeletonExpiryProof
+            and row.source.actor_id in proof.skeleton_ids)
+        if len(expiries)>1 or not _same(row.spell_expiry,expiries[0] if expiries else None):
+            raise ValueError('a raised body must retain its one actual spell expiry receipt')
+        departures = tuple(proof for proof in state.history if type(proof) is PcDaemonDeparture
+            and proof.actor_id == row.source.actor_id)
+        if len(departures) > 1 or not _same(row.daemon_departure, departures[0] if departures else None):
+            raise ValueError('Daemon departure must match its actual historical receipt')
         if not row.departed and row.placement!=state.battlefield.spatial.placement_for(row.source.actor_id):
             raise ValueError('reinforcement placement differs from its actual physical history')

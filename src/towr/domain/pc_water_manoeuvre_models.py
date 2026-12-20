@@ -78,8 +78,11 @@ def _extension(state,original):
     # A legitimate Hazard displacement cannot become an extra movement grant.
     if state.battlefield.spatial.placements!=base.spatial_state.placements:return None
     from towr.domain.pc_battlefield_manoeuvre_models import proposed_pc_battlefield_manoeuvre
+    from towr.domain.pc_fascinating_rift_models import active_fascinating_rift
     proposal=proposed_pc_battlefield_manoeuvre(original.source)
-    if proposal is None or proposal.target_id not in _enemies(state,actor):return None
+    if proposal is None or (proposal.target_id not in _enemies(state,actor)
+            and active_fascinating_rift(state, actor, proposal.target_id) is None):
+        return None
     return build_pc_battlefield_run_extension(state,base,proposal.target_id,
         base_battlefield=original.source.battlefield)
 

@@ -68,6 +68,7 @@ def _resources(state,actor,selection):
 
 
 def build_scarab_healing(state):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     from towr.domain.pc_ally_recover_models import expected_pc_standard_recover
     from towr.domain.pc_melee_result_models import build_pc_melee_recover,pc_melee_action_id
     from towr.domain.recover_models import (RecoverMode,RecoverStandardChoice,RecoverObjectInteractionFollowUp,
@@ -85,7 +86,7 @@ def build_scarab_healing(state):
         target=lambda condition: RecoverConditionTarget(actor,conditions,None) if conditions.has(condition) else None
         identifier=pc_melee_action_id(state,actor)+':scarab-recover'
         choice=RecoverStandardChoice(WizardMagicState(),staggered_target=target(Condition.STAGGERED),
-            prone_target=target(Condition.PRONE),object_interaction=RecoverObjectInteractionFollowUp(
+            prone_target=dwellers_prone_target(state, target(Condition.PRONE)),object_interaction=RecoverObjectInteractionFollowUp(
                 pc_melee_action_id(state,actor)+':scarab-heal',actor,selection.item_id,True))
         from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
         occupied,valour=recover_enemy_zone_source(state,actor,conditions,pc_has_close_enemy(state,actor))

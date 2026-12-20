@@ -17,7 +17,7 @@ from towr.domain.help_models import HELP_BONUS_RULE_ID
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
 from towr.domain.pc_casting_help_models import PcCastingHelp
 from towr.domain.pc_countercasting_models import PcCastingTestProof
-from towr.domain.pc_improvised_spell_models import PcPettySpell, PettyEffect
+from towr.domain.pc_improvised_spell_models import PcImprovisedSpell, PettyEffect
 from towr.domain.pc_melee_models import PcMeleePolicy
 from towr.domain.pc_melee_result_models import PcHelpProof, PcMeleeStep
 from towr.domain.pc_magic_source_models import PcSpellId
@@ -71,11 +71,11 @@ class CastingHelpTests(TestCase):
             talents=(generated_touched_talent('battle_magic'),),
             talent_facts=TalentOwnerFacts(origin=TalentOrigin.HUMAN))
         announced = PcCastingHelp('minion1','minion2',1,Skill.LEADERSHIP,'gm:chant')
-        spell = PcPettySpell('dust','minion2','gm','battle_magic','pc',PettyEffect.CONDITION,
+        spell = PcImprovisedSpell('dust','minion2','gm','battle_magic','pc',PettyEffect.CONDITION,
             'Dust in the eyes',SpellRange.CLOSE,arcane_paraphernalia=True,condition=Condition.BLINDED)
         source = replace(base,party=(replace(base.party[0],policy=PcMeleePolicy.AUTOMATIC_COMBAT),),
             enemies=(helper.participant('minion1'),caster.participant('minion2')),
-            facts=replace(base.facts,can_leave_zone=True),battlefield=field(announced,petty_spells=(spell,)))
+            facts=replace(base.facts,can_leave_zone=True),battlefield=field(announced,improvised_spells=(spell,)))
         result = run_pc_melee_scenario(source,PrefixDice((1,)*6+(10,)*6+(1,)*6))
         help_step, = (step for step in result.steps if type(step.proof) is PcHelpProof)
         self.assertEqual(help_step.proof.execution.help_test_result.successes,0)
@@ -122,8 +122,8 @@ class CastingHelpTests(TestCase):
         raw['targets']['started_rounds']['numerator'] = 1
         raw['scene'].update(range='close',casting_help=[{'helper_id':helper['actor_id'],
             'caster_id':'mage','round_number':1,'skill':'leadership','gm_confirmation_id':'gm:keep-focus'}],
-            petty_spells=[{'id':'dust','actor_id':'mage','target_id':'generated-npc:1','gm_confirmation_id':'gm',
-                'lore_id':'battle_magic','effect':'condition','condition':'blinded','description':'Dust in the eyes',
+            improvised_spells=[{'id':'dust','actor_id':'mage','target_id':'generated-npc:1','gm_confirmation_id':'gm',
+                'lore_id':'battle_magic','tier':'petty','effect':'condition','condition':'blinded','description':'Dust in the eyes',
                 'range':'close','arcane_paraphernalia':True}])
         raw['search'].update(max_candidates=1,exploration_trials=2,finalist_trials=2,top_k=1,max_total_trials=4)
         command = parse_dynamic_encounter_request(json.dumps(raw))
@@ -165,14 +165,14 @@ class CastingHelpTests(TestCase):
         helper = replace(base.party[0],policy=PcMeleePolicy.AUTOMATIC_COMBAT,
             pc=replace(base.party[0].pc,fellowship=4,leadership=5))
         announced = PcCastingHelp('pc','ally',1,Skill.LEADERSHIP,'gm:focus')
-        spell = PcPettySpell('dust','ally','gm','battle_magic','minion1',PettyEffect.CONDITION,
+        spell = PcImprovisedSpell('dust','ally','gm','battle_magic','minion1',PettyEffect.CONDITION,
             'Dust in the eyes',SpellRange.CLOSE,arcane_paraphernalia=True,condition=Condition.BLINDED)
         defeat = NpcDefeatDisposition.KNOCKED_OUT
         source = replace(base,party=(helper,),npc_allies=(caster.participant('ally',side=CombatSide.PLAYERS_AND_ALLIES),),
             player_side_activation_order=('pc','ally'),enemy_target_priority=('pc','ally'),
             npc_defeat_decisions=tuple(MinionDefeatDecision(cause,target,defeat,True)
                 for enemy in base.enemy_activation_order for cause,target in (('ally',enemy),(enemy,'ally'))),
-            facts=replace(base.facts,can_leave_zone=True),battlefield=field(announced,petty_spells=(spell,)))
+            facts=replace(base.facts,can_leave_zone=True),battlefield=field(announced,improvised_spells=(spell,)))
         result = run_pc_melee_scenario(source,PrefixDice((1,)*10))
         cast, = (step.proof for step in result.steps if type(step.proof) is PcCastingTestProof)
         self.assertEqual(cast.actor_id,'ally')

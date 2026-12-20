@@ -173,7 +173,9 @@ class GeneratedEquipmentProcessParityTests(unittest.TestCase):
         enemy=parallel.source_request.scenario.enemies[0]
         self.assertEqual(enemy.definition.generated_components,npc)
         self.assertTrue(enemy.state.holds_shield)
-        self.assertEqual(len(enemy.definition.protection),2)
+        from towr.domain.test_models import Skill
+        self.assertEqual({row.skill for row in enemy.definition.protection},
+            {Skill.DEFENCE,Skill.ATHLETICS,Skill.ENDURANCE})
 
 
 if __name__=='__main__':

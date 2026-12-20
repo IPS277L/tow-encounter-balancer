@@ -10,10 +10,6 @@ def resolve_pc_faith_priority(state, rng, decisions):
     from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
     if type(state) is not PcMeleeState or not pc_uses_faith_journal(state):
         return None
-    from towr.domain.pc_ranald_luck_models import expected_pc_ranald_prelude
-    prelude = expected_pc_ranald_prelude(state)
-    if prelude is not None:
-        return prelude
     from towr.engine.pc_priority_reactions import resolve_pc_medical_continuation
     medical = resolve_pc_medical_continuation(state, rng, decisions)
     if medical is not None:

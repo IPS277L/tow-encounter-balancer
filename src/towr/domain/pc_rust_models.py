@@ -29,6 +29,7 @@ class PcRustObject:
     unit_index: int = 0
     initially_rusted: bool = False
     repair_confirmation_id: str | None = None
+    initially_destroyed: bool = False
 
     def __post_init__(self):
         ids = (self.id,self.gm_confirmation_id,self.owner_id,self.weapon_source_id,self.repair_confirmation_id)
@@ -38,6 +39,8 @@ class PcRustObject:
             raise TypeError('rust targets require their exact identity, kind and GM confirmation')
         if type(self.initially_rusted) is not bool or self.repair_confirmation_id is not None and not self.initially_rusted:
             raise ValueError('between-battle repair requires prior rust and its GM confirmation')
+        if type(self.initially_destroyed) is not bool or self.initially_destroyed and (self.initially_rusted or self.repair_confirmation_id is not None):
+            raise ValueError('initial destruction is a separate irreversible material outcome')
         if type(self.unit_index) is not int or self.unit_index < 0:
             raise ValueError('rust weapon unit index must identify an actual unit')
         if self.kind in (RustObjectKind.MECHANISM,RustObjectKind.OBJECT):
@@ -75,6 +78,15 @@ class PcRustEffect:
             raise TypeError('rust damage retains its exact object and typed outcome')
 
 
+@dataclass(frozen=True, slots=True)
+class PcInitialRustDestruction:
+    result: PcRustEffect
+
+    @property
+    def id(self):
+        return self.result.object_id + ':initial-rust-destruction'
+
+
 def validate_rust_objects(rows, maximum_zone):
     if type(rows) is not tuple or any(type(row) is not PcRustObject for row in rows):
         raise TypeError('rust requires immutable GM object facts')
@@ -97,7 +109,7 @@ def rust_damage(state, *, history=None):
     if rows:
         from towr.domain.pc_magic_models import PcMagicEffectProof
         damage.update((proof.result.object_id,proof.result.damage) for proof in (state.history if history is None else history)
-            if type(proof) is PcMagicEffectProof and type(proof.result) is PcRustEffect)
+            if type(proof) in (PcMagicEffectProof, PcInitialRustDestruction) and type(proof.result) is PcRustEffect)
     return damage
 
 
@@ -164,8 +176,9 @@ def rust_weapon_impact(state,use,impact):
     return replace(impact,damage_modifiers=(*impact.damage_modifiers,*modifiers)) if modifiers else impact
 
 
-def _current_zone(state,row):
+def _current_zones(state,row):
     from towr.domain.pc_actor_models import pc_actor_inventory
+    from towr.domain.pc_bilocation_combat import physical_spell_targets
     from towr.domain.pc_formal_spell_scene_models import ground_zone_id
     from towr.domain.pc_smash_models import weapon_temporarily_magical
     from towr.domain.weapon_catalog import MAGIC_WEAPON_KINDS
@@ -180,41 +193,44 @@ def _current_zone(state,row):
                 movement = next((proof for proof in reversed(state.history) if type(proof) is PcChariotControlProof
                     and proof.crossing.id == row.id and proof.result.succeeded),None)
                 if movement is not None:
-                    return ground_zone_id(state,movement.crossing.to_zone)
-        return ground_zone_id(state,row.zone)
+                    return (ground_zone_id(state,movement.crossing.to_zone),)
+        return (ground_zone_id(state,row.zone),)
+    owners = physical_spell_targets(state,(row.owner_id,))
     if row.kind is RustObjectKind.WEAPON:
         inventory = pc_actor_inventory(state,row.owner_id)
         item = next((item for item in inventory.items if item.id == row.weapon_id),None) if inventory else None
         if item is None or item.kind in MAGIC_WEAPON_KINDS or weapon_temporarily_magical(state,row.weapon_id):
-            return None
+            return ()
         if item.location is WeaponItemLocation.DROPPED:
             from towr.domain.pc_briarroot_weapon_models import briarroot_weapon_on_ground
             landing = briarroot_weapon_on_ground(state,row.owner_id,row.weapon_id)
-            return None if landing is None else landing.ground.zone_id
+            return () if landing is None else (landing.ground.zone_id,)
         if item.location not in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED):
-            return None
+            return ()
     elif row.kind is RustObjectKind.SHIELD:
         from towr.domain.pc_shield_models import PcShieldLocation
         if row.owner_id in state.source.pc_activation_order:
             shield = state.participant(row.owner_id).shield
             if shield is None or shield.location is PcShieldLocation.DESTROYED:
-                return None
+                return ()
             if shield.location is PcShieldLocation.DROPPED:
-                return None if shield.ground is None else shield.ground.zone_id
+                return () if shield.ground is None else (shield.ground.zone_id,)
         else:
             from towr.domain.pc_npc_shield_models import npc_shield_item, NpcShieldLocation
             shield = npc_shield_item(state,row.owner_id)
             if shield is None or shield.location is NpcShieldLocation.DESTROYED:
-                return None
+                return ()
             if shield.location is NpcShieldLocation.DROPPED:
-                return shield.ground.zone_id
+                return (shield.ground.zone_id,)
     elif row.kind is RustObjectKind.BARDING:
         from towr.domain.pc_companion_models import mount_companion_actor_id
         if not any(mount.actor_id == row.owner_id and mount.mounted for mount in state.mounts):
             companion = mount_companion_actor_id(row.owner_id)
-            return next((placement.zone_id for placement in field.placements
-                if placement.entity_id == companion),None)
-    return next((placement.zone_id for placement in field.placements if placement.entity_id == row.owner_id),None)
+            return tuple(placement.zone_id for placement in field.placements
+                if placement.entity_id == companion)
+        owners = (row.owner_id,)
+    return tuple(dict.fromkeys(placement.zone_id for placement in field.placements
+        if placement.entity_id in owners))
 
 
 def rust_plan(state,actor,potency,targets,zone_id,maximum_targets):
@@ -241,13 +257,12 @@ def rust_plan(state,actor,potency,targets,zone_id,maximum_targets):
         owner = row.owner_id or chariot_drivers.get(row.id)
         if owner is not None and pc_actor_side(state,owner) is side and targets is None:
             continue
-        zone = _current_zone(state,row)
-        if zone is None or zone_id is not None and zone != zone_id or _zone_distance(spatial.graph,origin,zone) > 2:
-            continue
         value = (1.4 if row.kind is RustObjectKind.WEAPON else .9 if row.owner_id is not None else .3)
         if row.id in damage:
             value += .2
-        candidates.setdefault(zone,[]).append((value,row.id))
+        for zone in _current_zones(state,row):
+            if (zone_id is None or zone == zone_id) and _zone_distance(spatial.graph,origin,zone) <= 2:
+                candidates.setdefault(zone,[]).append((value,row.id))
     best = SpellChoice()
     for zone, rows in candidates.items():
         selected = sorted(rows,key=lambda pair:-pair[0])[:quota]
@@ -263,17 +278,17 @@ def resolve_rust_effect(state,task):
     from towr.domain.pc_countercasting_models import completed_casting_proofs
     phase = state.magic_pending
     cast = next((cast for cast in reversed(completed_casting_proofs(state.history))
-        if cast.request.id == phase.source_id),None)
+        if cast.source_id == phase.spell_source_id),None)
     if (previous is RustDamage.DESTROYED or cast is None or cast.targets is None
             or cast.targets.spell_rule_id != RUST_RULE_ID
-            or _current_zone(state,row) != cast.targets.selected_target_id):
+            or cast.targets.selected_target_id not in _current_zones(state,row)):
         raise ValueError('rust requires the actual available mundane object')
     return PcRustEffect(row.id,RustDamage.DESTROYED if previous is RustDamage.RUSTED else RustDamage.RUSTED)
 
 
 def destroyed_rust_object(source,proof):
     from towr.domain.pc_magic_models import PcMagicEffectProof
-    if (type(proof) is PcMagicEffectProof and type(proof.result) is PcRustEffect
+    if (type(proof) in (PcMagicEffectProof, PcInitialRustDestruction) and type(proof.result) is PcRustEffect
             and proof.result.damage is RustDamage.DESTROYED and source.battlefield is not None):
         return next((row for row in source.battlefield.rust_objects if row.id == proof.result.object_id),None)
     return None

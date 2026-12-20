@@ -56,6 +56,9 @@ def resolve_pc_test(
 
 
 def _resolve_pc_test_result(state,actor_id,skill,request,rng,decisions,*,area_attack=False,allow_honour=True):
+    if request.automatic_failure_rule_id is not None:
+        from towr.rules.test_resolution import automatic_test_failure
+        return automatic_test_failure(request),decline_pc_fate(state,actor_id,request.id,'test'),None,request
     wild = pending_wild_glorious(state,actor_id)
     if skill is Skill.MELEE and wild is not None and wild.actor_id == actor_id:
         decisions = RerollAllFailures()

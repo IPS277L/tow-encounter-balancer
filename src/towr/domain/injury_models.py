@@ -783,7 +783,8 @@ class ProfileDirectDeathCause:
         if type(self.source_id) is not str or not self.source_id.strip():
             raise TypeError('direct profile death requires its exact actual effect source')
         if type(self.rule_id) is not str or self.rule_id not in (
-                'RULE-MISCAST-TABLE:catastrophic_death','RULE-SPELL-002:pit-of-despair'):
+                'RULE-MISCAST-TABLE:catastrophic_death','RULE-SPELL-002:pit-of-despair',
+                'RULE-SPELL-005:destroy-undead'):
             raise ValueError('direct profile death requires its actual fatal rule')
 
 

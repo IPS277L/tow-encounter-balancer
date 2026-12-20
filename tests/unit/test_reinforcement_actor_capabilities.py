@@ -104,7 +104,7 @@ class ReinforcementActorCapabilityTests(TestCase):
         actor=self.actors['armed']
         self.assertEqual(pc_actor_usable_hands(self.state,actor),(G.LEFT,))
         self.assertEqual(pc_actor_free_hands(self.state,actor),())
-        self.assertIsNone(actor_magic_hand(self.state,actor))
+        self.assertIs(actor_magic_hand(self.state,actor),PcWeaponHand.LEFT)
         self.assertIsNone(actor_wizard(self.state,actor))
         self.assertFalse(actor_can_fly(self.state,actor))
         with self.assertRaises(ValueError):pc_injury_after_hand_use(self.state,actor,None,(G.RIGHT,))
@@ -114,8 +114,8 @@ class ReinforcementActorCapabilityTests(TestCase):
         source=self.state.enemy(actor).definition.generated_components
         self.assertIs(actor_wizard(self.state,actor),source.wizard)
         self.assertTrue(actor_magic_capable(self.state,actor))
-        self.assertEqual(actor_magic_hand(self.state,actor),PcWeaponHand.RIGHT)
-        self.assertIsNone(actor_magic_hand(self.state,other))
+        self.assertEqual(actor_magic_hand(self.state,actor),PcWeaponHand.LEFT)
+        self.assertIs(actor_magic_hand(self.state,other),PcWeaponHand.LEFT)
         self.assertEqual(actor_magic_state(self.state,actor),WizardMagicState())
         self.assertEqual(initial_npc_magic_for_source(self.state.enemy(actor)).actor_id,actor)
         self.assertEqual(set(actual_magic_count_actors(self.state)),{actor,other})

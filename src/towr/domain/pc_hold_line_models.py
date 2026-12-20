@@ -89,15 +89,30 @@ def _hold_line_leadership_test(state, actor, identifier, *, assisted):
     return filter_honour_test(TestRequest(identifier,profile,dice,quality))
 
 
-def _heard(state, actor, ally):
+def hearing_from_zone(state,zone,ally):
     from towr.domain.pc_actor_models import pc_actor_injury
     if pc_actor_injury(state,ally).conditions.has(Condition.DEAFENED):return False
     conscious=next((row.current_consciousness for row in getattr(state,'faith_actors',())
         if row.actor_id==ally),None)
     if conscious is not None and not conscious.conscious:return False
-    if state.source.music_acoustics is None:return True
-    from towr.domain.pc_battlefield_musician_models import _music_heard
-    return _music_heard(state,actor,ally)
+    acoustics = state.source.music_acoustics
+    if acoustics is None:return True
+    if state.battlefield is None:return acoustics.audible_confirmed
+    from towr.domain.pc_battlefield_musician_models import actor_tool_zone
+    arena = state.source.facts.zone_id + ':'
+    listener_zone = actor_tool_zone(state,ally)
+    if zone is None or not zone.startswith(arena) or not listener_zone.startswith(arena):
+        raise ValueError('audible source and listener require their actual arena')
+    return acoustics.can_hear(zone[len(arena):],listener_zone[len(arena):])
+
+
+def _heard(state, actor, ally):
+    from towr.domain.pc_seance_models import has_spoken_voice
+    if not has_spoken_voice(state, actor):
+        return False
+    from towr.domain.pc_battlefield_musician_models import actor_tool_zone
+    zone = None if state.source.music_acoustics is None or state.battlefield is None else actor_tool_zone(state,actor)
+    return hearing_from_zone(state,zone,ally)
 
 
 def _ongoing_staggered(injury):

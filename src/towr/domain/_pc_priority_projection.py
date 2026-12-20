@@ -52,7 +52,8 @@ def _project_completed_receipts(state,proof,materialize,delegate):
     if type(proof) is PcNpcAimConsumptionProof:
         return delegate(project_npc_aim_step,state,proof)
     from towr.domain.pc_grimoire_models import (PcGrimoireEquipmentProof,PcGrimoireRecoverProof,
-        project_grimoire_equipment,project_grimoire_recover,grimoire_cast_selected,expected_grimoire_preparation)
+        project_grimoire_equipment,project_grimoire_recover,grimoire_cast_selected,expected_grimoire_preparation,
+        grimoire_uses_selected_lore)
     if type(proof) in (PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
         _ready(state)
         updates=(project_grimoire_equipment(state,proof) if type(proof) is PcGrimoireEquipmentProof
@@ -60,6 +61,7 @@ def _project_completed_receipts(state,proof,materialize,delegate):
         return materialize(history=(*state.history,proof),**_inventory_conditions(state,updates))
     from towr.domain.turn_models import CombatActionSlotResult
     if (type(proof) is CombatActionSlotResult and grimoire_cast_selected(state)
+            and grimoire_uses_selected_lore(state,state.round_state.active_turn.actor_id)
             and expected_grimoire_preparation(state) is not None):
         raise ValueError('Casting must prepare its actual physical grimoire before reserving the ordinary action')
     from towr.domain.pc_medical_models import (MEDICAL_PROOFS,pending_medical_work,
@@ -154,6 +156,10 @@ def _project_physical_consequences(state,proof,materialize,delegate):
             enemies=tuple(replace(item,state=replace(item.state,current_resilience=resilience))
                 if item.state.actor_id==proof.actor_id else item for item in enemies)
         updates=dict(mounts=mounts,enemies=enemies)
+        if proof.spectral_field is not None:
+            updates['battlefield'] = proof.spectral_field
+            updates['companions'] = tuple(replace(row,retained_since_round=proof.spectral_round)
+                if row.rider_id == proof.actor_id else row for row in state.companions)
         if proof.brawn_drag is not None:
             updates['pending']=state.pending[1:]
             updates['pending_actor_id']=state.pending_actor_id if updates['pending'] else None

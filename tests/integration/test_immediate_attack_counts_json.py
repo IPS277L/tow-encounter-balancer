@@ -124,6 +124,36 @@ class ImmediateAttackCountJsonTests(unittest.TestCase):
         self.assertEqual(document['summary']['total_action_count'], 8)
         self.assertNotIn('fate', document['request']['scenario']['enemies'][0])
 
+    def test_stand_and_shoot_alone_retains_zero_counts_in_both_json_families(self):
+        from tests.integration.test_stand_and_shoot_native import scene
+        from tests.support.talent_sources import paid_talent
+        from towr.adapters.dynamic_encounter_json import _validator
+        from towr.adapters.pc_melee_json_schema import _validator as pc_validator
+        from towr.domain.talent_catalog import TalentId
+
+        # Exercise the actual counter-presence fragments with complete public
+        # source documents; no trial runs or unrelated summary count fixtures.
+        description = scene(npc_careful=True, throwing=False)
+        npc = description.enemies[0].definition.generated_components
+        npc = replace(npc, talents=(paid_talent(TalentId.STAND_AND_SHOOT),), initiative=4, awareness=4)
+        player = replace(description.party[0], talents=())
+        description = replace(description, party=(player,),
+            enemies=(npc.participant(description.enemy_activation_order[0]),))
+        scenario = json.loads(json.dumps(scenario_document(description)))
+        summary = dict(immediate_attack_counts=[dict(actor_id=description.enemy_activation_order[0], count=0)],
+            total_immediate_attack_count=0)
+        validation = pc_validator('result').evolve(schema={
+            '$ref': 'urn:towr:pc-melee:common:1#/$defs/immediateAttackSummaryPresence'})
+        validation.validate(dict(request=dict(scenario=scenario), summary=summary))
+        with self.assertRaises(ValidationError):
+            validation.validate(dict(request=dict(scenario=scenario), summary={}))
+
+        dynamic_fragment = _validator('result').evolve(schema={
+            '$ref': 'urn:towr:dynamic-encounter:common:1#/$defs/candidate/allOf/0'})
+        dynamic_fragment.validate(dict(replay=dict(scenario=scenario), **summary))
+        with self.assertRaises(ValidationError):
+            dynamic_fragment.validate(dict(replay=dict(scenario=scenario)))
+
     def test_owner_zero_counts_remain_present(self):
         result = prepared_observations()
         summary = summarize_pc_melee_simulation(result)

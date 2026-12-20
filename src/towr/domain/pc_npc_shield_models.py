@@ -198,6 +198,7 @@ class NpcShieldPrayerResilienceWitness:
 
 def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,champion_body=None,
         ongoing_armour_sources=(),prayer_resilience=None,creature_source=None,familiar_resilience=None,
+        armour_body_ids=(),
         armour=None,rusted_body=False,rusted_shield=False,rusted_barding=False):
     if type(enemy) is not NpcParticipantSnapshot or type(held) is not bool:
         raise TypeError('NPC Shield equipment projection requires its exact participant and bool')
@@ -231,9 +232,12 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
         replace(prayer_resilience)
         if prayer_resilience.battlefield.spatial.placement_for(actor).side_id!=enemy.state.side.value:
             raise ValueError('NPC Shield aura cannot change the actual target combat side')
+    if (type(armour_body_ids) is not tuple or any(type(identifier) is not str or not identifier.endswith(':bilocation-body') for identifier in armour_body_ids)
+            or len(set(armour_body_ids)) != len(armour_body_ids)):
+        raise ValueError('NPC Shield requires distinct physical spell recipient IDs')
     for source in ongoing_armour_sources:
         replace(source)
-        if not any(effect.target_id==actor for effect in armour_spell_instance(source).execution.follow_ups):
+        if not any(effect.target_id in (actor,*armour_body_ids) for effect in armour_spell_instance(source).execution.follow_ups):
             raise ValueError('NPC Shield spell armour retained another actor ongoing effect')
     components=enemy.definition.generated_components
     familiar_source=None if components is None else components.familiar
@@ -321,6 +325,7 @@ class PcNpcShieldDropProof:
     armour_bane_sources: tuple[ArmourBaneApplication,...] = field(kw_only=True)
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
     ongoing_armour_sources: tuple[PcInitialOngoingSpell | OngoingSpellInstance,...] = field(default=(),kw_only=True)
+    armour_body_ids: tuple[str,...] = field(default=(),kw_only=True)
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
     familiar_resilience: PcFamiliarResilienceWitness | None = field(default=None,kw_only=True)
     creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
@@ -360,6 +365,7 @@ class PcNpcShieldDropProof:
         _same(self.enemy, _with_shield(self.previous_enemy, False,
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
             ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience,
+            armour_body_ids=self.armour_body_ids,
             creature_source=self.creature_source,familiar_resilience=self.familiar_resilience,
             armour=self.armour,rusted_body=self.rusted_body,rusted_shield=self.rusted_shield,
             rusted_barding=self.rusted_barding),
@@ -401,6 +407,7 @@ class PcNpcShieldRecoverProof:
     armour_bane_sources: tuple[ArmourBaneApplication,...] = field(kw_only=True)
     champion_body: NpcChampionBody | None = field(default=None,kw_only=True)
     ongoing_armour_sources: tuple[PcInitialOngoingSpell | OngoingSpellInstance,...] = field(default=(),kw_only=True)
+    armour_body_ids: tuple[str,...] = field(default=(),kw_only=True)
     prayer_resilience: NpcShieldPrayerResilienceWitness | None = field(default=None,kw_only=True)
     familiar_resilience: PcFamiliarResilienceWitness | None = field(default=None,kw_only=True)
     creature_source: FullCreatureSource | None = field(default=None,kw_only=True)
@@ -459,6 +466,7 @@ class PcNpcShieldRecoverProof:
             injury=_standard_injury(self.previous_injury,self.result,self.champion_body,creature_source=self.creature_source),
             mount_source=self.mount_source,armour_bane_sources=self.armour_bane_sources,champion_body=self.champion_body,
             ongoing_armour_sources=self.ongoing_armour_sources,prayer_resilience=self.prayer_resilience,
+            armour_body_ids=self.armour_body_ids,
             creature_source=self.creature_source,familiar_resilience=self.familiar_resilience,
             armour=self.armour,rusted_body=self.rusted_body,rusted_shield=self.rusted_shield,
             rusted_barding=self.rusted_barding),
@@ -574,13 +582,28 @@ def _drop_id(source, actor, index):
     return f'{source.id}:npc-shield:drop:{index}:{actor}'
 
 
+def _armour_body_ids(state,actor,sources,history):
+    from towr.domain.pc_ongoing_spell_models import armour_spell_instance
+    from towr.domain.pc_countercasting_models import completed_casting_proofs
+    from towr.domain.pc_bilocation_combat import spell_recipient_owner
+    instances = {armour_spell_instance(source).id for source in sources}
+    if not instances or state.source.battlefield is None or not state.source.battlefield.bilocations:
+        return ()
+    return tuple(dict.fromkeys(effect.target_id for index,proof in enumerate(history)
+        for cast in completed_casting_proofs((proof,)) if cast.ongoing_origin is not None
+        and cast.ongoing_origin.instance.id in instances
+        for effect in cast.targets.follow_ups if effect.target_id != actor
+        and spell_recipient_owner(state,effect.target_id,history=history[:index]) == actor))
+
+
 def _resilience_witness(state,actor):
     from towr.domain.pc_armour_bane_models import armour_bane_applications
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_sources
     from towr.domain.pc_rust_models import npc_rust_armour_witness
+    sources = ongoing_armour_sources(state,actor)
     return dict(mount_source=npc_mount_resilience_source(state,actor),
         armour_bane_sources=armour_bane_applications(state,actor),champion_body=_champion_body(state,actor),
-        ongoing_armour_sources=ongoing_armour_sources(state,actor),
+        ongoing_armour_sources=sources,armour_body_ids=_armour_body_ids(state,actor,sources,state.history),
         familiar_resilience=pc_familiar_resilience_witness(state,actor),
         prayer_resilience=_prayer_resilience_witness(state,actor),creature_source=_full_creature_source(state,actor),
         **npc_rust_armour_witness(state,actor,state.enemy(actor).definition))
@@ -642,8 +665,11 @@ def expected_npc_shield_drop(state):
         if turn.action_slots[0].declaration.improvise_approach_id != reload_approach_id(weapon.weapon_instance_id):
             return None
     else:
+        from towr.domain.pc_bilocation_combat import active_bilocation_channel
+        from towr.domain.pc_earth_spirit_models import selected_earth_spirit_order
         from towr.domain.pc_melee_result_models import pc_melee_selected_action
-        if pc_melee_selected_action(state) is not CombatActionKind.IMPROVISE:
+        if (active_bilocation_channel(state) is not None or selected_earth_spirit_order(state,paid=True) is not None
+                or pc_melee_selected_action(state) is not CombatActionKind.IMPROVISE):
             return None
     enemy = state.enemy(actor)
     after = replace(item, location=NpcShieldLocation.DROPPED, ground=_drop_position(state, actor))
@@ -662,6 +688,7 @@ def npc_shield_item_close(state, actor):
 
 
 def build_npc_shield_pickup(state):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     actor = _ready_actor(state, CombatActionKind.RECOVER)
     if actor is None or not npc_shield_item_close(state, actor):
         return None
@@ -692,7 +719,7 @@ def build_npc_shield_pickup(state):
     in_zone,valour=recover_enemy_zone_source(state,actor,conditions,in_zone)
     return RecoverActionExecutionRequest(action, state.round_state, actor, conditions, in_zone,
         1, RecoverMode.STANDARD, RecoverStandardChoice(WizardMagicState(),
-            staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)), prone_target=target(Condition.PRONE),
+            staggered_target=hold_line_standard_staggered_target(state,target(Condition.STAGGERED)), prone_target=dwellers_prone_target(state, target(Condition.PRONE)),
             object_interaction=RecoverObjectInteractionFollowUp(action+':pickup', actor, item.item_id, True)),valour=valour)
 
 
@@ -887,6 +914,8 @@ def validate_npc_shields(state):
         from towr.domain.pc_ongoing_spell_models import ongoing_armour_sources
         _same(proof.ongoing_armour_sources,ongoing_armour_sources(state,actor,history=state.history[:index]),
             'NPC Shield receipt changed its actual preceding ongoing spell armour sources')
+        _same(proof.armour_body_ids,_armour_body_ids(state,actor,proof.ongoing_armour_sources,state.history[:index]),
+            'NPC Shield receipt changed its actual physical spell recipients')
         expected_prayer=None
         if getattr(state,'faith_actors',()) or proof.prayer_resilience is not None:
             from towr.domain.pc_faith_models import fold_pc_faith_actors

@@ -7,6 +7,7 @@ from dataclasses import dataclass,replace
 from unittest import TestCase
 
 from tests.unit.test_faith_morr_death import protection,fixed_wound
+from tests.unit.test_talent_actor_source import npc,player
 from towr.domain.faith_morr_death_models import MorrFixedCharacterWound,append_morr_mortality
 from towr.domain.condition_models import Condition
 from towr.domain.fate_models import FateSessionState
@@ -21,8 +22,13 @@ from towr.rules.turn_resolution import end_combat_turn,start_combat_turn
 class EndSource:
     id:str='battle'
     pc_activation_order:tuple=('hero',)
+    player_activation_order:tuple=('priest','hero')
+    enemy_activation_order:tuple=('foe',)
     battlefield:object=None
     ongoing_spells:tuple=()
+    party:tuple=()
+    npc_sources:tuple=()
+    npc_activation_order:tuple=('priest','foe')
 
 
 @dataclass(frozen=True,slots=True)
@@ -40,6 +46,11 @@ class EndInput:
     magic_pending:object=None
     casting_window:object=None
     faith_actors:tuple=()
+    mounts:tuple=()
+    companions:tuple=()
+    exited_npc_ids:tuple=()
+    enemies:tuple=()
+    def enemy(self,actor):return next(row for row in self.enemies if row.state.actor_id==actor)
     def participant(self,actor):return next(row for row in self.party if row.actor_id==actor)
 
 
@@ -56,7 +67,19 @@ def end_component(total=25):
     from towr.domain.faith_scene_models import FaithConsciousnessFact
     owner=PcFaithActor('priest',before.prayer.observance,
         FaithConsciousnessFact('gm:awake','priest',True))
-    context=EndInput(clock,(body,),morr_protections=(accepted,),faith_actors=(owner,))
+    from towr.domain.turn_models import CombatSide
+    # The paid invocation already supplies the priest's exact Faith acquisition.
+    prayer_source=owner.observance.source
+    priest=replace(npc(),talents=prayer_source.talents,talent_facts=prayer_source.owner_facts,
+        faith=prayer_source.faith).participant('priest',side=CombatSide.PLAYERS_AND_ALLIES)
+    foe=npc().participant('foe')
+    npcs=(priest,foe)
+    hero=player()
+    hero=replace(hero,actor_id='hero',fate=body.fate,
+        defeat_decisions=(replace(hero.defeat_decisions[0],attacker_id='hero',target_id='foe'),),
+        target_priority=('foe',))
+    context=EndInput(clock,(body,),source=EndSource(party=(hero,),npc_sources=npcs),enemies=npcs,
+        morr_protections=(accepted,),faith_actors=(owner,))
     after=replace(clock,active_turn=None,completed_turn_entity_ids=(*clock.completed_turn_entity_ids,'hero'))
     result=CombatTurnEndResult(pc_melee_action_id(context,'hero')+':end',after,
         clock.active_turn,after.next_side,after.round_complete,

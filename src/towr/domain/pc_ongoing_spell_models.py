@@ -7,8 +7,9 @@ from __future__ import annotations
 from dataclasses import dataclass,replace,field
 from typing import TYPE_CHECKING
 
-from towr.domain.magic_models import SpellDuration
-from towr.domain.pc_magic_source_models import OAKEN_SHIELD, PcSpellId
+from towr.domain.pc_bilocation_models import PcInitialSpellBody
+from towr.domain.magic_models import IdentifiedSpellTarget, SpellDuration, SpellTargetKind
+from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS, NECROMANCY_ITEMS, OAKEN_SHIELD, PcSpellId, pc_spell_definition
 from towr.domain.ongoing_spell_models import (OngoingSpellInstance,OngoingSpellStatus,
     OngoingSpellLifetimeSnapshot,OngoingDispelRequest,OngoingDispelResult,DISPELLER_RULE_ID)
 from towr.domain.magic_willpower_models import (MagicWillpowerTestRequest,MagicWillpowerTestResult,
@@ -23,9 +24,142 @@ if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcFateDecline
     from towr.domain.fate_models import FateGloriousSpendResult
 
+INITIAL_SINGLE_ZONE_SPELLS = (
+    PcSpellId.THE_DWELLERS_BELOW, PcSpellId.SHIMMERING_BEAST, PcSpellId.SUMMON_EARTH_SPIRIT,
+)
+
+INITIAL_PHYSICAL_TARGET_SPELLS = (*NECROMANCY_ITEMS, PcSpellId.RAISE_THE_DEAD, PcSpellId.SPECTRAL_STEED)
+
+
 def active_hammerhand_effect(state, actor_id):
     from towr.domain.pc_ongoing_lifetime_models import active_hammerhand_effect as active
     return active(state, actor_id)
+
+
+def _initial_spell_id(definition):
+    if definition.rule_id == pc_spell_definition(PcSpellId.SHIMMERING_BEAST).rule_id:
+        from towr.domain.pc_spatial_illusion_models import ShimmeringBeastSize, shimmering_beast_definition
+        if any(definition == shimmering_beast_definition(size) for size in ShimmeringBeastSize):
+            return PcSpellId.SHIMMERING_BEAST
+    for spell in (PcSpellId.OAKEN_SHIELD, PcSpellId.HAMMERHAND, PcSpellId.GLITTERING_ROBE,
+            PcSpellId.FLEETFOOT, PcSpellId.RALLY, PcSpellId.FIERY_AEGIS, PcSpellId.VANHELS_DANSE_MACABRE,
+            PcSpellId.FLAMING_SWORD, PcSpellId.IGNITE_MISSILES, PcSpellId.COLUMN_OF_CRYSTAL,
+            PcSpellId.THE_DWELLERS_BELOW, PcSpellId.SUMMON_EARTH_SPIRIT, PcSpellId.FACE_OF_DEATH, PcSpellId.GLAMOUR,
+            PcSpellId.FRIENDLY_FACE, PcSpellId.FOOLS_GOLD, PcSpellId.BILOCATION, PcSpellId.MORRS_APPARITION,
+            *INITIAL_PHYSICAL_TARGET_SPELLS, *ENVIRONMENT_SPELLS):
+        if definition == pc_spell_definition(spell):
+            return spell
+    raise ValueError('initial spell requires a supported canonical definition')
+
+
+def validate_initial_spell_facts(definition, caster_id, targets, potency, remaining_turns, cast_zone_id,
+        weapon_source_item_id=None, ammunition_batch_id=None, target_zone_ids=(),
+        target_item_ids=(), remaining_days=None):
+    spell = _initial_spell_id(definition)
+    for identifier, required, label in (
+            (weapon_source_item_id, spell is PcSpellId.FLAMING_SWORD, 'weapon_source_item_id'),
+            (ammunition_batch_id, spell is PcSpellId.IGNITE_MISSILES, 'ammunition_batch_id')):
+        if required and (type(identifier) is not str or not identifier.strip()):
+            raise ValueError(f'initial {spell.value} requires its actual {label}')
+        if not required and identifier is not None:
+            raise ValueError(f'{label} does not apply to initial {spell.value}')
+    if type(target_item_ids) is not tuple or any(type(item) is not str or not item.strip() for item in target_item_ids):
+        raise TypeError('initial spell items require immutable distinct identifiers')
+    if spell in INITIAL_PHYSICAL_TARGET_SPELLS:
+        quota = 1 if spell is PcSpellId.INVIGORATING_VITAE else potency
+        if targets or not 1 <= len(target_item_ids) <= quota or len(set(target_item_ids)) != len(target_item_ids):
+            raise ValueError('initial spell needs distinct physical targets within its quota and no actor recipients')
+    elif target_item_ids:
+        raise ValueError('target_item_ids require a supported initial physical-target spell')
+    if definition.duration is SpellDuration.POTENCY_DAYS:
+        if type(remaining_days) is not int or not 1 <= remaining_days <= potency or remaining_turns is not None:
+            raise ValueError('remaining_days must be between 1 and the original Potency')
+    elif remaining_days is not None:
+        raise ValueError('remaining_days requires a Potency Days spell')
+    if spell is PcSpellId.FOOLS_GOLD:
+        if targets:
+            raise ValueError("initial Fool's Gold targets a scene object, without actor recipients")
+    elif definition.target_kind is SpellTargetKind.OBJECT and spell not in INITIAL_PHYSICAL_TARGET_SPELLS and len(targets) != 1:
+        raise ValueError('initial item spell requires one actual recipient')
+    if type(target_zone_ids) is not tuple or any(type(zone) is not str or not zone.strip() for zone in target_zone_ids):
+        raise TypeError('initial spell zones require immutable distinct identifiers')
+    if spell in ENVIRONMENT_SPELLS:
+        limit = 1 if spell is PcSpellId.CREATE_SPRING else potency
+        if not 1 <= len(target_zone_ids) <= limit or len(set(target_zone_ids)) != len(target_zone_ids):
+            raise ValueError('initial environment spell requires distinct target zones within its quota')
+        if targets or cast_zone_id is not None or remaining_turns is not None:
+            raise ValueError('initial environment spell uses target_zone_ids and the scene calendar')
+        return
+    if target_zone_ids:
+        raise ValueError('target_zone_ids apply only to initial environment spells')
+    if definition.target_kind is SpellTargetKind.ZONE:
+        if type(cast_zone_id) is not str or not cast_zone_id.strip():
+            raise ValueError(f'initial {spell.value} needs its GM-confirmed cast_zone_id')
+        if spell in INITIAL_SINGLE_ZONE_SPELLS:
+            if targets:
+                raise ValueError(f'initial {spell.value} targets a ground Zone with no declared recipients')
+        elif not 1 <= len(targets) <= potency:
+            raise ValueError('initial Fleetfoot or Rally affects one to Potency recipients in its cast zone')
+    elif cast_zone_id is not None:
+        raise ValueError('cast_zone_id is only valid for an initial Zone spell')
+    if spell is PcSpellId.OAKEN_SHIELD:
+        if caster_id not in targets or len(targets) > potency + 1:
+            raise ValueError('Oaken Shield affects its caster and at most Potency allies')
+    if spell in (PcSpellId.FIERY_AEGIS,PcSpellId.GLAMOUR,PcSpellId.FRIENDLY_FACE,PcSpellId.MORRS_APPARITION) and len(targets) != 1:
+        raise ValueError(f'initial {spell.value} requires exactly one recipient')
+    if spell is PcSpellId.VANHELS_DANSE_MACABRE and not 1 <= len(targets) <= potency:
+        raise ValueError('initial Vanhel’s Danse Macabre affects one to Potency Skeletons or Zombies')
+    if spell in (PcSpellId.HAMMERHAND,PcSpellId.GLITTERING_ROBE,PcSpellId.COLUMN_OF_CRYSTAL,
+            PcSpellId.FACE_OF_DEATH,PcSpellId.BILOCATION) and targets != (caster_id,):
+        raise ValueError(f'initial {spell.value} must target its caster')
+    if definition.duration in (SpellDuration.BATTLE, SpellDuration.PERMANENT, SpellDuration.POTENCY_DAYS, SpellDuration.OTHER):
+        if remaining_turns is not None:
+            raise ValueError(f'{definition.duration.value} duration does not take remaining_turns')
+        return
+    if type(remaining_turns) is not int or not 1 <= remaining_turns <= potency:
+        raise ValueError('remaining_turns must be between 1 and the original Potency')
+
+
+def validate_initial_spell_recipients(definition, scene, targets, caster_side_actors, roster):
+    spell = _initial_spell_id(definition)
+    if not set(targets) <= set(roster):
+        raise ValueError('initial spell recipients must belong to the actual roster')
+    if (definition.target_kind not in (SpellTargetKind.CREATURE,SpellTargetKind.OBJECT)
+            and not set(targets) <= set(caster_side_actors)):
+        raise ValueError('initial spell requires allied recipients')
+    if spell is PcSpellId.VANHELS_DANSE_MACABRE:
+        from towr.domain.pc_necromancy_models import scene_undead_creature
+        if any((fact := scene_undead_creature(scene, target)) is None or fact.form is None for target in targets):
+            raise ValueError('initial Vanhel’s Danse Macabre needs a confirmed Skeleton or Zombie for each recipient')
+
+
+def validate_initial_social_illusion(spell, scene, caster_id, recipients, seen=None):
+    from towr.domain.pc_social_illusion_models import (
+        FACE, GOLD, SOCIAL_ILLUSIONS, confirmed_skeleton, social_illusion_declaration,
+    )
+
+    if spell not in SOCIAL_ILLUSIONS:
+        return None
+    fact = social_illusion_declaration(scene, spell, caster_id)
+    if fact is None or spell is not GOLD and (fact.target_id,) != recipients:
+        raise ValueError(f'initial {spell.value} requires its matching scene declaration')
+    if spell is FACE and confirmed_skeleton(scene, fact.target_id):
+        raise ValueError('initial Friendly Face cannot affect an immune Skeleton')
+    if seen is not None:
+        key = (spell, caster_id)
+        if key in seen:
+            raise ValueError(f'initial {spell.value} allows one active instance per declared caster')
+        seen.add(key)
+    return fact
+
+
+def initial_shimmering_beast_definition(scene, arena_id, caster_id, zone_id):
+    from towr.domain.pc_spatial_illusion_models import shimmering_beast_declaration, shimmering_beast_definition
+
+    fact = shimmering_beast_declaration(scene, caster_id)
+    if fact is None or zone_id != f'{arena_id}:zone:{fact.zone}':
+        raise ValueError('initial Shimmering Beast requires its declared caster and ground Zone')
+    return shimmering_beast_definition(fact.size)
 
 
 @dataclass(frozen=True,slots=True)
@@ -34,6 +168,40 @@ class PcInitialOngoingSpell:
     gm_confirmation_id: str
     accessible_actor_ids: tuple[str,...]
     bound_object: PcBoundWeaponSeed | None = field(default=None,kw_only=True)
+    remaining_turns: int | None = field(default=None, kw_only=True)
+    remaining_days: int | None = field(default=None, kw_only=True)
+    item_recipient_id: str | None = field(default=None, kw_only=True)
+    weapon_source_item_id: str | None = field(default=None, kw_only=True)
+    ammunition_batch_id: str | None = field(default=None, kw_only=True)
+    recipient_bodies: tuple[PcInitialSpellBody, ...] = field(default=(), kw_only=True)
+
+    @property
+    def spell_id(self):
+        return _initial_spell_id(self.instance.preflight.definition)
+
+    @property
+    def creation_history_index(self) -> int:
+        return -1
+
+    @property
+    def recipient_ids(self):
+        if self.item_recipient_id is not None:
+            return (self.item_recipient_id,)
+        if self.spell_id in (*INITIAL_SINGLE_ZONE_SPELLS,PcSpellId.FOOLS_GOLD,*INITIAL_PHYSICAL_TARGET_SPELLS,*ENVIRONMENT_SPELLS):
+            return ()
+        return tuple(target.target_id for target in self.instance.preflight.affected_targets)
+
+    @property
+    def environment_zone_ids(self):
+        if self.spell_id not in ENVIRONMENT_SPELLS:
+            return ()
+        return tuple(target.target_id for target in self.instance.preflight.affected_targets)
+
+    @property
+    def target_item_ids(self):
+        if self.spell_id not in INITIAL_PHYSICAL_TARGET_SPELLS:
+            return ()
+        return tuple(target.target_id for target in self.instance.preflight.affected_targets)
 
     def __post_init__(self):
         if type(self.instance) is not OngoingSpellInstance: raise TypeError('initial spell requires its full canonical instance')
@@ -44,9 +212,12 @@ class PcInitialOngoingSpell:
                 any(type(actor) is not str or not actor.strip() for actor in self.accessible_actor_ids)
                 or len(set(self.accessible_actor_ids))!=len(self.accessible_actor_ids)):
             raise TypeError('dispel access needs distinct actual actor IDs')
-        if self.instance.preflight.definition!=OAKEN_SHIELD:
-            raise ValueError('this native effect bank currently executes Oaken Shield only')
         preflight=self.instance.preflight
+        spell = self.spell_id
+        from towr.domain.pc_initial_spell_models import validate_initial_spell_bodies
+        validate_initial_spell_bodies(spell,self.recipient_ids,self.recipient_bodies)
+        if spell is PcSpellId.FRIENDLY_FACE and self.accessible_actor_ids:
+            raise ValueError('initial Friendly Face requires actual recognition before Dispelling')
         if (preflight.id!=self.instance.id+':preflight' or preflight.source.resolution_id!=self.instance.id+':cast'
                 or preflight.source.rule_id!='RULE-MAGIC-004:cast-or-wait'
                 or preflight.rule_id!='RULE-MAGIC-005:spell-schema'):
@@ -58,19 +229,58 @@ class PcInitialOngoingSpell:
             replace(self.bound_object)
         if (self.bound_object is None)!=(self.instance.bound_object is None):
             raise ValueError('bound spell reference and its complete GM physical source must occur together')
-        targets=tuple(target.target_id for target in preflight.affected_targets)
-        if (preflight.selected_target_id!=self.instance.caster_id
-                or self.instance.caster_id not in targets
-                or len(targets)>preflight.source.base_potency+1):
-            raise ValueError('Oaken Shield affects its caster and at most Potency allies')
+        object_spell = preflight.definition.target_kind is SpellTargetKind.OBJECT and spell not in (
+            PcSpellId.FOOLS_GOLD,*INITIAL_PHYSICAL_TARGET_SPELLS)
+        if object_spell:
+            if type(self.item_recipient_id) is not str or not self.item_recipient_id.strip():
+                raise ValueError('initial item spell requires its confirmed recipient')
+        elif self.item_recipient_id is not None:
+            raise ValueError('only initial item spells carry a separate physical recipient')
+        zonal = preflight.definition.target_kind is SpellTargetKind.ZONE
+        zones = self.environment_zone_ids
+        validate_initial_spell_facts(preflight.definition, self.instance.caster_id, self.recipient_ids,
+            preflight.source.base_potency, self.remaining_turns, preflight.selected_target_id if zonal and not zones else None,
+            self.weapon_source_item_id, self.ammunition_batch_id,zones,self.target_item_ids,self.remaining_days)
+        if object_spell:
+            from towr.domain.weapon_inventory_models import weapon_unit_id
+            identifier = self.ammunition_batch_id or weapon_unit_id(self.item_recipient_id,self.weapon_source_item_id,0)
+            _same(preflight.affected_targets, (IdentifiedSpellTarget(identifier),))
+            if preflight.selected_target_id != identifier:
+                raise ValueError('initial item spell preflight changed its physical target')
+        elif spell in (*INITIAL_SINGLE_ZONE_SPELLS, PcSpellId.FOOLS_GOLD):
+            _same(preflight.affected_targets, (IdentifiedSpellTarget(preflight.selected_target_id),))
+        elif self.target_item_ids:
+            _same(preflight.affected_targets,tuple(IdentifiedSpellTarget(item) for item in self.target_item_ids))
+            if preflight.selected_target_id != self.target_item_ids[0]:
+                raise ValueError('initial physical-target spell must anchor on its first declared object')
+        elif zones:
+            _same(preflight.affected_targets, tuple(IdentifiedSpellTarget(zone) for zone in zones))
+            if preflight.selected_target_id != zones[0]:
+                raise ValueError('initial environment spell must anchor on its first declared Zone')
+        elif not zonal:
+            subject = self.recipient_ids[0] if preflight.definition.target_kind is SpellTargetKind.CREATURE else self.instance.caster_id
+            if preflight.selected_target_id != subject:
+                raise ValueError('initial spell preflight changed its declared subject')
 
 
 def validate_initial_ongoing_spells(source):
+    from towr.domain.pc_initial_spell_models import initial_spell_item_requirements, matches_initial_spell_item
     from towr.domain.pc_magic_actor_models import source_actor_wizard
     from towr.domain.turn_models import CombatSide
     if type(source.ongoing_spells) is not tuple: raise TypeError('initial ongoing spells must retain their full ordered sources')
     actors=(*source.pc_activation_order,*source.npc_activation_order)
-    seen=set(); effects=set()
+    seen=set(); effects=set(); batches=set()
+    columns=set()
+    beasts=set()
+    bilocators=set()
+    social_illusions=set()
+    necromantic_items=set()
+    raised_corpses=set()
+    raised_counts={}
+    spectral_riders=set()
+    spectral_casters=set()
+    apparition_targets=set()
+    field=None
     def side(actor):
         return CombatSide.PLAYERS_AND_ALLIES if actor in source.pc_activation_order else source.enemy(actor).state.side
     for row in source.ongoing_spells:
@@ -83,25 +293,125 @@ def validate_initial_ongoing_spells(source):
             _same(instance.bound_object,permission.object_source.reference)
         if instance.caster_id not in actors: raise ValueError('initial caster must belong to the actual roster')
         wizard=source_actor_wizard(source,instance.caster_id)
-        if wizard is None or 'battle_magic' not in wizard.lores:
-            raise ValueError('Oaken Shield initial caster requires its real Battle Magic knowledge')
+        if wizard is None or instance.preflight.definition.lore_id not in wizard.lores:
+            raise ValueError('initial caster requires the actual Magic Lore of the declared spell')
+        spell = row.spell_id
+        armour_spell = spell is PcSpellId.OAKEN_SHIELD
         if not set(row.accessible_actor_ids)<=set(actors): raise ValueError('GM access names an absent actor')
-        for target in instance.preflight.affected_targets:
+        caster_side = side(instance.caster_id)
+        validate_initial_spell_recipients(instance.preflight.definition, source.battlefield,
+            row.recipient_ids, (actor for actor in actors if side(actor) is caster_side), actors)
+        social_fact = validate_initial_social_illusion(spell, source.battlefield,
+            instance.caster_id, row.recipient_ids, social_illusions)
+        if spell is PcSpellId.FOOLS_GOLD and instance.preflight.selected_target_id != social_fact.object_id:
+            raise ValueError("initial Fool's Gold must retain its declared scene object")
+        if spell in NECROMANCY_ITEMS:
+            from towr.domain.pc_necromancy_item_models import validate_initial_necromancy_items
+            validate_initial_necromancy_items(source.battlefield,spell,instance.caster_id,row.target_item_ids,
+                actors,necromantic_items)
+        if spell is PcSpellId.RAISE_THE_DEAD:
+            from towr.domain.pc_raise_dead_models import validate_initial_raise_dead
+            validate_initial_raise_dead(source.battlefield,source.facts.zone_id,instance.caster_id,row.target_item_ids,
+                actors,tuple(actor for actor in actors if side(actor) is caster_side),raised_corpses)
+            raised_counts[instance.caster_id] = raised_counts.get(instance.caster_id,0) + len(row.target_item_ids)
+            if raised_counts[instance.caster_id] > wizard.wizard_level:
+                raise ValueError('initial Raise the Dead exceeds the caster’s Wizard Level')
+        if spell is PcSpellId.MORRS_APPARITION:
+            from towr.domain.pc_apparition_models import validate_initial_apparition
+            validate_initial_apparition(source.battlefield,instance.caster_id,row.recipient_ids,
+                source.pc_activation_order,apparition_targets,active_bilocators={
+                    initial.instance.caster_id for initial in source.ongoing_spells
+                    if initial.spell_id is PcSpellId.BILOCATION and initial.instance.execution.follow_ups})
+        if spell is PcSpellId.SPECTRAL_STEED:
+            from towr.domain.pc_spectral_steed_models import validate_initial_spectral_targets, validate_initial_spectral_rider, validate_initial_spectral_placement
+            from towr.domain.pc_battlefield_models import build_pc_battlefield
+            if source.battlefield is None:
+                raise ValueError('initial Spectral Steed requires its spatial scene')
+            if field is None:
+                field = build_pc_battlefield(source.battlefield,source.player_activation_order,
+                    source.enemy_activation_order,source.facts.zone_id)
+            for steed in validate_initial_spectral_targets(source.battlefield,instance.caster_id,
+                    row.target_item_ids,spectral_riders,spectral_casters):
+                member = source.participant(steed.rider_id) if steed.rider_id in source.pc_activation_order else source.enemy(steed.rider_id).definition.generated_components
+                validate_initial_spectral_rider(steed,member)
+                validate_initial_spectral_placement(source,field,steed)
+        if spell in ENVIRONMENT_SPELLS:
+            from towr.domain.pc_elemental_weather_models import validate_initial_environment_zones
+            validate_initial_environment_zones(source,spell,row.environment_zone_ids)
+        if spell is PcSpellId.COLUMN_OF_CRYSTAL:
+            if source.battlefield is None or not any(fact.caster_id == instance.caster_id
+                    for fact in source.battlefield.crystal_columns):
+                raise ValueError('initial Column of Crystal requires its caster’s declared scene edge')
+            if instance.caster_id in columns:
+                raise ValueError('initial Column of Crystal requires one active edge instance per caster')
+            columns.add(instance.caster_id)
+        if spell in (*INITIAL_SINGLE_ZONE_SPELLS,PcSpellId.BILOCATION):
+            from towr.domain.pc_battlefield_models import build_pc_battlefield
+            if source.battlefield is None:
+                raise ValueError(f'initial {spell.value} requires a spatial battlefield')
+            if field is None:
+                field = build_pc_battlefield(source.battlefield,source.player_activation_order,
+                    source.enemy_activation_order,source.facts.zone_id)
+        if spell in INITIAL_SINGLE_ZONE_SPELLS:
+            from towr.domain.pc_battlefield_models import battlefield_is_midair
+            zone = instance.preflight.selected_target_id
+            if not field.spatial.graph.contains(zone) or battlefield_is_midair(field,zone,zone=True):
+                raise ValueError(f'initial {spell.value} requires an existing ground Zone')
+            if spell is PcSpellId.SHIMMERING_BEAST:
+                _same(instance.preflight.definition, initial_shimmering_beast_definition(
+                    source.battlefield, source.facts.zone_id, instance.caster_id, zone))
+                if instance.caster_id in beasts:
+                    raise ValueError('initial Shimmering Beast allows one instance per declared caster')
+                beasts.add(instance.caster_id)
+        if spell is PcSpellId.BILOCATION:
+            from towr.domain.pc_bilocation_models import bilocation_declaration, place_bilocation_body
+            fact = bilocation_declaration(source.battlefield,instance.caster_id)
+            if fact is None or instance.caster_id in bilocators:
+                raise ValueError('initial Bilocation requires one instance per declared caster')
+            place_bilocation_body(field,fact,instance.preflight.source.resolution_id+':bilocation-body')
+            bilocators.add(instance.caster_id)
+        if row.item_recipient_id is not None:
+            actor = row.item_recipient_id
+            if actor in source.pc_activation_order:
+                from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
+                inventory = initial_pc_weapon_inventory(source.participant(actor))
+            else:
+                from towr.domain.pc_npc_ranged_models import initial_pc_npc_weapon_inventories
+                inventory = next(npc.state.weapon_inventory for npc in initial_pc_npc_weapon_inventories(source)
+                    if npc.state.actor_id == actor)
+            requirement = initial_spell_item_requirements(spell, source.battlefield, actor,
+                row.weapon_source_item_id,row.ammunition_batch_id)
+            if inventory is None or not matches_initial_spell_item((item.source for item in inventory.items),requirement):
+                raise ValueError('initial item spell recipient lacks the declared compatible physical weapon')
+            if row.ammunition_batch_id is not None:
+                if row.ammunition_batch_id in batches:
+                    raise ValueError('initial Ignite Missiles cannot enchant the same physical batch twice')
+                batches.add(row.ammunition_batch_id)
+        for target in instance.preflight.affected_targets if row.item_recipient_id is None and row.recipient_ids else ():
             actor=target.target_id
-            if actor not in actors or side(actor) is not side(instance.caster_id):
-                raise ValueError('Oaken Shield targets its caster and actual allies')
-            if actor not in source.pc_activation_order and source.enemy(actor).definition.generated_components is None:
+            if armour_spell and actor not in source.pc_activation_order and source.enemy(actor).definition.generated_components is None:
                 raise ValueError('initial spell armour requires a real physical armour source for each NPC')
-            _same(target.potency_modifiers,oaken_potency_modifiers(source,actor))
-            if (actor in source.pc_activation_order and source.participant(actor).armour is None
+            _same(target.potency_modifiers,initial_spell_potency_modifiers(source,actor))
+            if (armour_spell and actor in source.pc_activation_order and source.participant(actor).armour is None
                     and source.participant(actor).armour_worn is None):
                 raise ValueError('Oaken Shield needs an explicit physical wearing fact for a legacy PC')
         for effect in instance.execution.follow_ups:
             if effect.resolution_id in effects: raise ValueError('ongoing effects cannot alias another instance source')
             effects.add(effect.resolution_id)
+    from towr.domain.pc_initial_spell_models import validate_initial_spell_body_sources
+    initial_bilocators = {row.instance.caster_id
+        for row in source.ongoing_spells if row.spell_id is PcSpellId.BILOCATION
+        and row.instance.execution.follow_ups}
+    validate_initial_spell_body_sources(source.ongoing_spells,initial_bilocators)
+    from towr.domain.pc_apparition_models import validate_apparition_body_sources
+    if source.ongoing_spells:
+        validate_apparition_body_sources(source.battlefield,{row.instance.caster_id
+            for row in source.ongoing_spells if row.spell_id is PcSpellId.MORRS_APPARITION},initial_bilocators)
+        from towr.domain.pc_social_illusion_models import validate_social_illusion_body_sources
+        validate_social_illusion_body_sources(source.battlefield,social_illusions,initial_bilocators)
 
 
-def oaken_potency_modifiers(source,actor):
+def initial_spell_potency_modifiers(source,actor):
     from towr.domain.pc_magic_models import talent_spell_potency_modifiers
     talents=(source.participant(actor).talents if actor in source.pc_activation_order else source.enemy(actor).definition.talents)
     return talent_spell_potency_modifiers(talents)
@@ -109,6 +419,12 @@ def oaken_potency_modifiers(source,actor):
 
 def _spell_ended_ids(source,history):
     from towr.domain.pc_bound_object_models import PcBoundSpellCompletionProof
+    from towr.domain.pc_spatial_illusion_models import PcCrystalColumnCrossing
+    from towr.domain.pc_apparition_models import PcApparitionDiscovery, PcApparitionReassurance
+    from towr.domain.pc_bilocation_combat import PcBilocationRevealProof
+    from towr.domain.bilocation_impact_models import BILOCATION_RULE_ID
+    initial_bilocations = {row.instance.preflight.source.resolution_id:row.instance.id
+        for row in getattr(source,'ongoing_spells',()) if row.instance.preflight.definition.rule_id == BILOCATION_RULE_ID}
     ended=set()
     for proof in history:
         if type(proof) is PcOngoingDispelCommitProof and proof.result.end_request is not None:
@@ -117,22 +433,22 @@ def _spell_ended_ids(source,history):
             ended.update(proof.instance_ids)
         elif type(proof) is PcBoundSpellCompletionProof:
             ended.add(proof.result.source.instance.id)
+        elif type(proof) is PcCrystalColumnCrossing:
+            ended.add(proof.instance_id)
+        elif type(proof) in (PcApparitionDiscovery,PcApparitionReassurance) and proof.ended and proof.body is None:
+            ended.add(proof.instance_id)
+        elif type(proof) is PcBilocationRevealProof:
+            identifier = initial_bilocations.get(proof.impact.target.effect.source_cast_id)
+            if identifier is not None:
+                ended.add(identifier)
     return ended
 
 
 def ongoing_armour_sources(state,actor_id,*,history=None):
-    rows=getattr(state.source,'ongoing_spells',())
-    actual_history=state.history if history is None else history
-    ended=_spell_ended_ids(state.source,actual_history) if rows else ()
-    initial=tuple(row for row in rows if row.instance.id not in ended
-        and any(effect.target_id==actor_id for effect in row.instance.execution.follow_ups))
-    from towr.domain.pc_countercasting_models import completed_casting_proofs
-    native=tuple(cast.ongoing_origin.instance for cast in completed_casting_proofs(actual_history)
-        if cast.spell_id is PcSpellId.OAKEN_SHIELD and cast.ongoing_origin is not None
-        and any(effect.target_id==actor_id for effect in cast.ongoing_origin.instance.execution.follow_ups))
-    if not native:return initial
-    ended=_spell_ended_ids(state.source,actual_history) if not rows else ended
-    return (*initial,*(instance for instance in native if instance.id not in ended))
+    from towr.domain.pc_formal_buff_models import active_formal_sources
+    view = state if history is None else _OngoingView(state,history)
+    return tuple(dict.fromkeys(row if type(row) is PcInitialOngoingSpell else row.instance
+        for row,_ in active_formal_sources(view,PcSpellId.OAKEN_SHIELD,actor_id)))
 
 
 def armour_spell_instance(source):
@@ -185,8 +501,9 @@ def initial_ongoing_npc_snapshots(source,snapshots):
     rows=[]
     for enemy in snapshots:
         actor=enemy.state.actor_id
-        effects=tuple(row for row in source.ongoing_spells
-            if any(effect.target_id==actor for effect in row.instance.execution.follow_ups))
+        effects=tuple(row for row in source.ongoing_spells if row.instance.preflight.definition == OAKEN_SHIELD
+            and any(effect.target_id==actor for effect in row.instance.execution.follow_ups)
+            and not any(fact.actor_id == actor and fact.body.value == 'second' for fact in row.recipient_bodies))
         if effects:
             worn=armour_is_worn(enemy.definition.generated_components.armour)
             resilience=ongoing_armour_resilience_from_sources(enemy.state.current_resilience,effects,worn=worn)
@@ -232,14 +549,34 @@ class PcOngoingDispelCommitProof:
     live_effect_target_ids:tuple[str,...]=()
     skipped_casting:SkippedCastingTestAfterActionResult | None=None
     dispelling_pool:MiscastPoolResolutionResult | None=None
+    physical_recipient_owners: tuple[tuple[str,str], ...] = ()
 
     def __post_init__(self):
         if type(self.result) is not OngoingDispelResult:raise TypeError('dispel commit requires its actual complete result')
         _same(self.result,replace(self.result))
+        from towr.domain.pc_initial_spell_models import BODY_SCOPED_INITIAL_SPELLS
+        physical_spell = any(self.result.source.instance.preflight.definition == pc_spell_definition(spell)
+            for spell in (*BODY_SCOPED_INITIAL_SPELLS,PcSpellId.MORRS_APPARITION,
+                PcSpellId.FRIENDLY_FACE,PcSpellId.GLAMOUR))
+        if (type(self.physical_recipient_owners) is not tuple or any(type(pair) is not tuple or len(pair) != 2
+                or any(type(value) is not str or not value for value in pair)
+                or not pair[0].endswith(':bilocation-body') or pair[0] == pair[1]
+                for pair in self.physical_recipient_owners)
+                or self.physical_recipient_owners and not physical_spell):
+            raise ValueError('dispel requires exact physical spell recipient ownership')
+        recipient_ids = {effect.target_id for effect in self.result.source.instance.execution.follow_ups}
+        if (len(dict(self.physical_recipient_owners)) != len(self.physical_recipient_owners)
+                or not set(dict(self.physical_recipient_owners)) <= recipient_ids):
+            raise ValueError('dispel physical recipient ownership changed its release targets')
+        recipient_ids.update(dict(self.physical_recipient_owners).values())
         if (type(self.live_effect_target_ids) is not tuple
                 or any(type(actor) is not str for actor in self.live_effect_target_ids)
                 or len(set(self.live_effect_target_ids))!=len(self.live_effect_target_ids)
-                or not set(self.live_effect_target_ids)<={effect.target_id for effect in self.result.source.instance.execution.follow_ups}):
+                or (self.result.source.instance.preflight.definition.target_kind is not SpellTargetKind.OBJECT
+                    and self.result.source.instance.preflight.definition.rule_id != pc_spell_definition(PcSpellId.THE_DWELLERS_BELOW).rule_id
+                    and all(self.result.source.instance.preflight.definition != pc_spell_definition(spell)
+                        for spell in ENVIRONMENT_SPELLS)
+                    and not set(self.live_effect_target_ids)<=recipient_ids)):
             raise ValueError('dispel intervention must retain actual distinct spell recipients')
         source=self.result.source
         start=PcOngoingDispelTestProof(source.instance.id,source.round_state,source.slot_index,
@@ -265,6 +602,8 @@ class PcOngoingBattleEndProof:
     instance_ids:tuple[str,...]
     effect_ids:tuple[str,...]
     reason:str='no_opposing_active_side'
+    feared_foe_task_ids:tuple[str,...]=()
+    weather_task_ids:tuple[str,...]=()
 
 
 ONGOING_PROOFS=(PcOngoingDispelTestProof,PcOngoingMaintenanceProof,PcOngoingDispelCommitProof,
@@ -278,20 +617,29 @@ def _same(actual,expected):
 
 
 def _has_runtime_dispel_access(scene):
-    return scene is not None and (bool(scene.runtime_dispel_access)
-        or any(spell.duration is not None and spell.duration.accessible_actor_ids for spell in scene.petty_spells))
+    return scene is not None and (bool(scene.runtime_dispel_access or scene.social_illusion_inspections)
+        or any(spell.duration is not None and spell.duration.accessible_actor_ids for spell in scene.improvised_spells))
 
 
 def _dispel_sources(state):
     has_runtime_access = _has_runtime_dispel_access(state.source.battlefield)
     if not state.source.ongoing_spells and not has_runtime_access:
         return ()
+    from towr.domain.pc_ongoing_lifetime_models import active_initial_spell_effects
     ended = _spell_ended_ids(state.source,state.history)
-    declared = tuple(row for row in state.source.ongoing_spells if row.instance.id not in ended)
+    declared = tuple(row for row in state.source.ongoing_spells if row.instance.id not in ended
+        and (row.instance.duration is SpellDuration.BATTLE or active_initial_spell_effects(state,row,ended_ids=ended)))
     if not has_runtime_access:
         return declared
     from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
     return (*declared,*(row for row in pc_cast_spell_lifetimes(state) if row.accessible_actor_ids and row.active))
+
+
+def ongoing_dispel_access(state, row):
+    if type(row) is PcInitialOngoingSpell and row.spell_id is PcSpellId.FRIENDLY_FACE:
+        from towr.domain.pc_social_illusion_models import friendly_face_dispel_access
+        return friendly_face_dispel_access(state, row.instance.id)
+    return row.accessible_actor_ids
 
 
 def _row(state,instance_id):
@@ -328,8 +676,9 @@ def build_ongoing_dispel_test(state,instance_id):
     if turn is None:raise ValueError('Dispelling requires an actual active turn')
     actor=turn.actor_id
     if (actor not in pc_active_actor_ids(state) or not actor_has_talent(state,actor,TalentId.DISPELLER)
-            or actor not in row.accessible_actor_ids or pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):
-        raise ValueError('Dispelling requires actual Talent, life, ability and explicit GM access')
+            or actor not in ongoing_dispel_access(state,row)
+            or pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):
+        raise ValueError('Dispelling requires actual Talent, life, ability and access to the spell')
     if not turn.action_slots:raise ValueError('Dispelling requires its actually reserved Ability action')
     slot=turn.action_slots[-1];decl=slot.declaration
     if (slot.closed or decl.kind is not CombatActionKind.IMPROVISE
@@ -365,11 +714,12 @@ def _risk(request):
 
 
 def _caster_within_long(state,caster,dispeller):
-    from towr.domain.pc_actor_models import pc_actor_side
+    from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_side
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     from towr.domain.pc_short_opening_models import pc_enemy_range
     if caster==dispeller:return True
+    if caster not in pc_active_actor_ids(state):return False
     return (battlefield_range(state.battlefield,caster,dispeller) is not RangedWeaponRange.EXTREME
         if state.battlefield is not None else True if pc_actor_side(state,caster) is pc_actor_side(state,dispeller)
         else pc_enemy_range(state,caster,dispeller) is not RangedWeaponRange.EXTREME)
@@ -387,35 +737,100 @@ def _maintenance_candidate(state,row,dispeller,identifier):
     return _willpower_request(state,actor,identifier,MagicWillpowerPurpose.MAINTAINING)
 
 
+def _formal_dispel_placements(state,row,effects):
+    from towr.domain.pc_bilocation_combat import formal_effect_placements
+    initial = type(row) is PcInitialOngoingSpell
+    return tuple(dict.fromkeys(placement for effect in effects for placement in formal_effect_placements(
+        state,effect,initial=row if initial else None,
+        creation_index=None if initial else row.creation_history_index)))
+
+
 def _affected_by_dispel(state,row,actor,alive):
     from towr.domain.pc_actor_models import pc_actor_side
-    if row.instance.preflight.definition==OAKEN_SHIELD:
-        targets = tuple(effect.target_id for effect in row.instance.execution.follow_ups
-            if effect.target_id in alive and pc_actor_side(state,effect.target_id) is not pc_actor_side(state,actor))
-        return sum(1/len(ongoing_armour_sources(state,target)) for target in targets)
-    from towr.domain.pc_countercasting_models import completed_casting_proofs
-    from towr.domain.pc_improvised_spell_models import PcPettySpell, PettyEffect
-    cast, = completed_casting_proofs((state.history[row.creation_history_index],))
-    if cast.spell_id is PcSpellId.IGNITE_MISSILES:
+    initial = type(row) is PcInitialOngoingSpell
+    if initial:
+        from towr.domain.pc_ongoing_lifetime_models import active_initial_spell_effects
+        spell = row.spell_id
+        effects = active_initial_spell_effects(state,row)
+        starting_index = -1
+    else:
+        from towr.domain.pc_countercasting_models import completed_casting_proofs
+        cast, = completed_casting_proofs((state.history[row.creation_history_index],))
+        spell = cast.spell_id
+        effects = row.active_effects
+        starting_index = row.creation_history_index
+    from towr.domain.pc_initial_spell_models import BODY_SCOPED_INITIAL_SPELLS
+    if spell in BODY_SCOPED_INITIAL_SPELLS:
+        from towr.domain.pc_bilocation_combat import bilocation_body_owners
+        owners = bilocation_body_owners(state)
+        targets = tuple(placement for placement in _formal_dispel_placements(state,row,effects)
+            if (owner := owners.get(placement,placement)) in alive
+            and pc_actor_side(state,owner) is not pc_actor_side(state,actor))
+        if spell is PcSpellId.OAKEN_SHIELD:
+            return sum(1/len(ongoing_armour_sources(state,target)) for target in targets)
+        return len(targets)
+    if spell is PcSpellId.IGNITE_MISSILES:
         from towr.domain.pc_ignite_missiles_models import ignite_missiles_remaining
         batches = {batch.id: batch for batch in state.source.battlefield.ignite_missiles}
         return sum(
             batch.recipient_id in alive and pc_actor_side(state,batch.recipient_id) is not pc_actor_side(state,actor)
-            and ignite_missiles_remaining(state,batch,effect,row.creation_history_index) > 0
-            for effect in row.active_effects for batch in (batches[effect.target_id],))
-    if cast.spell_id is PcSpellId.FLAMING_SWORD:
+            and ignite_missiles_remaining(state,batch,effect,starting_index) > 0
+            for effect in effects for batch in (batches[effect.target_id],))
+    if spell is PcSpellId.FLAMING_SWORD:
         from towr.domain.pc_fire_spell_models import live_flaming_weapon_holders
-        holders = live_flaming_weapon_holders(state,{effect.target_id for effect in row.active_effects},alive)
+        holders = live_flaming_weapon_holders(state,{effect.target_id for effect in effects},alive)
         return sum(pc_actor_side(state,holder) is not pc_actor_side(state,actor) for holder in holders)
-    from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS
-    if cast.spell_id in (*ENVIRONMENT_SPELLS,PcSpellId.SUMMON_EARTH_SPIRIT):
-        return float(pc_actor_side(state,row.instance.caster_id) is not pc_actor_side(state,actor))
-    if cast.spell_id in (PcSpellId.FLEETFOOT,PcSpellId.RALLY,PcSpellId.HAMMERHAND,PcSpellId.FIERY_AEGIS):
+    if spell is PcSpellId.THE_DWELLERS_BELOW:
+        zone = row.instance.preflight.selected_target_id
+        return float(bool(effects) and any(placement.zone_id == zone and placement.entity_id in alive
+            and pc_actor_side(state, placement.entity_id) is pc_actor_side(state, actor)
+            for placement in state.battlefield.spatial.placements))
+    if spell in ENVIRONMENT_SPELLS:
+        return float(bool(effects) and pc_actor_side(state,row.instance.caster_id) is not pc_actor_side(state,actor))
+    if spell is PcSpellId.FRIENDLY_FACE:
+        from towr.domain.pc_social_illusion_models import social_illusion_placements
+        from towr.domain.pc_bilocation_combat import bilocation_body_owners
+        owners = bilocation_body_owners(state)
+        return sum(owners.get(placement,placement) in alive
+            for effect in effects for placement in social_illusion_placements(state,row,effect))
+    if spell in (PcSpellId.COLUMN_OF_CRYSTAL,PcSpellId.GLAMOUR,PcSpellId.FOOLS_GOLD,
+            PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.SHIMMERING_BEAST):
+        return float(bool(effects) and pc_actor_side(state,row.instance.caster_id) is not pc_actor_side(state,actor))
+    if spell is PcSpellId.BILOCATION:
+        from towr.domain.pc_bilocation_combat import current_bilocation_target
+        caster = row.instance.caster_id
+        target = current_bilocation_target(state,caster)
+        return float(target is not None and target.effect.source_cast_id == row.instance.preflight.source.resolution_id
+            and caster in alive and pc_actor_side(state,caster) is not pc_actor_side(state,actor))
+    if spell in NECROMANCY_ITEMS:
+        from towr.domain.pc_necromancy_item_models import live_necromancy_items
+        caster = row.instance.caster_id
+        return float(caster in alive and pc_actor_side(state,caster) is not pc_actor_side(state,actor)
+            and any(item.instance_id == row.instance.id for item in live_necromancy_items(state,spell)))
+    if spell is PcSpellId.RAISE_THE_DEAD:
+        from towr.domain.pc_raise_dead_models import RaisedSkeletonArrival
+        return sum(arrival.cast_id == row.instance.id and arrival.actor_id in alive
+            and pc_actor_side(state,arrival.actor_id) is not pc_actor_side(state,actor)
+            for body in state.reinforcements if type(arrival := body.source.arrival) is RaisedSkeletonArrival)
+    if spell is PcSpellId.SPECTRAL_STEED:
+        from towr.domain.pc_spectral_steed_models import spectral_arrivals
+        return sum(item.instance_id == row.instance.id and item.source.rider_id in alive
+            and pc_actor_side(state,item.source.rider_id) is not pc_actor_side(state,actor)
+            for item in spectral_arrivals(state))
+    if spell is PcSpellId.MORRS_APPARITION:
+        from towr.domain.pc_apparition_models import apparition_placements
+        from towr.domain.pc_bilocation_combat import bilocation_body_owners
+        owners = bilocation_body_owners(state)
+        return sum((owner := owners.get(placement,placement)) in alive
+            and pc_actor_side(state,owner) is pc_actor_side(state,actor)
+            for effect in effects for placement in apparition_placements(state,row,effect))
+    if initial:
         return sum(effect.target_id in alive and pc_actor_side(state,effect.target_id) is not pc_actor_side(state,actor)
-            for effect in row.active_effects)
-    if type(cast.spell_id) is PcPettySpell and cast.spell_id.effect is PettyEffect.HAZARD:
+            for effect in effects)
+    from towr.domain.pc_improvised_spell_models import PcImprovisedSpell, PettyEffect
+    if type(cast.spell_id) is PcImprovisedSpell and cast.spell_id.effect is PettyEffect.HAZARD:
         return float(pc_actor_side(state,row.instance.caster_id) is not pc_actor_side(state,actor))
-    condition_ids = {source.source_id for source in state.magic_modifiers
+    condition_ids = {source.lifetime_effect_id for source in state.magic_modifiers
         if source.target_id in alive and pc_actor_side(state,source.target_id) is pc_actor_side(state,actor)}
     return sum(effect.resolution_id in condition_ids for effect in row.active_effects)
 
@@ -433,7 +848,7 @@ def choose_ongoing_dispel(state,actor):
             or pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):return None
     alive=set(pc_active_actor_ids(state));best=None
     for row in _dispel_sources(state):
-        if actor not in row.accessible_actor_ids:continue
+        if actor not in ongoing_dispel_access(state,row):continue
         attempts=_attempts(state,row.instance.id)
         if attempts and attempts[-1].progress.completed:continue
         effective=_affected_by_dispel(state,row,actor,alive)
@@ -543,16 +958,57 @@ def build_ongoing_dispel_commit(state):
         window.maintenance.result if window.maintenance is not None else None,
         _attempts(state,start.instance_id))
     from towr.domain.pc_actor_models import pc_active_actor_ids
-    live=set(pc_active_actor_ids(state))
+    live_order = pc_active_actor_ids(state)
+    live = set(live_order)
     result=OngoingDispelResult(source)
     from towr.domain.pc_magic_models import PcMagicInterruptionProof
     consumed=tuple(p.source_action_id for p in state.history if type(p) is PcMagicInterruptionProof)
     consumed=(*consumed,*(p.result.action.id for p in state.history
         if type(p) is PcOngoingDispelCommitProof and p.skipped_casting is not None))
     skipped,pool=_dispel_action_pool(start,result,consumed)
-    effects = row.instance.execution.follow_ups if type(row) is PcInitialOngoingSpell else row.active_effects
-    return PcOngoingDispelCommitProof(result,
-        tuple(effect.target_id for effect in effects if effect.target_id in live),skipped,pool)
+    from towr.domain.pc_ongoing_lifetime_models import active_initial_spell_effects
+    effects = active_initial_spell_effects(state,row) if type(row) is PcInitialOngoingSpell else row.active_effects
+    physical_owners = ()
+    from towr.domain.pc_initial_spell_models import BODY_SCOPED_INITIAL_SPELLS
+    apparition = row.instance.preflight.definition == pc_spell_definition(PcSpellId.MORRS_APPARITION)
+    social = any(row.instance.preflight.definition == pc_spell_definition(spell)
+        for spell in (PcSpellId.FRIENDLY_FACE,PcSpellId.GLAMOUR))
+    if apparition or social or any(row.instance.preflight.definition == pc_spell_definition(spell) for spell in BODY_SCOPED_INITIAL_SPELLS):
+        from towr.domain.pc_bilocation_combat import bilocation_body_owners, spell_recipient_owner
+        owners = bilocation_body_owners(state)
+        if apparition:
+            from towr.domain.pc_apparition_models import apparition_placements
+            placements = tuple(placement for effect in effects for placement in apparition_placements(state,row,effect))
+        elif social:
+            from towr.domain.pc_social_illusion_models import social_illusion_placements
+            placements = tuple(placement for effect in effects for placement in social_illusion_placements(state,row,effect))
+        else:
+            placements = _formal_dispel_placements(state,row,effects)
+        targets = tuple(dict.fromkeys(owner for placement in placements
+            if (owner := owners.get(placement,placement)) in live))
+        if type(row) is not PcInitialOngoingSpell:
+            physical_owners = tuple((effect.target_id,owner) for effect in row.instance.execution.follow_ups
+                if (owner := spell_recipient_owner(state,effect.target_id,
+                    history=state.history[:row.creation_history_index])) != effect.target_id)
+    elif row.instance.preflight.definition.rule_id == pc_spell_definition(PcSpellId.FLAMING_SWORD).rule_id:
+        from towr.domain.pc_fire_spell_models import live_flaming_weapon_holders
+        holders = live_flaming_weapon_holders(state,{effect.target_id for effect in effects},live)
+        targets = tuple(actor for actor in live_order if actor in holders)
+    elif row.instance.preflight.definition.rule_id == pc_spell_definition(PcSpellId.IGNITE_MISSILES).rule_id:
+        ids = {effect.target_id for effect in effects}
+        targets = tuple(dict.fromkeys(batch.recipient_id for batch in state.source.battlefield.ignite_missiles
+            if batch.id in ids and batch.recipient_id in live))
+    elif row.instance.preflight.definition.rule_id == pc_spell_definition(PcSpellId.THE_DWELLERS_BELOW).rule_id:
+        zone = row.instance.preflight.selected_target_id
+        targets = tuple(placement.entity_id for placement in state.battlefield.spatial.placements
+            if effects and placement.zone_id == zone and placement.entity_id in live)
+    elif (spell := next((spell for spell in ENVIRONMENT_SPELLS
+            if row.instance.preflight.definition == pc_spell_definition(spell)),None)) is not None:
+        from towr.domain.pc_elemental_weather_models import environment_affected_actors
+        targets = environment_affected_actors(state,spell,(effect.target_id for effect in effects))
+    else:
+        targets = tuple(effect.target_id for effect in effects if effect.target_id in live)
+    return PcOngoingDispelCommitProof(result,targets,skipped,pool,physical_owners)
 
 
 def _dispel_action_pool(start,result,consumed=()):
@@ -609,11 +1065,24 @@ def expected_ongoing_miscast(state):
 def expected_ongoing_battle_end(state):
     scene = state.source.battlefield
     timed = scene is not None and any(spell.duration is not None and spell.duration.caster_turns is None
-        for spell in scene.petty_spells)
+        for spell in scene.improvised_spells)
     from towr.domain.pc_countercasting_models import completed_casting_proofs
-    timed = timed or any(cast.spell_id in (PcSpellId.OAKEN_SHIELD,PcSpellId.FIERY_AEGIS,PcSpellId.SUMMON_EARTH_SPIRIT)
+    timed = timed or any(cast.spell_id in (PcSpellId.OAKEN_SHIELD,PcSpellId.FIERY_AEGIS,
+        PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.SHIMMERING_BEAST,PcSpellId.FOOLS_GOLD,PcSpellId.GLAMOUR,
+        PcSpellId.BILOCATION,PcSpellId.VANHELS_DANSE_MACABRE,PcSpellId.FACE_OF_DEATH,PcSpellId.SCREAMING_SKULL)
         for cast in completed_casting_proofs(state.history))
-    if not state.source.ongoing_spells and not timed:return None
+    from towr.domain.pc_curse_of_years_models import ageing_history
+    ageing = scene is not None and not any(type(row) is PcOngoingBattleEndProof for row in state.history) and any(
+        history and not history[-1].permanent and any(not row.application.blocked for row in history)
+        for fact in scene.age_facts
+        for history in (ageing_history(state, fact.actor_id),))
+    from towr.domain.pc_spatial_miscast_models import active_miscast_hazard_zones
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.pc_miscast_environment_models import active_weather_task_ids
+    hazards = active_miscast_hazard_zones(state)
+    disguises = tuple(note.id for note in state.magic_notes if note.kind is PcMagicTaskKind.FEARED_FOE_ILLUSION)
+    weather = active_weather_task_ids(state)
+    if not state.source.ongoing_spells and not timed and not ageing and not hazards and not disguises and not weather:return None
     if (state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.ongoing_dispel_window is not None or state.casting_window is not None
             or expected_ongoing_miscast(state) is not None):return None
@@ -628,7 +1097,9 @@ def expected_ongoing_battle_end(state):
         *tuple(row.origin.instance for row in pc_cast_spell_lifetimes(state) if timed
             if not row.ended and row.origin.instance.duration is SpellDuration.BATTLE))
     return (PcOngoingBattleEndProof(state.round_state,tuple(instance.id for instance in instances),
-        tuple(effect for instance in instances for effect in instance.effect_ids)) if instances else None)
+        tuple(effect for instance in instances for effect in instance.effect_ids),
+        feared_foe_task_ids=disguises,weather_task_ids=weather)
+        if instances or ageing or hazards or disguises or weather else None)
 
 
 def _test_updates(state,proof):
@@ -681,7 +1152,11 @@ def project_ongoing_step_updates(state,proof):
     history=(*state.history,proof)
     if type(proof) is PcOngoingBattleEndProof:
         _same(proof,expected_ongoing_battle_end(state))
-        return dict(history=history,**refresh_ongoing_npc_resilience(state,history))
+        from towr.domain.pc_curse_of_years_models import end_temporary_ageing
+        expired = (*proof.feared_foe_task_ids,*proof.weather_task_ids)
+        notes = tuple(note for note in state.magic_notes if note.id not in expired)
+        return end_temporary_ageing(state, dict(history=history,magic_notes=notes,
+            **refresh_ongoing_npc_resilience(state,history)))
     if type(proof) is PcOngoingDispelTestProof:
         _ready(state)
         _same(proof,complete_ongoing_dispel_test(state,proof.instance_id,proof.result.test,proof.fate_decline,proof.glorious))

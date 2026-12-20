@@ -11,7 +11,8 @@ from dataclasses import dataclass, field, fields, is_dataclass, replace
 from towr.domain.action_execution_models import (
     CastingActionPostTestResult, CastingActionMiscastPreparationResult,
 )
-from towr.domain.magic_models import SpellCastRequest, SpellDuration
+from towr.domain.magic_models import CastingAbandonmentResult, SpellCastRequest, SpellDuration
+from towr.domain.miscast_effect_models import MiscastSpellRecastApplicationRequest
 from towr.domain.ongoing_spell_models import (
     OngoingSpellInstance, OngoingSpellLifetimeSnapshot, OngoingSpellStatus,
 )
@@ -22,9 +23,40 @@ from towr.domain.turn_models import (
 
 
 @dataclass(frozen=True, slots=True)
+class MiscastSpellLifetimeSource:
+    application: MiscastSpellRecastApplicationRequest
+    clock: CombatRoundState
+
+    def __post_init__(self):
+        if type(self.application) is not MiscastSpellRecastApplicationRequest:
+            raise TypeError('a repeat lifetime requires the actual Spell Recast application')
+        replace(self.application)
+        _validate_clock(self.clock)
+
+    def spell_source(self, definition):
+        source = self.application
+        return SpellCastRequest(source.resolution_id, source.caster_id, source.spell_rule_id,
+            definition.lore_id, definition.casting_value, source.potency, source.rule_id)
+
+
+@dataclass(frozen=True, slots=True)
+class AbandonedCastingLifetimeSource:
+    abandonment: CastingAbandonmentResult
+    clock: CombatRoundState
+
+    def __post_init__(self):
+        if type(self.abandonment) is not CastingAbandonmentResult or self.abandonment.preparation is None:
+            raise TypeError('abandonment lifetime requires its actual prepared Miscast')
+        replace(self.abandonment)
+        _validate_clock(self.clock)
+        if self.clock.active_turn is None or self.clock.active_turn.actor_id != self.abandonment.caster_id:
+            raise ValueError('abandonment lifetime requires its actual active caster')
+
+
+@dataclass(frozen=True, slots=True)
 class OngoingSpellLifetimeOrigin:
     instance: OngoingSpellInstance
-    casting_action: CastingActionPostTestResult | CastingActionMiscastPreparationResult
+    casting_action: CastingActionPostTestResult | CastingActionMiscastPreparationResult | MiscastSpellLifetimeSource | AbandonedCastingLifetimeSource
     activation_order: tuple[str, ...]
 
     def __post_init__(self):
@@ -32,12 +64,20 @@ class OngoingSpellLifetimeOrigin:
 
     @property
     def execution(self):
+        if type(self.casting_action) in (MiscastSpellLifetimeSource, AbandonedCastingLifetimeSource):
+            return None
         return (self.casting_action.execution if type(self.casting_action) is CastingActionPostTestResult
             else self.casting_action.post_test.execution)
 
     @property
+    def creation_clock(self):
+        if type(self.casting_action) in (MiscastSpellLifetimeSource, AbandonedCastingLifetimeSource):
+            return self.casting_action.clock
+        return self.execution.state
+
+    @property
     def creation_round(self):
-        return self.execution.state.round_number
+        return self.creation_clock.round_number
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +269,20 @@ def _validate_origin(origin):
         raise TypeError('lifetime requires its full typed spell origin')
     replace(origin.instance)
     action = origin.casting_action
+    if type(action) is MiscastSpellLifetimeSource:
+        replace(action)
+        preflight = origin.instance.preflight
+        if not _same(action.spell_source(preflight.definition), preflight.source):
+            raise ValueError('ongoing lifetime lost its actual Spell Recast application')
+        _validate_order(origin.activation_order, action.clock)
+        return
+    if type(action) is AbandonedCastingLifetimeSource:
+        replace(action)
+        casts = tuple(row for row in action.abandonment.preparation.follow_ups if type(row) is SpellCastRequest)
+        if len(casts) != 1 or not _same(casts[0], origin.instance.preflight.source):
+            raise ValueError('ongoing lifetime lost its actual pre-Miscast release')
+        _validate_order(origin.activation_order, action.clock)
+        return
     if type(action) is CastingActionPostTestResult:
         replace(action)
         casts = () if action.decision is None else action.decision.follow_ups
@@ -366,8 +420,13 @@ def _lifetime_projection(source):
             if type(event) is OngoingSpellFormerSlotEvidence:
                 raise ValueError('the creation-round former slot is not a future lifetime turn')
             before_turn = event.source.state.active_turn
-            creation_turn = origin.execution.state.active_turn
-            if (event.source.state.completed_turn_entity_ids != origin.execution.state.completed_turn_entity_ids
+            creation_clock = origin.creation_clock
+            creation_turn = creation_clock.active_turn
+            if type(origin.casting_action) is MiscastSpellLifetimeSource:
+                if not set(creation_clock.completed_turn_entity_ids).issubset(event.source.state.completed_turn_entity_ids):
+                    raise ValueError('creation-turn ending cannot precede the actual Spell Recast')
+            if creation_turn is not None and creation_turn.actor_id == before_turn.actor_id and (
+                    event.source.state.completed_turn_entity_ids != creation_clock.completed_turn_entity_ids
                     or before_turn.action_slots[:len(creation_turn.action_slots)] != creation_turn.action_slots):
                 raise ValueError('creation-turn ending must preserve its actual spell action prefix')
         if number in seen_rounds or number < origin.creation_round or number > last_round + 1 or number < last_round:

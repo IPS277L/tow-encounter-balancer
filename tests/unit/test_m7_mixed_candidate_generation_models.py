@@ -270,7 +270,7 @@ class M7MixedGenerationModelTests(unittest.TestCase):
         with patch("itertools.product", side_effect=AssertionError("enumeration")), \
                 patch("random.Random", side_effect=AssertionError("RNG")), \
                 patch("towr.balance.mixed_evaluation_models.MixedBalanceCandidate", side_effect=AssertionError("candidate")), \
-                patch("towr.domain.npc_mixed_scenario_models.NpcMixedScenario.__post_init__",
+                patch("towr.application.mixed_candidate_generation._project_candidate",
                       side_effect=AssertionError("projection")), \
                 patch("towr.engine.npc_mixed_scenario_runner.run_npc_mixed_scenario", side_effect=AssertionError("runner")), \
                 patch("concurrent.futures.ProcessPoolExecutor", side_effect=AssertionError("pool")), \

@@ -1,6 +1,6 @@
 """Current public Net facts round-trip without a Damage or fictional stock."""
 from copy import deepcopy
-from dataclasses import asdict, replace
+from dataclasses import replace
 import json
 from pathlib import Path
 from random import Random
@@ -8,7 +8,7 @@ import unittest
 
 from towr.adapters.character_files import parse_character_file
 from towr.adapters.dynamic_encounter_json import parse_dynamic_encounter_request, DynamicEncounterInputError
-from towr.adapters._pc_melee_scenario_json import scenario_document
+from towr.adapters._pc_melee_scenario_json import generated_components_document, scenario_document
 from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
 from towr.adapters.pc_melee_json_errors import PcMeleeInputError
 from towr.domain.generated_npc_models import GeneratedWeapon
@@ -58,7 +58,7 @@ class DynamicWeightedNetTests(unittest.TestCase):
         raw=document()
         self.assertEqual(parse_character_file(json.dumps(raw['party'][0]),'player'),raw['party'][0])
         npc=parse_dynamic_encounter_request(json.dumps(raw)).request.space.sample(Random(1))
-        encoded=json.loads(json.dumps(asdict(npc)))
+        encoded=json.loads(json.dumps(generated_components_document(npc)))
         self.assertEqual(parse_character_file(json.dumps(encoded),'npc'),encoded)
 
     def test_missing_throwing_bs_incompatible_shield_or_damage_ability_rejected(self):
@@ -75,7 +75,7 @@ class DynamicWeightedNetTests(unittest.TestCase):
         request=parse_dynamic_encounter_request(json.dumps(document())).request
         scenario=request.scenario((request.space.sample(Random(0)),),'net:forgery')
         raw=native_document(scenario)
-        attack=raw['scenario']['enemies'][0]['definition']['attack']
+        attack=raw['scenario']['enemies'][0]['definition']['attacks'][0]
         attack['test_profile']['pool_cap']=99
         with self.assertRaises(PcMeleeInputError):
             parse_pc_melee_simulation_request(json.dumps(raw))
@@ -85,9 +85,10 @@ class DynamicWeightedNetTests(unittest.TestCase):
         scenario=request.scenario((request.space.sample(Random(0)),),'net:advice')
         state=initial_pc_melee_state(scenario)
         original=replace(state)
-        view=pc_weapon_inventory_view(state,scenario.party[0].actor_id,'backup:1')
+        backup=next(item.id for item in state.party[0].weapon_inventory.items if item.source_item_id=='backup:1')
+        view=pc_weapon_inventory_view(state,scenario.party[0].actor_id,backup)
         self.assertIsNotNone(view)
-        self.assertEqual(view.participant(scenario.party[0].actor_id).weapon_inventory.active_item_id,'backup:1')
+        self.assertEqual(view.participant(scenario.party[0].actor_id).weapon_inventory.active_item_id,backup)
         self.assertIs(view.weighted_nets,state.weighted_nets)
         self.assertIs(view.history,state.history)
         pc_attack_value(view,scenario.party[0].actor_id)

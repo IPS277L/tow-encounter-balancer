@@ -19,6 +19,8 @@ from towr.domain.injury_models import (
 )
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
 from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_actor_side
+from towr.domain.pc_battlefield_models import PcBattlefieldSpec
+from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.pc_companion_attack_models import companion_attack_pending_owner
 from towr.domain.pc_magic_weapon_models import pc_profile_wound_decision
 from towr.domain.pc_melee_result_models import PcAttackProof, PcProfileWoundProof
@@ -61,9 +63,10 @@ def components(*rows, outcome=None):
     pc = OriginalPcDecisions(actor_id='pc', defeat_decisions=(MinionDefeatDecision('pc', 'npc', original, True),))
     # This is an explicit component input, constructed before its K1 request.
     # The paid SummonedNpcSource and its Prayer source remain unchanged.
-    view.source = SourceView(**{**vars(view.source), 'npc_sources': view.enemies},
-        battlefield=SimpleNamespace(faith_context=FaithSceneContext('gm:scene', (), (), summon_defeat_disposition=outcome)),
-        party=(pc,), npc_defeat_decisions=(MinionDefeatDecision('npc', 'ally', original, True),))
+    view.source = SourceView(**dict(vars(view.source), npc_sources=view.enemies,
+        battlefield=PcBattlefieldSpec(RangedWeaponRange.CLOSE,RangedWeaponRange.LONG,
+            faith_context=FaithSceneContext('gm:scene', (), (), summon_defeat_disposition=outcome)),
+        party=(pc,), npc_defeat_decisions=(MinionDefeatDecision('npc', 'ally', original, True),)))
     return view
 
 

@@ -170,7 +170,7 @@ class PistolBackupJsonTests(unittest.TestCase):
             forged = deepcopy(request)
             member = forged.scenario.party[0]
             if kind=='carry':
-                object.__setattr__(member.pc,'strength',1)
+                object.__setattr__(member.pc,'strength',True)
             elif kind=='policy':
                 object.__setattr__(member.backup_weapon_policy,'weapon',Alias.SWORD)
             else:

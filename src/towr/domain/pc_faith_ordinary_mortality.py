@@ -22,10 +22,16 @@ def _preparation_hands(proof):
 def ordinary_magic_action_types():
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof,PcBoundWeaponDestructionProof
     from towr.domain.pc_ongoing_spell_models import PcOngoingDispelTestProof
-    return (PcBoundWeaponPreparationProof,PcBoundWeaponDestructionProof,PcOngoingDispelTestProof)
+    from towr.domain.pc_apparition_models import PcApparitionReassurance
+    return (PcBoundWeaponPreparationProof,PcBoundWeaponDestructionProof,PcOngoingDispelTestProof,PcApparitionReassurance)
 
 
 def ordinary_magic_test(proof):
+    from towr.domain.pc_apparition_models import PcApparitionDiscovery, PcApparitionReassurance
+    if type(proof) is PcApparitionDiscovery:
+        return proof.actor_id,proof.test,proof.result,proof.glorious
+    if type(proof) is PcApparitionReassurance:
+        return proof.actor_id,proof.execution.source_request.test,proof.execution.test_result,proof.glorious
     from towr.domain.pc_ongoing_spell_models import PcOngoingDispelTestProof,PcOngoingMaintenanceProof
     from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof
     if type(proof) in (PcOngoingDispelTestProof,PcOngoingMaintenanceProof):
@@ -37,9 +43,10 @@ def ordinary_magic_test(proof):
 
 
 def project_faith_ordinary_mortality(state,proof,updates,ledger):
+    from towr.domain.pc_apparition_models import PcApparitionDiscovery
     from towr.domain.pc_bound_object_models import PcBoundWeaponPreparationProof,PcBoundWeaponDestructionProof
     from towr.domain.pc_ongoing_spell_models import PcOngoingDispelTestProof,PcOngoingMaintenanceProof
-    if type(proof) not in (*ordinary_magic_action_types(),PcOngoingMaintenanceProof):return ledger
+    if type(proof) not in (*ordinary_magic_action_types(),PcOngoingMaintenanceProof,PcApparitionDiscovery):return ledger
     if type(ledger.state) is not CharacterInjuryState:return ledger
     from towr.domain.faith_morr_death_models import append_morr_mortality
     from towr.domain.faith_morr_test_models import MorrTestConsumption
@@ -53,7 +60,7 @@ def project_faith_ordinary_mortality(state,proof,updates,ledger):
         actor,request,result,glorious=actual
         ledger=append_morr_mortality(ledger,MorrTestConsumption(actor,ledger.state,
             glorious.test if glorious is not None else request,result))
-    if type(proof) is PcOngoingMaintenanceProof or proof.actor_id!=ledger.target_id:return ledger
+    if type(proof) in (PcOngoingMaintenanceProof,PcApparitionDiscovery) or proof.actor_id!=ledger.target_id:return ledger
     hands=();kind=MorrBodyUseKind.IMPROVISE
     if type(proof) is PcBoundWeaponPreparationProof:
         if proof.equipment is None:return ledger

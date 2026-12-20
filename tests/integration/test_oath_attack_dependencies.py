@@ -15,7 +15,7 @@ from towr.domain.pc_melee_result_models import (
     PcAttackProof, PcMeleeStep, initial_pc_melee_state, _pc_test,
 )
 from towr.domain.pc_mount_attack_models import (
-    available_pc_attack_mount, pc_best_mount_attack, prepare_pc_mounted_attack,
+    PcMountAttackAbility, available_pc_attack_mount, pc_best_mount_attack, prepare_pc_mounted_attack,
 )
 from towr.domain.pc_mount_models import CombatMount, RiderKind
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -103,7 +103,8 @@ class OathAttackDependenciesTests(unittest.TestCase):
         self.assertEqual(pc_best_mount_attack(state,actor),(0.,None))
         target=source.enemy_activation_order[0] if actor in source.pc_activation_order else source.pc_activation_order[0]
         with self.assertRaisesRegex(ValueError,'GM-confirmed oath'):
-            prepare_pc_mounted_attack(state,actor,target,'illegal:mount')
+            prepare_pc_mounted_attack(state,actor,target,'illegal:mount',
+                mount_weapon=PcMountAttackAbility.WICKED_CLAWS)
 
     def assert_no_mount_attacks(self,result,actor):
         self.assertFalse(any(type(step.proof) in (PcDemigryphIntentProof,PcDemigryphStrikeProof)

@@ -5,9 +5,10 @@ import unittest
 
 from tests.support.pc_book_npc_scenarios import book_pc_scenario
 from tests.support.pc_melee_scripted import ScriptedD10
+from tests.unit.test_m28_pc_beast_orc_modifiers import pure_active,book_battlefield_preparation
 from towr.domain.attack_models import ConditionOnHitSpec,DamageProfile,ResilienceProfile
 from towr.domain.condition_models import Condition,EffectClassification
-from towr.domain.pc_melee_result_models import PcAttackProof,PcProfileWoundProof
+from towr.domain.pc_melee_result_models import PcAttackProof,PcProfileWoundProof,build_pc_melee_attack
 from towr.domain.pc_npc_catalog import (
     PcBookNpcProfile,PcBookNpcWoundBand,create_pc_book_npc,get_pc_book_npc_entry,
     validate_pc_book_npc_definition,
@@ -99,7 +100,12 @@ class PcDrainedCatalogTests(unittest.TestCase):
 
     def test_white_wolf_first_wound_suppresses_bonus_dice_before_its_ordinary_turn(self):
         source=book_pc_scenario(white_wolves=2,footpads=0,townsfolk=0,pc_count=1,max_rounds=1)
-        source=replace(source,facts=replace(source.facts,can_leave_zone=True))
+        spatial = book_battlefield_preparation(source)
+        outgoing,_=build_pc_melee_attack(pure_active(spatial,'pc1',battlefield_preparation=True))
+        self.assertTrue(outgoing.kernel_request.can_target_leave_zone)
+        for actor in ('white_wolf1','white_wolf2'):
+            incoming,_=build_pc_melee_attack(pure_active(spatial,actor,battlefield_preparation=True))
+            self.assertFalse(incoming.kernel_request.can_target_leave_zone)
         rng=ScriptedD10([1]*3+[10]*4+[10]*3+[1]*3+[10]*4+[1]*3)
         result=run_pc_melee_scenario(source,rng)
         rng.assert_exhausted()
@@ -112,7 +118,8 @@ class PcDrainedCatalogTests(unittest.TestCase):
         self.assertEqual(tuple(p.execution.resolution.attack.impact_spec.damage.base for p in incoming),(5,5))
         self.assertFalse(any(p.request.kernel_request.can_target_leave_zone for p in incoming))
         pc_attack=next(step.proof for step in result.steps if type(step.proof) is PcAttackProof)
-        self.assertTrue(pc_attack.request.kernel_request.can_target_leave_zone)
+        # The stationary native encounter retains no spatial retreat route.
+        self.assertFalse(pc_attack.request.kernel_request.can_target_leave_zone)
         self.assertEqual(result.unsupported,None)
 
     def test_white_wolf_second_wound_defeats_without_reapplying_profile_effect(self):

@@ -70,7 +70,8 @@ class PcTwoHandedIntegrationTests(unittest.TestCase):
         request=PcMeleeSimulationRequest(two_handed_weapon_source(),42,1)
         native=run_pc_melee_scenario(request.scenario,Random(request.seed_for(0)))
         forged=deepcopy(native)
-        object.__setattr__(forged.steps[-1].state.party[0],'weapon_hand',PcWeaponHand.LEFT)
+        from towr.domain.weapon_inventory_models import WeaponGrip
+        object.__setattr__(forged.steps[-1].state.party[0].weapon_inventory.active,'grip',WeaponGrip.LEFT)
         with patch('towr.simulation.pc_melee_simulation.run_pc_melee_scenario',return_value=forged):
             with self.assertRaises((TypeError,ValueError)):
                 run_pc_melee_trial(request,0)

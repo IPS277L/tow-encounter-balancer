@@ -48,11 +48,10 @@ class EncounterInventoryTests(unittest.TestCase):
 
     def test_hands_carrying_and_unsupported_armour_are_checked_before_battle(self):
         sword = WeaponItem('sword', Weapon.SWORD, Location.RIGHT)
-        for equipment in (
-                EncounterEquipment((sword,), (ArmourItem('shield', Armour.SHIELD, Location.RIGHT),)),
-                EncounterEquipment((replace(sword, weapon=Weapon.GLAIVE),), ())):
-            with self.subTest(equipment=equipment), self.assertRaises(ValueError):
-                equipment.combat_loadout(1)
+        with self.assertRaises(ValueError):
+            EncounterEquipment((sword,), (ArmourItem('shield', Armour.SHIELD, Location.RIGHT),)).combat_loadout(1)
+        with self.assertRaises(ValueError):
+            replace(sword, weapon=Weapon.GLAIVE)
 
     def test_over_capacity_is_legal_and_retains_an_independent_carrying_cause(self):
         inventory=EncounterEquipment((WeaponItem('sword',Weapon.SWORD,Location.RIGHT),

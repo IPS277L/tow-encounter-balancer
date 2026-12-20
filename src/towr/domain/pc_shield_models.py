@@ -177,6 +177,9 @@ def pc_protection_hand(member: PcMeleeParticipantState, attack_skill: Skill,
 
 
 def expected_pc_shield_release(state: PcMeleeState) -> PcShieldReleaseProof | None:
+    from towr.domain.pc_apparition_models import apparition_restricts_preparation
+    if apparition_restricts_preparation(state):
+        return None
     from towr.domain.pc_bash_attack_models import expected_bash_pc_shield_release
     bash=expected_bash_pc_shield_release(state)
     if bash is not None:return bash
@@ -463,7 +466,7 @@ def expected_pc_shield_approach(state):
     actor = turn.actor_id
     from towr.domain.pc_medical_models import medical_effective_body
     member = medical_effective_body(state,actor)
-    if not pc_shield_recover_needed(member,state=state) or pc_shield_is_close(state, actor):
+    if not pc_shield_recover_needed(member) or pc_shield_is_close(state, actor):
         return None
     if member.shield.ground is None or any(member.injury.conditions.has(condition)
             for condition in (Condition.PRONE, Condition.DEFENCELESS, Condition.BROKEN)):

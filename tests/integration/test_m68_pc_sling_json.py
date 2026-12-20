@@ -43,10 +43,10 @@ def request_document(*, balance=False, shield=False, backup_hand=PcWeaponHand.RI
 
 class PcSlingJsonTests(unittest.TestCase):
     def test_exact_free_source_optional_shield_and_both_initial_hands_roundtrip(self):
-        self.assertEqual(len(PC_BOW_WEAPONS), 3)
+        self.assertEqual(len(PC_BOW_WEAPONS), 4)
         self.assertEqual(PC_FREE_RELOAD_WEAPONS, (*PC_BOW_WEAPONS, PcMeleeWeapon.SLING))
-        self.assertEqual(len(PC_TWO_HANDED_RANGED_WEAPONS), 9)
-        self.assertEqual(len(PC_RANGED_WEAPONS), 13)
+        self.assertEqual(len(PC_TWO_HANDED_RANGED_WEAPONS), 10)
+        self.assertEqual(len(PC_RANGED_WEAPONS), 15)
         for shield in (False, True):
             for hand in (PcWeaponHand.LEFT, PcWeaponHand.RIGHT):
                 source = make_pc_sling_scenario(shield=shield, initial_hand=hand)
@@ -119,9 +119,7 @@ class PcSlingJsonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace(source, short_range_opening=None,
                 facts=replace(source.facts, all_opponents_close=True))
-        for changes in ({'dexterity':4,
-                    'reload_hand_policy':PcRangedReloadHandPolicy.TWO_AVAILABLE_HANDS},
-                {'reload_hand_policy':PcRangedReloadHandPolicy.TWO_AVAILABLE_HANDS},
+        for changes in ({'reload_hand_policy':PcRangedReloadHandPolicy.TWO_AVAILABLE_HANDS},
                 {'repeater_bonus_policy':PcRepeaterBonusPolicy.NEVER},
                 {'has_blackpowder_lore':True}, {'has_blackpowder_kit':True}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):

@@ -124,8 +124,12 @@ def pc_blunderbuss_snapshot(state, attack):
             or attack.execution.resolution.attack.outcome is not AttackOutcome.HIT):
         return None
     if state.battlefield is not None:
+        from towr.domain.pc_bilocation_combat import (
+            bilocation_body_view, bilocation_targets_by_placement, physical_spell_targets,
+        )
         targets = battlefield_nearby(state.battlefield,attack.request.target_id,
-            pc_active_actor_ids(state))
+            physical_spell_targets(state,pc_active_actor_ids(state)))
+        bodies = bilocation_targets_by_placement(state)
         source, = tuple(f for f in attack.execution.resolution.follow_ups if type(f) is NearbyTargetsStaggerRequest)
         identified = []
         from towr.domain.pc_give_ground_models import pc_give_ground_context
@@ -136,21 +140,25 @@ def pc_blunderbuss_snapshot(state, attack):
         from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
         from towr.domain.talent_actor_models import actor_acquired_talents
         from towr.domain.pc_warped_form_models import _nearby_living_permission
-        for actor in targets:
+        for placement in targets:
+            body = bodies.get(placement)
+            actor = placement if body is None else body.effect.caster_id
+            view = bilocation_body_view(state,body)
             pc = actor in state.source.pc_activation_order
-            injury = pc_actor_injury(state,actor)
+            injury = pc_actor_injury(view,actor)
             policy = TargetInjuryPolicy.PLAYER if pc else pc_actor_npc_snapshot(state,actor).definition.injury_policy
-            ground=pc_give_ground_context(state,actor,attack.request.actor_id,allow_friendly_source=True)
+            ground=pc_give_ground_context(view,actor,attack.request.actor_id,allow_friendly_source=True)
             undead=pc_undead_minion_source(state,actor)
             wound_modifiers=(hardy_wound_dice_modifiers(actor_acquired_talents(state,actor))
                 if policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION) else ())
             identified.append(IdentifiedStaggerTarget(actor,StaggerImpactRequest(
-                source.resolution_id+':nearby:'+actor,actor,policy,injury,
+                source.resolution_id+':nearby:'+placement,actor,policy,injury,
                 ground.can_leave,ground.given_this_round,wound_dice_modifiers=wound_modifiers,
                 wound_negation_options=pc_oath_wound_options(state,actor),
-                living_profile_harm=_nearby_living_permission(state,actor,source.resolution_id+':nearby:'+actor,injury),
+                living_profile_harm=_nearby_living_permission(view,actor,source.resolution_id+':nearby:'+placement,injury),
                 minion_stagger_defeat=undead_minion_stagger_defeat_spec(undead,actor),
-                target_effect_immunities=undead_minion_effect_immunities(undead,actor))))
+                target_effect_immunities=undead_minion_effect_immunities(undead,actor),
+                bilocation_target=body),placement_id=placement if body is not None else None))
         return PcBlunderbussSnapshot(PcBattlefieldNearbySource(attack.request.actor_id,
             state.battlefield,targets),NearbyTargetsStaggerResolutionRequest(
                 source.resolution_id+':nearby',source,attack.request.target_id,tuple(identified)))
@@ -436,7 +444,7 @@ def current_pc_blunderbuss_wave(state):
     return None
 
 
-def next_pc_blunderbuss_target(state):
+def _next_blunderbuss_impact(state):
     attack = current_pc_blunderbuss_wave(state)
     if attack is None or state.pending_wound is not None:
         return None
@@ -444,17 +452,32 @@ def next_pc_blunderbuss_target(state):
     if state.pending not in ((),(snapshot.request.source,)):
         return None
     resolution_id = attack.request.kernel_request.id
-    completed = tuple(proof.request.target_id for proof in state.history
-        if type(proof) is PcBlunderbussTargetProof and proof.resolution_id==resolution_id)
-    ids = snapshot.cluster.target_ids
-    if completed != ids[:len(completed)]:
-        raise ValueError('nearby impacts changed their committed target order')
-    if len(completed)==len(ids):
+    completed = {proof.request.id for proof in state.history
+        if type(proof) is PcBlunderbussTargetProof and proof.resolution_id==resolution_id}
+    from towr.domain.pc_bilocation_combat import frozen_bilocation_body_present
+    return next((row.impact for row in snapshot.request.targets if row.impact.id not in completed
+        and (row.impact.bilocation_target is None
+            or frozen_bilocation_body_present(state,row.impact.bilocation_target))),None)
+
+
+def expected_blunderbuss_bilocation_focus(state):
+    from towr.domain.pc_bilocation_combat import focus_for_bilocation_target
+    request = _next_blunderbuss_impact(state)
+    return None if request is None else focus_for_bilocation_target(state,request.bilocation_target)
+
+
+def next_pc_blunderbuss_target(state):
+    request = _next_blunderbuss_impact(state)
+    if request is None:
         return None
-    request = snapshot.request.targets[len(completed)].impact
-    injury = pc_actor_injury(state,request.target_id)
+    from towr.domain.pc_bilocation_combat import bilocation_body_view, current_bilocation_target
+    target = request.bilocation_target
+    view = bilocation_body_view(state,target)
+    injury = pc_actor_injury(view,request.target_id)
     if request.target_state != injury:
         raise ValueError('nearby target injury detached from its committed HIT snapshot')
+    if target is not None and current_bilocation_target(view,request.target_id) is None:
+        return replace(request,bilocation_target=None)
     return request
 
 
@@ -587,12 +610,16 @@ def validate_pc_battlefield_blunderbuss_history(state):
     from towr.domain.weapon_catalog import WeaponKind
     from towr.domain.pc_battlefield_models import build_pc_battlefield
     from towr.domain.pc_battlefield_movement_models import pc_battlefield_after_proof
+    from towr.domain.pc_bilocation_combat import PcBilocationRevealProof
     spatial=build_pc_battlefield(state.source.battlefield,state.source.player_activation_order,
         state.source.enemy_activation_order,state.source.facts.zone_id)
     opened=None
     completed=[]
+    revealed=set()
     for proof in state.history:
         spatial=pc_battlefield_after_proof(spatial,proof)
+        if type(proof) is PcBilocationRevealProof:
+            revealed.add(proof.impact.target)
         if state.source.battlefield.rust_objects:
             from towr.domain.pc_rust_models import field_after_rust
             spatial=field_after_rust(state,spatial,proof)
@@ -617,7 +644,7 @@ def validate_pc_battlefield_blunderbuss_history(state):
             source=NearbyTargetsStaggerRequest(proof.request.kernel_request.id,BLUNDERBUSS_NEARBY_STAGGER_RULE_ID)
             if (snapshot.cluster.actor_id!=proof.request.actor_id or snapshot.cluster.battlefield!=spatial
                     or snapshot.request.source!=source or snapshot.request.primary_target_id!=proof.request.target_id
-                    or tuple(target.target_id for target in snapshot.request.targets)!=snapshot.cluster.target_ids
+                    or tuple(target.physical_target_id for target in snapshot.request.targets)!=snapshot.cluster.target_ids
                     or snapshot.cluster.target_ids!=battlefield_nearby(spatial,proof.request.target_id,snapshot.cluster.target_ids)):
                 raise ValueError('nearby snapshot changed its shooting actor, spatial source or exact Close links')
             opened=proof
@@ -626,13 +653,18 @@ def validate_pc_battlefield_blunderbuss_history(state):
             if opened is None or proof.resolution_id!=opened.request.kernel_request.id:
                 raise ValueError('nearby continuation has no unique actual shot')
             replace(proof)
+            targets = tuple(row.impact for row in opened.nearby_snapshot.request.targets
+                if row.impact.id not in completed and row.impact.bilocation_target not in revealed)
             if type(proof) is PcBlunderbussTargetProof:
-                ids=opened.nearby_snapshot.cluster.target_ids
-                if len(completed)==len(ids) or proof.request!=opened.nearby_snapshot.request.targets[len(completed)].impact:
+                expected = targets[0] if targets else None
+                if (expected is not None and expected.bilocation_target is not None
+                        and any(body.effect == expected.bilocation_target.effect for body in revealed)):
+                    expected = replace(expected,bilocation_target=None)
+                if proof.request!=expected:
                     raise ValueError('nearby target changed its committed order or injury source')
-                completed.append(proof.request.target_id)
+                completed.append(proof.request.id)
             elif type(proof) is PcBlunderbussEndProof:
-                if tuple(completed)!=opened.nearby_snapshot.cluster.target_ids:
+                if targets:
                     raise ValueError('nearby completion lost a target')
                 opened=None
     nearby=tuple(value for value in state.pending if type(value) is NearbyTargetsStaggerRequest)

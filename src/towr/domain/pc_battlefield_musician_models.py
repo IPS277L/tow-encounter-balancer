@@ -305,6 +305,7 @@ def build_pc_musician_signal(state, kind=BattlefieldMusicianSignalKind.PRESENCE)
 
 
 def build_pc_musician_recover(state):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     from towr.domain.pc_musician_tactics import committed_musician_intent
     from towr.domain.pc_melee_result_models import pc_melee_action_id,build_pc_melee_recover
     from towr.domain.recover_models import (
@@ -326,7 +327,7 @@ def build_pc_musician_recover(state):
     def target(condition):
         return RecoverConditionTarget(actor,injury.conditions,None) if injury.conditions.has(condition) else None
     choice = RecoverStandardChoice(WizardMagicState(),staggered_target=target(Condition.STAGGERED),
-        prone_target=target(Condition.PRONE),object_interaction=interaction)
+        prone_target=dwellers_prone_target(state, target(Condition.PRONE)),object_interaction=interaction)
     return RecoverActionExecutionRequest(identifier+':music:recover',state.round_state,actor,
         injury.conditions,pc_has_close_enemy(state,actor),1,RecoverMode.STANDARD,choice)
 

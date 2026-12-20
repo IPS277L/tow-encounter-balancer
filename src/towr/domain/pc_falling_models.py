@@ -8,6 +8,7 @@ from towr.domain.injury_models import injury_is_defeated
 
 from dataclasses import dataclass,field,replace
 from typing import TYPE_CHECKING
+from towr.domain.bilocation_impact_models import BilocationImpactTarget
 
 from towr.domain.condition_models import Condition,ConditionApplicationResult
 from towr.domain.injury_models import (
@@ -30,6 +31,8 @@ from towr.domain.wound_lifecycle_models import (
 )
 
 if TYPE_CHECKING:
+    from towr.domain.pc_spatial_miscast_models import PcMiscastTransport
+    from towr.domain.pc_spectral_steed_models import PcSpectralEnd
     from towr.domain.pc_melee_result_models import PcFateDecline,PcMeleeState
     from towr.domain.fate_models import FateGloriousSpendResult
     from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
@@ -265,7 +268,7 @@ class PcFallingRequest:
     id: str
     actor_id: str
     dismount_history_index: int|None
-    source_dismount: PcDismountProof|None
+    source_dismount: PcDismountProof|PcSpectralEnd|PcMiscastTransport|None
     previous_battlefield: PcBattlefieldState
     battlefield: PcBattlefieldState
     exposure: HazardExposureRequest
@@ -277,6 +280,7 @@ class PcFallingRequest:
     wound_negation_options: tuple[WoundNegationOption,...] = field(default=(),kw_only=True)
     forced_movement: PcPortalForcedMovementProof|None = field(default=None,kw_only=True)
     living_profile_harm: MorrProfileHarmPermission|None = field(default=None,kw_only=True)
+    bilocation_target: BilocationImpactTarget | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         _identifier(self.id);_identifier(self.actor_id)
@@ -287,8 +291,13 @@ class PcFallingRequest:
         if self.forced_movement is None:
             if type(self.dismount_history_index) is not int or self.dismount_history_index<0:
                 raise ValueError('falling requires its actual dismount history index')
-            if type(self.source_dismount) is not PcDismountProof or self.source_dismount.actor_id!=self.actor_id:
-                raise ValueError('falling must retain this actor\'s forced dismount')
+            from towr.domain.pc_spectral_steed_models import PcSpectralEnd
+            from towr.domain.pc_spatial_miscast_models import PcMiscastTransport
+            spectral = (type(self.source_dismount) in (PcSpectralEnd, PcMiscastTransport)
+                and self.source_dismount.falling_actor_id == self.actor_id)
+            if not spectral and (type(self.source_dismount) is not PcDismountProof
+                    or self.source_dismount.actor_id!=self.actor_id):
+                raise ValueError('falling must retain this actor\'s actual forced incident')
         else:
             from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
             from towr.domain.faith_portal_forced_models import PortalForcedPhase
@@ -415,15 +424,19 @@ def _prepare_falling_request(state,actor,identifier,index,dismount,battlefield,*
         ledger=next((row for row in state.morr_protections if row.target_id==actor and not row.dead),None)
         if ledger is None:raise ValueError('further falling Hazard harm requires its actual living Profile permission')
         permission=MorrProfileHarmPermission(ledger,identifier+':wound')
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
     return PcFallingRequest(identifier,actor,index,dismount,state.battlefield,battlefield,exposure,test,
         injury,target,policy,wound_dice_modifiers=hardy_wound_dice_modifiers(talents),
-        wound_negation_options=pc_oath_wound_options(state,actor),forced_movement=forced,living_profile_harm=permission)
+        wound_negation_options=pc_oath_wound_options(state,actor),forced_movement=forced,living_profile_harm=permission,
+        bilocation_target=current_bilocation_target(state,actor))
 
 
 def expected_pc_falling_request(state):
     if state.battlefield is None or state.source.battlefield.airspace is None:return None
     if state.pending or state.pending_wound is not None:return None
     from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
+    from towr.domain.pc_spectral_steed_models import PcSpectralEnd
+    from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
     from towr.domain.faith_portal_forced_models import PortalForcedPhase
     settled={proof.request.forced_movement.id for proof in state.history
         if type(proof) is PcFallingProof and proof.request.forced_movement is not None}
@@ -439,8 +452,18 @@ def expected_pc_falling_request(state):
     used.update(proof.producer_index for proof in state.history if type(proof) is PcPortalForcedMovementProof
         and proof.phase is PortalForcedPhase.FALL)
     for index,proof in enumerate(state.history):
-        if type(proof) is not PcDismountProof or index in used:continue
-        actor=proof.actor_id
+        if index in used:continue
+        transport = miscast_transport_from_proof(proof)
+        if transport is not None:
+            actor = transport.falling_actor_id
+            if actor is None:continue
+            proof = transport
+        elif type(proof) is PcSpectralEnd:
+            actor=proof.falling_actor_id
+            if actor is None:continue
+        elif type(proof) is PcDismountProof:
+            actor=proof.actor_id
+        else:continue
         if not battlefield_is_midair(state.battlefield,actor):continue
         origin=state.battlefield.spatial.placement_for(actor).zone_id
         landing=battlefield_ground_below(state.battlefield,origin)
@@ -455,7 +478,8 @@ def expected_pc_falling_request(state):
 def falling_hazard_request(request,test):
     return HazardResolutionRequest(request.id,request.actor_id,request.exposure,test,
         request.target_policy,request.target_injury,wound_dice_modifiers=request.wound_dice_modifiers,
-        wound_negation_options=request.wound_negation_options,living_profile_harm=request.living_profile_harm)
+        wound_negation_options=request.wound_negation_options,living_profile_harm=request.living_profile_harm,
+        bilocation_target=getattr(request,'bilocation_target',None))
 
 
 def _prone_application(identifier,injury):
@@ -469,6 +493,15 @@ def _canonical_hazard(request,test,result):
     from towr.domain.injury_models import CharacterWoundType
     from towr.rules.hazard_resolution import _apply_failure_conditions
     if type(result) is not HazardResolutionResult:raise TypeError('falling keeps its actual typed Hazard result')
+    body = getattr(request,'bilocation_target',None)
+    if result.bilocation_reveal is not None and body is None:
+        raise ValueError('Hazard revelation requires its actual Bilocation body')
+    if body is not None and request.exposure.inflicts_wound:
+        from towr.domain.pc_martyr_models import _NoNewDice
+        from towr.rules.hazard_resolution import resolve_hazard
+        _same(result,resolve_hazard(falling_hazard_request(request,test),_NoNewDice()),
+            'Hazard changed its actual impact on a Bilocation body')
+        return
     if result.familiar_destruction is not None:
         if request.wound_negation_options:
             raise ValueError('selected automatic Wound cancellation precedes Familiar sacrifice')

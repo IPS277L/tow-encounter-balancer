@@ -95,6 +95,9 @@ def two_bindings_scene():
         replace(npc(GeneratedWeapon.WEIGHTED_NET),brawn=None),weak)
     return replace(source,party=(member,),enemies=tuple(item.participant(actor)
         for item,actor in zip(enemies,source.enemy_activation_order)),
+        # The real spear strike drops the bow before Net throws, so neither
+        # thrower can prefer helping the spear attack later in the round.
+        enemy_activation_order=('minion3','minion1','minion2'),
         facts=replace(source.facts,all_opponents_close=False,can_leave_zone=True),
         battlefield=PcBattlefieldSpec(R.SHORT,R.LONG))
 
@@ -158,11 +161,16 @@ class PhysicalNetNativeTests(unittest.TestCase):
         # weapon, retreat cannot invent a shot; this is a legal Brawn choice.
         # Miss the opening bow shot: an already Staggered enemy would make
         # the new real Unarmed option more valuable than releasing the Net.
-        result=self.execute(two_bindings_scene(),Dice([10,10]+[1]*12+[8,1]+[10]*3+[1]*3))
+        result=self.execute(two_bindings_scene(),Dice([10,10]+[1]*4+[8,1]+[1]*8+[10]*3+[1]*3))
         release,=[step for step in result.steps if type(step.proof) is PcNetReleaseProof
             and step.proof.request.actor_id=='pc1']
         self.assertIsNotNone(release.proof.glorious)
+        self.assertEqual(release.proof.result.resolution.test_result.trace.initial_values,(10,10,10))
+        self.assertEqual(release.proof.result.resolution.test_result.trace.final_values,(1,1,1))
         self.assertEqual(release.proof.result.resolution.test_result.successes,3)
+        self.assertEqual(tuple(w.table_total for w in release.source.participant('pc1').injury.wounds),(8,))
+        self.assertIs(release.source.participant('pc1').weapon_inventory.active.location,WeaponItemLocation.DROPPED)
+        self.assertTrue(release.proof.result.slot.executed)
         self.assertEqual(len(release.source.participant('pc1').net_condition_sources),2)
         self.assertEqual(len(release.state.participant('pc1').net_condition_sources),1)
         self.assertTrue(release.state.participant('pc1').injury.conditions.has(Condition.BURDENED))

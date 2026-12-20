@@ -165,7 +165,7 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
     from towr.domain.pc_talent_advice import pc_test_distribution
     from towr.domain.pc_tactical_models import _distribution, _impact_value
     from towr.domain.pc_rapid_reload_models import pending_rapid_reload
-    from towr.domain.pc_musician_effect_models import musician_defends_ties
+    from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie
     rapid = pending_rapid_reload(state)
     if rapid is not None and rapid.actor_id == actor_id:
         return rapid.ranged_bonus
@@ -226,7 +226,7 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
         return _impact_value(_distribution(request),protection,damage,
             resistance,impact.damage.success_multiplier,
             conditions.has(Condition.STAGGERED),conditions.has(Condition.DEFENCELESS),
-            defender_wins_ties=musician_defends_ties(state,target_id))
+            defender_wins_ties=special_attack_defender_wins_tie(state,target_id))
     reload = npc_ranged_reload_test(state,actor_id,'tactics:reload')
     unavailable = (*state.round_state.completed_turn_entity_ids,*state.round_state.excluded_turn_entity_ids)
     horizon = min(3,max(0,state.source.max_rounds-state.round_state.round_number+1

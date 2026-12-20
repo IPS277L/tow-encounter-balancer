@@ -1,5 +1,7 @@
 """Proposal operations preserve their boundaries independently of scheduling."""
 from random import Random
+from dataclasses import replace
+from tests.unit.test_dynamic_encounter_progress import tiny_request
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -10,8 +12,8 @@ from towr.application.dynamic_encounter import (
 
 
 def request(**changes):
-    return SimpleNamespace(**(dict(minimum_npcs=1,maximum_npcs=10,target_win_rate=.5,
-        target_rounds=5,top_k=2,space=NpcSearchSpace(weapon_count=(1,), ))|changes))
+    return replace(tiny_request(),**(dict(minimum_npcs=1,maximum_npcs=10,target_win_rate=.5,
+        target_rounds=5,max_rounds=5,top_k=2,space=NpcSearchSpace(weapon_count=(1,), ))|changes))
 
 
 def observation(composition,win=.75,unsupported=0):

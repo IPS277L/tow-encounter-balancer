@@ -4,6 +4,7 @@ from enum import Enum
 
 from towr.domain.talent_catalog import TalentId
 from towr.domain.test_models import Skill, TestProfile
+from towr.domain.pc_truthbound_models import PcSpeechIntent, allowed_spoken_words, validate_speech_intent
 
 SPITESEER_RULE_ID = 'RULE-TALENT-002:spiteseer'
 INSTINCTIVE_SPITE_PREFIX = SPITESEER_RULE_ID + ':instinct:'
@@ -42,6 +43,7 @@ class SpiteBargain:
     payment_confirmed: bool
     opposed: bool = False
     difficulty: int = 0
+    speech_intent: PcSpeechIntent | None = None
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip() for value in (self.reason, self.payment, self.help)):
@@ -50,6 +52,7 @@ class SpiteBargain:
             raise TypeError('a spite bargain requires explicit GM decisions')
         if type(self.difficulty) is not int:
             raise TypeError('Persuade difficulty requires an exact dice modifier')
+        validate_speech_intent(self.speech_intent,self.reason)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,9 +92,9 @@ class PcArcaneObservation:
 
 
 def validate_arcane_scene(scene, last_zone):
-    from towr.domain.pc_improvised_spell_models import PcPettySpell
+    from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
     for rows, cls in ((scene.spites, PcSpite), (scene.arcane_observations, PcArcaneObservation),
-            (scene.petty_spells, PcPettySpell)):
+            (scene.improvised_spells, PcImprovisedSpell)):
         if type(rows) is not tuple or any(type(row) is not cls for row in rows):
             raise TypeError('arcane scene sources must retain immutable typed facts')
         for row in rows:
@@ -100,8 +103,8 @@ def validate_arcane_scene(scene, last_zone):
             raise ValueError('arcane scene sources require unique IDs')
     if any(not -3 <= spite.zone <= last_zone for spite in scene.spites):
         raise ValueError('a spite must occupy an actual ground Zone')
-    if any(not -3 <= zone <= last_zone for spell in scene.petty_spells for zone in spell.extra_zones):
-        raise ValueError('an extended Petty spell must name actual ground Zones')
+    if any(not -3 <= zone <= last_zone for spell in scene.improvised_spells for zone in spell.extra_zones):
+        raise ValueError('an extended Improvised Spell must name actual ground Zones')
     spites = {spite.id: spite for spite in scene.spites}
     for observation in scene.arcane_observations:
         if observation.kind in (ArcaneObservationKind.SPITE, ArcaneObservationKind.BARGAIN):
@@ -140,11 +143,11 @@ def validate_arcane_actors(scene, ids, max_rounds, descriptions, definitions, pl
     from towr.domain.pc_arcane_observation_help_models import validate_arcane_observation_help_actors
     validate_spite_bargain_help_actors(scene, ids, player_ids, descriptions)
     validate_arcane_observation_help_actors(scene, ids, player_ids, descriptions)
-    for row in scene.petty_spells:
+    for row in scene.improvised_spells:
         if row.actor_id not in ids or row.target_id not in ids:
-            raise ValueError('a Petty spell requires actual caster and target participants')
+            raise ValueError('an Improvised Spell requires actual caster and target participants')
         if row.duration is not None and not set(row.duration.accessible_actor_ids) <= set(ids):
-            raise ValueError('Petty dispelling access must refer to actual participants')
+            raise ValueError('spell dispelling access must refer to actual participants')
         if row.actor_id in descriptions:
             distract_skill_profile(descriptions[row.actor_id], Skill.WILLPOWER)
         if row.hazard is not None:
@@ -237,9 +240,11 @@ def arcane_observation_skill(state, observation):
             type(proof := pc_melee_proof_event(entry)) is PcInvestigationProof and proof.discovered
             and type(proof.opportunity) is PcArcaneObservation and proof.opportunity.kind is ArcaneObservationKind.SPITE
             and proof.actor_id == actor and proof.opportunity.target_id == spite.id for entry in state.history)
-        return observation.skill if known else False
+        return observation.skill if known and spoken_bargain_reason(state,observation) is not None else False
     if not actor_has_talent(state, actor, TalentId.TOUCHED_BY_THE_WINDS):
-        return False
+        from towr.domain.pc_arcane_sight_models import pc_arcane_sight
+        if observation.kind is not ArcaneObservationKind.SPELL or pc_arcane_sight(state,actor) is None:
+            return False
     if observation.observe_casting:
         window = state.casting_window
         return Skill.AWARENESS if window is not None and window.start.actor_id == observation.target_id else False
@@ -249,3 +254,10 @@ def arcane_observation_skill(state, observation):
     if observation.target_id not in {row.entity_id for row in state.battlefield.spatial.placements}:
         return False
     return Skill.AWARENESS if _spell_present(state, observation.target_id) else False
+
+
+def spoken_bargain_reason(state, observation):
+    bargain = observation.bargain
+    if bargain is None:
+        return None
+    return allowed_spoken_words(state,observation.actor_id,bargain.reason,bargain.speech_intent)

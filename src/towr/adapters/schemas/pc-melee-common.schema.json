@@ -5652,7 +5652,28 @@
               "comfort",
               "create_spring",
               "eye_of_the_storm",
-              "summon_earth_spirit"
+              "summon_earth_spirit",
+              "glittering_robe",
+              "mind_razor",
+              "column_of_crystal",
+              "shimmering_beast",
+              "friendly_face",
+              "fools_gold",
+              "glamour",
+              "morrs_apparition",
+              "throw_voice",
+              "the_final_act",
+              "raise_the_dead",
+              "invigorating_vitae",
+              "screaming_skull",
+              "curse_of_years",
+              "seance_of_the_stolen_voice",
+              "spectral_steed",
+              "bilocation",
+              "destroy_undead",
+              "vanhels_danse_macabre",
+              "the_dwellers_below",
+              "face_of_death"
             ]
           },
           "uniqueItems": true
@@ -7316,7 +7337,7 @@
                                 ],
                                 "properties": {
                                   "id": {
-                                    "enum": ["bash_attack", "interceptor"]
+                                    "enum": ["bash_attack", "interceptor", "stand_and_shoot"]
                                   }
                                 }
                               }
@@ -7349,7 +7370,7 @@
                                     ],
                                     "properties": {
                                       "id": {
-                                        "enum": ["bash_attack", "interceptor"]
+                                        "enum": ["bash_attack", "interceptor", "stand_and_shoot"]
                                       }
                                     }
                                   }
@@ -7507,22 +7528,60 @@
         "aftermath": {"$ref": "#/$defs/aftermath"},
         "spites": {"$ref": "#/$defs/spites"},
         "arcane_observations": {"$ref": "#/$defs/arcane_observations"},
-        "petty_spells": {"$ref": "#/$defs/petty_spells"},
+        "improvised_spells": {"$ref": "#/$defs/improvised_spells"},
         "wind_shelters": {"$ref": "#/$defs/wind_shelters"},
         "combustible_objects": {"$ref": "#/$defs/combustible_objects"},
+        "initial_burning_actors": {"$ref": "#/$defs/initial_burning_actors"},
         "fire_zones": {"$ref": "#/$defs/fire_zones"},
+        "initial_pit_burials": {"$ref": "#/$defs/initial_pit_burials"},
         "pit_death_after_rounds": {"type": "integer", "minimum": 1},
         "smash_objects": {"$ref": "#/$defs/smash_objects"},
         "rust_objects": {"$ref": "#/$defs/rust_objects"},
         "environment_zones": {"$ref": "#/$defs/environment_zones"},
         "environment_boundaries": {"$ref": "#/$defs/environment_boundaries"},
         "weather_hazards": {"$ref": "#/$defs/weather_hazards"},
+        "miscast_hazard": {"$ref": "#/$defs/miscast_hazard"},
+        "miscast_small_objects": {"$ref": "#/$defs/miscast_small_objects"},
+        "arcane_spills": {"$ref": "#/$defs/arcane_spills"},
+        "feared_foes": {"$ref": "#/$defs/feared_foes"},
+        "food_stocks": {"$ref": "#/$defs/food_stocks"},
+        "unnatural_weather": {"$ref": "#/$defs/unnatural_weather"},
+        "fascinating_rifts": {"$ref": "#/$defs/fascinating_rifts"},
+        "miscast_recast_targets": {"$ref": "#/$defs/miscast_recast_targets"},
+        "daemon_rifts": {"$ref": "#/$defs/daemon_rifts"},
         "earth_spirit_orders": {"$ref": "#/$defs/earth_spirit_orders"},
+        "crystal_columns": {"$ref": "#/$defs/crystal_columns"},
+        "shimmering_beasts": {"$ref": "#/$defs/shimmering_beasts"},
+        "shimmering_beast_actions": {"$ref": "#/$defs/shimmering_beast_actions"},
+        "friendly_faces": {"$ref": "#/$defs/friendly_faces"},
+        "fools_gold": {"$ref": "#/$defs/fools_gold"},
+        "glamours": {"$ref": "#/$defs/glamours"},
+        "social_illusion_checks": {"$ref": "#/$defs/social_illusion_checks"},
+        "social_illusion_inspections": {"$ref": "#/$defs/social_illusion_inspections"},
+        "apparitions": {"$ref": "#/$defs/apparitions"},
+        "apparition_help": {"$ref": "#/$defs/apparition_help"},
+        "throw_voices": {"$ref": "#/$defs/throw_voices"},
+        "necromancy_corpses": {"$ref": "#/$defs/necromancy_corpses"},
+        "blood_vials": {"$ref": "#/$defs/blood_vials"},
+        "age_facts": {"$ref": "#/$defs/age_facts"},
+        "initial_ageing": {"$ref": "#/$defs/initial_ageing"},
+        "initial_stolen_voices": {"$ref": "#/$defs/initial_stolen_voices"},
+        "seances": {"$ref": "#/$defs/seances"},
+        "spectral_steeds": {"$ref": "#/$defs/spectral_steeds"},
+        "thinking_skulls": {"$ref": "#/$defs/thinking_skulls"},
+        "skull_orders": {"$ref": "#/$defs/skull_orders"},
+        "skull_strikes": {"$ref": "#/$defs/skull_strikes"},
+        "raise_dead_orders": {"$ref": "#/$defs/raise_dead_orders"},
+        "raise_dead_corruption": {"$ref": "#/$defs/raise_dead_corruption"},
+        "bilocations": {"$ref": "#/$defs/bilocations"},
+        "undead_creatures": {"$ref": "#/$defs/undead_creatures"},
         "spring_sites": {"$ref": "#/$defs/spring_sites"},
         "water_needs": {"$ref": "#/$defs/water_needs"},
         "ignite_missiles": {"$ref": "#/$defs/ignite_missiles"},
         "runtime_dispel_access": {"$ref": "#/$defs/runtime_dispel_access"},
         "casting_help": {"$ref": "#/$defs/casting_help"},
+        "mixing_winds": {"$ref": "#/$defs/mixing_winds"},
+        "casting_abandonments": {"$ref": "#/$defs/casting_abandonments"},
         "medical_help": {"$ref": "#/$defs/medical_help"},
         "surgery_attempts": {"$ref": "#/$defs/surgery_attempts"},
         "reload_help": {"$ref": "#/$defs/reload_help"},
@@ -7582,6 +7641,7 @@
         "darkness": {
           "type": "boolean"
         },
+        "illumination": {"$ref": "#/$defs/illumination"},
         "enemy_zone_blocking": {
           "type": "boolean"
         },
@@ -8609,6 +8669,7 @@
             "properties": {
               "reason": {"$ref": "#/$defs/identifier"}, "payment": {"$ref": "#/$defs/identifier"},
               "help": {"$ref": "#/$defs/identifier"}, "payment_confirmed": {"type": "boolean"},
+              "speech_intent": {"$ref": "#/$defs/spoken_assertion"},
               "opposed": {"type": "boolean"}, "difficulty": {"type": "integer"}
             },
             "required": ["reason", "payment", "help", "payment_confirmed"], "additionalProperties": false
@@ -8619,6 +8680,34 @@
       }
     },
     "scene_help_skill": {"enum": ["athletics", "endurance", "awareness", "dexterity", "stealth", "willpower", "recall", "leadership", "charm"]},
+    "mixing_winds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "actor_id": {"$ref": "#/$defs/identifier"},
+          "round_number": {"type": "integer", "minimum": 1},
+          "dice": {"type": "integer", "minimum": 0},
+          "body": {"enum": ["first", "second"]}
+        },
+        "required": ["actor_id", "round_number", "dice"],
+        "additionalProperties": false
+      }
+    },
+    "casting_abandonments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "actor_id": {"$ref": "#/$defs/identifier"},
+          "round_number": {"type": "integer", "minimum": 1},
+          "body": {"enum": ["first", "second"]},
+          "cast_before_miscast": {"type": "boolean"}
+        },
+        "required": ["actor_id", "round_number"],
+        "additionalProperties": false
+      }
+    },
     "casting_help": {
       "type": "array",
       "items": {
@@ -8863,6 +8952,19 @@
         "additionalProperties": false
       }
     },
+    "initial_burning_actors": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["actor_id", "potency", "gm_confirmation_id"],
+        "properties": {
+          "body": {"enum": ["first", "second"]},
+          "actor_id": {"$ref": "#/$defs/identifier"},
+          "potency": {"type": "integer", "minimum": 1},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
     "combustible_objects": {
       "type": "array",
       "items": {
@@ -8871,6 +8973,7 @@
           "id": {"$ref": "#/$defs/identifier"},
           "zone": {"type": "integer"},
           "minimum_potency": {"type": "integer", "minimum": 1, "maximum": 3},
+          "initially_burning": {"type": "boolean"},
           "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
           "hazard": {
             "allOf": [
@@ -8881,6 +8984,765 @@
         },
         "required": ["id", "zone", "minimum_potency", "gm_confirmation_id"],
         "additionalProperties": false
+      }
+    },
+    "friendly_faces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caster_id",
+          "target_id",
+          "plausible_acquaintance",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "caster_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "plausible_acquaintance": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {"enum": ["first", "second", "both"]},
+          "gm_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "fools_gold": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caster_id",
+          "object_id",
+          "zone",
+          "original_appearance",
+          "apparent_appearance",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "caster_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "object_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zone": {
+            "type": "integer"
+          },
+          "original_appearance": {
+            "type": "string",
+            "minLength": 1
+          },
+          "apparent_appearance": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gm_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "glamours": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caster_id",
+          "target_id",
+          "more_attractive",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "caster_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "more_attractive": {
+            "type": "boolean"
+          },
+          "body": {"enum": ["first", "second", "both"]},
+          "gm_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status_shift": {
+            "enum": [
+              -1,
+              0,
+              1
+            ]
+          },
+          "wardrobe_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "social_illusion_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "spell",
+          "caster_id",
+          "actor_id",
+          "target_id",
+          "opportunity_id",
+          "round_number",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "spell": {
+            "enum": [
+              "friendly_face",
+              "glamour"
+            ]
+          },
+          "caster_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "opportunity_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "round_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "gm_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dice_modifier": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "social_illusion_inspections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "spell",
+          "caster_id",
+          "observer_id",
+          "round_number",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "spell": {
+            "enum": [
+              "friendly_face",
+              "fools_gold"
+            ]
+          },
+          "caster_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "observer_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "round_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "gm_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "initial_pit_burials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "caster_id", "actor_id", "gm_confirmation_id"],
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "body": {"enum": ["first", "second"]},
+          "actor_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "remaining_rounds": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "apparitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caster_id",
+          "target_id",
+          "reaction",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "caster_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reaction": {
+            "enum": [
+              "continue",
+              "fall",
+              "flee"
+            ]
+          },
+          "body": {"enum": ["first", "second", "both"]},
+          "imagined_wound_dice": {
+            "type": "array", "minItems": 3, "maxItems": 3,
+            "items": {"type": "integer", "minimum": 1, "maximum": 10}
+          },
+          "gm_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "apparition_help": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "helper_id",
+          "target_id",
+          "round_number",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "helper_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {"enum": ["first", "second"]},
+          "round_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "gm_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "undead_creatures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["actor_id", "gm_confirmation_id", "mind"],
+        "properties": {
+          "actor_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "mind": {"enum": ["mindless", "sentient"]},
+          "form": {"enum": ["skeleton", "zombie"]},
+          "speed": {"enum": ["slow", "normal", "fast"]}
+        }
+      }
+    },
+    "bilocations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "second_zone_id", "gm_confirmation_id", "turns"],
+        "properties": {
+          "caster_id": {"type": "string", "minLength": 1},
+          "second_zone_id": {"type": "string", "minLength": 1},
+          "gm_confirmation_id": {"type": "string", "minLength": 1},
+          "second_portal_sides": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["boundary_id", "side"],
+              "properties": {
+                "boundary_id": {"type": "string", "minLength": 1},
+                "side": {"enum": ["first", "second"]}
+              }
+            }
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["round_number", "physical_body"],
+              "properties": {
+                "round_number": {"type": "integer", "minimum": 1},
+                "physical_body": {"enum": ["first", "second"]}
+              }
+            }
+          }
+        }
+      }
+    },
+    "initial_ageing": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "caster_id", "actor_id", "dice", "gm_confirmation_id"],
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "body": {"enum": ["first", "second"]},
+          "actor_id": {"$ref": "#/$defs/identifier"},
+          "dice": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 10}},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "initial_stolen_voices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "caster_id", "gm_confirmation_id"],
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "age_facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actor_id",
+          "age",
+          "permanent_drained_age",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "actor_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "age": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "permanent_drained_age": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "gm_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          }
+        }
+      }
+    },
+    "seance_question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "speaker_id",
+        "question",
+        "answer"
+      ],
+      "properties": {
+        "speaker_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "question": {
+          "$ref": "#/$defs/identifier"
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "about_morr_realm": {
+          "type": "boolean"
+        },
+        "speech_intent": {
+          "$ref": "#/$defs/spoken_assertion"
+        },
+        "replacement_answer": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "spoken_assertion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gm_confirmation_id", "believes_true"],
+      "properties": {
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "believes_true": {"type": "boolean"},
+        "truthful_replacement": {"$ref": "#/$defs/identifier"}
+      }
+    },
+    "seances": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "caster_id",
+          "corpse_id",
+          "spirit_name",
+          "item_id",
+          "familiarity_confirmation_id",
+          "recently_departed_confirmation_id",
+          "valued_item_confirmation_id",
+          "gm_confirmation_id",
+          "questions"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "caster_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "corpse_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "spirit_name": {
+            "$ref": "#/$defs/identifier"
+          },
+          "item_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "familiarity_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "recently_departed_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "valued_item_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "gm_confirmation_id": {
+            "$ref": "#/$defs/identifier"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/seance_question"
+            }
+          },
+          "theft_at_question": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "spectral_steeds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "caster_id", "rider_id", "zone", "mount", "departed_mount_confirmation_id", "gm_confirmation_id"],
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "rider_id": {"$ref": "#/$defs/identifier"},
+          "zone": {"type": "integer"},
+          "mount": {"enum": ["horse", "bretonnian_warhorse", "elven_steed", "skeletal_steed", "demigryph", "pegasus", "great_stag"]},
+          "departed_mount_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "skull_item_id": {"$ref": "#/$defs/identifier"},
+          "rider_kind": {"enum": ["human", "elf", "other"]},
+          "recast_round": {"type": "integer", "minimum": 2},
+          "initially_mounted": {"type": "boolean"},
+          "portal_sides": {"type": "array", "uniqueItems": true,
+            "items": {"$ref": "urn:towr:faith-reinforcement:1#/$defs/portal_side"}}
+        }
+      }
+    },
+    "blood_vials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "corpse_id", "caster_id", "donor_species", "caster_species", "recent_death_confirmation_id", "gm_confirmation_id"],
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "corpse_id": {"$ref": "#/$defs/identifier"},
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "donor_species": {"$ref": "#/$defs/identifier"},
+          "caster_species": {"$ref": "#/$defs/identifier"},
+          "recent_death_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "corruption_degree": {"enum": ["subtle", "profane", "ruinous", "soul_searing"]}
+        }
+      }
+    },
+    "thinking_skulls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "corpse_id", "caster_id", "thinking_being_confirmation_id", "gm_confirmation_id"],
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "corpse_id": {"$ref": "#/$defs/identifier"},
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "thinking_being_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "skull_orders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "skull_id", "target_id", "round_number", "gm_confirmation_id"],
+        "properties": {
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "skull_id": {"$ref": "#/$defs/identifier"},
+          "target_id": {"$ref": "#/$defs/identifier"},
+          "round_number": {"type": "integer", "minimum": 1},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "skull_strikes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["actor_id", "skull_id", "round_number", "gm_confirmation_id"],
+        "properties": {
+          "actor_id": {"$ref": "#/$defs/identifier"},
+          "skull_id": {"$ref": "#/$defs/identifier"},
+          "round_number": {"type": "integer", "minimum": 1},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "necromancy_corpses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "corpse_id": {"type": "string", "minLength": 1},
+          "zone": {"type": "integer"},
+          "gm_confirmation_id": {"type": "string", "minLength": 1},
+          "death_confirmation_id": {"type": "string", "minLength": 1},
+          "ritual_access_actor_ids": {
+            "type": "array", "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "dying_actions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+          "raising": {
+            "type": "object",
+            "properties": {
+              "weapon": {"enum": ["spear", "warbow"]},
+              "order": {"$ref": "#/$defs/skeleton_order"},
+              "close_actor_ids": {"type": "array", "uniqueItems": true,
+                "items": {"type": "string", "minLength": 1}},
+              "portal_sides": {"type": "array", "uniqueItems": true, "items": {
+                "type": "object",
+                "properties": {
+                  "boundary_id": {"type": "string", "minLength": 1},
+                  "side": {"enum": ["first", "second"]}
+                },
+                "required": ["boundary_id", "side"],
+                "additionalProperties": false
+              }}
+            },
+            "required": ["weapon", "order"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["corpse_id", "zone", "gm_confirmation_id", "death_confirmation_id", "ritual_access_actor_ids"],
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    },
+    "skeleton_order": {
+      "type": "object",
+      "properties": {"target_id": {"type": ["string", "null"], "minLength": 1}},
+      "additionalProperties": false
+    },
+    "raise_dead_orders": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "caster_id": {"type": "string", "minLength": 1},
+          "corpse_id": {"type": "string", "minLength": 1},
+          "round_number": {"type": "integer", "minimum": 1},
+          "order": {"$ref": "#/$defs/skeleton_order"},
+          "gm_confirmation_id": {"type": "string", "minLength": 1}
+        },
+        "required": ["caster_id", "corpse_id", "round_number", "order", "gm_confirmation_id"],
+        "additionalProperties": false
+      }
+    },
+    "raise_dead_corruption": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "properties": {
+          "caster_id": {"type": "string", "minLength": 1},
+          "degree": {"enum": ["subtle", "profane", "ruinous", "soul_searing"]},
+          "gm_confirmation_id": {"type": "string", "minLength": 1}
+        },
+        "required": ["caster_id", "degree", "gm_confirmation_id"],
+        "additionalProperties": false
+      }
+    },
+    "throw_voices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "caster_id",
+          "zone",
+          "words",
+          "apparent_voice",
+          "listener_ids",
+          "gm_confirmation_id"
+        ],
+        "properties": {
+          "caster_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zone": {
+            "type": "integer"
+          },
+          "words": {
+            "type": "string",
+            "minLength": 1
+          },
+          "apparent_voice": {
+            "type": "string",
+            "minLength": 1
+          },
+          "listener_ids": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "gm_confirmation_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "crystal_columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "first_zone", "second_zone", "gm_confirmation_id"],
+        "properties": {
+          "caster_id": {"type": "string", "minLength": 1},
+          "first_zone": {"type": "integer"},
+          "second_zone": {"type": "integer"},
+          "gm_confirmation_id": {"type": "string", "minLength": 1},
+          "informed_actor_ids": {"type": "array", "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}},
+          "known_shots": {"type": "array", "uniqueItems": true,
+            "items": {"type": "array", "minItems": 2, "maxItems": 2, "uniqueItems": true,
+              "items": {"type": "string", "minLength": 1}}}
+        }
+      }
+    },
+    "shimmering_beasts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "zone", "size", "appearance", "gm_confirmation_id"],
+        "properties": {
+          "caster_id": {"type": "string", "minLength": 1},
+          "zone": {"type": "integer"},
+          "size": {"enum": ["small", "beast", "human_sized", "mighty"]},
+          "appearance": {"type": "string", "minLength": 1},
+          "gm_confirmation_id": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "shimmering_beast_actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "actor_id", "round_number", "kind", "gm_confirmation_id"],
+        "properties": {
+          "caster_id": {"type": "string", "minLength": 1},
+          "actor_id": {"type": "string", "minLength": 1},
+          "round_number": {"type": "integer", "minimum": 1},
+          "kind": {"enum": ["move", "inspect", "attack"]},
+          "gm_confirmation_id": {"type": "string", "minLength": 1},
+          "destination_zone": {"type": "integer"}
+        },
+        "if": {"properties": {"kind": {"const": "move"}}},
+        "then": {"required": ["destination_zone"]},
+        "else": {"properties": {"destination_zone": false}}
       }
     },
     "earth_spirit_orders": {
@@ -8992,6 +9854,11 @@
           "moment": {
             "enum": [
               "dawn",
+              "mannslieb_rise",
+              "mannslieb_full",
+              "morrslieb_visible",
+              "morrslieb_hidden",
+              "morrslieb_full",
               "sunrise",
               "sunset",
               "rainfall"
@@ -9028,6 +9895,191 @@
         },
         "additionalProperties": false
       }
+    },
+    "daemon_rifts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "gm_confirmation_id", "npc", "zone", "course", "profile_defeat_disposition", "manifestation_defeat_disposition"],
+        "properties": {
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "npc": {"$ref": "urn:towr:faith-reinforcement:1#/$defs/npc"},
+          "zone": {"type": "integer"},
+          "course": {"enum": ["act_immediately", "flee_and_plot"]},
+          "profile_defeat_disposition": {"enum": ["killed", "knocked_out"]},
+          "manifestation_defeat_disposition": {"enum": ["killed", "knocked_out"]},
+          "close_actor_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+          "portal_sides": {"type": "array", "items": {"$ref": "urn:towr:faith-reinforcement:1#/$defs/portal_side"}}
+        }
+      }
+    },
+    "fascinating_rifts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "gm_confirmation_id", "zone", "witness_ids"],
+        "properties": {
+          "caster_id": {"type": "string", "minLength": 1},
+          "gm_confirmation_id": {"type": "string", "minLength": 1},
+          "zone": {"type": "integer"},
+          "witness_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "restraints": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["witness_id", "holder_id"],
+              "properties": {
+                "witness_id": {"type": "string", "minLength": 1},
+                "holder_id": {"type": "string", "minLength": 1}
+              }
+            }
+          },
+          "emergence": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "round_number"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "round_number": {"type": "integer", "minimum": 1}
+            }
+          }
+        }
+      }
+    },
+    "illumination": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["zone", "kind", "gm_confirmation_id"],
+        "properties": {
+          "zone": {"type": "integer"},
+          "kind": {"enum": ["sunlight", "other_natural_light", "torchlight", "other_artificial_light", "arcane_illumination"]},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "food_stocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "state", "gm_confirmation_id"],
+        "oneOf": [{"required": ["zone"]}, {"required": ["carrier_id"]}],
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "state": {"enum": ["fresh", "preserved"]},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "zone": {"type": "integer"},
+          "carrier_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "unnatural_weather": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "description", "gm_confirmation_id", "zones", "duration_rounds"],
+        "properties": {
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "description": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "zones": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "integer"}},
+          "duration_rounds": {"type": "integer", "minimum": 1},
+          "hazard_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}
+        }
+      }
+    },
+    "feared_foes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "feared_foe_reference_id", "gm_confirmation_id"],
+        "properties": {
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "feared_foe_reference_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "informed_observer_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"$ref": "#/$defs/identifier"}
+          }
+        }
+      }
+    },
+    "arcane_spills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "not": {"required": ["zone", "near_actor_id"]},
+        "required": ["caster_id", "lore_id", "description", "gm_confirmation_id"],
+        "properties": {
+          "caster_id": {"$ref": "#/$defs/identifier"},
+          "lore_id": {"enum": ["battle_magic", "elementalism", "illusion", "necromancy"]},
+          "description": {"type": "string", "minLength": 1},
+          "zone": {"type": "integer"},
+          "near_actor_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        }
+      }
+    },
+    "miscast_recast_targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caster_id", "spell", "gm_confirmation_id"],
+        "anyOf": [
+          {"required": ["target_ids"], "properties": {"target_ids": {"minItems": 1}}},
+          {"required": ["zones"], "properties": {"zones": {"minItems": 1}}}
+        ],
+        "properties": {
+          "caster_id": {"type": "string", "minLength": 1},
+          "spell": {"type": "string", "minLength": 1},
+          "gm_confirmation_id": {"type": "string", "minLength": 1},
+          "target_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "recipient_bodies": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {
+            "type": "object", "additionalProperties": false, "required": ["actor_id", "body"],
+            "properties": {"actor_id": {"$ref": "#/$defs/identifier"}, "body": {"enum": ["first", "second"]}}}},
+          "zones": {"type": "array", "maxItems": 1, "items": {"type": "integer"}},
+          "round_number": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "miscast_small_objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "zone": {"type": "integer"},
+          "creature": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        },
+        "required": ["id", "zone", "creature", "gm_confirmation_id"],
+        "additionalProperties": false
+      }
+    },
+    "miscast_hazard": {
+      "type": "object",
+      "properties": {
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "triggers": {"type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["appearance", "entry", "turn_end"]}},
+        "profile_defeat_disposition": {"enum": ["killed", "knocked_out"]},
+        "failure_conditions": {"type": "array", "uniqueItems": true,
+          "items": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone", "staggered"]}}
+      },
+      "required": ["gm_confirmation_id", "triggers", "profile_defeat_disposition"],
+      "additionalProperties": false
     },
     "weather_hazards": {
       "type": "array",
@@ -9226,6 +10278,7 @@
           "weapon_source_id": {"$ref": "#/$defs/identifier"},
           "unit_index": {"type": "integer", "minimum": 0},
           "initially_rusted": {"type": "boolean"},
+          "initially_destroyed": {"type": "boolean"},
           "repair_confirmation_id": {"$ref": "#/$defs/identifier"}
         },
         "required": ["id", "kind", "gm_confirmation_id"],
@@ -9256,6 +10309,7 @@
           "owner_id": {"$ref": "#/$defs/identifier"},
           "weapon_source_id": {"$ref": "#/$defs/identifier"},
           "unit_index": {"type": "integer", "minimum": 0},
+          "initial_potency": {"type": "integer", "minimum": 1},
           "thresholds": {
             "type": "array", "minItems": 1, "maxItems": 2,
             "items": {
@@ -9296,7 +10350,7 @@
         "type": "object",
         "properties": {
           "caster_id": {"$ref": "#/$defs/identifier"},
-          "spell": {"enum": ["hammerhand", "oaken_shield", "fleetfoot", "rally", "ignite_missiles", "fiery_aegis", "flaming_sword", "comfort", "create_spring", "eye_of_the_storm", "summon_earth_spirit"]},
+          "spell": {"enum": ["hammerhand", "oaken_shield", "fleetfoot", "rally", "ignite_missiles", "fiery_aegis", "flaming_sword", "comfort", "create_spring", "eye_of_the_storm", "summon_earth_spirit", "glittering_robe", "column_of_crystal", "shimmering_beast", "fools_gold", "glamour", "morrs_apparition", "bilocation", "vanhels_danse_macabre", "the_dwellers_below", "face_of_death", "raise_the_dead", "invigorating_vitae", "screaming_skull", "spectral_steed"]},
           "accessible_actor_ids": {
             "type": "array", "minItems": 1, "uniqueItems": true,
             "items": {"$ref": "#/$defs/identifier"}
@@ -9307,7 +10361,7 @@
         "additionalProperties": false
       }
     },
-    "petty_spells": {
+    "improvised_spells": {
       "type": "array",
       "items": {
         "type": "object",
@@ -9315,9 +10369,26 @@
           "id": {"$ref": "#/$defs/identifier"}, "actor_id": {"$ref": "#/$defs/identifier"},
           "target_id": {"$ref": "#/$defs/identifier"}, "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
           "lore_id": {"enum": ["battle_magic", "elementalism", "illusion", "necromancy"]},
+          "tier": {"enum": ["petty", "cardinal", "advanced", "master"]},
+          "area": {"enum": ["close_to_target", "zone"]},
+          "master_base_cv": {"type": "integer", "minimum": 12},
           "effect": {"enum": ["damage", "stagger", "condition", "hazard", "narrative"]}, "description": {"$ref": "#/$defs/identifier"},
           "condition": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone"]},
           "serious_condition": {"type": "boolean"},
+          "additional_conditions": {
+            "type": "array", "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "properties": {
+                "condition": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone", "staggered"]},
+                "serious": {"type": "boolean"}
+              },
+              "required": ["condition"],
+              "additionalProperties": false
+            }
+          },
+          "extra_wound_die": {"type": "boolean"},
+          "additional_wounds": {"type": "integer", "minimum": 0},
           "fire": {"type": "boolean"},
           "extra_zones": {"type": "array", "items": {"type": "integer"}, "uniqueItems": true},
           "area_targets": {"enum": ["all", "enemies", "allies"]},
@@ -9336,7 +10407,7 @@
           "range": {"enum": ["close", "short", "medium", "long"]}, "extraordinary": {"type": "boolean"},
           "arcane_paraphernalia": {"type": "boolean"}
         },
-        "required": ["id", "actor_id", "target_id", "gm_confirmation_id", "lore_id", "effect", "description", "range"],
+        "required": ["id", "actor_id", "target_id", "gm_confirmation_id", "lore_id", "effect", "description", "range", "tier"],
         "allOf": [
           {
             "if": {"required": ["fire"], "properties": {"fire": {"const": true}}},
@@ -9347,6 +10418,7 @@
             "then": {
               "properties": {"effect": {"enum": ["damage", "stagger", "condition", "hazard"]}},
               "anyOf": [
+                {"required": ["area"]},
                 {"required": ["extra_zones"], "properties": {"extra_zones": {"minItems": 1}}},
                 {"required": ["hazard", "duration"], "properties": {"effect": {"const": "hazard"}}}
               ]
@@ -9354,8 +10426,18 @@
           },
           {
             "if": {
-              "required": ["extra_zones"],
-              "properties": {"extra_zones": {"minItems": 1}, "effect": {"enum": ["damage", "stagger"]}}
+              "allOf": [
+                {"anyOf": [
+                  {"required": ["area"]},
+                  {"required": ["extra_zones"], "properties": {"extra_zones": {"minItems": 1}}}
+                ]},
+                {"anyOf": [
+                  {"properties": {"effect": {"enum": ["damage", "stagger"]}}},
+                  {"required": ["additional_conditions"], "properties": {"additional_conditions": {
+                    "contains": {"properties": {"condition": {"const": "staggered"}}}
+                  }}}
+                ]}
+              ]
             },
             "then": {"required": ["profile_defeat_disposition"]},
             "else": {"not": {"required": ["profile_defeat_disposition"]}}
@@ -9391,6 +10473,8 @@
             "required": ["id", "gm_confirmation_id"],
             "additionalProperties": false
           },
+          "raise_dead_failure_condition": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone", "staggered"]},
+          "vitae_failure_condition": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone", "staggered"]},
           "chaos": {
             "type": "object",
             "properties": {
@@ -10519,6 +11603,66 @@
     "initialOngoingSpell": {
       "type": "object",
       "additionalProperties": false,
+      "if": {"properties": {"spell": {"enum": ["oaken_shield", "fiery_aegis", "vanhels_danse_macabre", "comfort", "eye_of_the_storm", "create_spring", "face_of_death", "glamour", "friendly_face", "fools_gold", "shimmering_beast", "summon_earth_spirit", "bilocation", "screaming_skull", "invigorating_vitae", "raise_the_dead", "spectral_steed", "morrs_apparition"]}}},
+      "then": {"not": {"required": ["remaining_turns"]}},
+      "else": {"required": ["remaining_turns"]},
+      "allOf": [
+        {
+          "if": {"properties": {"spell": {"enum": ["oaken_shield", "hammerhand", "glittering_robe", "fleetfoot", "rally", "fiery_aegis", "face_of_death", "vanhels_danse_macabre"]}}},
+          "else": {"not": {"required": ["recipient_bodies"]}}
+        },
+        {
+          "if": {"properties": {"spell": {"const": "invigorating_vitae"}}},
+          "then": {"properties": {"target_item_ids": {"maxItems": 1}}}
+        },
+        {
+          "if": {"properties": {"spell": {"enum": ["screaming_skull", "invigorating_vitae", "raise_the_dead", "spectral_steed"]}}},
+          "then": {"required": ["target_item_ids"]},
+          "else": {"not": {"required": ["target_item_ids"]}}
+        },
+        {
+          "if": {"properties": {"spell": {"enum": ["invigorating_vitae", "raise_the_dead"]}}},
+          "then": {"required": ["remaining_days"]},
+          "else": {"not": {"required": ["remaining_days"]}}
+        },
+        {
+          "if": {"properties": {"spell": {"enum": ["fleetfoot", "rally", "the_dwellers_below", "shimmering_beast", "summon_earth_spirit"]}}},
+          "then": {"required": ["cast_zone_id"]},
+          "else": {"not": {"required": ["cast_zone_id"]}}
+        },
+        {
+          "if": {"properties": {"spell": {"const": "flaming_sword"}}},
+          "then": {"required": ["weapon_source_item_id"]},
+          "else": {"not": {"required": ["weapon_source_item_id"]}}
+        },
+        {
+          "if": {"properties": {"spell": {"const": "ignite_missiles"}}},
+          "then": {"required": ["ammunition_batch_id"]},
+          "else": {"not": {"required": ["ammunition_batch_id"]}}
+        },
+        {
+          "if": {"properties": {"spell": {"enum": ["the_dwellers_below", "comfort", "eye_of_the_storm", "create_spring", "fools_gold", "shimmering_beast", "summon_earth_spirit", "screaming_skull", "invigorating_vitae", "raise_the_dead", "spectral_steed"]}}},
+          "then": {"properties": {"recipient_ids": {"maxItems": 0}}},
+          "else": {"properties": {"recipient_ids": {"minItems": 1}}}
+        },
+        {
+          "if": {"properties": {"spell": {"enum": ["comfort", "eye_of_the_storm", "create_spring"]}}},
+          "then": {"required": ["target_zone_ids"]},
+          "else": {"not": {"required": ["target_zone_ids"]}}
+        },
+        {
+          "if": {"properties": {"spell": {"const": "create_spring"}}},
+          "then": {"properties": {"target_zone_ids": {"maxItems": 1}}}
+        },
+        {
+          "if": {"properties": {"spell": {"enum": ["face_of_death", "glamour", "friendly_face", "bilocation", "morrs_apparition"]}}},
+          "then": {"properties": {"recipient_ids": {"maxItems": 1}}}
+        },
+        {
+          "if": {"properties": {"spell": {"const": "friendly_face"}}},
+          "then": {"properties": {"accessible_actor_ids": {"maxItems": 0}}}
+        }
+      ],
       "required": [
         "instance_id",
         "spell",
@@ -10534,7 +11678,29 @@
           "minLength": 1
         },
         "spell": {
-          "const": "oaken_shield"
+          "enum": ["oaken_shield", "hammerhand", "glittering_robe", "fleetfoot", "rally", "fiery_aegis", "vanhels_danse_macabre", "flaming_sword", "ignite_missiles", "column_of_crystal", "the_dwellers_below", "comfort", "eye_of_the_storm", "create_spring", "face_of_death", "glamour", "friendly_face", "fools_gold", "shimmering_beast", "summon_earth_spirit", "bilocation", "screaming_skull", "invigorating_vitae", "raise_the_dead", "spectral_steed", "morrs_apparition"]
+        },
+        "target_item_ids": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/identifier"},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "remaining_days": {"type": "integer", "minimum": 1},
+        "target_zone_ids": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/identifier"},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "weapon_source_item_id": {"$ref": "#/$defs/identifier"},
+        "ammunition_batch_id": {"$ref": "#/$defs/identifier"},
+        "remaining_turns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "cast_zone_id": {
+          "$ref": "#/$defs/identifier"
         },
         "caster_id": {
           "type": "string",
@@ -10544,13 +11710,26 @@
           "type": "integer",
           "minimum": 1
         },
+        "recipient_bodies": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["actor_id", "body"],
+            "properties": {
+              "actor_id": {"$ref": "#/$defs/identifier"},
+              "body": {"enum": ["first", "second", "both"]}
+            }
+          }
+        },
         "recipient_ids": {
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1
           },
-          "minItems": 1,
           "uniqueItems": true
         },
         "gm_confirmation_id": {
@@ -12332,7 +13511,28 @@
               "comfort",
               "create_spring",
               "eye_of_the_storm",
-              "summon_earth_spirit"
+              "summon_earth_spirit",
+              "glittering_robe",
+              "mind_razor",
+              "column_of_crystal",
+              "shimmering_beast",
+              "friendly_face",
+              "fools_gold",
+              "glamour",
+              "morrs_apparition",
+              "throw_voice",
+              "the_final_act",
+              "raise_the_dead",
+              "invigorating_vitae",
+              "screaming_skull",
+              "curse_of_years",
+              "seance_of_the_stolen_voice",
+              "spectral_steed",
+              "bilocation",
+              "destroy_undead",
+              "vanhels_danse_macabre",
+              "the_dwellers_below",
+              "face_of_death"
             ]
           }
         },

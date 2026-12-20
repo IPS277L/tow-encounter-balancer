@@ -42,14 +42,22 @@ def validate_npc_ally_counts(counts,scenario,*,trials,started_rounds,actions):
     from towr.domain.talent_actor_models import npc_definition_acquired_talents
     from towr.domain.talent_models import has_talent
     from towr.domain.talent_catalog import TalentId
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     for source,row in zip(allies,counts,strict=True):
         replace(row)
         from towr.simulation.pc_mounted_action_statistics import mounted_extra_action_capacity
-        maximum=max(2,1+mounted_extra_action_capacity(source.definition.generated_components))
-        if row.actions>maximum*started_rounds or row.defeated>trials:
+        from towr.domain.pc_spectral_steed_models import initial_spectral_sources
+        initial_steeds = tuple(steed for steed in initial_spectral_sources(scenario) if steed.rider_id == row.actor_id)
+        spectral_stag = any(steed.mount is CombatMount.GREAT_STAG for steed in initial_steeds)
+        fight = has_talent(npc_definition_acquired_talents(source.definition),TalentId.FIGHT_AS_ONE)
+        maximum=max(2,1+mounted_extra_action_capacity(source.definition.generated_components),
+            1+int(spectral_stag)+int(fight))
+        channels=bilocation_channel_budget(scenario,row.actor_id,started_rounds,trials=trials)
+        if row.actions>maximum*started_rounds+channels or row.defeated>trials:
             raise ValueError('NPC ally observations exceed their actual round/trial budget')
         components=source.definition.generated_components
-        mounted=(components is not None and components.mount is CombatMount.DEMIGRYPH)
+        mounted=(components is not None and components.mount is CombatMount.DEMIGRYPH) or any(
+            steed.mount is CombatMount.DEMIGRYPH for steed in initial_steeds)
         bash=has_talent(npc_definition_acquired_talents(source.definition),TalentId.BASH_ATTACK)
         interceptor=has_talent(npc_definition_acquired_talents(source.definition),TalentId.INTERCEPTOR)
         stand_and_shoot=has_talent(npc_definition_acquired_talents(source.definition),TalentId.STAND_AND_SHOOT)

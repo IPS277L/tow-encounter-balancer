@@ -62,10 +62,10 @@ class PcSceneFeatureTests(unittest.TestCase):
         self.assertTrue(scene_attack_visibility(current,'pc','generated-npc:1',Skill.SHOOTING).cover)
         # A pure visibility query uses a prepared typed placement; this is not
         # claimed to be an executed movement history or native battle replay.
-        actual=SimpleNamespace(source=current.source,participant=current.participant,enemy=current.enemy,
+        actual=SimpleNamespace(source=current.source,participant=current.participant,enemy=current.enemy,history=(),
             battlefield=with_actor_placement(current.battlefield,'generated-npc:1','arena:zone:0'))
         self.assertFalse(scene_attack_visibility(actual,'pc','generated-npc:1',Skill.SHOOTING).cover)
-        actual=SimpleNamespace(source=current.source,participant=current.participant,enemy=current.enemy,
+        actual=SimpleNamespace(source=current.source,participant=current.participant,enemy=current.enemy,history=(),
             battlefield=with_actor_placement(current.battlefield,'generated-npc:1','arena:air:1'))
         self.assertFalse(scene_attack_visibility(actual,'pc','generated-npc:1',Skill.SHOOTING).cover)
 

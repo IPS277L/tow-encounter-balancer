@@ -42,6 +42,11 @@ def validate_completed_talent_test(request, result):
         raise TypeError('Talent Test trace must retain typed reroll tuples')
     if type(trace.applied_rule_ids) is not tuple or any(type(value) is not str for value in trace.applied_rule_ids):
         raise TypeError('Talent Test trace must retain exact rule identifiers')
+    if request.automatic_failure_rule_id is not None:
+        from towr.rules.test_resolution import automatic_test_failure
+        if result != automatic_test_failure(request) or type(trace.request_id) is not str:
+            raise ValueError('automatic failure changed its actual Test or outcome')
+        return
     parameters = _expected_initial_roll_parameters(request)
     if len(trace.initial_values) != parameters[5] or len(trace.final_values) != parameters[5]:
         raise ValueError('Talent Test trace changed its actual dice pool')

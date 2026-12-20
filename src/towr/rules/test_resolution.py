@@ -66,7 +66,7 @@ def resolve_test(
     decisions: TestDecisionProvider | None = None,
 ) -> TestResult:
     quality = _resolve_quality(request)
-    if quality is TestQuality.GLORIOUS and decisions is None:
+    if quality is TestQuality.GLORIOUS and decisions is None and request.automatic_failure_rule_id is None:
         raise MissingTestDecisionError(
             "a Glorious Test requires an explicit TestDecisionProvider"
         )
@@ -115,6 +115,8 @@ def complete_test(
         raise TypeError("initial_roll must be an InitialTestRoll")
     completion_request = initial_roll.request if request is None else request
     _validate_completion_request(initial_roll.request, completion_request)
+    if completion_request.automatic_failure_rule_id is not None:
+        return automatic_test_failure(completion_request)
     quality = _resolve_quality(completion_request)
     if quality is TestQuality.GLORIOUS and decisions is None:
         raise MissingTestDecisionError(
@@ -222,6 +224,14 @@ def resolve_basic_test(
     return BasicTestResult(test=test, outcome=classify_basic_outcome(test))
 
 
+def automatic_test_failure(request: TestRequest) -> TestResult:
+    rule = request.automatic_failure_rule_id
+    if rule is None:
+        raise ValueError("automatic Test failure requires its actual source rule")
+    parameters = _expected_initial_roll_parameters(request)
+    return TestResult(RollTrace(request.id,*parameters,TestQuality.NORMAL,(),(),(),0,0,0,(rule,)))
+
+
 def classify_basic_outcome(successes: int | TestResult) -> BasicOutcome:
     if isinstance(successes,TestResult):
         if successes.honour_bound is not None:
@@ -266,6 +276,7 @@ def _validate_completion_request(
         or completion.dice_modifiers != source.dice_modifiers
         or completion.success_modifiers != source.success_modifiers
         or completion.reroll_locks != source.reroll_locks
+        or completion.automatic_failure_rule_id != source.automatic_failure_rule_id
     ):
         raise ValueError("completion request changes the snapshotted Test")
     if completion.quality_modifiers == source.quality_modifiers:

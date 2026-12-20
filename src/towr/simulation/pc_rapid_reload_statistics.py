@@ -49,6 +49,7 @@ def npc_aim_count_actors(scenario):
 
 def validate_npc_aim_counts(counts, scenario, *, trials, actions, started_rounds):
     from towr.simulation.pc_melee_models import PcAimCount
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     actors = npc_aim_count_actors(scenario)
     if not actors:
         if counts is not None:
@@ -59,7 +60,8 @@ def validate_npc_aim_counts(counts, scenario, *, trials, actions, started_rounds
         raise ValueError('NPC Aim counts require complete source-ordered Awareness actors, including zeros')
     for row in counts:
         replace(row)
-        if row.count > min(started_rounds, trials * scenario.max_rounds):
+        extra = bilocation_channel_budget(scenario,row.actor_id,started_rounds,trials=trials)
+        if row.count > min(started_rounds, trials * scenario.max_rounds)+extra:
             raise ValueError('NPC Aim exceeds its actual one-Aim-per-own-turn budget')
     if sum(row.count for row in counts) > actions:
         raise ValueError('NPC Aim observations exceed all executed actions')

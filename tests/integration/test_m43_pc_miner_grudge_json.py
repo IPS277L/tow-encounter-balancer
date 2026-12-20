@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import fields,replace
 from enum import Enum
 import json
+from random import Random
 import unittest
 from unittest.mock import Mock,patch
 
@@ -124,15 +125,9 @@ class PcMinerGrudgeJsonTests(unittest.TestCase):
         for selected in (False,True):
             raw=miner_document(selected=selected)
             command=wire.parse_pc_melee_simulation_request(json.dumps(raw))
-            native=[]
-
-            def observe(source,rng):
-                result=run_pc_melee_scenario(source,rng)
-                native.append(result)
-                return result
-
-            with patch('towr.simulation.pc_melee_simulation.run_pc_melee_scenario',side_effect=observe):
-                result=run_pc_melee_simulation(command.request)
+            native=tuple(run_pc_melee_scenario(command.request.scenario,Random(command.request.seed_for(index)))
+                for index in range(command.request.trials))
+            result=run_pc_melee_simulation(command.request)
             summary=summarize_pc_melee_simulation(result)
             observed=any(step.state.enemy('miner1').state.injury.conditions.has(Condition.DISTRACTED)
                 for battle in native for step in battle.steps)

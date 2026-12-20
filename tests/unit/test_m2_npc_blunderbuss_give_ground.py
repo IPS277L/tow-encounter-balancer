@@ -217,7 +217,7 @@ class M2NpcBlunderbussGiveGroundTests(unittest.TestCase):
                 resolution.apply_npc_blunderbuss_give_ground(requeued, spatial, result)
             with patch.object(resolution, "resolve_give_ground") as move:
                 with self.assertRaisesRegex(ValueError, "already consumed"):
-                    replace(source, id="new", current=requeued, spatial_state=spatial, movement=replace(source.movement, state=spatial))
+                    replace(source, id="new", current=requeued, spatial_state=spatial, movement=source.movement)
                 move.assert_not_called()
 
     def test_completed_movement_requires_source_trace_and_executor_source_identity(self):

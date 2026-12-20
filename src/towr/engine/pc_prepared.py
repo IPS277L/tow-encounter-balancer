@@ -94,15 +94,27 @@ def _requires_canonical_frame(template):
     source = template.source
     if source.battlefield is None:
         return False
+    from towr.domain.pc_magic_actor_models import magic_count_actors
+    if magic_count_actors(source):
+        # A spatial Miscast may queue a retreat with a complete route receipt.
+        return True
     from towr.domain.pc_elemental_weather_models import active_environment_scene
+    from towr.domain.pc_social_illusion_models import has_social_illusions
     if (active_environment_scene(source.battlefield) or source.battlefield.ignite_missiles or source.battlefield.smash_objects
-            or source.battlefield.fire_zones or source.battlefield.rust_objects or source.battlefield.earth_spirit_orders):
+            or source.battlefield.fire_zones or source.battlefield.rust_objects or source.battlefield.earth_spirit_orders
+            or source.battlefield.crystal_columns or source.battlefield.shimmering_beasts
+            or has_social_illusions(source.battlefield) or source.battlefield.apparitions or source.battlefield.throw_voices
+            or source.battlefield.bilocations or source.battlefield.undead_creatures
+            or source.battlefield.necromancy_corpses or source.battlefield.age_facts or source.battlefield.seances or source.battlefield.spectral_steeds):
         return True
     wizards = (*(row.wizard for row in source.party),
         *(row.definition.generated_components.wizard for row in source.npc_sources
             if row.definition.generated_components is not None))
     return any(wizard_knows_spell(wizard,spell) for wizard in wizards
-        for spell in (PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.PIT_OF_DESPAIR))
+        for spell in (PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.PIT_OF_DESPAIR,
+            PcSpellId.DESTROY_UNDEAD,PcSpellId.VANHELS_DANSE_MACABRE,
+            PcSpellId.THE_DWELLERS_BELOW,PcSpellId.FACE_OF_DEATH,PcSpellId.THE_FINAL_ACT,PcSpellId.RAISE_THE_DEAD,
+            PcSpellId.INVIGORATING_VITAE,PcSpellId.SCREAMING_SKULL))
 
 
 def _run_canonical_faith(template,rng,*,on_transition=None):

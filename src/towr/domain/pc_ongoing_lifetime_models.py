@@ -13,6 +13,7 @@ from towr.domain.ongoing_spell_lifetime_models import OngoingSpellLifetimeOrigin
 from towr.domain.turn_models import CombatRoundState, CombatRoundAdvanceRequest, CombatRoundAdvanceResult
 
 if TYPE_CHECKING:
+    from towr.domain.pc_ongoing_spell_models import PcInitialOngoingSpell
     from towr.domain.pc_melee_result_models import PcTurnEndProof, PcIncapacitatedTurnEndProof
     from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
     from towr.domain.pc_npc_exit_models import PcNpcExitProof
@@ -86,6 +87,80 @@ class PcCastSpellLifetime:
             if effect.resolution_id not in active)
 
 
+def _caster_turn_boundaries(state, caster, retained, first_index, last_round, turn_limit):
+    from towr.domain.pc_actor_models import pc_retained_activation_order
+
+    boundaries = []
+    for event_index in range(first_index, len(state.history)):
+        event = state.history[event_index]
+        for clock, ended_actor in _clock_events(event):
+            if clock.round_number <= last_round:
+                continue
+            retained = pc_retained_activation_order(state, clock, retained)
+            former = ended_actor != caster
+            if former:
+                ids = {participant.entity_id for participant in clock.participants}
+                absent = caster not in ids or caster in clock.excluded_turn_entity_ids
+                eligible = tuple(actor for actor in retained
+                    if actor == caster or actor in ids and actor not in clock.excluded_turn_entity_ids)
+                before = eligible[:eligible.index(caster)]
+                if (not absent or caster in clock.completed_turn_entity_ids
+                        or clock.active_turn is not None or clock.completed_turn_entity_ids != before):
+                    continue
+            if clock.round_number != last_round + 1:
+                raise ValueError('a native lifetime lost an actual intervening caster slot')
+            boundaries.append(PcSpellLifetimeBoundary(event_index, event, clock, retained, former))
+            last_round = clock.round_number
+            if turn_limit is not None and len(boundaries) >= turn_limit:
+                return tuple(boundaries)
+    return tuple(boundaries)
+
+
+def active_initial_spell_effects(state, row: PcInitialOngoingSpell, *, ended_ids=None):
+    """Use the declared elapsed time and the same own-turn boundaries as live casts."""
+    from towr.domain.pc_ongoing_spell_models import _spell_ended_ids
+
+    instance = row.instance
+    ended = _spell_ended_ids(state.source,state.history) if ended_ids is None else ended_ids
+    effects = instance.execution.follow_ups
+    if not effects or instance.id in ended:
+        return ()
+    from towr.domain.pc_magic_source_models import PcSpellId
+    if row.spell_id is PcSpellId.MORRS_APPARITION:
+        from towr.domain.pc_apparition_models import apparition_effect_placements
+        return tuple(effect for effect in effects if apparition_effect_placements(state,effect,instance.id,initial=row))
+    if row.spell_id in (PcSpellId.FRIENDLY_FACE,PcSpellId.GLAMOUR):
+        from towr.domain.pc_social_illusion_models import social_illusion_effect_placements
+        return tuple(effect for effect in effects if social_illusion_effect_placements(state,row.spell_id,effect,initial=row))
+    if row.spell_id is PcSpellId.SPECTRAL_STEED:
+        from towr.domain.pc_spectral_steed_models import initial_spectral_expired
+        return () if initial_spectral_expired(state,row) else effects
+    if instance.duration is SpellDuration.OTHER:
+        from towr.domain.pc_elemental_weather_models import environment_expired
+        return () if environment_expired(state,row.spell_id,creation_round=0) else effects
+    if row.remaining_days is not None:
+        elapsed = instance.preflight.source.base_potency - row.remaining_days + elapsed_spell_days(state,0)
+        return tuple(effect for effect in effects if effect.potency > elapsed)
+    if row.remaining_turns is None:
+        return effects
+    elapsed_before_battle = instance.preflight.source.base_potency - row.remaining_turns
+    turn_limit = max(effect.potency for effect in effects) - elapsed_before_battle
+    if turn_limit <= 0:
+        return ()
+    original_roster = (*state.source.player_activation_order, *state.source.enemy_activation_order)
+    boundaries = _caster_turn_boundaries(state, instance.caster_id, original_roster, 0, 0, turn_limit)
+    elapsed = elapsed_before_battle + len(boundaries)
+    return tuple(effect for effect in effects if effect.potency > elapsed)
+
+
+def active_initial_spell_sources(state, spell) -> tuple[PcInitialOngoingSpell, ...]:
+    from towr.domain.pc_magic_source_models import pc_spell_definition
+
+    rule_id = pc_spell_definition(spell).rule_id
+    return tuple(row for row in state.source.ongoing_spells
+        if row.instance.preflight.definition.rule_id == rule_id and active_initial_spell_effects(state,row))
+
+
 def _clock_boundary(proof):
     from dataclasses import replace
     from towr.domain.pc_melee_result_models import PcTurnEndProof, PcIncapacitatedTurnEndProof
@@ -119,7 +194,8 @@ def _clock_events(proof):
 
 def has_native_spell_lifetimes(state):
     from towr.domain.pc_countercasting_models import completed_casting_proofs
-    return any(cast.ongoing_origin is not None for cast in completed_casting_proofs(state.history))
+    return (any(row.remaining_turns is not None or row.remaining_days is not None for row in state.source.ongoing_spells)
+        or any(cast.ongoing_origin is not None for cast in completed_casting_proofs(state.history)))
 
 
 def pc_cast_spell_lifetimes(state):
@@ -128,10 +204,9 @@ def pc_cast_spell_lifetimes(state):
     Canonical admission/replay authenticates these exact journal proofs. This
     view accepts no caller-supplied round counter, expiry flag or ghost action.
     """
-    from towr.domain.pc_actor_models import pc_retained_activation_order
     from towr.domain.pc_countercasting_models import completed_casting_proofs
-    from towr.domain.pc_improvised_spell_models import PcPettySpell
-    from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS
+    from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
+    from towr.domain.pc_magic_source_models import ENVIRONMENT_SPELLS, PcSpellId
     from towr.domain.pc_ongoing_spell_models import _spell_ended_ids
     ended = _spell_ended_ids(state.source,state.history)
     scene = state.source.battlefield
@@ -144,78 +219,81 @@ def pc_cast_spell_lifetimes(state):
             continue
         origin = casts[0].ongoing_origin
         spell = casts[0].spell_id
-        caster_turns = spell.duration.caster_turns if type(spell) is PcPettySpell else None
-        access = (spell.duration.accessible_actor_ids if type(spell) is PcPettySpell
+        caster_turns = spell.duration.caster_turns if type(spell) is PcImprovisedSpell else None
+        access = (spell.duration.accessible_actor_ids if type(spell) is PcImprovisedSpell
             else formal_access.get((origin.instance.caster_id, spell), ()))
+        from towr.domain.pc_social_illusion_models import FACE, friendly_face_dispel_access
+        if spell is FACE:
+            access = friendly_face_dispel_access(state,origin.instance.id)
+        if spell is PcSpellId.BILOCATION and access:
+            from towr.domain.pc_bilocation_combat import PcBilocationRevealProof
+            if any(type(event) is PcBilocationRevealProof
+                    and event.impact.target.effect.source_cast_id + ':ongoing' == origin.instance.id
+                    for event in state.history):
+                access = ()
         if origin.instance.battle_id != state.source.id:
             raise ValueError('live spell lifetime belongs to a foreign battle')
+        if spell in (PcSpellId.RAISE_THE_DEAD, PcSpellId.INVIGORATING_VITAE):
+            days = elapsed_spell_days(state, origin.creation_round)
+            expired = all(effect.potency <= days for effect in origin.instance.execution.follow_ups)
+            rows.append(PcCastSpellLifetime(origin,index,(),None,origin.instance.id in ended,access,
+                environment_expired=expired))
+            continue
+        if spell is PcSpellId.SPECTRAL_STEED:
+            from towr.domain.pc_elemental_weather_models import EnvironmentMoment
+            replaced = any(cast.spell_id is spell and cast.actor_id == origin.instance.caster_id
+                for cast in completed_casting_proofs(state.history[index+1:]))
+            expired = replaced or any(event.moment is EnvironmentMoment.SUNRISE
+                and origin.creation_round < event.round_number <= state.round_state.round_number
+                for event in scene.environment_boundaries)
+            rows.append(PcCastSpellLifetime(origin,index,(),None,origin.instance.id in ended,access,
+                environment_expired=expired))
+            continue
         if spell in ENVIRONMENT_SPELLS:
             from towr.domain.pc_elemental_weather_models import environment_expired
             expired = environment_expired(state,spell,origin.creation_round)
             rows.append(PcCastSpellLifetime(origin,index,(),None,origin.instance.id in ended,access,
                 environment_expired=expired))
             continue
-        retained = origin.activation_order
-        boundaries = []
-        last_round = origin.creation_round
+        if spell is PcSpellId.MORRS_APPARITION:
+            from towr.domain.pc_apparition_models import apparition_effect_placements
+            expired = not any(apparition_effect_placements(state,effect,origin.instance.id,creation_index=index)
+                for effect in origin.instance.execution.follow_ups)
+            rows.append(PcCastSpellLifetime(origin,index,(),None,origin.instance.id in ended,access,
+                environment_expired=expired))
+            continue
+        if spell in (PcSpellId.FRIENDLY_FACE,PcSpellId.GLAMOUR):
+            from towr.domain.pc_social_illusion_models import social_illusion_effect_placements
+            expired = not any(social_illusion_effect_placements(state,spell,effect,creation_index=index)
+                for effect in origin.instance.execution.follow_ups)
+            rows.append(PcCastSpellLifetime(origin,index,(),None,origin.instance.id in ended,access,
+                environment_expired=expired))
+            continue
         if (not origin.instance.execution.follow_ups and caster_turns is None or
-                origin.instance.duration is SpellDuration.BATTLE):
+                origin.instance.duration in (SpellDuration.BATTLE,SpellDuration.PERMANENT)):
             rows.append(PcCastSpellLifetime(origin,index,(),caster_turns,origin.instance.id in ended,access))
             continue
-        timeline=((event_index,state.history[event_index],clock,actor)
-            for event_index in range(index+1,len(state.history))
-            for clock,actor in _clock_events(state.history[event_index]))
-        for event_index,event,clock,ended_actor in timeline:
-            if clock.round_number <= last_round:
-                continue
-            retained = pc_retained_activation_order(state, clock, retained)
-            caster = origin.instance.caster_id
-            if ended_actor == caster:
-                reached = True
-                former = False
-            else:
-                ids = {participant.entity_id for participant in clock.participants}
-                absent = caster not in ids or caster in clock.excluded_turn_entity_ids
-                eligible = tuple(actor for actor in retained
-                    if actor == caster or actor in ids and actor not in clock.excluded_turn_entity_ids)
-                before = eligible[:eligible.index(caster)]
-                reached = (absent and caster not in clock.completed_turn_entity_ids
-                    and clock.active_turn is None and clock.completed_turn_entity_ids == before)
-                former = True
-            if not reached:
-                continue
-            if clock.round_number != last_round + 1:
-                raise ValueError('a native lifetime lost an actual intervening caster slot')
-            boundaries.append(PcSpellLifetimeBoundary(event_index, event, clock, retained, former))
-            last_round = clock.round_number
-            if (origin.instance.duration is SpellDuration.POTENCY_TURNS
-                    and all(effect.potency <= len(boundaries) for effect in origin.instance.execution.follow_ups)
-                    or caster_turns is not None and len(boundaries) >= caster_turns):
-                break
-        rows.append(PcCastSpellLifetime(origin,index,tuple(boundaries),caster_turns,origin.instance.id in ended,access))
+        turn_limit = caster_turns
+        if origin.instance.duration is SpellDuration.POTENCY_TURNS:
+            potency = max((effect.potency for effect in origin.instance.execution.follow_ups), default=1)
+            turn_limit = potency if caster_turns is None else min(potency, caster_turns)
+        boundaries = _caster_turn_boundaries(state, origin.instance.caster_id, origin.activation_order,
+            index + 1, origin.creation_round, turn_limit)
+        rows.append(PcCastSpellLifetime(origin,index,boundaries,caster_turns,origin.instance.id in ended,access))
     return tuple(rows)
 
 
 def active_hammerhand_effect(state, actor_id):
+    from towr.domain.pc_formal_buff_models import active_formal_effects
     from towr.domain.pc_magic_source_models import PcSpellId
-    from towr.domain.pc_countercasting_models import completed_casting_proofs
-    # Keep the common non-buff path cheap; no source or clock work is needed.
-    if not any(proof.spell_id is PcSpellId.HAMMERHAND for proof in completed_casting_proofs(state.history)):
-        return None
-    effects = tuple(effect for row in pc_cast_spell_lifetimes(state)
-        if row.origin.instance.preflight.definition.rule_id == 'RULE-SPELL:hammerhand'
-        for effect in row.active_effects if effect.target_id == actor_id)
-    if len(effects) > 1:
-        # The automatic owner never recasts while its previous source is active.
-        # This is not a general same-spell stacking interpretation.
-        raise ValueError('multiple active Hammerhand sources require an explicit stacking decision')
-    return effects[0] if effects else None
+    return max(active_formal_effects(state,PcSpellId.HAMMERHAND,actor_id),
+        key=lambda effect: effect.potency, default=None)
 
 
 def refresh_petty_spell_conditions(state, updates):
-    """Reconcile only Conditions owned by actual timed Petty spell sources."""
+    """Reconcile only Conditions owned by actual timed Improvised Spell sources."""
     spec = state.source.battlefield
-    if spec is None or not any(spell.duration is not None for spell in spec.petty_spells):
+    if spec is None or not any(spell.duration is not None for spell in spec.improvised_spells):
         return
     from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
     from towr.domain.pc_morr_body_models import MorrPhysicalView
@@ -231,10 +309,10 @@ def refresh_petty_spell_conditions(state, updates):
     lifetimes = {effect.resolution_id: row for row in pc_cast_spell_lifetimes(view)
         for effect in row.origin.instance.execution.follow_ups}
     for modifier in timed:
-        row = lifetimes[modifier.source_id]
+        row = lifetimes[modifier.lifetime_effect_id]
         view = MorrPhysicalView(state,updates)
         injury = pc_actor_injury(view,modifier.target_id)
-        if modifier.source_id not in row.expired_effect_ids:
+        if modifier.lifetime_effect_id not in row.expired_effect_ids:
             from towr.domain.pc_prayer_rally_models import _confirmed_dead
             if not injury.conditions.has(modifier.condition) and not _confirmed_dead(view,modifier.target_id,injury):
                 updates.setdefault('morr_protections',view.morr_protections)
@@ -242,7 +320,11 @@ def refresh_petty_spell_conditions(state, updates):
             continue
         updates['magic_modifiers'] = tuple(source for source in view.magic_modifiers
             if source.source_id != modifier.source_id)
-        retained = pc_ailment_independent_conditions(view,modifier.target_id) | pc_prayer_ongoing_conditions(view,modifier.target_id)
+        view = MorrPhysicalView(state,updates)
+        from towr.domain.pc_ailment_prayer_models import pc_ailment_conditions
+        retained = (pc_ailment_independent_conditions(view,modifier.target_id)
+            | pc_prayer_ongoing_conditions(view,modifier.target_id)
+            | pc_ailment_conditions(view,modifier.target_id))
         if modifier.condition in retained or not injury.conditions.has(modifier.condition):
             continue
         if view.morr_protections:
@@ -250,3 +332,10 @@ def refresh_petty_spell_conditions(state, updates):
             _put_receipt(state,updates,MorrPettyConditionChange(row,modifier,injury,len(view.history)))
         else:
             _put_conditions(state,updates,modifier.target_id,injury.conditions.without_condition(modifier.condition))
+
+
+def elapsed_spell_days(state, start_round):
+    from towr.domain.pc_elemental_weather_models import EnvironmentMoment
+    return len({row.round_number for row in state.source.battlefield.environment_boundaries
+        if start_round < row.round_number <= state.round_state.round_number
+        and row.moment in (EnvironmentMoment.DAWN, EnvironmentMoment.SUNRISE)})

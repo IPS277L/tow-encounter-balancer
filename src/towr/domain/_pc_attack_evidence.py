@@ -97,6 +97,16 @@ class _SufferWoundDecision:
 
 
 def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
+    if result.bilocation_reveal is not None or kernel.bilocation_target is not None:
+        from towr.rules.kernel import _resolve_kernel_attack_after_test, _RecordedProfileImpactChoices
+        from towr.domain.pc_martyr_models import _NoNewDice
+        choices = _RecordedProfileImpactChoices(result)
+        if state is not None:
+            from towr.domain.pc_give_ground_models import pc_attack_decisions
+            choices = pc_attack_decisions(state, action_request, choices)
+        canonical = _resolve_kernel_attack_after_test(kernel, result.attack, _NoNewDice(), decisions=choices)
+        _same(result, canonical, 'Attack changed the actual impact on a Bilocation body')
+        return
     from towr.domain.pc_familiar_wound_models import familiar_wound_receipts
     if familiar_wound_receipts(result):
         from towr.rules.kernel import _resolve_kernel_attack_after_test,_RecordedProfileImpactChoices
@@ -247,6 +257,11 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
             else:updates.update(pc_actor_npc_update(state, expected.target_id, injury=result.target_state))
         return updates
     before,_ = pc_pre_stagger_target(expected.kernel_request,result.attack.outcome)
+    if result.bilocation_reveal is not None:
+        hit_sources = ((*member.hit_condition_sources, *hit_condition_sources_from_attack(expected, result))
+            if member is not None and expected.target_id == pc_actor else None)
+        return dict(**target_updates(hit_sources=hit_sources), pending=result.follow_ups, pending_wound=None,
+            pending_actor_id=pending_owner if result.follow_ups else None)
     from towr.domain.pc_familiar_wound_models import familiar_wound_receipts
     if familiar_wound_receipts(result):
         _ordinary_resolution(expected.kernel_request,result,state=state,action_request=expected)
@@ -321,7 +336,9 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
             from towr.domain.attack_models import ConditionAfterGiveGroundSpec
             followups=(GiveGroundRequest(expected.kernel_request.id),*(ConditionAfterGiveGroundRequest(
                 resolution_id=expected.kernel_request.id,condition=effect.condition,rule_id=effect.rule_id,
-                classification=effect.classification,target_effect_immunities=expected.kernel_request.target_effect_immunities)
+                classification=effect.classification,target_effect_immunities=expected.kernel_request.target_effect_immunities,
+                broken_recovery_threshold=(effect.broken_recovery_threshold
+                    if type(effect) is ConditionAfterGiveGroundSpec else 1))
                 for effect in (*tuple(row for row in expected.kernel_request.attack.secondary_effects
                     if type(row) is ConditionAfterGiveGroundSpec),
                     *pc_attack_wound_condition_effects(expected.kernel_request))))

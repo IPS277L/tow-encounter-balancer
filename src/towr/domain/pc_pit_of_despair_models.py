@@ -4,7 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from towr.domain.bilocation_impact_models import BilocationImpactTarget
 from towr.domain.condition_models import Condition
+from towr.domain.pc_bilocation_models import BilocationBody
 from towr.domain.test_models import Skill, TestRequest, TestResult
 from towr.domain.turn_models import ActionExecutionReceipt, CombatActionDeclaration, CombatActionKind, ImproviseKind
 
@@ -27,10 +29,50 @@ def validate_pit_deadline(rounds):
         raise ValueError('Pit of Despair takes a positive GM-declared number of rounds')
 
 
+@dataclass(frozen=True, slots=True)
+class PcInitialPitFact:
+    id: str
+    caster_id: str
+    actor_id: str
+    gm_confirmation_id: str
+    remaining_rounds: int | None = None
+    body: BilocationBody | None = None
+
+    def __post_init__(self):
+        if any(type(value) is not str or not value.strip() for value in (
+                self.id, self.caster_id, self.actor_id, self.gm_confirmation_id)):
+            raise ValueError('initial Pit requires actual identities and GM confirmation')
+        validate_pit_deadline(self.remaining_rounds)
+        if self.body is not None and type(self.body) is not BilocationBody:
+            raise TypeError('initial Pit requires an exact physical body')
+
+
+def validate_initial_pit_scene(rows):
+    if type(rows) is not tuple or any(type(row) is not PcInitialPitFact for row in rows):
+        raise TypeError('initial Pit requires immutable burial facts')
+    for row in rows:
+        replace(row)
+    if len({row.id for row in rows}) != len(rows) or len({(row.actor_id,row.body) for row in rows}) != len(rows):
+        raise ValueError('initial Pit requires distinct sources and buried bodies')
+
+
+def validate_initial_pit_actors(scene, actors):
+    if scene is not None and any(row.actor_id not in actors or row.caster_id not in actors
+            for row in scene.initial_pit_burials):
+        raise ValueError('initial Pit requires a caster and buried actor in the actual roster')
+
+
 def validate_pit_profiles(scenario):
-    from towr.domain.pc_magic_source_models import PcSpellId, wizard_knows_spell
+    from towr.domain.pc_magic_source_models import PcSpellId, pc_spell_definition, wizard_knows_spell
     if scenario.battlefield is None:
         return
+    from towr.domain.pc_magic_actor_models import source_actor_wizard
+    from towr.domain.pc_bilocation_models import validate_initial_body
+    for row in scenario.battlefield.initial_pit_burials:
+        validate_initial_body(scenario, row.actor_id, row.body)
+        caster = source_actor_wizard(scenario, row.caster_id)
+        if caster is None or pc_spell_definition(PcSpellId.PIT_OF_DESPAIR).lore_id not in caster.lores:
+            raise ValueError('initial Pit requires its actual Battle Magic caster')
     wizards = (*(row.wizard for row in scenario.party),
         *(row.definition.generated_components.wizard for row in scenario.npc_sources
             if row.definition.generated_components is not None))
@@ -58,11 +100,58 @@ class PcPitBurial:
     actor_id: str
     round_number: int
     monstrosity: bool
+    death_round: int | None = None
+    bilocation_target: BilocationImpactTarget | None = None
 
     def __post_init__(self):
         if (any(type(value) is not str or not value.strip() for value in (self.id,self.caster_id,self.actor_id))
-                or type(self.round_number) is not int or self.round_number < 1 or type(self.monstrosity) is not bool):
+                or type(self.round_number) is not int or self.round_number < 0 or type(self.monstrosity) is not bool):
             raise TypeError('Pit burial requires exact creature, origin and time')
+
+        if self.death_round is not None and (type(self.death_round) is not int
+                or self.death_round <= self.round_number or self.monstrosity):
+            raise ValueError('Pit deadline requires a later round and an ordinary creature')
+        if self.bilocation_target is not None:
+            if (type(self.bilocation_target) is not BilocationImpactTarget
+                    or self.bilocation_target.effect.caster_id != self.actor_id):
+                raise ValueError('Pit burial must retain its actual Bilocation body')
+            replace(self.bilocation_target)
+
+
+@dataclass(frozen=True, slots=True)
+class PcInitialPitBurial:
+    fact: PcInitialPitFact
+    burial: PcPitBurial
+
+    @property
+    def id(self):
+        return self.burial.id
+
+
+def expected_initial_pit_burial(state):
+    scene = state.source.battlefield
+    if scene is None or not scene.initial_pit_burials or state.round_state.round_number != 1:
+        return None
+    from towr.domain.pc_ranald_luck_models import PcRanaldLuckPreludeProof
+    from towr.domain.pc_bilocation_combat import PcBilocationAppearance, initial_bilocation_target
+    from towr.domain.pc_raise_dead_models import PcInitialSkeletonAppearance
+    from towr.domain.pc_spectral_steed_models import PcSpectralArrival
+    from towr.domain.pc_apparition_models import PcInitialApparitionAppearance
+    from towr.domain.pc_magic_models import _is_monstrosity
+    if state.history and type(state.history[-1]) not in (PcRanaldLuckPreludeProof, PcBilocationAppearance,
+            PcInitialSkeletonAppearance, PcSpectralArrival, PcInitialApparitionAppearance, PcInitialPitBurial):
+        return None
+    opened = {proof.fact.id for proof in state.history if type(proof) is PcInitialPitBurial}
+    for fact in scene.initial_pit_burials:
+        if fact.id in opened:
+            continue
+        monstrosity = _is_monstrosity(state, fact.actor_id)
+        deadline = None if monstrosity or fact.remaining_rounds is None else 1 + fact.remaining_rounds
+        target = initial_bilocation_target(state, fact.actor_id, fact.body)
+        burial = PcPitBurial(fact.id + ':initial-burial', fact.caster_id, fact.actor_id, 0, monstrosity, deadline,
+            target)
+        return PcInitialPitBurial(fact, burial)
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +189,7 @@ class MorrPitDeath:
         if (type(self.deadline) is not PcPitDeadline or self.deadline.burial.monstrosity
                 or type(self.task) is not PcMagicTask or self.task.kind is not PcMagicTaskKind.DEATH
                 or self.task.id != self.deadline.id+':death' or self.task.target_id != self.deadline.burial.actor_id
+                or self.task.bilocation_target != self.deadline.burial.bilocation_target
                 or type(self.previous_state) not in (CharacterInjuryState,ProfileInjuryState)
                 or injury_is_defeated(self.previous_state)):
             raise ValueError('Morr protection requires the actual fatal Pit deadline and living body')
@@ -133,38 +223,64 @@ def active_pit_burials(state):
         return ()
     from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.pc_bilocation_combat import (
+        PcBilocationRevealProof, PcBilocationEnd, _survivor_after_reveal, frozen_bilocation_body_present,
+    )
     rows = {}
     for proof in state.history:
-        if type(proof) is PcMagicEffectProof and proof.task.kind is PcMagicTaskKind.PIT_RESISTANCE:
+        if type(proof) is PcInitialPitBurial:
+            rows[(proof.burial.actor_id,proof.burial.bilocation_target)] = proof.burial
+        elif type(proof) is PcMagicEffectProof and proof.task.kind is PcMagicTaskKind.PIT_RESISTANCE:
             if type(proof.result) is TestResult and proof.result.effective_successes < proof.task.value:
-                rows.setdefault(proof.task.target_id,PcPitBurial(proof.task.id,proof.task.pit_caster_id,
-                    proof.task.target_id,proof.task.pit_round,proof.task.pit_monstrosity))
+                rounds = state.source.battlefield.pit_death_after_rounds
+                deadline = None if proof.task.pit_monstrosity or rounds is None else proof.task.pit_round + rounds
+                target = proof.task.bilocation_target
+                rows.setdefault((proof.task.target_id,target),PcPitBurial(proof.task.id,proof.task.pit_caster_id,
+                    proof.task.target_id,proof.task.pit_round,proof.task.pit_monstrosity,deadline,target))
         elif type(proof) is PcPitRelease and (proof.test is None or proof.test.succeeded):
-            rows.pop(proof.burial.actor_id,None)
+            rows = {key:row for key,row in rows.items() if row.id != proof.burial.id}
+        elif rows and type(proof) in (PcBilocationRevealProof,PcBilocationEnd):
+            survivor = _survivor_after_reveal(proof) if type(proof) is PcBilocationRevealProof else proof.survivor
+            actor = survivor.effect.caster_id
+            rows = {(actor,None) if key == (actor,survivor) else key:row for key,row in rows.items()
+                if key[0] != actor or key[1] is None or key[1] == survivor}
     if not rows:
         return ()
     from towr.domain.pc_actor_models import pc_active_actor_ids
     active = set(pc_active_actor_ids(state))
-    return tuple(row for row in rows.values() if row.actor_id in active)
+    return tuple(row for row in rows.values() if row.actor_id in active and (
+        row.bilocation_target is None or frozen_bilocation_body_present(state,row.bilocation_target)))
+
+
+def burial_placement(state, burial):
+    """Find the physical body's current placement, including the surviving caster."""
+    if burial.bilocation_target is None:
+        return burial.actor_id
+    from towr.domain.pc_bilocation_combat import bilocation_body_targets
+    placements = bilocation_body_targets(state,burial.actor_id)
+    return next((placement for placement,target in placements.items()
+        if target == burial.bilocation_target),burial.actor_id)
 
 
 def pit_burial(state,actor):
-    return next((row for row in active_pit_burials(state) if row.actor_id == actor),None)
+    return next((row for row in active_pit_burials(state) if burial_placement(state,row) == actor),None)
 
 
-def pit_plan(state,actor,potency,committed_zone):
+def pit_plan(state,actor,potency,committed_zone,*,recast=False):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_side
     from towr.domain.pc_battlefield_models import _zone_distance, battlefield_is_midair
     from towr.domain.pc_magic_models import SpellChoice, spell_effect_potency
     from towr.domain.pc_magic_source_models import PcSpellId, pc_spell_definition
+    from towr.domain.pc_bilocation_combat import physical_spell_targets, bilocation_body_owners
 
     if state.battlefield is None:
         return SpellChoice()
     field = state.battlefield
     spatial = field.spatial
     origin = spatial.placement_for(actor).zone_id
-    active = set(pc_active_actor_ids(state))
-    trapped = {row.actor_id for row in active_pit_burials(state)}
+    active = set(physical_spell_targets(state,pc_active_actor_ids(state)))
+    owners = bilocation_body_owners(state)
+    trapped = {burial_placement(state,row) for row in active_pit_burials(state)}
     side = pc_actor_side(state,actor)
     definition = pc_spell_definition(PcSpellId.PIT_OF_DESPAIR)
     best = SpellChoice()
@@ -173,10 +289,10 @@ def pit_plan(state,actor,potency,committed_zone):
                 or _zone_distance(spatial.graph,origin,zone) > 2):
             continue
         targets = tuple(row.entity_id for row in spatial.placements_in(zone) if row.entity_id in active)
-        value = sum((1 if pc_actor_side(state,target) is not side else -1) *
+        value = sum((1 if pc_actor_side(state,owners.get(target,target)) is not side else -1) *
             (1.25+.35*potency) for target in targets if target not in trapped
-            and spell_effect_potency(state,target,definition,potency) > 0)
-        if value > best.value:
+            and spell_effect_potency(state,owners.get(target,target),definition,potency) > 0)
+        if value > best.value or recast and committed_zone is not None:
             best = SpellChoice(PcSpellId.PIT_OF_DESPAIR,targets,value,zone_id=zone)
     return best
 
@@ -184,6 +300,9 @@ def pit_plan(state,actor,potency,committed_zone):
 def pit_test(state,task):
     from towr.domain.pc_actor_models import pc_active_actor_ids
     from towr.domain.pc_falling_models import prepare_physical_test
+    from towr.domain.pc_bilocation_combat import frozen_bilocation_body_present
+    if task.bilocation_target is not None and not frozen_bilocation_body_present(state,task.bilocation_target):
+        return None
     if task.target_id not in pc_active_actor_ids(state):
         return None
     return prepare_physical_test(state,task.target_id,task.id+':athletics',Skill.ATHLETICS,environmental=True)
@@ -227,7 +346,11 @@ def selected_pit_action(state,actor):
     active = pc_active_actor_ids(state)
     if actor not in active or not _available_body(state,actor):
         return None
-    own = next((row for row in burials if row.actor_id == actor),None)
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    channel = active_bilocation_channel(state)
+    if channel is not None and channel.focus.turn_actor_id == actor:
+        return None
+    own = next((row for row in burials if burial_placement(state,row) == actor),None)
     if own is not None:
         if not own.monstrosity:
             return None
@@ -244,8 +367,9 @@ def selected_pit_action(state,actor):
         return None
     side = pc_actor_side(state,actor)
     for row in burials:
-        if (not row.monstrosity and row.actor_id in active and pc_actor_side(state,row.actor_id) is side
-                and battlefield_range(state.battlefield,actor,row.actor_id) is RangedWeaponRange.CLOSE):
+        if (not row.monstrosity and row.actor_id != actor and row.actor_id in active
+                and pc_actor_side(state,row.actor_id) is side
+                and battlefield_range(state.battlefield,actor,burial_placement(state,row)) is RangedWeaponRange.CLOSE):
             try:
                 _dig_test(state,actor,'tactics:pit-dig')
             except ValueError:
@@ -337,13 +461,15 @@ def project_pit_release(state,proof):
 
 def expected_pit_deadline(state):
     scene = state.source.battlefield
-    if (scene is None or scene.pit_death_after_rounds is None or state.magic_pending is not None
+    if (scene is None or (scene.pit_death_after_rounds is None and not any(
+            row.remaining_rounds is not None for row in scene.initial_pit_burials))
+            or state.magic_pending is not None
             or state.pending or state.pending_wound is not None or state.casting_window is not None
             or state.ongoing_dispel_window is not None):
         return None
     paid = {proof.burial.id for proof in state.history if type(proof) is PcPitDeadline}
     for row in active_pit_burials(state):
-        if (not row.monstrosity and row.id not in paid
-                and state.round_state.round_number >= row.round_number+scene.pit_death_after_rounds):
+        if (row.death_round is not None and row.id not in paid
+                and state.round_state.round_number >= row.death_round):
             return PcPitDeadline(row)
     return None

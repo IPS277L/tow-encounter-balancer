@@ -11,6 +11,8 @@ from towr.domain.test_models import InitialTestRoll, RollTrace, TestResult, Test
 
 def build_pc_glorious_spend(state, actor_id, skill, initial, *, allow_honour=True):
     """Choose from this PC's own initial dice, never another actor's Test."""
+    if initial.request.automatic_failure_rule_id is not None:
+        return None
     from towr.domain.pc_oath_models import pc_can_honour_unmitigated
     if allow_honour and pc_can_honour_unmitigated(state, actor_id):
         return None

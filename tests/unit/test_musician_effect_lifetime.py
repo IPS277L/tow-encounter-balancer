@@ -53,7 +53,7 @@ def next_round(proof,*,remove_musician=False):
 class MusicianEffectLifetimeTests(TestCase):
     def test_grant_changes_only_positive_ties_for_the_actual_distinct_ally(self):
         proof=effect()
-        state=SimpleNamespace(history=(proof,))
+        state=SimpleNamespace(history=(proof,),source=SimpleNamespace(ongoing_spells=()))
         self.assertTrue(musician_defends_ties(state,'ally1'))
         self.assertFalse(musician_defends_ties(state,'ally2'))
         self.assertFalse(pc_attack_success_wins(state,'opponent','ally1',0,0))

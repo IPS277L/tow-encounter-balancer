@@ -1553,7 +1553,7 @@
                                     ],
                                     "properties": {
                                       "id": {
-                                        "enum": ["bash_attack", "interceptor"]
+                                        "enum": ["bash_attack", "interceptor", "stand_and_shoot"]
                                       }
                                     }
                                   }
@@ -1586,7 +1586,7 @@
                                         ],
                                         "properties": {
                                           "id": {
-                                            "enum": ["bash_attack", "interceptor"]
+                                            "enum": ["bash_attack", "interceptor", "stand_and_shoot"]
                                           }
                                         }
                                       }
@@ -1831,22 +1831,60 @@
         "aftermath": {"$ref": "urn:towr:pc-melee:common:1#/$defs/aftermath"},
         "spites": {"$ref": "urn:towr:pc-melee:common:1#/$defs/spites"},
         "arcane_observations": {"$ref": "urn:towr:pc-melee:common:1#/$defs/arcane_observations"},
-        "petty_spells": {"$ref": "urn:towr:pc-melee:common:1#/$defs/petty_spells"},
+        "improvised_spells": {"$ref": "urn:towr:pc-melee:common:1#/$defs/improvised_spells"},
+        "initial_pit_burials": {"$ref": "urn:towr:pc-melee:common:1#/$defs/initial_pit_burials"},
         "pit_death_after_rounds": {"type": "integer", "minimum": 1},
         "smash_objects": {"$ref": "urn:towr:pc-melee:common:1#/$defs/smash_objects"},
         "rust_objects": {"$ref": "urn:towr:pc-melee:common:1#/$defs/rust_objects"},
         "environment_zones": {"$ref": "urn:towr:pc-melee:common:1#/$defs/environment_zones"},
         "environment_boundaries": {"$ref": "urn:towr:pc-melee:common:1#/$defs/environment_boundaries"},
         "weather_hazards": {"$ref": "urn:towr:pc-melee:common:1#/$defs/weather_hazards"},
+        "miscast_hazard": {"$ref": "urn:towr:pc-melee:common:1#/$defs/miscast_hazard"},
+        "miscast_small_objects": {"$ref": "urn:towr:pc-melee:common:1#/$defs/miscast_small_objects"},
+        "arcane_spills": {"$ref": "urn:towr:pc-melee:common:1#/$defs/arcane_spills"},
+        "feared_foes": {"$ref": "urn:towr:pc-melee:common:1#/$defs/feared_foes"},
+        "food_stocks": {"$ref": "urn:towr:pc-melee:common:1#/$defs/food_stocks"},
+        "unnatural_weather": {"$ref": "urn:towr:pc-melee:common:1#/$defs/unnatural_weather"},
+        "fascinating_rifts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/fascinating_rifts"},
+        "miscast_recast_targets": {"$ref": "urn:towr:pc-melee:common:1#/$defs/miscast_recast_targets"},
+        "daemon_rifts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/daemon_rifts"},
         "earth_spirit_orders": {"$ref": "urn:towr:pc-melee:common:1#/$defs/earth_spirit_orders"},
+        "crystal_columns": {"$ref": "urn:towr:pc-melee:common:1#/$defs/crystal_columns"},
+        "shimmering_beasts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/shimmering_beasts"},
+        "shimmering_beast_actions": {"$ref": "urn:towr:pc-melee:common:1#/$defs/shimmering_beast_actions"},
+        "friendly_faces": {"$ref": "urn:towr:pc-melee:common:1#/$defs/friendly_faces"},
+        "fools_gold": {"$ref": "urn:towr:pc-melee:common:1#/$defs/fools_gold"},
+        "glamours": {"$ref": "urn:towr:pc-melee:common:1#/$defs/glamours"},
+        "social_illusion_checks": {"$ref": "urn:towr:pc-melee:common:1#/$defs/social_illusion_checks"},
+        "social_illusion_inspections": {"$ref": "urn:towr:pc-melee:common:1#/$defs/social_illusion_inspections"},
+        "apparitions": {"$ref": "urn:towr:pc-melee:common:1#/$defs/apparitions"},
+        "apparition_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/apparition_help"},
+        "throw_voices": {"$ref": "urn:towr:pc-melee:common:1#/$defs/throw_voices"},
+        "necromancy_corpses": {"$ref": "urn:towr:pc-melee:common:1#/$defs/necromancy_corpses"},
+        "blood_vials": {"$ref": "urn:towr:pc-melee:common:1#/$defs/blood_vials"},
+        "age_facts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/age_facts"},
+        "initial_ageing": {"$ref": "urn:towr:pc-melee:common:1#/$defs/initial_ageing"},
+        "initial_stolen_voices": {"$ref": "urn:towr:pc-melee:common:1#/$defs/initial_stolen_voices"},
+        "seances": {"$ref": "urn:towr:pc-melee:common:1#/$defs/seances"},
+        "spectral_steeds": {"$ref": "urn:towr:pc-melee:common:1#/$defs/spectral_steeds"},
+        "thinking_skulls": {"$ref": "urn:towr:pc-melee:common:1#/$defs/thinking_skulls"},
+        "skull_orders": {"$ref": "urn:towr:pc-melee:common:1#/$defs/skull_orders"},
+        "skull_strikes": {"$ref": "urn:towr:pc-melee:common:1#/$defs/skull_strikes"},
+        "raise_dead_orders": {"$ref": "urn:towr:pc-melee:common:1#/$defs/raise_dead_orders"},
+        "raise_dead_corruption": {"$ref": "urn:towr:pc-melee:common:1#/$defs/raise_dead_corruption"},
+        "bilocations": {"$ref": "urn:towr:pc-melee:common:1#/$defs/bilocations"},
+        "undead_creatures": {"$ref": "urn:towr:pc-melee:common:1#/$defs/undead_creatures"},
         "spring_sites": {"$ref": "urn:towr:pc-melee:common:1#/$defs/spring_sites"},
         "water_needs": {"$ref": "urn:towr:pc-melee:common:1#/$defs/water_needs"},
         "ignite_missiles": {"$ref": "urn:towr:pc-melee:common:1#/$defs/ignite_missiles"},
         "runtime_dispel_access": {"$ref": "urn:towr:pc-melee:common:1#/$defs/runtime_dispel_access"},
         "wind_shelters": {"$ref": "urn:towr:pc-melee:common:1#/$defs/wind_shelters"},
         "combustible_objects": {"$ref": "urn:towr:pc-melee:common:1#/$defs/combustible_objects"},
+        "initial_burning_actors": {"$ref": "urn:towr:pc-melee:common:1#/$defs/initial_burning_actors"},
         "fire_zones": {"$ref": "urn:towr:pc-melee:common:1#/$defs/fire_zones"},
         "casting_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/casting_help"},
+        "mixing_winds": {"$ref": "urn:towr:pc-melee:common:1#/$defs/mixing_winds"},
+        "casting_abandonments": {"$ref": "urn:towr:pc-melee:common:1#/$defs/casting_abandonments"},
         "medical_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/medical_help"},
         "surgery_attempts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/surgery_attempts"},
         "reload_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/reload_help"},
@@ -1922,6 +1960,7 @@
         "darkness": {
           "type": "boolean"
         },
+        "illumination": {"$ref": "urn:towr:pc-melee:common:1#/$defs/illumination"},
         "enemy_zone_blocking": {
           "type": "boolean"
         },
@@ -2365,7 +2404,28 @@
               "comfort",
               "create_spring",
               "eye_of_the_storm",
-              "summon_earth_spirit"
+              "summon_earth_spirit",
+              "glittering_robe",
+              "mind_razor",
+              "column_of_crystal",
+              "shimmering_beast",
+              "friendly_face",
+              "fools_gold",
+              "glamour",
+              "morrs_apparition",
+              "throw_voice",
+              "the_final_act",
+              "raise_the_dead",
+              "invigorating_vitae",
+              "screaming_skull",
+              "curse_of_years",
+              "seance_of_the_stolen_voice",
+              "spectral_steed",
+              "bilocation",
+              "destroy_undead",
+              "vanhels_danse_macabre",
+              "the_dwellers_below",
+              "face_of_death"
             ]
           },
           "uniqueItems": true

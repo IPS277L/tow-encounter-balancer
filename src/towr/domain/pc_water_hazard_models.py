@@ -1,5 +1,6 @@
 """Concrete water exposure, actual body Tests and Wound ACKs (C60)."""
 from __future__ import annotations
+from towr.domain.bilocation_impact_models import BilocationImpactTarget
 
 from dataclasses import dataclass,field,replace
 from typing import TYPE_CHECKING
@@ -30,6 +31,8 @@ def water_manann_protection(state,actor,zone_id,*,context_id=None):
 
 def _end_phase_ready(state):
     if getattr(state,'interceptions',()):return False
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:return False
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:return False
     turn=state.round_state.active_turn
     if turn is None or any(not slot.closed for slot in turn.action_slots):return False
@@ -88,6 +91,7 @@ def _crossings(state):
     scene=water_scene(state)
     if scene is None:return
     water={row.zone_id for row in scene.zones}
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
     for index,proof in enumerate(state.history):
         for ordinal,segment in enumerate(_movement_segments(proof)):
             plan=segment.request.plan;first=plan.previous.spatial.placement_for(plan.actor_id).zone_id
@@ -98,8 +102,9 @@ def _crossings(state):
                     from towr.domain.pc_portal_prayer_models import PortalMovementBudget
                     surface=(plan.budget is not PortalMovementBudget.FORCED
                         and waterwalk_active(segment.request.view,subject))
+                    body=current_bilocation_target(segment.request.view,subject)
                     for zone in zones:
-                        yield index,ordinal,edge_index,subject,zone,surface
+                        yield index,ordinal,edge_index,subject,zone,surface,body
 
 
 def _candidates(state):
@@ -107,26 +112,38 @@ def _candidates(state):
     if scene is None or state.battlefield is None:return
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
+    from towr.domain.pc_bilocation_combat import (
+        bilocation_body_targets, bilocation_body_view, frozen_bilocation_body_present, surviving_bilocation_target,
+    )
     done={row.request.event_id for row in state.history if type(row) is PcWaterHazardProof}
-    for index,ordinal,edge,actor,zone,surface in _crossings(state):
-        if _confirmed_dead(state,actor,pc_actor_injury(state,actor)):continue
+    for index,ordinal,edge,actor,zone,surface,body in _crossings(state):
+        if body is not None and not frozen_bilocation_body_present(state,body):continue
+        view=bilocation_body_view(state,body)
+        if _confirmed_dead(view,actor,pc_actor_injury(view,actor)):continue
         for fact in scene.hazards:
             if fact.frequency is not WaterHazardFrequency.CROSSING or fact.water_zone_id!=zone:continue
             event=f'{state.source.id}:water-cross:{index}:{ordinal}:{edge}:{fact.id}:{actor}'
-            if event not in done:yield fact,actor,event,surface,None
+            if event not in done:yield fact,actor,event,surface,None,body
     if not _end_phase_ready(state):return
     turn=state.round_state.active_turn
     field=state.battlefield
     position={row.entity_id:row.zone_id for row in field.spatial.placements}
-    for actor in water_physical_subjects(state,turn.actor_id):
-        if _confirmed_dead(state,actor,pc_actor_injury(state,actor)):continue
-        zone=position.get(actor,position[turn.actor_id])
+    owner=turn.actor_id
+    bodies=bilocation_body_targets(state,owner) or {owner:surviving_bilocation_target(state,owner)}
+    for placement,body in sorted(bodies.items(),key=lambda row: row[1] is not None and row[1].body_id != owner):
+        body_view=bilocation_body_view(state,body)
         from towr.domain.pc_battlefield_models import battlefield_is_midair
-        if battlefield_is_midair(field,turn.actor_id):continue
-        for fact in scene.hazards:
-            if fact.frequency is not WaterHazardFrequency.END_OWN_TURN or fact.water_zone_id!=zone:continue
-            event=f'{state.source.id}:r{state.round_state.round_number}:{turn.actor_id}:water-end:{fact.id}:{actor}'
-            if event not in done:yield fact,actor,event,waterwalk_active(state,actor),state.round_state
+        if battlefield_is_midair(field,placement):continue
+        subjects=water_physical_subjects(state,owner) if placement == owner else (owner,)
+        for actor in subjects:
+            if _confirmed_dead(body_view,actor,pc_actor_injury(body_view,actor)):continue
+            zone=position.get(actor,position[placement]) if actor != owner else position[placement]
+            body_id=body.body_id if body is not None and actor == owner else actor
+            target=body if actor == owner else None
+            for fact in scene.hazards:
+                if fact.frequency is not WaterHazardFrequency.END_OWN_TURN or fact.water_zone_id!=zone:continue
+                event=f'{state.source.id}:r{state.round_state.round_number}:{owner}:water-end:{fact.id}:{body_id}'
+                if event not in done:yield fact,actor,event,waterwalk_active(body_view,actor),state.round_state,target
 
 
 @dataclass(frozen=True,slots=True)
@@ -147,6 +164,7 @@ class PcWaterHazardRequest:
     wound_negation_options:tuple[WoundNegationOption,...]=field(init=False)
     living_profile_harm:MorrProfileHarmPermission|None=field(init=False)
     suppressed:bool=field(init=False)
+    bilocation_target:BilocationImpactTarget|None=field(init=False)
 
     def __post_init__(self):
         from towr.domain.pc_melee_result_models import PcMeleeState,pc_after_test
@@ -163,9 +181,11 @@ class PcWaterHazardRequest:
         if type(self.surface) is not bool or type(self.event_id) is not str or not self.event_id.strip():
             raise TypeError('water Hazard retains its actual phase exposure identity')
         injury=pc_actor_injury(self.source,self.actor_id)
+        from towr.domain.pc_raise_dead_models import raised_skeleton
         suppressed=(self.surface and self.fact.scope is WaterHazardScope.IMMERSION or
-            self.fact.kind is WaterHazardKind.PURE_DROWNING and any(row.prevents_open_water_drowning
-                for row in water_manann_protection(self.source,self.actor_id,self.fact.water_zone_id)))
+            self.fact.kind is WaterHazardKind.PURE_DROWNING and (
+                raised_skeleton(self.source,self.actor_id) is not None or any(row.prevents_open_water_drowning
+                    for row in water_manann_protection(self.source,self.actor_id,self.fact.water_zone_id))))
         identifier=self.event_id+':exposure'
         exposure=HazardExposureRequest(identifier,identifier+':'+self.fact.avoidance_skill.value,
             self.fact.rating,self.fact.avoidance_skill,self.fact.id,self.fact.failure_causes_wound,self.fact.failure_conditions)
@@ -183,13 +203,14 @@ class PcWaterHazardRequest:
             if ward is None:raise ValueError('water harm to a living defeated Profile requires its actual mortality permission')
             permission=MorrProfileHarmPermission(ward,identifier+':wound')
         if not suppressed:validate_concrete_hazard_mortality(self.source,self.actor_id,self.fact,self.fact.rating)
+        from towr.domain.pc_bilocation_combat import current_bilocation_target
         values=dict(id=identifier,exposure=exposure,
             avoidance_test=None if suppressed else filter_honour_test(prepare_hazard_avoidance(
                 self.source,self.actor_id,exposure,environmental=True)),previous_injury=injury,
             target_injury=injury if suppressed else target,target_policy=policy,
             wound_dice_modifiers=hardy_wound_dice_modifiers(talents),
             wound_negation_options=pc_oath_wound_options(self.source,self.actor_id),living_profile_harm=permission,
-            suppressed=bool(suppressed))
+            suppressed=bool(suppressed),bilocation_target=current_bilocation_target(self.source,self.actor_id))
         for name,value in values.items():object.__setattr__(self,name,value)
 
 
@@ -222,14 +243,29 @@ class PcWaterHazardCompletionProof:
 def expected_pc_water_hazard(state):
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:return None
     candidate=next(_candidates(state),None)
-    return None if candidate is None else PcWaterHazardRequest(state,*candidate)
+    if candidate is None:return None
+    *source,body=candidate
+    from towr.domain.pc_bilocation_combat import focus_for_bilocation_target
+    if focus_for_bilocation_target(state,body) is not None:return None
+    return PcWaterHazardRequest(state,*source)
+
+
+def expected_water_bilocation_focus(state):
+    if (state.pending or state.pending_wound is not None or state.magic_pending is not None
+            or state.casting_window is not None or state.ongoing_dispel_window is not None):
+        return None
+    candidate=next(_candidates(state),None)
+    if candidate is None:return None
+    from towr.domain.pc_bilocation_combat import focus_for_bilocation_target
+    return focus_for_bilocation_target(state,candidate[-1])
 
 
 def water_hazard_resolution_request(request,test):
     from towr.domain.resolution_models import HazardResolutionRequest
     return HazardResolutionRequest(request.id,request.actor_id,request.exposure,test,request.target_policy,
         request.target_injury,wound_dice_modifiers=request.wound_dice_modifiers,
-        wound_negation_options=request.wound_negation_options,living_profile_harm=request.living_profile_harm)
+        wound_negation_options=request.wound_negation_options,living_profile_harm=request.living_profile_harm,
+        bilocation_target=request.bilocation_target)
 
 
 def water_hazard_disposition(request,result):

@@ -48,6 +48,7 @@ def healer_terminal_scene():
         consciousness=(*base.battlefield.faith_context.consciousness,
             FaithConsciousnessFact('gm:terminal-healer-awake','healer',True)),
         creatures=(*base.battlefield.faith_context.creatures,FaithCreatureFact('healer',False)),
+        shallya_merciful_actor_ids=(),
         terminal_restorations=(restoration,))
     return replace(base,party=party,enemies=(*base.enemies,healer.participant('healer')),
         enemy_activation_order=enemy_ids,battlefield=replace(base.battlefield,faith_context=context))

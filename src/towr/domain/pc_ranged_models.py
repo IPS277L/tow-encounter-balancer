@@ -340,13 +340,7 @@ def ranged_reload_declaration(state: PcMeleeState, actor: str) -> CombatActionDe
         improvise_approach_id=reload_approach_id(weapon.weapon_instance_id))
 
 
-def build_pc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
-    from towr.domain.pc_melee_result_models import _pc_test, pc_melee_action_id
-    from towr.domain.pc_reload_help_models import reload_test_id
-    turn = state.round_state.active_turn
-    if turn is None:
-        raise ValueError('PC ranged Reload requires its own active turn')
-    actor = turn.actor_id
+def pc_reload_weapon(state: PcMeleeState, actor: str) -> ReloadableWeaponState:
     weapon = _held_pc_ranged(state, actor, loaded=False)
     assert type(weapon) is ReloadableWeaponState
     member = state.participant(actor)
@@ -356,6 +350,18 @@ def build_pc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
             or any(item.location is WeaponItemLocation.HELD and item.id!=weapon.weapon_instance_id
                 for item in member.weapon_inventory.items)):
         raise ValueError('PC ranged Reload requires two available hands')
+    return weapon
+
+
+def build_pc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
+    from towr.domain.pc_melee_result_models import _pc_test, pc_melee_action_id
+    from towr.domain.pc_reload_help_models import reload_test_id
+    turn = state.round_state.active_turn
+    if turn is None:
+        raise ValueError('PC ranged Reload requires its own active turn')
+    actor = turn.actor_id
+    weapon = pc_reload_weapon(state,actor)
+    member = state.participant(actor)
     action = pc_melee_action_id(state, actor)
     return ReloadActionExecutionRequest(
         id=action+':reload:execute',
@@ -378,6 +384,9 @@ def pc_ranged_unsupported(state: PcMeleeState) -> PcMeleeUnsupported | PcRangedC
             or turn.actor_id not in state.source.pc_activation_order):
         return None
     actor = turn.actor_id
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:
+        return None
     member = state.participant(actor)
     weapon = member.ranged
     from towr.domain.pc_melee_models import PcMeleePolicy

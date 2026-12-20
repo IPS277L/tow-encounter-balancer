@@ -63,7 +63,8 @@ class PcCrossbowJsonTests(unittest.TestCase):
                     self.assertEqual(scenario_document(scene),raw[source_key])
                     member = scene.party[0]
                     self.assertIs(member.initial_weapon_hand,PcTwoHandedGrip.BOTH)
-                    expected = {'ballistic_skill':3,'shooting':4,'dexterity':4,
+                    self.assertEqual(member.pc.dexterity,4)
+                    expected = {'ballistic_skill':3,'shooting':4,
                         'ammunition_supply_confirmed':True,
                         'reload_hand_policy':'two_available_hands'}
                     if mode is not None:

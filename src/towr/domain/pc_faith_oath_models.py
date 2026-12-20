@@ -9,6 +9,11 @@ def faith_oath_tests(proof):
     No before-frame graph or descriptive future source is traversed.
     """
     from towr.domain.pc_perception_models import PcPerceptionProof,perception_test_participants
+    from towr.domain.pc_apparition_models import PcApparitionDiscovery, PcApparitionReassurance
+    if type(proof) in (PcApparitionDiscovery,PcApparitionReassurance):
+        from towr.domain.pc_faith_ordinary_mortality import ordinary_magic_test
+        actor,request,result,glorious = ordinary_magic_test(proof)
+        return ((actor,request if glorious is None else glorious.test,result),)
     if type(proof) is PcPerceptionProof:return perception_test_participants(proof)
     from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
     if type(proof) is PcShortSizeHidingProof:return proof.tests

@@ -793,13 +793,8 @@ def _resolve_fascinating_rift_witness(
     rng: RandomSource,
     decisions: TestDecisionProvider | None,
 ) -> MiscastFascinatingRiftWitnessResult:
-    application = resolve_effect_application(
-        EffectApplicationRequest(
-            id=f"{request.id}:{witness.target_id}:source",
-            source_rule_id=request.source.rule_id,
-            classification=EffectClassification.PSYCHOLOGICAL,
-            immunities=witness.effect_immunities,
-        )
+    application = fascinating_rift_application(
+        f"{request.id}:{witness.target_id}:source", request.source.rule_id, witness.effect_immunities,
     )
     if application.blocked:
         return MiscastFascinatingRiftWitnessResult(
@@ -811,13 +806,7 @@ def _resolve_fascinating_rift_witness(
             applied_rule_ids=application.applied_rule_ids,
         )
 
-    test_request = replace(
-        witness.willpower_test,
-        dice_modifiers=(
-            *witness.willpower_test.dice_modifiers,
-            DiceModifier(request.source.rule_id, -1),
-        ),
-    )
+    test_request = fascinating_rift_difficult_test(witness.willpower_test, request.source.rule_id)
     test = resolve_test(test_request, rng, decisions=decisions)
     if test.succeeded:
         return MiscastFascinatingRiftWitnessResult(
@@ -1058,3 +1047,13 @@ def _clear_pool(state: WizardMagicState) -> WizardMagicState:
 
 def _unique_rule_ids(*rule_ids: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(rule_ids))
+
+
+def fascinating_rift_application(identifier, rule_id, immunities):
+    return resolve_effect_application(EffectApplicationRequest(
+        identifier, rule_id, EffectClassification.PSYCHOLOGICAL, immunities,
+    ))
+
+
+def fascinating_rift_difficult_test(test, rule_id):
+    return replace(test, dice_modifiers=(*test.dice_modifiers, DiceModifier(rule_id, -1)))

@@ -50,8 +50,8 @@ class PcHandgunJsonTests(unittest.TestCase):
     def test_both_handguns_and_repeater_choices_roundtrip_complete_firearm_sources(self):
         self.assertEqual(tuple(weapon.value for weapon in PC_HANDGUN_WEAPONS),
             ('handgun', 'repeater_handgun'))
-        self.assertEqual(len(PC_TWO_HANDED_RANGED_WEAPONS), 9)
-        self.assertEqual(len(PC_RANGED_WEAPONS), 13)
+        self.assertEqual(len(PC_TWO_HANDED_RANGED_WEAPONS), 10)
+        self.assertEqual(len(PC_RANGED_WEAPONS), 15)
         for weapon, mode in CASES:
             for balance in (False, True):
                 raw = request_document(balance=balance, weapon=weapon, mode=mode)
@@ -62,8 +62,9 @@ class PcHandgunJsonTests(unittest.TestCase):
                 with self.subTest(weapon=weapon, mode=mode, balance=balance):
                     self.assertEqual(scenario_document(scene), raw[key])
                     self.assertIs(scene.party[0].initial_weapon_hand, PcTwoHandedGrip.BOTH)
-                    expected = {'ballistic_skill':3, 'shooting':4, 'initiative':3,
-                        'dexterity':4, 'has_blackpowder_lore':True, 'has_blackpowder_kit':True,
+                    self.assertEqual((scene.party[0].pc.initiative,scene.party[0].pc.dexterity),(3,4))
+                    expected = {'ballistic_skill':3, 'shooting':4,
+                        'has_blackpowder_lore':True, 'has_blackpowder_kit':True,
                         'ammunition_supply_confirmed':True,
                         'reload_hand_policy':'two_available_hands'}
                     if mode is not None:

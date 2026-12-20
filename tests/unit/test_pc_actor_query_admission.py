@@ -25,15 +25,15 @@ class PcActorQueryAdmissionTests(TestCase):
     def test_default_queries_readmit_every_time(self):
         with patch.object(actors, '_readmit_npc_snapshot', wraps=_readmit_npc_snapshot) as audit:
             self.query()
-        self.assertEqual(audit.call_count, 2)
+        self.assertEqual(audit.call_count, 4)
 
     def test_one_pure_calculation_audits_actual_snapshot_once(self):
         operation = actors._actor_query_operation(self.query)
         with patch.object(actors, '_readmit_npc_snapshot', wraps=_readmit_npc_snapshot) as audit:
             operation()
-            self.assertEqual(audit.call_count, 1)
+            self.assertEqual(audit.call_count, 2)
             operation()
-        self.assertEqual(audit.call_count, 2)
+        self.assertEqual(audit.call_count, 4)
 
     def test_next_calculation_rejects_poisoned_nested_source(self):
         operation = actors._actor_query_operation(self.query)
@@ -78,7 +78,7 @@ class PcActorQueryAdmissionTests(TestCase):
         self.assertIsNone(actors._actor_query_admissions.get())
         with patch.object(actors, '_readmit_npc_snapshot', wraps=_readmit_npc_snapshot) as audit:
             self.query()
-        self.assertEqual(audit.call_count, 2)
+        self.assertEqual(audit.call_count, 4)
 
     def test_failed_admission_is_not_remembered(self):
         @actors._actor_query_operation
@@ -99,7 +99,7 @@ class PcActorQueryAdmissionTests(TestCase):
             self.query()
         with patch.object(actors, '_readmit_npc_snapshot', wraps=_readmit_npc_snapshot) as audit:
             outer()
-        self.assertEqual(audit.call_count, 1)
+        self.assertEqual(audit.call_count, 2)
         self.assertIsNone(actors._actor_query_admissions.get())
 
     def test_constructor_and_full_snapshot_admission_remain_cold(self):

@@ -5,6 +5,8 @@ from enum import Enum
 
 from towr.domain.test_models import OpposedTestResult, TestRequest, TestResult
 
+MIXING_WINDS_RULE_ID = "RULE-MAGIC-004:mixing-the-winds"
+
 
 class NpcWizardCastingOppositionOutcome(str, Enum):
     RESOLVED = "resolved"
@@ -52,6 +54,7 @@ class SpellRange(str, Enum):
 class SpellDuration(str, Enum):
     INSTANT = "instant"
     POTENCY_TURNS = "potency_turns"
+    POTENCY_DAYS = "potency_days"
     BATTLE = "battle"
     PERMANENT = "permanent"
     OTHER = "other"
@@ -144,6 +147,18 @@ class CastingTestRequest:
                 "an active Casting Test cannot switch Magic Lore"
             )
         _validate_non_empty_string(self.rule_id, "rule_id")
+        mixing = tuple(modifier for modifier in self.test.dice_modifiers
+            if modifier.rule_id == MIXING_WINDS_RULE_ID)
+        if mixing and (len(mixing) != 1 or mixing[0].amount <= 0 or mixing[0].bypasses_pool_cap
+                or self.test.automatic_failure_rule_id is not None
+                or self.test.profile.base_dice + sum(mod.amount for mod in self.test.dice_modifiers
+                    if not mod.bypasses_pool_cap) > self.test.profile.maximum_dice):
+            raise ValueError("Mixing the Winds requires actual bonus dice within the ordinary pool cap")
+
+    @property
+    def mixing_winds_dice(self) -> int:
+        return next((modifier.amount for modifier in self.test.dice_modifiers
+            if modifier.rule_id == MIXING_WINDS_RULE_ID), 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +196,7 @@ class CastingTestResult:
     miscast_dice_added: int
     follow_ups: tuple[MiscastPoolIncreaseRequest, ...]
     applied_rule_ids: tuple[str, ...]
+    mixing_winds_dice: int = field(default=0, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,7 +306,7 @@ class CastingAbandonmentRequest:
         _validate_non_empty_string(self.caster_id, "caster_id")
         if not isinstance(self.state, WizardMagicState):
             raise TypeError("state must be a WizardMagicState")
-        _validate_positive_int(self.wizard_level, "wizard_level")
+        _validate_non_negative_int(self.wizard_level, "wizard_level")
         if self.state.casting_lore_id is None:
             raise ValueError("Casting abandonment requires active Casting")
         if self.state.miscast_dice > self.wizard_level:
@@ -448,7 +464,7 @@ class CastingAbandonmentResult:
             "Casting abandonment request_id",
         )
         _validate_non_empty_string(self.caster_id, "caster_id")
-        _validate_positive_int(self.wizard_level, "wizard_level")
+        _validate_non_negative_int(self.wizard_level, "wizard_level")
         if not isinstance(self.previous_state, WizardMagicState):
             raise TypeError("previous_state must be a WizardMagicState")
         if not isinstance(self.state, WizardMagicState):

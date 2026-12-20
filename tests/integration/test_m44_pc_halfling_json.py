@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 from enum import Enum
 import json
+from random import Random
 import unittest
 from unittest.mock import Mock,patch
 
@@ -94,13 +95,9 @@ class PcHalflingJsonTests(unittest.TestCase):
     def test_real_trials_keep_stealth_proofs_out_of_compact_records_and_preserve_costs(self):
         raw=thief_document()
         command=wire.parse_pc_melee_simulation_request(json.dumps(raw))
-        native=[]
-        def observe(source,rng):
-            result=run_pc_melee_scenario(source,rng)
-            native.append(result)
-            return result
-        with patch('towr.simulation.pc_melee_simulation.run_pc_melee_scenario',side_effect=observe):
-            result=run_pc_melee_simulation(command.request)
+        native=tuple(run_pc_melee_scenario(command.request.scenario,Random(command.request.seed_for(index)))
+            for index in range(command.request.trials))
+        result=run_pc_melee_simulation(command.request)
         summary=summarize_pc_melee_simulation(result)
         for battle,record in zip(native,result.records,strict=True):
             proofs=tuple(s.proof for s in battle.steps if type(s.proof) is PcAttackProof

@@ -72,8 +72,9 @@ class CompanionMountedAttackTests(unittest.TestCase):
                 self.assertEqual(mount_intent.source_round, view.round_state)
                 self.assertIsNone(weapon_intent.attack_use)
                 self.assertFalse(hasattr(execution.resolution.target_state, 'fate'))
+                self.assertIsNone(available_pc_attack_mount(view, target))
                 with self.assertRaises(ValueError):
-                    available_pc_attack_mount(view, target)
+                    build_pc_mounted_attack_intent(view, target, actor)
 
     def test_body_drained_blinded_and_staggered_control_own_test_for_both_rider_sides(self):
         for actor, target in (('pc1', 'minion1'), ('minion1', 'pc1')):

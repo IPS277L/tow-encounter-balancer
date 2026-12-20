@@ -95,6 +95,8 @@ def expected_pc_mount_retention(state):
     if not state.history or type(state.history[-1]) is not PcDismountProof:
         return None
     dismount = state.history[-1]
+    if dismount.spectral_field is not None:
+        return None
     source = actor_back_in_saddle_source(state, dismount.actor_id)
     if source is None:
         return None

@@ -29,8 +29,10 @@ def water_body_source_ids(state,reference):
         pairs=tuple((row.source.actor_id,row.source.summoner_id) for row in pc_summon_bank(state))
     else:
         from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
+        from towr.domain.pc_miracle_models import PcMiracleProof
         pairs=tuple((row.source.actor_id,row.source.summoner_id) for row in pc_reinforcement_bank(state)
-            if row.source.proof.offer.id==reference.offer_id and row.source.arrival.spec.id==reference.reinforcement_id)
+            if type(row.source.proof) is PcMiracleProof and row.source.proof.offer.id==reference.offer_id
+            and row.source.arrival.spec.id==reference.reinforcement_id)
     from towr.domain.pc_actor_models import pc_actor_side
     return tuple(actor for actor,owner in pairs if (reference.owner_id is None or owner==reference.owner_id)
         and (not reference.same_side_only or pc_actor_side(state,actor) is pc_actor_side(state,owner)))

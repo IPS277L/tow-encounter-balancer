@@ -96,7 +96,8 @@ class PcAilmentPrayerTests(TestCase):
         patient=replace(priest.definition.generated_components,talents=(),faith=None,talent_facts=None,
             weapon_skill=10,defence=6,agility=10,athletics=6).participant(target)
         context=scene.battlefield.faith_context
-        context=replace(context,ailments=tuple(replace(row,actor_id=target) for row in context.ailments),
+        context=replace(context,shallya_merciful_actor_ids=(),
+            ailments=tuple(replace(row,actor_id=target) for row in context.ailments),
             ailment_treatments=(replace(context.ailment_treatments[0],target_id=target),),
             world=replace(context.world,actor_ids=(*context.world.actor_ids,target)))
         scene=replace(scene,party=(member,),enemies=(priest,patient),enemy_activation_order=(actor,target),

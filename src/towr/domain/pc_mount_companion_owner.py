@@ -56,7 +56,8 @@ def initial_pc_actor_companions(state):
     initial=(*initial,*(initial_npc_mount_companion_for_source(row.source.initial_snapshot,mount)
         for row in pc_reinforcement_bank(state)
         if (mount:=initial_npc_mount_for_source(row.source.initial_snapshot)) is not None))
-    return initial
+    from towr.domain.pc_spectral_steed_models import spectral_arrivals
+    return (*initial, *(arrival.companion for arrival in spectral_arrivals(state)))
 
 
 def validate_pc_companions(state):
@@ -72,7 +73,27 @@ def validate_pc_companions(state):
     departed = set()
     last_rites_cleared=set()
     from towr.domain.pc_last_rites_models import PcLastRitesMinionAck
+    from towr.domain.pc_spectral_steed_models import spectral_arrival_from_proof, PcSpectralMountProof
+    from towr.domain.pc_mount_models import PcDismountProof
+    from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
     for index, proof in enumerate(state.history):
+        transport = miscast_transport_from_proof(proof)
+        if transport is not None and transport.companion is not None:
+            retained[transport.actor_id] = transport.companion.retained_since_round
+            continue
+        if (arrival := spectral_arrival_from_proof(proof)) is not None:
+            rider = arrival.source.rider_id
+            retained[rider] = arrival.companion.retained_since_round
+            departed.discard(rider)
+            stored_usage[rider] = None
+            continue
+        if type(proof) is PcDismountProof and proof.spectral_field is not None:
+            retained[proof.actor_id] = proof.spectral_round
+            continue
+        if type(proof) is PcSpectralMountProof:
+            retained[proof.actor_id] = None
+            stored_usage[proof.actor_id] = proof.companion.stored_spatial_usage
+            continue
         from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
         if type(proof) is PcPortalDismountMovementProof:
             replace(proof)

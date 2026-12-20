@@ -192,6 +192,8 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
             test=replace(test,quality_modifiers=tuple(q for q in test.quality_modifiers
                 if q.quality is not TestQuality.GLORIOUS))
         test,_=build_pc_test_help(state,defender_id,option.skill,test)
+        from towr.domain.pc_illusion_spell_models import illusion_skill_test
+        test = illusion_skill_test(state,defender_id,option.skill,test)
         tests.append((option,test))
     if not tests:
         raise ValueError('the target has no actual eligible Protection profile for this Attack Skill')

@@ -16,7 +16,11 @@ class PcRuntimeDispelAccess:
         if type(self.spell) is not PcSpellId or self.spell not in (
                 PcSpellId.HAMMERHAND, PcSpellId.OAKEN_SHIELD, PcSpellId.FLEETFOOT, PcSpellId.RALLY,
                 PcSpellId.IGNITE_MISSILES,PcSpellId.FIERY_AEGIS,PcSpellId.FLAMING_SWORD,
-                PcSpellId.SUMMON_EARTH_SPIRIT,*ENVIRONMENT_SPELLS):
+                PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.GLITTERING_ROBE,PcSpellId.COLUMN_OF_CRYSTAL,
+                PcSpellId.SHIMMERING_BEAST,PcSpellId.FOOLS_GOLD,PcSpellId.GLAMOUR,PcSpellId.MORRS_APPARITION,
+                PcSpellId.BILOCATION,PcSpellId.VANHELS_DANSE_MACABRE,
+                PcSpellId.THE_DWELLERS_BELOW,PcSpellId.FACE_OF_DEATH,PcSpellId.RAISE_THE_DEAD,
+                PcSpellId.INVIGORATING_VITAE,PcSpellId.SCREAMING_SKULL,PcSpellId.SPECTRAL_STEED,*ENVIRONMENT_SPELLS):
             raise ValueError('runtime Dispelling requires a supported ongoing formal spell')
         if type(self.accessible_actor_ids) is not tuple or not self.accessible_actor_ids:
             raise ValueError('runtime Dispelling requires an ordered list of explicitly allowed actors')
@@ -44,11 +48,14 @@ class PcCombustibleObject:
     minimum_potency: int
     gm_confirmation_id: str
     hazard: PettyHazard | None = None
+    initially_burning: bool = False
 
     def __post_init__(self):
         _identity(self.id, self.zone, self.gm_confirmation_id)
         if type(self.minimum_potency) is not int or self.minimum_potency not in (1, 2, 3):
             raise ValueError('object ignition requires a minimum Potency of 1, 2 or 3')
+        if type(self.initially_burning) is not bool:
+            raise TypeError('initial object ignition requires an explicit bool')
         if self.hazard is not None:
             if type(self.hazard) is not PettyHazard or not self.hazard.triggers:
                 raise ValueError('burning object Hazard requires explicit exposure triggers')
@@ -87,8 +94,9 @@ def validate_formal_spell_scene(shelters, objects, fire_zones, dispel_access, ma
         raise ValueError('Wind Blast shelter cannot repeat an actor and Zone')
     if len({row.id for row in objects}) != len(objects):
         raise ValueError('combustible object identities must be distinct')
-    if len({row.id for row in fire_zones}) != len(fire_zones):
-        raise ValueError('fire Zone Hazard identities must be distinct')
+    ambient_fires = (*fire_zones,*(obj for obj in objects if obj.initially_burning))
+    if len({row.id for row in ambient_fires}) != len(ambient_fires):
+        raise ValueError('fire Zone and initial burning object Hazard identities must be distinct')
     if type(dispel_access) is not tuple or any(type(row) is not PcRuntimeDispelAccess for row in dispel_access):
         raise TypeError('runtime Dispelling requires immutable GM access facts')
     for row in dispel_access:
@@ -119,6 +127,8 @@ def validate_formal_spell_actors(scene, actor_ids):
         return
     if any(row.actor_id not in actor_ids for row in scene.wind_shelters):
         raise ValueError('Wind Blast shelter requires an actual scene participant')
+    if any(row.actor_id not in actor_ids for row in scene.initial_burning_actors):
+        raise ValueError('initial fire requires an actual scene participant')
     if any(row.id in actor_ids for row in scene.combustible_objects):
         raise ValueError('combustible object identity collides with a combatant')
     if any(row.id in actor_ids or row.recipient_id not in actor_ids for row in scene.ignite_missiles):
@@ -143,7 +153,9 @@ def validate_formal_fire_profiles(scenario):
     fire_spells = [PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.FLAMING_SWORD]
     if scenario.battlefield is not None and scenario.battlefield.ignite_missiles:
         fire_spells.append(PcSpellId.IGNITE_MISSILES)
-    if any(wizard_knows_spell(wizard,spell) for wizard in wizards for spell in fire_spells):
+    if (scenario.battlefield is not None and scenario.battlefield.initial_burning_actors
+            or any(row.spell_id in (PcSpellId.FLAMING_SWORD,PcSpellId.IGNITE_MISSILES) for row in scenario.ongoing_spells)
+            or any(wizard_knows_spell(wizard,spell) for wizard in wizards for spell in fire_spells)):
         needed.add(Skill.ENDURANCE)
     for row in () if scenario.battlefield is None else (
             *scenario.battlefield.combustible_objects,*scenario.battlefield.fire_zones,
@@ -167,12 +179,14 @@ def ground_zone_id(state, zone):
 
 def wind_blast_occupants(state, zones):
     from towr.domain.pc_actor_models import pc_active_actor_ids
+    from towr.domain.pc_bilocation_combat import bilocation_body_owners, physical_spell_targets
     if state.battlefield is None:
         return pc_active_actor_ids(state)
     protected = {(row.actor_id, ground_zone_id(state, row.zone)) for row in state.source.battlefield.wind_shelters}
     positions = {row.entity_id: row.zone_id for row in state.battlefield.spatial.placements}
-    return tuple(actor for actor in pc_active_actor_ids(state)
-        if positions.get(actor) in zones and (actor, positions[actor]) not in protected)
+    owners = bilocation_body_owners(state)
+    return tuple(actor for actor in physical_spell_targets(state,pc_active_actor_ids(state))
+        if positions.get(actor) in zones and (owners.get(actor,actor), positions[actor]) not in protected)
 
 
 def wind_blast_areas(state, actor, potency, committed_zones=()):
@@ -223,30 +237,33 @@ def combustible_objects_in_range(state, actor, potency):
     from towr.domain.pc_rust_models import rust_object_disabled
     burning = {row.task.target_id for row in state.history
         if type(row) is PcMagicEffectProof and row.task.kind is PcMagicTaskKind.IGNITE_OBJECT}
-    unavailable = burning | blocked_scene_objects(state)
+    unavailable = burning | blocked_scene_objects(state) | {row.id for row in state.source.battlefield.combustible_objects if row.initially_burning}
     return tuple(row for row in state.source.battlefield.combustible_objects
         if row.id not in unavailable and not rust_object_disabled(state,row.id) and potency >= row.minimum_potency
         and _zone_distance(spatial.graph, origin, ground_zone_id(state, row.zone)) <= 1)
 
 
-def combustible_hazard_task(cast, hazard, actor, event):
+def combustible_hazard_task(cast, hazard, actor, event, *, body=None):
     from towr.domain.pc_fire_spell_models import MUNDANE_FIRE_HAZARD_RULE_ID
     from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind
-    identifier = f'{cast.request.id}:object-fire:{event}:{len(actor)}:{actor}'
+    subject = actor if body is None else body.body_id
+    identifier = f'{cast.source_id}:object-fire:{event}:{len(subject)}:{subject}'
     return PcMagicTask(identifier,PcMagicTaskKind.SPELL_HAZARD,actor,spell_hazard=hazard,
-        hazard_cast_id=cast.request.id,hazard_defeat_disposition=hazard.profile_defeat_disposition,
-        hazard_rule_id=MUNDANE_FIRE_HAZARD_RULE_ID)
+        hazard_cast_id=cast.source_id,hazard_defeat_disposition=hazard.profile_defeat_disposition,
+        hazard_rule_id=MUNDANE_FIRE_HAZARD_RULE_ID,bilocation_target=body)
 
 
 def combustible_appearance_tasks(state, pending, ignition):
     from towr.domain.pc_actor_models import pc_active_actor_ids
+    from towr.domain.pc_bilocation_combat import freeze_bilocation_spell_tasks, physical_spell_targets
     from towr.domain.pc_countercasting_models import completed_casting_proofs
     from towr.domain.pc_improvised_spell_models import PettyHazardTrigger
     source = next(row for row in state.source.battlefield.combustible_objects if row.id==ignition.target_id)
     if source.hazard is None or PettyHazardTrigger.APPEARANCE not in source.hazard.triggers:
         return ()
-    cast = next(row for row in reversed(completed_casting_proofs(state.history)) if row.request.id==pending.source_id)
+    cast = next(row for row in reversed(completed_casting_proofs(state.history)) if row.source_id==pending.spell_source_id)
     zone = ground_zone_id(state,source.zone)
     occupants = {row.entity_id for row in state.battlefield.spatial.placements_in(zone)}
-    return tuple(combustible_hazard_task(cast,source.hazard,actor,'appearance')
-        for actor in pc_active_actor_ids(state) if actor in occupants)
+    tasks = tuple(combustible_hazard_task(cast,source.hazard,actor,'appearance')
+        for actor in physical_spell_targets(state,pc_active_actor_ids(state)) if actor in occupants)
+    return freeze_bilocation_spell_tasks(state,tasks)

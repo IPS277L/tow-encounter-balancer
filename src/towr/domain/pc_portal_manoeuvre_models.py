@@ -59,7 +59,7 @@ def _canonical_intent(before,intent=None):
     from towr.domain.pc_actor_models import pc_combatant_actor_ids
     if turn is None or turn.actor_id not in pc_combatant_actor_ids(before):
         raise ValueError('Portal manoeuvre requires its actual living undefeated active combatant')
-    if _actor(before) is not None:
+    if _actor(before,include_apparition=True) is not None:
         expected=expected_pc_broken_battlefield_step(before)
         if type(expected) not in (PcBrokenMoveProof,PcBrokenRunProof):
             raise ValueError('Portal Broken movement needs its actual mandatory free or Run phase')
@@ -416,15 +416,17 @@ def _calculate(request,segments,athletics_fates,*,roll_segment=None,roll_athleti
         else:
             proposal=proposed_pc_battlefield_manoeuvre(before);target=proposal.target_id
             _,high,_,_=_ranges(before,actor)
-            targetzone=before.battlefield.spatial.placement_for(target).zone_id
-            result=segment(path,(target,) if path[-1]==targetzone and high is RangedWeaponRange.CLOSE else ())
-            if not result.blocked and not result.paused_water and can_continue() and target_available():
+            from towr.domain.pc_fascinating_rift_models import active_fascinating_rift
+            rift = active_fascinating_rift(before, actor, target)
+            targetzone = rift.zone_id if rift is not None else before.battlefield.spatial.placement_for(target).zone_id
+            result=segment(path,(target,) if rift is None and path[-1]==targetzone and high is RangedWeaponRange.CLOSE else ())
+            if not result.blocked and not result.paused_water and can_continue() and (rift is not None or target_available()):
                 if not _same(result.battlefield.spatial,allowance.spatial_state):
                     raise ValueError('optional Run extension requires its fully completed real base Run')
                 extension=build_pc_battlefield_run_extension(view(),allowance,target,
                     base_battlefield=result.request.plan.previous)
                 if extension is not None:
-                    close=(target,) if extension.destination_zone_id==targetzone and high is RangedWeaponRange.CLOSE else ()
+                    close=(target,) if rift is None and extension.destination_zone_id==targetzone and high is RangedWeaponRange.CLOSE else ()
                     extension_phase(extension,result,close)
     if roll_segment is None and (segmentindex!=len(segments) or testindex!=len(athletics_fates)):
         raise ValueError('Portal manoeuvre retains no unused or repeated phase/Test receipts')

@@ -338,6 +338,13 @@ def project_scarab_charge(state,proof):
 
 def magic_resource_history_step(inventory,proof,actor):
     """Re-admit charges/Dragon use without treating location as a second bank."""
+    from towr.domain.pc_screaming_skull_models import PcSkullBreakProof
+    from towr.domain.pc_spatial_illusion_models import PcShimmeringBeastProof
+    if type(proof) in (PcShimmeringBeastProof, PcSkullBreakProof) and proof.actor_id == actor and proof.reload != proof.previous_reload:
+        item = inventory.item(proof.weapon_id)
+        if item.reload != proof.previous_reload:
+            raise ValueError('illusion shot changed its actual reload prefix')
+        return inventory.with_item(replace(item,reload=proof.reload))
     receipt=getattr(proof,'magic_weapon',None)
     before=after=None
     if receipt is not None and receipt.actor_id==actor:
@@ -378,6 +385,11 @@ def pc_profile_wound_decision(state,attack):
         return MinionDefeatDecision(attack.request.actor_id,target,
             NpcDefeatDisposition.KILLED,True)
     from towr.domain.pc_summon_defeat_models import summon_attack_pair,pc_summon_profile_defeat_decision
+    from towr.domain.pc_raise_dead_models import raised_skeleton, skeleton_defeat_decision
+    if raised_skeleton(state,target) is not None or raised_skeleton(state,attack.request.actor_id) is not None:
+        if result.profile_wound is None or not result.profile_wound.wounds_inflicted or not result.target_state.defeated:
+            return None
+        return skeleton_defeat_decision(state,attack.request.actor_id,target)
     if summon_attack_pair(state,attack.request.actor_id,target):
         return pc_summon_profile_defeat_decision(state,attack)
     if target not in state.source.npc_activation_order:

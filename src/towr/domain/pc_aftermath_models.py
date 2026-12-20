@@ -1,7 +1,7 @@
 """Declared opportunities after a completed battle, with auditable per-actor results."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from towr.domain.accelerated_recovery_models import (
@@ -44,6 +44,8 @@ class PcAftermathOpportunity:
     recovery_state: AcceleratedRecoveryState | None = None
     downtime: AcceleratedRecoveryDowntime | None = None
     chaos: DailyChaosExposure | None = None
+    raise_dead_failure_condition: Condition | None = field(default=None, kw_only=True)
+    vitae_failure_condition: Condition | None = field(default=None, kw_only=True)
 
     @property
     def patient_source(self) -> MiraclePatientSource | None:
@@ -62,8 +64,14 @@ class PcAftermathOpportunity:
             replace(self.target_source)
         if any(type(value) is not bool for value in (self.catch_your_breath, self.treatment_supplies)):
             raise TypeError('aftermath requires exact respite and supplies facts')
-        if not self.catch_your_breath and self.chaos is None and self.downtime is None:
+        necromancy = tuple(condition for condition in (self.raise_dead_failure_condition, self.vitae_failure_condition)
+            if condition is not None)
+        if not (self.catch_your_breath or self.chaos or self.downtime or necromancy):
             raise ValueError('aftermath must declare a respite, end of day or Downtime')
+        conditions = necromancy if self.chaos is None else (*necromancy, self.chaos.failure_condition)
+        if necromancy and (self.target_id is None or any(type(condition) is not Condition
+                for condition in conditions) or len(set(conditions)) != 1):
+            raise ValueError('Necromancy requires a named caster and one common GM failure condition')
         if not self.catch_your_breath and (self.treatment_supplies or self.accelerate_wound is not None):
             raise ValueError('treatment and accelerated healing require an actual respite')
         if self.accelerate_wound is not None and not (
@@ -99,7 +107,18 @@ def validate_aftermath_actors(spec, actors, profiles, definitions, talents_by_ac
     from towr.domain.pc_distraction_models import distract_skill_profile
     offers = () if spec.faith_context is None else spec.faith_context.miracle_offers
     for row in spec.aftermath:
-        needs_roll = row.chaos is not None and not row.chaos.automatic_failure
+        from towr.domain.corruption_models import ChaosExposureDegree
+        exposure = next((source for source in spec.raise_dead_corruption if source.caster_id == row.target_id), None)
+        if row.raise_dead_failure_condition is not None and exposure is None:
+            raise ValueError('end-of-day Raise the Dead Corruption needs the declared caster exposure')
+        vitae_degrees = () if row.vitae_failure_condition is None else tuple(
+            vial.corruption_degree for vial in spec.blood_vials if vial.caster_id == row.target_id
+            and vial.corruption_degree is not None)
+        if row.vitae_failure_condition is not None and not vitae_degrees:
+            raise ValueError('end-of-day Invigorating Vitae Corruption needs a declared vial exposure')
+        needs_roll = (row.chaos is not None and not row.chaos.automatic_failure
+            or row.raise_dead_failure_condition is not None and exposure.degree is not ChaosExposureDegree.SOUL_SEARING
+            or any(degree is not ChaosExposureDegree.SOUL_SEARING for degree in vitae_degrees))
         if row.target_source is not None:
             source = row.target_source
             source.validate_actors(actors)
@@ -168,8 +187,22 @@ def pc_aftermath_targets(state, outcome):
                 continue
             if actor in used:
                 raise ValueError('aftermath cannot resolve the same actor twice')
+            actual_fact = fact
+            failure_condition = fact.raise_dead_failure_condition or fact.vitae_failure_condition
+            if failure_condition is not None:
+                from towr.domain.pc_raise_dead_models import raise_dead_exposures
+                from towr.domain.pc_vitae_models import vitae_exposures
+                exposures = raise_dead_exposures(state, actor) if fact.raise_dead_failure_condition is not None else ()
+                if fact.vitae_failure_condition is not None:
+                    exposures += vitae_exposures(state, actor)
+                if exposures:
+                    chaos = (DailyChaosExposure(exposures, failure_condition) if fact.chaos is None
+                        else replace(fact.chaos, exposures=(*fact.chaos.exposures, *exposures)))
+                    actual_fact = replace(fact, chaos=chaos)
+                elif fact.chaos is None and not fact.catch_your_breath and fact.downtime is None:
+                    continue
             used.add(actor)
-            result.append((fact, actor))
+            result.append((actual_fact, actor))
     return tuple(result)
 
 

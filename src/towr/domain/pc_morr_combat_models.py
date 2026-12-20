@@ -51,7 +51,11 @@ def validate_morr_combat_scope(state,proof):
     from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
     support_voluntary=support_voluntary or type(proof) in (PcPerceptionProof, PcShortSizeHidingProof)
     from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
-    support_voluntary=support_voluntary or type(proof) is PcConditionRecoverProof
+    from towr.domain.pc_vitae_models import PcVitaeProof
+    from towr.domain.pc_spectral_steed_models import PcSpectralMountProof
+    from towr.domain.pc_screaming_skull_models import PcSkullAttackProof, PcSkullBreakProof
+    support_voluntary=support_voluntary or type(proof) in (
+        PcConditionRecoverProof, PcVitaeProof, PcSkullAttackProof, PcSkullBreakProof, PcSpectralMountProof)
     from towr.domain.faith_morr_ranged_action_models import ranged_action_types
     support_voluntary=support_voluntary or type(proof) in ranged_action_types()
     from towr.domain.faith_morr_inventory_preparation_models import inventory_preparation_types
@@ -130,6 +134,30 @@ def validate_morr_combat_scope(state,proof):
 
 
 def project_morr_combat_updates(state,proof,updates):
+    from towr.domain.pc_ongoing_spell_models import PcOngoingBattleEndProof
+    if type(proof) is PcOngoingBattleEndProof and 'morr_protections' in updates:
+        # Ageing expiry already records its exact mortality receipt in the projector.
+        return updates
+    from towr.domain.injury_models import CharacterInjuryState
+    from towr.domain.pc_spectral_steed_models import PcSpectralMountProof
+    if type(proof) is PcSpectralMountProof:
+        from towr.domain.faith_morr_recover_models import MorrStandardRecover
+        from towr.domain.pc_actor_models import pc_actor_character_body
+        def extend(before):
+            if before.dead or before.target_id != proof.actor_id:
+                return before
+            facts = pc_actor_character_body(state,proof.actor_id).body_facts if type(before.state) is CharacterInjuryState else ()
+            receipt = MorrStandardRecover(before.target_id,before.state,proof.result,body_facts=facts)
+            return append_morr_mortality(before,receipt) if receipt.state != before.state else before
+        updates['morr_protections'] = tuple(extend(before) for before in state.morr_protections)
+        return updates
+    from towr.domain.pc_vitae_models import MorrVitaeTreatment, PcVitaeProof
+    if type(proof) is PcVitaeProof:
+        updates['morr_protections'] = tuple(
+            append_morr_mortality(before, MorrVitaeTreatment(state, proof))
+            if not before.dead and before.target_id == proof.item.caster_id else before
+            for before in state.morr_protections)
+        return updates
     from towr.domain.pc_steer_clear_models import PcSteerClearProof
     if type(proof) is PcSteerClearProof:
         from towr.domain.faith_morr_steer_clear_models import MorrSteerClear
@@ -601,6 +629,11 @@ def _project_character_mortality(state,proof,updates,before):
         from towr.domain.pc_medical_models import PcMedicalRiskProof
         if type(proof) is PcMedicalRiskProof and proof.result.source_request.surgery.source_request.target_id==target:
             projected=replace(projected,dead=protection.state.dead)
+        from towr.domain.pc_magic_models import PcMagicEffectProof
+        from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+        if (type(proof) is PcMagicEffectProof and proof.task.target_id == target
+                and proof.task.kind is PcMagicTaskKind.DESTROY_UNDEAD):
+            projected = replace(projected, dead=protection.state.dead)
         if type(proof) is not PcWoundCompletionProof and projected!=protection.state:
             raise ValueError('native patient body transition lacks its actual mortality receipt: '+type(proof).__name__)
         put_morr_body(state,updates,target,injury=protection.state,terminal_body=protection.terminal_wounds)
@@ -656,9 +689,9 @@ def _project_profile_mortality(state,proof,updates,protection):
     if type(proof) is PcNpcShieldRecoverProof and proof.actor_id==protection.target_id:
         from towr.domain.faith_morr_body_use_models import MorrNpcShieldRecovery
         protection=append_morr_mortality(protection,MorrNpcShieldRecovery(state.source.id,proof))
-    if type(proof) is PcMagicEffectProof and proof.task.target_id==protection.target_id and proof.task.kind is PcMagicTaskKind.DEATH:
-        # The real PG159 resolver in the mortality witness owns destruction
-        # and its Profile result, including the actual terminal Wound count.
+    if (type(proof) is PcMagicEffectProof and proof.task.target_id == protection.target_id
+            and proof.task.kind in (PcMagicTaskKind.DEATH, PcMagicTaskKind.DESTROY_UNDEAD)):
+        # A direct fatal effect keeps the Profile result of its mortality witness.
         from towr.domain.pc_actor_models import pc_actor_npc_update
         from towr.domain.pc_morr_body_models import MorrPhysicalView
         updates.update(pc_actor_npc_update(MorrPhysicalView(state,updates),protection.target_id,injury=protection.state))

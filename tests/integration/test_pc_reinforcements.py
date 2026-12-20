@@ -49,7 +49,8 @@ class PcReinforcementNativeTests(TestCase):
                 offer=FaithMiracleOffer('gm:npc-reinforcements',context.gm_confirmation_id,DeityId.SHALLYA,
                     MiracleTiming.OWN_TURN,MiracleCost.FREE,(),('ally',),reinforcements=specs)
                 description=replace(description,battlefield=replace(description.battlefield,
-                    faith_context=replace(context,miracle_offers=(offer,))))
+                    faith_context=replace(context,miracle_offers=(offer,),
+                        shallya_merciful_actor_ids=())))
                 state=prepare_pc_melee_state(description)
                 if opposing:state=finish_turn(settle(strike(start_attack(state),attacker_value=10)))
                 proof=build_pc_miracle(state,'ally',offer.id)

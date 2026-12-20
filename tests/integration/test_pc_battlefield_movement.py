@@ -147,7 +147,8 @@ class BattlefieldMovementTests(unittest.TestCase):
                 return 1
         trial = run_pc_melee_trial(request,0,rng_factory=lambda _:Ones())
         self.assertEqual(trial.executed_actions,16)
-        self.assertEqual(tuple(item.count for item in trial.npc_recover_action_counts),(3,3,3))
+        # The middle NPC helps with the other nets for three turns, then throws its own.
+        self.assertEqual(tuple(item.count for item in trial.npc_recover_action_counts),(3,0,3))
         self.assertEqual(trial.outcome,PcMeleeOutcome.ROUND_LIMIT)
 
     def test_full_source_and_placement_tampering_are_rejected(self):

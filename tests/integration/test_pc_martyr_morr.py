@@ -30,7 +30,7 @@ def profile_transfer(*,disposition=NpcDefeatDisposition.KILLED):
     ally=base.npc_allies[0]
     shallyan=replace(ally.definition.generated_components,talents=faith_talents(2,deity=DeityId.SHALLYA))
     priest=description(PrayerId.STAY_MORRS_HAND).party[0]
-    context=replace(base.battlefield.faith_context,martyr_defeat_disposition=disposition,
+    context=replace(base.battlefield.faith_context,martyr_defeat_disposition=disposition,shallya_merciful_actor_ids=(),
         consciousness=(*base.battlefield.faith_context.consciousness,
             FaithConsciousnessFact('gm:morr-awake','pc',True)),creatures=(FaithCreatureFact('minion1',False),))
     source=replace(base,party=(priest,),npc_allies=(shallyan.participant('ally',side=ally.state.side),),

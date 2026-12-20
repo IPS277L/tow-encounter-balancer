@@ -158,7 +158,7 @@ class BriarrootPhysicalWeaponTests(unittest.TestCase):
         state,drop=dropped_state(npc=True)
         item,=state.briarroot_dropped_weapons
         self.assertFalse(state.enemy('minion1').state.wields_weapon)
-        self.assertEqual(state.enemy('minion1').state.available_attack_ids,())
+        self.assertEqual(state.enemy('minion1').state.available_attack_ids,('generated:unarmed',))
         current=turn(state,'minion1',recover=True)
         request=build_briarroot_weapon_pickup(current,'minion1',item.weapon_id)
         result=execute_recover_action(request,SequenceRandom(()))
@@ -211,7 +211,9 @@ class BriarrootPhysicalWeaponTests(unittest.TestCase):
 
     def test_actual_wound_owned_drop_gets_a_physical_ack_before_binding_cleanup(self):
         state,_=actual_attack(inventory=True,spatial=True)
-        result=run_pc_melee_scenario(state.source,
+        npc=replace(state.source.enemies[0].definition.generated_components,strength=3,brawn=None)
+        source=replace(state.source,enemies=(npc.participant('minion1'),))
+        result=run_pc_melee_scenario(source,
             SequenceRandom([10,10,10,1,1,1,1,10,10,10,8,1]))
         step=next(step for step in result.steps if type(step.proof) is PcHandDropProof)
         current=Observation(step.state,briarroot_dropped_weapons=())

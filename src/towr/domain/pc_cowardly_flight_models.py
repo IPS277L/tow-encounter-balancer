@@ -15,18 +15,17 @@ CURSE_RULE_ID = COWARDLY_FLIGHT_SPELL_DEFINITION.rule_id
 
 
 def curse_application(state, target, identifier):
-    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-    from towr.domain.undead_minion_models import undead_minion_effect_immunities
+    from towr.domain.pc_undead_minion_models import pc_undead_psychological_immunities
     return resolve_effect_application(EffectApplicationRequest(identifier+':source', CURSE_RULE_ID,
         EffectClassification.PSYCHOLOGICAL,
-        undead_minion_effect_immunities(pc_undead_minion_source(state, target), target)))
+        pc_undead_psychological_immunities(state,target)))
 
 
 def cowardly_flight_plan(state, caster, enemies, potency, maximum_targets):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.pc_give_ground_models import pc_give_ground_context
-    from towr.domain.pc_magic_models import SpellChoice, spell_effect_potency
+    from towr.domain.pc_magic_models import SpellChoice, spell_effect_potency, _magic_body_view
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 
     spell = PcSpellId.CURSE_OF_COWARDLY_FLIGHT
@@ -38,12 +37,13 @@ def cowardly_flight_plan(state, caster, enemies, potency, maximum_targets):
             continue
         zone = state.source.facts.zone_id if field is None else field.spatial.placement_for(target).zone_id
         value = 0.0
-        effective = spell_effect_potency(state, target, definition, potency)
-        if effective and not curse_application(state, target, 'tactics:curse').blocked:
-            injury = pc_actor_injury(state, target)
+        view, recipient = _magic_body_view(state,target)
+        effective = spell_effect_potency(view, recipient, definition, potency)
+        if effective and not curse_application(view, recipient, 'tactics:curse').blocked:
+            injury = pc_actor_injury(view, recipient)
             if not injury.conditions.has(Condition.BROKEN) and injury.conditions.immunity(Condition.BROKEN) is None:
                 value += 0.8 * effective
-            if pc_give_ground_context(state, target, None, allow_friendly_source=True).can_leave:
+            if pc_give_ground_context(view, recipient, None, allow_friendly_source=True).can_leave:
                 value += 0.5
         groups.setdefault(zone, []).append((target, value))
     eligible = (group for group in groups.values() if maximum_targets is None or len(group) <= maximum_targets)
@@ -53,8 +53,10 @@ def cowardly_flight_plan(state, caster, enemies, potency, maximum_targets):
 
 
 def cowardly_flight_tasks(state, effects):
+    from towr.domain.pc_bilocation_combat import bilocation_body_owners
+    owners = bilocation_body_owners(state)
     affected = tuple(effect for effect in effects
-        if not curse_application(state, effect.target_id, effect.resolution_id).blocked)
+        if not curse_application(state, owners.get(effect.target_id,effect.target_id), effect.resolution_id).blocked)
     return (
         *(PcMagicTask(effect.resolution_id+':give-ground', PcMagicTaskKind.CURSE_RETREAT, effect.target_id)
             for effect in affected),
@@ -117,11 +119,12 @@ def project_curse_resistance(state, proof):
     return updates
 
 
-def validate_curse_profiles(party, allies, enemies, *, opposing_wizards=()):
+def validate_formal_willpower_profiles(party, allies, enemies, *, opposing_wizards=()):
     from towr.domain.pc_book_npc_test_sources import book_beast_distract_profile
 
     def knows(wizard):
-        return wizard_knows_spell(wizard, PcSpellId.CURSE_OF_COWARDLY_FLIGHT)
+        return any(wizard_knows_spell(wizard,spell)
+            for spell in (PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.MIND_RAZOR))
 
     def components(rows):
         return (row.definition.generated_components for row in rows)
@@ -133,9 +136,9 @@ def validate_curse_profiles(party, allies, enemies, *, opposing_wizards=()):
                 try:
                     owner.willpower_profile
                 except ValueError as error:
-                    raise ValueError('Cowardly Flight target requires actual NPC Reason and Willpower') from error
+                    raise ValueError('formal spell target requires actual NPC Reason and Willpower') from error
             elif book_beast_distract_profile(row.definition, Skill.WILLPOWER) is None:
-                raise ValueError('Cowardly Flight target requires an actual NPC Willpower profile')
+                raise ValueError('formal spell target requires an actual NPC Willpower profile')
 
     if any(knows(row.wizard) for row in party) or any(
             knows(owner.wizard) for owner in components(allies) if owner is not None):
@@ -146,5 +149,5 @@ def validate_curse_profiles(party, allies, enemies, *, opposing_wizards=()):
             try:
                 row.willpower_profile
             except ValueError as error:
-                raise ValueError('Cowardly Flight target requires actual PC Reason and Willpower') from error
+                raise ValueError('formal spell target requires actual PC Reason and Willpower') from error
         check(allies)

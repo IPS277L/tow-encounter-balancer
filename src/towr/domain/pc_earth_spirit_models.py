@@ -16,6 +16,7 @@ from towr.domain.test_models import Skill
 from towr.domain.turn_models import CombatActionDeclaration, CombatActionKind, ImproviseKind
 
 if TYPE_CHECKING:
+    from towr.domain.bilocation_impact_models import BilocationImpactTarget
     from towr.domain.fate_models import FateGloriousSpendResult
     from towr.domain.pc_melee_result_models import PcFateDecline
 
@@ -119,10 +120,13 @@ def validate_earth_spirit_profiles(scenario):
     if scene is None or not scene.earth_spirit_orders:
         return
     from towr.domain.pc_magic_source_models import wizard_knows_spell
-    casters = {row.actor_id:row.pc for row in scenario.party if wizard_knows_spell(row.wizard,EARTH_SPIRIT)}
+    initial_casters = {row.instance.caster_id for row in scenario.ongoing_spells if row.spell_id is EARTH_SPIRIT}
+    casters = {row.actor_id:row.pc for row in scenario.party
+        if row.actor_id in initial_casters or wizard_knows_spell(row.wizard,EARTH_SPIRIT)}
     for row in scenario.npc_sources:
         components = row.definition.generated_components
-        if components is not None and wizard_knows_spell(components.wizard,EARTH_SPIRIT):
+        if components is not None and (row.state.actor_id in initial_casters
+                or wizard_knows_spell(components.wizard,EARTH_SPIRIT)):
             casters[row.state.actor_id] = components
     for row in scene.earth_spirit_orders:
         if row.kind.requires_test and row.actor_id in casters:
@@ -139,10 +143,11 @@ def has_earth_spirit_hazard(scene):
     return any(row.kind is EarthSpiritOrderKind.HAZARD for row in scene.earth_spirit_orders)
 
 
-def earth_spirit_hazard_exposure(state,spirit,actor,event,exposed):
+def earth_spirit_hazard_exposure(state,spirit,actor,event,exposed,*,body=None):
     from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind
     from towr.domain.pc_magic_models import PcPettyHazardExposure, spell_effect_potency
-    identifier = f'{spirit.instance_id}:hazard:{spirit.zone_since}:{event}:{len(actor)}:{actor}'
+    subject = actor if body is None else body.body_id
+    identifier = f'{spirit.instance_id}:hazard:{spirit.zone_since}:{event}:{len(subject)}:{subject}'
     if identifier in exposed:
         return None
     rating = spell_effect_potency(state,actor,pc_spell_definition(EARTH_SPIRIT),spirit.potency)
@@ -151,7 +156,7 @@ def earth_spirit_hazard_exposure(state,spirit,actor,event,exposed):
     hazard = spirit.order.hazard(rating)
     task = PcMagicTask(identifier,PcMagicTaskKind.SPELL_HAZARD,actor,spell_hazard=hazard,
         hazard_cast_id=spirit.cast_id,hazard_rule_id=EARTH_SPIRIT_RULE_ID,
-        hazard_defeat_disposition=hazard.profile_defeat_disposition)
+        hazard_defeat_disposition=hazard.profile_defeat_disposition,bilocation_target=body)
     return PcPettyHazardExposure(spirit.cast_id,spirit.caster_id,task)
 
 
@@ -164,7 +169,7 @@ class PcEarthSpirit:
     cast_id: str
     order: PcEarthSpiritOrder | None = None
     zone_since: int = 0
-    appearance_subjects: tuple[str, ...] = ()
+    appearance_subjects: tuple[str | BilocationImpactTarget, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,7 +180,7 @@ class PcEarthSpiritOrderProof:
     execution: SkillImproviseActionExecutionResult | None = None
     condition: ConditionApplicationResult | None = None
     destroyed_object_id: str | None = None
-    appearance_subjects: tuple[str, ...] = ()
+    appearance_subjects: tuple[str | BilocationImpactTarget, ...] = ()
     decline: PcFateDecline | None = None
     glorious: FateGloriousSpendResult | None = None
 
@@ -190,15 +195,19 @@ class PcEarthSpiritOrderProof:
 
 def live_earth_spirits(state):
     from towr.domain.pc_countercasting_models import completed_casting_proofs
-    from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
+    from towr.domain.pc_ongoing_lifetime_models import active_initial_spell_sources, pc_cast_spell_lifetimes
 
+    active = {row.instance.id:PcEarthSpirit(row.instance.id,row.instance.caster_id,effect.target_id,
+            effect.potency,row.instance.preflight.source.resolution_id,zone_since=row.creation_history_index)
+        for row in active_initial_spell_sources(state,EARTH_SPIRIT) for effect in row.instance.execution.follow_ups}
     casts = {cast.ongoing_origin.instance.id:cast for cast in completed_casting_proofs(state.history)
         if cast.spell_id is EARTH_SPIRIT and cast.ongoing_origin is not None}
-    if not casts:
+    if casts:
+        active.update((row.instance.id,PcEarthSpirit(row.instance.id,row.instance.caster_id,effect.target_id,
+            effect.potency,casts[row.instance.id].source_id,zone_since=row.creation_history_index))
+            for row in pc_cast_spell_lifetimes(state) if row.instance.id in casts for effect in row.active_effects)
+    if not active:
         return ()
-    active = {row.instance.id:PcEarthSpirit(row.instance.id,row.instance.caster_id,effect.target_id,
-            effect.potency,casts[row.instance.id].request.id,zone_since=row.creation_history_index)
-        for row in pc_cast_spell_lifetimes(state) if row.instance.id in casts for effect in row.active_effects}
     for index, proof in enumerate(state.history):
         if type(proof) is not PcEarthSpiritOrderProof or proof.previous.instance_id not in active:
             continue
@@ -231,6 +240,9 @@ def selected_earth_spirit_order(state, *, paid):
     from towr.domain.pc_justice_models import pc_justice_empty_turn
 
     actor = turn.actor_id
+    from towr.domain.pc_seance_models import has_spoken_voice
+    if not has_spoken_voice(state,actor):
+        return None
     order = next((row for row in scene.earth_spirit_orders if row.actor_id == actor
         and row.round_number == state.round_state.round_number and row.kind.requires_test is paid),None)
     if order is None or any(type(row) is PcEarthSpiritOrderProof and row.order == order for row in state.history):
@@ -281,10 +293,21 @@ def _appearance_subjects(state,mode,zone):
     if mode is None or PettyHazardTrigger.APPEARANCE not in mode.hazard_triggers:
         return ()
     from towr.domain.pc_actor_models import pc_active_actor_ids
+    from towr.domain.pc_bilocation_combat import bilocation_body_targets, parked_bilocation_bodies
     from towr.domain.pc_water_movement_models import water_physical_subjects
     live = set(pc_active_actor_ids(state))
-    return tuple(dict.fromkeys(subject for row in state.battlefield.spatial.placements_in(zone)
-        if row.entity_id in live for subject in water_physical_subjects(state,row.entity_id) if subject in live))
+    copies = {}
+    for owner, _, _ in parked_bilocation_bodies(state):
+        if owner in live:
+            copies.update(bilocation_body_targets(state,owner))
+    subjects = []
+    for row in state.battlefield.spatial.placements_in(zone):
+        if row.entity_id in live:
+            subjects.extend(copies.get(subject,subject)
+                for subject in water_physical_subjects(state,row.entity_id) if subject in live)
+        elif row.entity_id in copies:
+            subjects.append(copies[row.entity_id])
+    return tuple(dict.fromkeys(subjects))
 
 
 def build_earth_spirit_leadership(state, order):
@@ -360,7 +383,7 @@ def project_earth_spirit_order(state,proof):
     return updates
 
 
-def earth_spirit_plan(state, actor, targets, maximum_targets):
+def earth_spirit_plan(state, actor, targets, maximum_targets, *, recast=False):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_side
     from towr.domain.pc_battlefield_models import _zone_distance, battlefield_is_midair
     from towr.domain.pc_magic_models import SpellChoice
@@ -370,7 +393,7 @@ def earth_spirit_plan(state, actor, targets, maximum_targets):
         return SpellChoice()
     # The automatic tactic keeps an existing summon. The rule itself does not
     # set a maximum count for separately cast instances.
-    if any(row.caster_id == actor for row in live_earth_spirits(state)):
+    if not recast and any(row.caster_id == actor for row in live_earth_spirits(state)):
         return SpellChoice()
     spatial = battlefield.spatial
     origin = spatial.placement_for(actor).zone_id

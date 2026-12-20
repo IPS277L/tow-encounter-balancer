@@ -195,6 +195,8 @@ def _calculate_npc_normal_help_choice(state,actor=None):
     def plan(helper):
         if helper in plans:return plans[helper]
         plans[helper]=None
+        from towr.domain.pc_raise_dead_models import raised_skeleton
+        if raised_skeleton(state,helper) is not None:return None
         if (not _available(state,helper) or not _help_turn_eligible(state,helper) or helper in unavailable
                 or helper not in state.source.pc_activation_order and pc_wolf_combat_source(state,helper) is not None
                 or _conditions(state,helper).has(Condition.DEAFENED)):return None

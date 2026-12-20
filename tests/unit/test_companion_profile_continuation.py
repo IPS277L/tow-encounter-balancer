@@ -56,6 +56,9 @@ class Preparation(SimpleNamespace):
 class PreparedSource(SimpleNamespace):
     participant = PcMeleeScenario.participant
     enemy = PcMeleeScenario.enemy
+    npc_sources = PcMeleeScenario.npc_sources
+    npc_activation_order = PcMeleeScenario.npc_activation_order
+    player_activation_order = PcMeleeScenario.player_activation_order
 
 
 def prepared(*, kind=CombatMount.SKELETAL_STEED, goblin=False, weapon='staff'):

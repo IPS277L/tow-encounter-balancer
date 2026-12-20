@@ -1,4 +1,4 @@
-"""M70 observations follow a carried Hochland source, without widening families."""
+"""Aim observations track actual Awareness and the Hochland Second Action source."""
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -39,7 +39,7 @@ def carried_source(*,pcs=1,weapon=W.HOCHLAND_LONG_RIFLE):
             items+=(PcWeaponItem('carried-gun',weapon,L.CARRIED,None,
                 initially_loaded=True if weapon is W.HOCHLAND_LONG_RIFLE else None),)
         party.append(replace(member,pc=replace(member.pc,weapon=W.SWORD,weapon_skill=1,melee=1,
-            strength=2,ranged=ranged),policy=PcMeleePolicy.AUTOMATIC_COMBAT,
+            strength=2,ranged=ranged,awareness=member.pc.awareness if index==0 else None),policy=PcMeleePolicy.AUTOMATIC_COMBAT,
             fate_policy=member.fate_policy if index==0 and weapon is W.HOCHLAND_LONG_RIFLE
                 else PcFatePolicy.DECLINE_OPTIONAL_FATE,
             initial_weapon_hand=H.LEFT,backup_weapon_policy=None,combat_equipment=items,
@@ -65,27 +65,31 @@ class InventoryAimCounterTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             validate_aim_counts(None,source,trials=1,actions=0,started_rounds=1,glorious_counts=glorious)
 
-    def test_other_bows_do_not_expand_the_m70_counter_family(self):
+    def test_other_bows_allow_aim_but_not_hochland_second_action(self):
         source=carried_source(weapon=W.SHORTBOW)
-        self.assertFalse(pc_has_aim_capability(source))
-        validate_aim_counts(None,source,trials=1,actions=0,started_rounds=1,glorious_counts=())
+        self.assertTrue(pc_has_aim_capability(source))
+        glorious=(PcGloriousSpendCount('pc1',0),)
+        validate_aim_counts(PcAimCounts((PcAimCount('pc1',1),),(PcAimCount('pc1',0),)),
+            source,trials=1,actions=1,started_rounds=1,glorious_counts=glorious)
         with self.assertRaises(ValueError):
-            validate_aim_counts(PcAimCounts((PcAimCount('pc1',0),),(PcAimCount('pc1',0),)),
-                source,trials=1,actions=0,started_rounds=1,glorious_counts=())
+            validate_aim_counts(PcAimCounts((PcAimCount('pc1',1),),(PcAimCount('pc1',1),)),
+                source,trials=1,actions=2,started_rounds=1,glorious_counts=glorious)
 
     def test_result_presence_gates_use_inventory_in_simulation_and_both_balance_layers(self):
         root=Path('src/towr/adapters/schemas')
         sim=json.loads((root/'pc-melee-simulation-result-v1.schema.json').read_text('utf-8'))
         balance=json.loads((root/'pc-melee-balance-result-v1.schema.json').read_text('utf-8'))
         for schema in (sim,balance):Draft202012Validator.check_schema(schema)
-        for weapon,has_counts in ((W.HOCHLAND_LONG_RIFLE,True),(W.SHORTBOW,False)):
-            source=scenario_document(carried_source(weapon=weapon))
+        shortbow=carried_source(weapon=W.SHORTBOW)
+        no_awareness=replace(shortbow,party=(replace(shortbow.party[0],pc=replace(shortbow.party[0].pc,awareness=None)),))
+        for scenario,has_counts in ((carried_source(),True),(shortbow,True),(no_awareness,False)):
+            source=scenario_document(scenario)
             summary={'aim':{}} if has_counts else {}
             # Isolated presence rules; the native case below validates the full
             # result shape and offline references with genuine observations.
             for gate,document in (
-                (sim['allOf'][2],dict(request=dict(scenario=source),summary=summary)),
-                (balance['properties']['candidates']['items']['allOf'][3],
+                (sim['allOf'][4],dict(request=dict(scenario=source),summary=summary)),
+                (balance['properties']['candidates']['items']['allOf'][5],
                     dict(request=dict(scenario=source),summary=summary)),
                 (balance['allOf'][0],dict(request=dict(template=source),candidates=[dict(summary=summary)]))):
                 validator=Draft202012Validator(gate)

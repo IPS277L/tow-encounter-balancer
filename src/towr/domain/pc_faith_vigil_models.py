@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 
 def _values(state, actor):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     from towr.domain.pc_melee_result_models import PcMeleeState, validate_pc_melee_state_source, pc_melee_action_id, _ready
     from towr.domain.pc_faith_tactics import pc_faith_contact_must_continue
     from towr.domain.pc_actor_models import pc_actor_injury, pc_actor_character_body, pc_opponent_ids
@@ -56,7 +57,7 @@ def _values(state, actor):
     request = RecoverActionExecutionRequest(identifier, reservation.state, actor, injury.conditions,
         enemies, reservation.slot.index, RecoverMode.STANDARD,
         RecoverStandardChoice(WizardMagicState(), staggered_target=target(Condition.STAGGERED),
-            prone_target=target(Condition.PRONE)))
+            prone_target=dwellers_prone_target(state, target(Condition.PRONE))))
     result = expected_pc_standard_recover(request)
     body_facts = pc_actor_character_body(state, actor).body_facts if type(injury) is CharacterInjuryState else ()
     receipt = MorrStandardRecover(actor, injury, result, body_facts=body_facts)

@@ -49,9 +49,9 @@ def full_attacks():
     creature=authored()
     damage=replace(creature.definition.attacks[0],ignores_armour=True,
         secondary_effects=(ProneBeforeGiveGroundSpec('actual:prone',False),
-            NearbyTargetsStaggerSpec('actual:nearby'),ConditionAfterGiveGroundSpec(Condition.BROKEN,'actual:after'),
+            NearbyTargetsStaggerSpec('actual:nearby'),ConditionAfterGiveGroundSpec(Condition.BROKEN,'actual:after',broken_recovery_threshold=3),
             ConditionOnHitSpec(Condition.DRAINED,'actual:hit'),
-            ConditionOnGiveGroundOrWoundSpec(Condition.BLINDED,'actual:wound')))
+            ConditionOnGiveGroundOrWoundSpec(Condition.BLINDED,'actual:wound',also_when_staggered=True)))
     condition=NpcAttackProfile('actual:condition','actual:condition-rule',Skill.BRAWN,InlineProfile(5,3,10),None,
         RangedWeaponRange.CLOSE,RangedWeaponRange.CLOSE,None,
         condition_impact=ConditionImpactSpec(Condition.PRONE,'actual:condition-impact'))

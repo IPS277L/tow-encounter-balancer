@@ -73,7 +73,7 @@ class TwoHandedRetreatTests(unittest.TestCase):
             weapon=PcMeleeWeapon.FOOT_SPEAR,weapon_skill=1,melee=2,toughness=20),
             initial_weapon_hand=PcTwoHandedGrip.BOTH)
         npc=GeneratedNpc(3,3,20,2,3,3,initial_generated_weapons(GeneratedWeapon.CROSSBOW),light_loadout(light=False, shield=False),defence=3,
-            ranged=GeneratedRangedFacts(3, 4,  True, None, None),brawn=3, initiative=3, awareness=4, dexterity=4)
+            ranged=GeneratedRangedFacts(3, 4,  True, None, None),brawn=None, initiative=3, awareness=4, dexterity=4)
         source=replace(source,party=(pc,),enemies=(npc.participant('minion1'),),
             npc_ranged_policies=(pc_npc_ranged_policy_for_generated(npc,'minion1'),),
             facts=replace(source.facts,can_leave_zone=True),battlefield=PcBattlefieldSpec(R.CLOSE,R.LONG))

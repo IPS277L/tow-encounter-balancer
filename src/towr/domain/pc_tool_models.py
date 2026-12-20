@@ -53,14 +53,17 @@ def validate_native_tools(state):
     bank=dict(initial)
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
+    from towr.domain.pc_raise_dead_models import raised_skeleton_arrival
+    from towr.domain.pc_daemon_rift_models import daemon_arrival_from_proof
     for index,proof in enumerate(state.history):
         from towr.domain.pc_miracle_models import PcMiracleProof
-        if type(proof) is PcMiracleProof:
-            for arrival in proof.reinforcements:
-                actor=arrival.actor_id
-                if actor in bank:raise ValueError('tool arrival cannot replace another actual inventory owner')
-                initial[actor]=arrival.initial_snapshot.state.tool_inventory
-                bank[actor]=initial[actor]
+        arrival=raised_skeleton_arrival(proof) or daemon_arrival_from_proof(proof)
+        arrivals=proof.reinforcements if type(proof) is PcMiracleProof else (() if arrival is None else (arrival,))
+        for arrival in arrivals:
+            actor=arrival.actor_id
+            if actor in bank:raise ValueError('tool arrival cannot replace another actual inventory owner')
+            initial[actor]=arrival.initial_snapshot.state.tool_inventory
+            bank[actor]=initial[actor]
         equipment=(proof.equipment if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
                 PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,
                 PcGrimoireEquipmentProof,PcGrimoireRecoverProof) else

@@ -65,7 +65,7 @@ class M2BlunderbussPrimaryGiveGroundTests(unittest.TestCase):
                         primary_movement.apply_npc_blunderbuss_give_ground(requeued, spatial, result)
                     with self.assertRaisesRegex(ValueError, "already consumed"):
                         replace(source, id="another", current=requeued, spatial_state=spatial,
-                                movement=replace(source.movement, state=spatial))
+                                movement=source.movement)
                     self.assertEqual(kernel.call_count, 1)
                     self.assertEqual(stagger.call_count, 1)
                     self.assertEqual(secondary.call_count, 1)

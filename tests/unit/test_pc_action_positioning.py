@@ -44,7 +44,9 @@ class PreparedShieldSnapshot:
                 initial.battlefield.spatial.placement_for('minion1').zone_id, ('minion1',))
             item = replace(previous, location=NpcShieldLocation.DROPPED, ground=ground)
             self.npc_shields = (item,)
-            self.enemies = (_with_shield(initial.enemy('minion1'), False),)
+            self.enemies = (_with_shield(initial.enemy('minion1'), False,
+                mount_source=next((row for row in initial.mounts if row.actor_id=='minion1'),None),
+                armour_bane_sources=()),)
             self.battlefield = _add_marker(initial.battlefield, item)
 
     def __getattr__(self, name):

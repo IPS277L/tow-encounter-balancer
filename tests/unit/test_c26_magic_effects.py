@@ -221,9 +221,14 @@ class CommonMagicEffectTests(TestCase):
                 state=start(state,actor)
                 with self.assertRaises(ValueError):build_pc_casting_request(state)
 
-    def test_unknown_minor_manifestation_is_explicit_unsupported(self):
+    def test_undeclared_minor_manifestation_preserves_real_stagger_and_gm_note(self):
+        from towr.domain.pc_arcane_spill_models import ArcaneSpillStatus
+
         state,actor=boundary()
         npc=state.source.enemy(actor).definition.generated_components
         with patch('towr.domain.pc_magic_actor_models.actor_wizard',
                 return_value=replace(npc.wizard,lores=('necromancy',),memorised_spells=())):
-            self.assertIsNone(_miscast_tasks_for_state(state,MiscastTableEntryId.ARCANE_SPILL,'spill',actor))
+            stagger, note = _miscast_tasks_for_state(state,MiscastTableEntryId.ARCANE_SPILL,'spill',actor)
+        self.assertIs(stagger.kind,PcMagicTaskKind.STAGGER)
+        self.assertIs(note.kind,PcMagicTaskKind.NOTE)
+        self.assertIs(note.arcane_spill.status,ArcaneSpillStatus.AWAITING_GM)

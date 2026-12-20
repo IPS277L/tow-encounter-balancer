@@ -139,7 +139,10 @@ class PcCorpseObservationProof:
 
 
 def pc_last_rites_corpse_facts(state):
-    world=_context(state).world
+    from towr.domain.pc_necromancy_corpse_models import declared_corpse_facts
+    scene=state.source.battlefield
+    context=None if scene is None else scene.faith_context
+    world=None if context is None else context.world
     facts=list(() if world is None else world.corpses)
     known={row.corpse_id for row in facts}
     for proof in state.history:
@@ -148,7 +151,23 @@ def pc_last_rites_corpse_facts(state):
         if proof.corpse.corpse_id in known:
             raise ValueError('a corpse observation cannot replace or replay an existing original corpse')
         facts.append(proof.corpse);known.add(proof.corpse.corpse_id)
-    return tuple(facts)
+    declared=declared_corpse_facts(state)
+    for corpse in declared:
+        original=next((row for row in facts if row.corpse_id==corpse.corpse_id
+            or row.death_confirmation_id==corpse.death_confirmation_id),None)
+        if original is None:
+            facts.append(corpse)
+        elif original!=corpse:
+            raise ValueError('a necromancy declaration cannot replace an existing body or death')
+    from towr.domain.pc_necromancy_battlefield_models import buried_by_dwellers
+    from towr.domain.pc_raise_dead_models import PcSkeletonExpiryProof, raised_skeleton_arrival
+    bodies={row.corpse_id:row for row in facts}
+    for proof in state.history:
+        if (arrival:=raised_skeleton_arrival(proof)) is not None:
+            bodies.pop(arrival.corpse.corpse_id,None)
+        elif type(proof) is PcSkeletonExpiryProof:
+            bodies.update((corpse.corpse_id,corpse) for corpse in proof.corpses)
+    return tuple(row for row in bodies.values() if not buried_by_dwellers(state, row.corpse_id))
 
 
 def validate_pc_corpse_observation(before,proof):
@@ -158,11 +177,23 @@ def validate_pc_corpse_observation(before,proof):
     if before.pending or before.pending_wound is not None:
         raise ValueError('actual health/Fate consequences must finish before a corpse observation')
     corpse=proof.corpse;field=before.battlefield;world=_context(before).world
+    from towr.domain.pc_daemon_rift_models import manifested_daemon
+    if manifested_daemon(before, corpse.corpse_id) is not None:
+        raise ValueError('Daemon Rift leaves no corpse for rites')
+    from towr.domain.pc_necromancy_battlefield_models import buried_by_dwellers
+    if buried_by_dwellers(before, corpse.corpse_id):
+        raise ValueError('a buried corpse is unavailable for surface rites')
     from towr.domain.pc_battlefield_models import PcBattlefieldState
     if type(field) is not PcBattlefieldState:
         raise ValueError('a corpse observation requires its actual explicit battlefield')
     if any(row.corpse_id==corpse.corpse_id for row in pc_last_rites_corpse_facts(before)):
         raise ValueError('a corpse observation cannot overwrite an existing original corpse')
+    from towr.domain.pc_raise_dead_models import RaisedSkeletonArrival
+    if any(type(arrival:=row.source.arrival) is RaisedSkeletonArrival and not row.departed
+            and (arrival.corpse.corpse_id==corpse.corpse_id
+                or arrival.corpse.death_confirmation_id==corpse.death_confirmation_id)
+            for row in before.reinforcements):
+        raise ValueError('a corpse observation cannot recreate remains owned by a raised body')
     if not field.spatial.graph.contains(corpse.zone_id):
         raise ValueError('a corpse observation requires its actual scene Zone')
     actors={*before.source.pc_activation_order,*before.source.npc_activation_order,
@@ -197,7 +228,8 @@ def validate_pc_corpse_observation(before,proof):
 def _known_actor(before,target):
     from towr.domain.pc_actor_models import pc_companion
     return (target in (*before.source.pc_activation_order,*before.source.npc_activation_order)
-        or pc_companion(before,target) is not None)
+        or pc_companion(before,target) is not None
+        or any(row.source.actor_id==target for row in (*before.summons,*before.reinforcements)))
 
 
 def prepare_pc_last_rites(before,action):

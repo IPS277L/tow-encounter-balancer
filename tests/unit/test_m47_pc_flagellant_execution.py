@@ -19,6 +19,11 @@ from towr.domain.pc_melee_result_models import (
 from towr.domain.pc_melee_models import PcMeleeWeapon
 from towr.domain.pc_npc_help_models import PcNpcHelpPolicy
 from towr.domain.test_models import DiceModifier
+from towr.domain.turn_models import (
+    CombatActionKind, CombatActionSlotRequest, CombatActionDeclaration, ActionSlotGrant,
+)
+from towr.rules.turn_resolution import reserve_combat_action_slot
+from towr.rules.recover_resolution import execute_recover_action
 from towr.engine.pc_melee_runner import run_pc_melee_scenario,apply_pc_melee_step
 
 
@@ -154,13 +159,24 @@ class PcFlagellantExecutionTests(unittest.TestCase):
         self.assertFalse(proofs(result,PcNpcRecoverProof))
 
     def test_standard_self_recover_removes_stagger_and_prone_but_retains_other_conditions(self):
-        before=replace(initial_pc_melee_state(scene()).enemy('flagellant_flails1').state.injury,
-            wounds=1,conditions=ConditionState(frozenset({Condition.STAGGERED,Condition.PRONE,Condition.DRAINED})))
-        after=flagellant_recovered_injury(before)
+        state=pure_active(scene(),'flagellant_flails1')
+        enemy=state.enemy('flagellant_flails1')
+        before=replace(enemy.state.injury,
+            wounds=1,conditions=replace(enemy.state.injury.conditions,
+                conditions=frozenset({Condition.STAGGERED,Condition.PRONE,Condition.DRAINED})))
+        state=replace(state,enemies=(replace(enemy,state=replace(enemy.state,injury=before)),))
+        clock=reserve_combat_action_slot(CombatActionSlotRequest('reserve:recover',state.round_state,
+            enemy.state.actor_id,CombatActionDeclaration(CombatActionKind.RECOVER),ActionSlotGrant.STANDARD)).state
+        state=replace(state,round_state=clock)
+        rng=ScriptedD10([])
+        execution=execute_recover_action(build_pc_npc_recover(state),rng)
+        rng.assert_exhausted()
+        self.assertTrue(execution.slot.executed)
+        after=flagellant_recovered_injury(before,execution)
         self.assertEqual(after.wounds,0)
         self.assertEqual(after.conditions.conditions,frozenset({Condition.DRAINED}))
         for invalid in (replace(before,wounds=0),replace(before,wounds=2,defeated=True)):
-            with self.assertRaises(ValueError):flagellant_recovered_injury(invalid)
+            with self.assertRaises(ValueError):flagellant_recovered_injury(invalid,execution)
 
     def test_recover_receipt_cannot_be_replayed_retargeted_or_heal_twice(self):
         recover=proofs(execute(scene(),WEAK),PcNpcRecoverProof)[0]

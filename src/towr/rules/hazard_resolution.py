@@ -35,6 +35,7 @@ from towr.domain.wound_lifecycle_models import (
     CharacterWoundLifecycleRollRequest,
 )
 from towr.domain.wound_interception_models import DeferredCharacterWound
+from towr.domain.bilocation_impact_models import BilocationHarm, BilocationImpactReveal
 from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
 from towr.domain.familiar_wound_interception_models import FAMILIAR_COMBATANT_RULE_ID
 from towr.rules.condition_effect_resolution import (
@@ -92,6 +93,11 @@ def resolve_hazard(
             applied_rule_ids=(request.exposure.rule_id,),
             condition_applications=(),
         )
+
+    if request.exposure.inflicts_wound and request.bilocation_target is not None:
+        reveal = BilocationImpactReveal(request.id,request.bilocation_target,BilocationHarm.WOUND)
+        return HazardResolutionResult(request.id,request.target_state,False,successes,rating,
+            shortfall,None,None,None,(),(),(request.exposure.rule_id,),bilocation_reveal=reveal)
 
     state = request.target_state
     character_wound = None

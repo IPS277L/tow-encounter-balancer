@@ -30,6 +30,7 @@ from towr.engine.pc_melee_runner import apply_pc_melee_step, run_pc_melee_scenar
 SHORTBOW = PcMeleeWeapon.SHORTBOW
 WARBOW = PcMeleeWeapon.WARBOW
 LONGBOW = PcMeleeWeapon.LONGBOW
+ORDINARY_BOWS = (SHORTBOW,WARBOW,LONGBOW)
 NPC_MISS = [10,10,1,1,1]
 NPC_HIT = [1,1,10,10,10]
 SWORD_HIT = [1,1,1,10,10]
@@ -61,7 +62,7 @@ def bow_miss(weapon):
 
 class PcBowShortOpeningTests(unittest.TestCase):
     def test_three_optimum_traits_and_short_miss_do_not_invent_close_stagger(self):
-        self.assertEqual(PC_BOW_WEAPONS, (SHORTBOW,WARBOW,LONGBOW))
+        self.assertEqual(PC_BOW_WEAPONS, (*ORDINARY_BOWS,PcMeleeWeapon.DRAGON_BOW))
         for weapon, dice, delta in ((SHORTBOW,4,1),(WARBOW,2,-1),(LONGBOW,2,-1)):
             with self.subTest(weapon=weapon):
                 result = execute(make_pc_bow_scenario(weapon=weapon,max_rounds=1),
@@ -271,7 +272,7 @@ class PcBowShortOpeningTests(unittest.TestCase):
     def test_drained_filters_shortbow_positive_trait_in_focused_preparation_only(self):
         # Fresh scenes cannot start Drained, and NPCs approach before the next
         # PC volley. This focused preparation is not claimed as a fresh journal.
-        for weapon in PC_BOW_WEAPONS:
+        for weapon in ORDINARY_BOWS:  # Dragon fire requires complete generated NPC and battlefield sources.
             with self.subTest(weapon=weapon):
                 result = execute(make_pc_bow_scenario(weapon=weapon,max_rounds=1),
                     bow_miss(weapon)+NPC_MISS)

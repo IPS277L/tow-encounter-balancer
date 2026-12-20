@@ -50,6 +50,43 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
     from towr.domain.pc_vow_models import expected_questing_recovery
     questing=expected_questing_recovery(state)
     if questing is not None:return questing
+    from towr.domain.pc_ranald_luck_models import expected_pc_ranald_prelude
+    prelude = expected_pc_ranald_prelude(state)
+    if prelude is not None:
+        return prelude
+    from towr.domain.pc_bilocation_combat import expected_bilocation_step
+    bilocation = expected_bilocation_step(state)
+    if bilocation is not None:
+        return bilocation
+    from towr.domain.pc_raise_dead_models import expected_initial_skeleton_appearance
+    appearance = expected_initial_skeleton_appearance(state)
+    if appearance is not None:
+        return appearance
+    from towr.domain.pc_spectral_steed_models import expected_initial_spectral_arrival
+    steed = expected_initial_spectral_arrival(state)
+    if steed is not None:
+        return steed
+    from towr.domain.pc_apparition_models import expected_initial_apparition
+    apparition = expected_initial_apparition(state)
+    if apparition is not None:
+        return apparition
+    from towr.domain.pc_pit_of_despair_models import expected_initial_pit_burial
+    initial_burial = expected_initial_pit_burial(state)
+    if initial_burial is not None:
+        return initial_burial
+    from towr.domain.pc_curse_of_years_models import expected_initial_ageing
+    from towr.domain.pc_seance_models import expected_initial_voice_loss
+    prior_necromancy = expected_initial_ageing(state) or expected_initial_voice_loss(state)
+    if prior_necromancy is not None:
+        return prior_necromancy
+    from towr.domain.pc_initial_material_models import expected_initial_material_effect
+    material = expected_initial_material_effect(state)
+    if material is not None:
+        return material
+    from towr.domain.pc_daemon_rift_models import expected_daemon_departure
+    departure = expected_daemon_departure(state)
+    if departure is not None:
+        return departure
     if state.summons and all(row.vanished for row in state.summons):
         # This source-bound event already admitted the true terminal outcome
         # after mandatory work. Its final physical snapshot is immutable.
@@ -120,6 +157,10 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
         result = resolver(state, rng, decisions)
         if result is not None:
             return result
+    from towr.domain.pc_fascinating_rift_models import expected_fascinating_rift_close
+    rift_close = expected_fascinating_rift_close(state)
+    if rift_close is not None:
+        return rift_close
     from towr.engine.pc_ingestion_execution import resolve_pc_ingestion
     ingestion=resolve_pc_ingestion(state,rng,decisions)
     if ingestion is not None:return ingestion
@@ -353,6 +394,10 @@ def _resolve_magic_reaction(state, rng, decisions):
         # Grudge is the final independent reaction in this historical group.
         return expected_pc_npc_grudge_encounter(state)
     from towr.domain.pc_pit_of_despair_models import expected_pit_deadline
+    from towr.domain.pc_spectral_steed_models import expected_spectral_end
+    expiration = expected_spectral_end(state)
+    if expiration is not None:
+        return expiration
     deadline = expected_pit_deadline(state)
     if deadline is not None:
         return deadline
@@ -367,6 +412,20 @@ def _resolve_magic_reaction(state, rng, decisions):
         if phase.tasks:
             from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
             task = phase.tasks[0]
+            if task.bilocation_target is not None:
+                from towr.domain.pc_bilocation_combat import frozen_bilocation_body_present
+                if not frozen_bilocation_body_present(state,task.bilocation_target):
+                    return build_magic_effect(state,rng)
+            if task.kind is PcMagicTaskKind.RECAST_SMASH_RESISTANCE:
+                from towr.domain.pc_magic_models import PcMagicEffectProof
+                from towr.domain.pc_smash_models import recast_smash_holder_test
+
+                target, test = recast_smash_holder_test(state, task)
+                if target.owner_id in scenario.pc_activation_order:
+                    roll, decline, glorious, _ = _resolve_pc_test(
+                        state, target.owner_id, Skill.ATHLETICS, test, rng, decisions, allow_honour=False)
+                    return PcMagicEffectProof(task, roll, fate_decline=decline, glorious=glorious)
+                return PcMagicEffectProof(task, resolve_test(test, rng, decisions=decisions))
             if task.kind is PcMagicTaskKind.PIT_RESISTANCE:
                 from towr.domain.pc_magic_models import PcMagicEffectProof
                 from towr.domain.pc_pit_of_despair_models import pit_test
@@ -379,12 +438,19 @@ def _resolve_magic_reaction(state, rng, decisions):
                         state,actor,Skill.ATHLETICS,test,rng,decisions,allow_honour=False)
                     return PcMagicEffectProof(task,roll,fate_decline=decline,glorious=glorious)
                 return PcMagicEffectProof(task,resolve_test(test,rng,decisions=decisions))
-            if task.kind in (PcMagicTaskKind.RALLY, PcMagicTaskKind.CURSE_RESISTANCE):
+            if task.kind in (PcMagicTaskKind.RALLY,PcMagicTaskKind.CURSE_RESISTANCE,
+                    PcMagicTaskKind.MIND_RAZOR_RESISTANCE,PcMagicTaskKind.MISCAST_RIFT_WITNESS):
                 from towr.domain.pc_formal_buff_models import rally_test
                 from towr.domain.pc_cowardly_flight_models import curse_resistance
                 from towr.domain.pc_magic_models import PcMagicEffectProof
                 if task.kind is PcMagicTaskKind.RALLY:
                     test = rally_test(state, task)
+                elif task.kind is PcMagicTaskKind.MIND_RAZOR_RESISTANCE:
+                    from towr.domain.pc_illusion_spell_models import mind_razor_test
+                    test = mind_razor_test(state,task)
+                elif task.kind is PcMagicTaskKind.MISCAST_RIFT_WITNESS:
+                    from towr.domain.pc_fascinating_rift_models import fascinating_rift_test
+                    test = fascinating_rift_test(state,task)
                 else:
                     resistance = curse_resistance(state, task)
                     test = None if resistance is None else resistance.test
@@ -475,14 +541,45 @@ def _resolve_magic_reaction(state, rng, decisions):
     exposure = expected_petty_hazard_exposure(state)
     if exposure is not None:
         return exposure
+    from towr.domain.pc_spatial_illusion_models import expected_column_crossing
+    crossing = expected_column_crossing(state)
+    if crossing is not None:
+        return crossing
     from towr.domain.pc_ongoing_spell_models import expected_ongoing_battle_end
+    from towr.domain.pc_necromancy_battlefield_models import expected_dwellers_burial
+    burial = expected_dwellers_burial(state)
+    if burial is not None:
+        return burial
+    from towr.domain.pc_raise_dead_models import expected_skeleton_expiry, expected_skeleton_order
+    expiry = expected_skeleton_expiry(state)
+    if expiry is not None:
+        return expiry
     battle_spell_end = expected_ongoing_battle_end(state)
     if battle_spell_end is not None:
         return battle_spell_end
+    from towr.engine.pc_necromancy_item_execution import execute_skull_order
+    skull_order = execute_skull_order(state,rng,decisions)
+    if skull_order is not None:
+        return skull_order
+    from towr.engine.pc_spatial_illusion_execution import execute_beast_action
+    beast = execute_beast_action(state,rng,decisions,paid=False)
+    if beast is not None:
+        return beast
+    from towr.engine.pc_social_illusion_execution import execute_social_illusion_inspection
+    inspection = execute_social_illusion_inspection(state,rng,decisions)
+    if inspection is not None:
+        return inspection
+    from towr.engine.pc_apparition_execution import execute_apparition_discovery
+    discovery = execute_apparition_discovery(state,rng,decisions)
+    if discovery is not None:
+        return discovery
     from towr.domain.pc_earth_spirit_models import expected_free_earth_spirit_order
     spirit_order = expected_free_earth_spirit_order(state)
     if spirit_order is not None:
         return spirit_order
+    skeleton_order = expected_skeleton_order(state)
+    if skeleton_order is not None:
+        return skeleton_order
     grudge_encounter = expected_pc_npc_grudge_encounter(state)
     if grudge_encounter is not None:
         return grudge_encounter

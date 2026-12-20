@@ -98,7 +98,7 @@ def attainable_scrutiny(state, actor, *, turn=None):
 
 
 def _social_test(state, actor, identifier, skill, focus, *, sight_required=True, ignore_drained=False,
-                 honour=True, assisted=False):
+                 honour=True, assisted=False, detects_magic=False):
     from towr.domain.pc_actor_models import pc_actor_injury
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
@@ -158,9 +158,20 @@ def _social_test(state, actor, identifier, skill, focus, *, sight_required=True,
             from towr.domain.pc_help_models import apply_skill_help
             test = apply_skill_help(state,actor,skill,test,drained=drained)
         test = filter_honour_test(test)
+        from towr.domain.pc_illusion_spell_models import illusion_skill_test
+        test = illusion_skill_test(state,actor,skill,test)
     if not sight_required:
         test = replace(test, quality_modifiers=tuple(row for row in test.quality_modifiers
             if row.rule_id != 'RULE-HEALTH-008:blinded'))
+    if detects_magic or skill is Skill.AWARENESS and sight_required:
+        from towr.domain.miscast_effect_models import MiscastArcaneSightTestContext as ArcaneSightContext
+        from towr.domain.pc_arcane_sight_models import pc_arcane_sight_test
+        from towr.domain.pc_medical_models import effective_medical_injury
+
+        context = (ArcaneSightContext.DETECT_MAGICAL_PHENOMENA if detects_magic
+            else ArcaneSightContext.AFFECTED_NORMAL_AWARENESS)
+        drained = effective_medical_injury(state,actor).conditions.has(Condition.DRAINED)
+        test = pc_arcane_sight_test(state,actor,test,context,drained=drained)
     return test
 
 
@@ -200,6 +211,8 @@ def prepare_pc_scrutiny(state):
     from towr.domain.pc_social_expectation_models import pc_social_standing, social_expectation_test
     actor_test = social_expectation_test(actor_test,
         pc_social_standing(state,actor,opportunity.target_id,opportunity.id,opportunity.skill))
+    from towr.domain.pc_social_illusion_models import modify_social_illusion_test
+    actor_test = modify_social_illusion_test(state,actor,opportunity.target_id,opportunity.id,opportunity.skill,actor_test)
     from towr.domain.pc_distraction_talent_models import select_snake_charmer_test
     ordinary = (_social_test(state,opportunity.target_id,identifier+':opposition',Skill.WILLPOWER,
         actor,sight_required=False) if opportunity.opposed and not target_conditions.has(Condition.DEFENCELESS) else None)
@@ -225,6 +238,7 @@ class PcScrutinyProof:
     opposition_decline: object | None = None
     opposition_glorious: object | None = None
     social_standing: PcSocialStanding | None = None
+    apparent_foe_reference_id: str | None = None
 
     @property
     def id(self):
@@ -263,6 +277,14 @@ def scrutiny_test_participants(proof):
                 comparison.opposition_test),))))
 
 
+def scrutiny_apparent_foe(state,result):
+    request = result.source_request
+    if not result.comparison.won or not request.opportunity.sight_required:
+        return None
+    from towr.domain.pc_feared_foe_models import observed_feared_foe
+    return observed_feared_foe(state,request.actor_id,request.opportunity.target_id)
+
+
 def project_pc_scrutiny(state, proof):
     from towr.domain.pc_melee_result_models import _test_result, validate_pc_melee_source_types
     from towr.domain.pc_actor_models import pc_actor_injury, pc_actor_npc_update
@@ -277,6 +299,8 @@ def project_pc_scrutiny(state, proof):
     if expected is None or proof.request != expected or proof.source != _source(state, proof.actor_id)[1]:
         raise ValueError('Scrutinise changed its actual source, opportunity, target, profiles, body window or once use')
     validate_pc_melee_source_types(proof.request, expected)
+    if proof.apparent_foe_reference_id != scrutiny_apparent_foe(state,proof.result):
+        raise ValueError('Scrutinise changed its actual perceived appearance')
     from towr.domain.pc_social_expectation_models import pc_social_standing
     opportunity = expected.opportunity
     standing = pc_social_standing(state,expected.actor_id,opportunity.target_id,opportunity.id,opportunity.skill)

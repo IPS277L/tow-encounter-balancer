@@ -37,7 +37,7 @@ def kernel(*, staggered=True, base=3):
 
 
 def no_choice():
-    decisions = Mock()
+    decisions = Mock(spec=['choose_repeated_stagger'])
     decisions.choose_repeated_stagger.side_effect = AssertionError('Undead Minion cannot choose a repeated-Stagger reaction')
     return decisions
 

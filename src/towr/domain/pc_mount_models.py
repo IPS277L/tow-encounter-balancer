@@ -109,8 +109,19 @@ class PcDismountProof:
     source_injury: CharacterInjuryState | ProfileInjuryState
     brawn_drag: BrawnDisplacementRequest | None = field(default=None, kw_only=True)
     mount_injury: ProfileInjuryState | None = field(default=None, kw_only=True)
+    spectral_field: PcBattlefieldState | None = field(default=None, kw_only=True)
+    spectral_previous_field: PcBattlefieldState | None = field(default=None, kw_only=True)
+    spectral_round: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
+        if self.spectral_field is not None:
+            from towr.domain.pc_battlefield_models import PcBattlefieldState
+            if (type(self.spectral_field) is not PcBattlefieldState
+                    or type(self.spectral_previous_field) is not PcBattlefieldState
+                    or type(self.spectral_round) is not int or self.spectral_round < 1):
+                raise TypeError('spectral dismount retains its actual placement and round')
+        elif self.spectral_previous_field is not None or self.spectral_round is not None:
+            raise ValueError('spectral dismount fields require their matching physical transition')
         _identifier(self.actor_id, 'dismounted actor')
         _identifier(self.source_id, 'dismount source')
         if type(self.history_index) is not int or self.history_index < 0:
@@ -201,6 +212,10 @@ def _active_mount(state, actor):
             raise ValueError('mounted source must retain its actual mount state')
         return None
     replace(member)
+    from towr.domain.pc_spectral_steed_models import spectral_rider
+    spectral = spectral_rider(state,actor)
+    if spectral is not None:
+        mount = spectral.source.mount
     if member.mount is not mount:
         raise ValueError('mount state differs from the rider source component')
     body = next((row for row in state.companions if row.rider_id == actor), None)
@@ -221,6 +236,9 @@ def mount_resilience_bonus(state: PcMeleeState, actor: str) -> int:
     mount = _active_mount(state, actor)
     if mount is None:
         return 0
+    from towr.domain.pc_spectral_steed_models import spectral_rider
+    if spectral_rider(state, actor) is not None:
+        return 1
     from towr.domain.armour_models import ArmourLoadout
     from towr.domain.pc_armour_models import actor_armour
     from towr.domain.pc_rust_models import armour_rust_damage, RustObjectKind, RustDamage
@@ -265,7 +283,12 @@ def mounted_test_modifiers(state: PcMeleeState, actor: str, skill: Skill,
 
 def mounted_can_fly(state: PcMeleeState, actor: str) -> bool:
     """Actual current Fly capability, distinct from permission for a move."""
-    if _active_mount(state, actor) is not CombatMount.PEGASUS:
+    mount = _active_mount(state, actor)
+    from towr.domain.pc_spectral_steed_models import spectral_can_fly, spectral_rider
+    spectral = spectral_rider(state,actor) if mount is not None else None
+    if spectral is not None:
+        return spectral_can_fly(state,spectral)
+    if mount is not CombatMount.PEGASUS:
         return False
     from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_companion_models import mount_companion_actor_id
@@ -286,6 +309,10 @@ def actor_can_fly(state, actor):
                 return source.can_fly and not injury_is_defeated(state.enemy(actor).state.injury)
         return mounted_can_fly(state, actor)
     mount = next(mount for mount in state.mounts if mount.actor_id == row.rider_id)
+    from towr.domain.pc_spectral_steed_models import spectral_can_fly, spectral_rider
+    spectral = spectral_rider(state,row.rider_id)
+    if spectral is not None:
+        return spectral_can_fly(state,spectral)
     return (mount.mount is CombatMount.PEGASUS and not injury_is_defeated(row.snapshot.state.injury)
         and row.snapshot.state.injury.wounds == 0)
 
@@ -355,6 +382,17 @@ def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
         affects_monstrosities=unrestricted_charge), *after_ground)
 
 
+def _spectral_dismount(state, proof):
+    from towr.domain.pc_spectral_steed_models import spectral_rider
+    if spectral_rider(state,proof.actor_id) is None:
+        return proof
+    from towr.domain.pc_mount_retention_models import _retained_battlefield
+    body = next(row for row in state.companions if row.rider_id == proof.actor_id)
+    field = _retained_battlefield(state.battlefield, proof.actor_id, body.snapshot.state.actor_id, body.stored_spatial_usage)
+    return replace(proof, spectral_field=field, spectral_previous_field=state.battlefield,
+        spectral_round=state.round_state.round_number)
+
+
 def _source_id(source, actor, history_index):
     return f'{source.id}:dismount:{history_index}:{actor}'
 
@@ -377,24 +415,24 @@ def expected_pc_dismount(state: PcMeleeState) -> PcDismountProof | None:
         if member is None or not member.mounted:
             raise ValueError('actual Brawn drag requires its still-mounted target')
         index = len(state.history)
-        return PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
-            index, member, replace(member, mounted=False), _injury(state, member.actor_id), brawn_drag=drag)
+        return _spectral_dismount(state, PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
+            index, member, replace(member, mounted=False), _injury(state, member.actor_id), brawn_drag=drag))
     if state.pending:
         return None
     for member in state.mounts:
         injury = _injury(state, member.actor_id)
         if member.mounted and injury.conditions.has(Condition.PRONE):
             index = len(state.history)
-            return PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
-                index, member, replace(member, mounted=False), injury)
+            return _spectral_dismount(state, PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
+                index, member, replace(member, mounted=False), injury))
         body = next((row for row in state.companions if row.rider_id == member.actor_id), None)
         if member.mounted and body is not None:
             own = body.snapshot.state.injury
             if own.defeated or any(own.conditions.has(condition)
                     for condition in (Condition.PRONE, Condition.DEFENCELESS)):
                 index = len(state.history)
-                return PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
-                    index, member, replace(member, mounted=False), injury, mount_injury=own)
+                return _spectral_dismount(state, PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
+                    index, member, replace(member, mounted=False), injury, mount_injury=own))
     return None
 
 
@@ -410,6 +448,8 @@ def updated_pc_mounts(state: PcMeleeState, proof: PcDismountProof) -> tuple[PcMo
 
 def validate_pc_mounts(state: PcMeleeState) -> None:
     """Replay the source-bound bank; the owner also checks actual injury prefixes."""
+    from towr.domain.pc_spectral_steed_models import spectral_arrival_from_proof, PcSpectralEnd, PcSpectralMountProof
+    from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
     if type(state.mounts) is not tuple or any(type(member) is not PcMountedState
             for member in state.mounts):
         raise TypeError('mount bank requires an exact ordered tuple of typed states')
@@ -417,6 +457,22 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
         replace(member)
     bank = initial_pc_mounts(state.source)
     for index, proof in enumerate(state.history):
+        transport = miscast_transport_from_proof(proof)
+        if transport is not None and transport.companion is not None:
+            mounted = next(row for row in bank if row.actor_id == transport.actor_id)
+            if not mounted.mounted:
+                raise ValueError('Random Transport cannot leave behind an already detached mount')
+            bank = tuple(replace(row,mounted=False) if row is mounted else row for row in bank)
+            continue
+        if (arrival := spectral_arrival_from_proof(proof)) is not None:
+            bank = (*bank,arrival.mount)
+            continue
+        if type(proof) is PcSpectralEnd and proof.disappears:
+            bank = tuple(row for row in bank if row.actor_id != proof.actor_id)
+            continue
+        if type(proof) is PcSpectralMountProof:
+            bank = tuple(replace(row,mounted=True) if row.actor_id == proof.actor_id else row for row in bank)
+            continue
         from towr.domain.pc_miracle_models import PcMiracleProof
         if type(proof) is PcMiracleProof:
             from towr.domain.faith_prayer_test_models import _same

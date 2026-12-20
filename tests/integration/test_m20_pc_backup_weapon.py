@@ -69,7 +69,10 @@ class PcBackupIntegrationTests(unittest.TestCase):
         native=run_pc_melee_scenario(request.scenario,Random(request.seed_for(0)))
         forged=deepcopy(native)
         draw=next(s for s in forged.steps if isinstance(s.proof,PcBackupWeaponDrawProof))
-        object.__setattr__(draw.state.party[0],'using_backup_weapon',False)
+        from towr.domain.weapon_inventory_models import WeaponItemLocation
+        inventory=draw.state.party[0].weapon_inventory
+        primary=next(item for item in inventory.items if item.source.initial_location is WeaponItemLocation.HELD)
+        object.__setattr__(inventory,'active_item_id',primary.id)
         with patch('towr.simulation.pc_melee_simulation.run_pc_melee_scenario',return_value=forged):
             with self.assertRaises((TypeError,ValueError)):
                 run_pc_melee_trial(request,0)

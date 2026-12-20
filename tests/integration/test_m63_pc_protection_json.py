@@ -23,7 +23,7 @@ from towr.application.pc_melee_balance_models import project_pc_melee_candidate
 from towr.application.pc_melee_service import execute_pc_melee_balance, execute_pc_melee_simulation
 from towr.domain.pc_melee_models import (
     PcBackupWeaponPolicy, PcHelpPolicy, PcHelpTarget, PcMeleePolicy,
-    PcMeleeWeapon, PcWeaponHand,PC_RANGED_WEAPONS,PC_THROWING_WEAPONS,PC_EXECUTABLE_WEAPONS,
+    PcMeleeWeapon, PcWeaponHand,PcTwoHandedGrip,PC_RANGED_WEAPONS,PC_THROWING_WEAPONS,PC_EXECUTABLE_WEAPONS,
 )
 from towr.domain.pc_npc_catalog import PcBookNpcProfile, create_pc_book_npc
 from towr.domain.pc_npc_ranged_source_models import PcNpcRangedPolicy, PcNpcRangedReloadHandPolicy
@@ -37,8 +37,21 @@ FIELD = 'close_shooting_protection_skill'
 
 def source_loadouts():
     for weapon in PC_EXECUTABLE_WEAPONS:
-        if weapon not in (*PC_RANGED_WEAPONS,*PC_THROWING_WEAPONS):
+        if weapon in (*PC_RANGED_WEAPONS,*PC_THROWING_WEAPONS):
+            continue
+        if weapon not in (PcMeleeWeapon.UNARMED,PcMeleeWeapon.KNUCKLEDUSTERS,PcMeleeWeapon.GROTARGGS_HAMMER):
             yield make_pc_melee_scenario(weapon=weapon)
+            continue
+        source = make_pc_melee_scenario()
+        member, = source.party
+        enemy, = source.enemies
+        protection, = enemy.definition.protection
+        enemy = replace(enemy,definition=replace(enemy.definition,protection=(replace(protection,skill=Skill.ATHLETICS),)))
+        grip = (None if weapon is PcMeleeWeapon.UNARMED else PcTwoHandedGrip.BOTH
+            if weapon is PcMeleeWeapon.GROTARGGS_HAMMER else PcWeaponHand.LEFT)
+        member = replace(member,pc=replace(member.pc,weapon=weapon,brawn=4),initial_weapon_hand=grip,
+            combat_equipment=() if grip is None else initial_weapon_items(weapon,grip))
+        yield replace(source,party=(member,),enemies=(enemy,))
     yield make_pc_pistol_scenario()
     yield make_pc_shield_scenario()
     pistol = make_pc_pistol_scenario()
@@ -86,9 +99,9 @@ def request_document(*, balance=False):
 
 
 class PcProtectionChoiceJsonTests(unittest.TestCase):
-    def test_thirteen_melee_pistol_shield_and_backup_sources_roundtrip_choices_and_absence(self):
+    def test_melee_pistol_shield_and_backup_sources_roundtrip_choices_and_absence(self):
         loadouts = tuple(source_loadouts())
-        self.assertEqual(len(loadouts), 21)
+        self.assertEqual(len(loadouts), 33)
         for source in loadouts:
             for choice in (None, Skill.MELEE, Skill.ATHLETICS):
                 member = replace(source.party[0], close_shooting_protection_skill=choice)

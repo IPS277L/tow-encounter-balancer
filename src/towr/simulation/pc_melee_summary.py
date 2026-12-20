@@ -119,6 +119,8 @@ def summarize_pc_melee_simulation(result: PcMeleeSimulationResult) -> PcMeleeSim
             if pc_ranged_count_actors(result.source_request.scenario) else None),
         npc_ally_counts=sum_npc_ally_counts(result.records,result.source_request.scenario),
         aftermath_counts=sum_aftermath_counts(result),
+        party_defeated_with_rift_departure_count=sum(record.outcome is PcMeleeOutcome.PARTY_DEFEATED
+            and bool(record.rift_departed_pc_ids) for record in result.records),
         npc_ranged_counts=(tuple(PcNpcRangedCount(policy.actor_id,**{name:
             sum(getattr(record.npc_ranged_counts[index],name) for record in result.records)
             for name in ('shots','bonus_shots','reload_actions')})

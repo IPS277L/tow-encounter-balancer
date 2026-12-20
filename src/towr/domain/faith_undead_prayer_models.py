@@ -285,6 +285,7 @@ class PortalCrossingRequest:
     current_caster_willpower: PrayerTestRequest | None = None
     tie_break: TieBreak | None = None
     attached_subject:PortalAttachedBodySource|None=field(default=None,kw_only=True)
+    physical_body_id:str|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         _id(self.id, 'actual threshold crossing')
@@ -312,6 +313,10 @@ class PortalCrossingRequest:
         if self.battlefield.spatial.round_number < activation.activation_round:
             raise ValueError('a creature cannot cross a threshold before its invocation')
         spatial_actor=self.creature.actor_id
+        if self.physical_body_id is not None:
+            _id(self.physical_body_id,'actual Bilocation threshold body')
+            if self.attached_subject is not None or not self.physical_body_id.endswith(':bilocation-body'):
+                raise ValueError('Portal crossing must identify the actual independent Bilocation body')
         if self.attached_subject is not None:
             _canonical(self.attached_subject,PortalAttachedBodySource,'actual attached threshold creature')
             attached=self.attached_subject
@@ -350,6 +355,10 @@ class PortalCrossingRequest:
         compose_talent_tie_break(self.tie_break, ())
         if self.creature_willpower.test.id == self.opposing_willpower.test.id:
             raise ValueError('threshold opposition cannot alias the two actual Willpower Tests')
+
+    @property
+    def physical_actor_id(self):
+        return self.physical_body_id or self.creature.actor_id
 
     @property
     def opposing_willpower(self):
@@ -476,7 +485,7 @@ class PortalThresholdHistory:
                     raise ValueError('a new threshold crossing cannot replay an earlier actual Willpower roll')
                 seen_tests.update(test_ids)
             seen.add(request.id)
-            actor = request.creature.actor_id
+            actor = request.physical_actor_id
             side = sides.get(actor)
             if side is not None and side is not request.geometry.from_side:
                 raise ValueError('threshold crossing changed the last actual side of its creature')

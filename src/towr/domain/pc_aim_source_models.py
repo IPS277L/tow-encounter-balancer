@@ -6,7 +6,32 @@ from towr.domain.test_models import Skill
 
 
 def other_aim_action_receipt(proof):
-    """Additional real Recover owners, never incidental equipment changes."""
+    """Receipts from shared action owners."""
+    from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
+    from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldCarefulProof
+    from towr.domain.pc_broken_battlefield_models import PcBrokenRunProof
+    from towr.domain.pc_magic_models import PcNpcMagicRecoverProof
+    from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+    if type(proof) is PcNpcMagicRecoverProof:
+        return proof.execution.slot.execution
+    if type(proof) in (PcShortSizeHidingProof,PcBattlefieldCarefulProof,PcBrokenRunProof):
+        turn = proof.result.round_state.active_turn
+        return turn.action_slots[-1].execution
+    if type(proof) is PcPortalManoeuvreProof:
+        from towr.domain.pc_melee_result_models import pc_proof_executes_action
+        if pc_proof_executes_action(proof):
+            return proof.updates['round_state'].active_turn.action_slots[-1].execution
+    from towr.domain.pc_spatial_illusion_models import PcShimmeringBeastProof
+    from towr.domain.pc_screaming_skull_models import PcSkullBreakProof
+    from towr.domain.pc_vitae_models import PcVitaeProof
+    from towr.domain.pc_spectral_steed_models import PcSpectralMountProof
+    if type(proof) in (PcVitaeProof, PcSpectralMountProof):
+        return proof.result.slot.execution
+    if type(proof) in (PcShimmeringBeastProof, PcSkullBreakProof):
+        return proof.receipt
+    from towr.domain.pc_apparition_models import PcApparitionReassurance
+    if type(proof) is PcApparitionReassurance:
+        return proof.execution.slot.execution
     from towr.domain.pc_ongoing_spell_models import PcOngoingDispelCommitProof
     if type(proof) is PcOngoingDispelCommitProof:return proof.result.action
     from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof

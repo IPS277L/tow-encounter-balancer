@@ -120,7 +120,7 @@ def attainable_distract(state, actor, *, turn=None):
                     continue
             else:
                 from towr.domain.pc_scene_feature_models import scene_attack_visibility
-                if not scene_attack_visibility(state,target,actor,Skill.SHOOTING).visible:
+                if not scene_attack_visibility(state,target,actor,Skill.SHOOTING,check_arcane_sight=False).visible:
                     continue
             return replace(offer,target_id=target,target_source=None)
     return None
@@ -138,6 +138,8 @@ def prepare_pc_distract(state, offer):
         sight_required=False,assisted=True)
     from towr.domain.pc_social_expectation_models import pc_social_standing, social_expectation_test
     source = social_expectation_test(source,pc_social_standing(state,actor,target,offer.id,offer.skill))
+    from towr.domain.pc_social_illusion_models import modify_social_illusion_test
+    source = modify_social_illusion_test(state,actor,target,offer.id,offer.skill,source)
     ordinary = _social_test(state,target,identifier+':opposition',Skill.WILLPOWER,actor,sight_required=False)
     snake, opposition = select_snake_charmer_test(state,actor,target,ordinary)
     skill = Skill.WILLPOWER if snake is None else snake.opportunity.skill
@@ -178,7 +180,7 @@ class PcDistractProof:
 
 def distract_focus_visible(state, offer):
     from towr.domain.pc_scene_feature_models import scene_attack_visibility
-    return scene_attack_visibility(state,offer.target_id,offer.actor_id,Skill.SHOOTING).visible
+    return scene_attack_visibility(state,offer.target_id,offer.actor_id,Skill.SHOOTING,check_arcane_sight=False).visible
 
 
 def distract_condition(state, execution):
@@ -292,7 +294,7 @@ def expected_pc_distract_end(state):
         unavailable = (actor in state.exited_npc_ids or not miracle_patient_present(state,actor)
             or _confirmed_dead(state,actor,pc_actor_injury(state,actor)))
         lost_sight = source.focus_initially_visible and not unavailable and not scene_attack_visibility(
-            state,target,actor,Skill.SHOOTING).visible
+            state,target,actor,Skill.SHOOTING,check_arcane_sight=False).visible
         if unavailable or lost_sight:
             return PcDistractEnded(target,source.id)
     return None

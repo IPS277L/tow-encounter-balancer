@@ -99,8 +99,8 @@ class PcMountCompanionState:
         if self.retained_since_round is not None:
             if type(self.retained_since_round) is not int:
                 raise TypeError('retained mount round must be an exact integer or None')
-            if self.retained_since_round < 1:
-                raise ValueError('retained mount round must be positive')
+            if self.retained_since_round < 0:
+                raise ValueError('retained mount round cannot be negative')
         if self.stored_spatial_usage is not None:
             if type(self.stored_spatial_usage) is not PcMountCompanionSpatialUsage:
                 raise TypeError('stored companion spatial usage requires its exact typed source')

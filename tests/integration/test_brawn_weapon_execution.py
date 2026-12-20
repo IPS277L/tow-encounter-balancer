@@ -53,7 +53,9 @@ def scene(*, player=W.UNARMED, npc_weapon=None, rounds=2, npc_strength=1,
         equipment=player_items
     pc=replace(member.pc,weapon=player,strength=3,toughness=20,
         melee=6,defence=6,athletics=4,endurance=6,
-        brawn=6 if player in (W.UNARMED,W.KNUCKLEDUSTERS) else None,ranged=player_ranged)
+        brawn=6 if player in (W.UNARMED,W.KNUCKLEDUSTERS) else None,ranged=player_ranged,
+        initiative=3 if player_ranged is not None else member.pc.initiative,
+        dexterity=4 if player_ranged is not None else member.pc.dexterity)
     shield=(PcShieldLoadout(H.RIGHT,PcShieldHandConflictPolicy.WEAPON_FIRST,
         PcShieldRecoveryPolicy.RESTORE_BEFORE_ATTACK) if player_shield else None)
     member=replace(member,pc=pc,combat_equipment=equipment,shield=shield,
@@ -82,13 +84,15 @@ class BrawnWeaponExecutionTests(unittest.TestCase):
         return result
 
     def test_unarmed_both_roles_use_brawn_and_repeated_stagger_causes_a_real_wound(self):
-        result=self.run_native(scene(),Ones())
+        result=self.run_native(scene(rounds=3),Ones())
         outgoing=attacks(result,'pc')
-        self.assertEqual(len(outgoing),2)
+        self.assertEqual(len(outgoing),3)
         self.assertEqual(result.state.enemy('minion1').state.injury.wounds,1)
         self.assertTrue(result.state.enemy('minion1').state.injury.defeated)
         self.assertEqual(outgoing[0].state.enemy('minion1').state.injury.wounds,0)
         self.assertTrue(outgoing[0].state.enemy('minion1').state.injury.conditions.has(Condition.STAGGERED))
+        self.assertTrue(outgoing[1].state.enemy('minion1').state.injury.conditions.has(Condition.PRONE))
+        self.assertEqual(outgoing[1].state.enemy('minion1').state.injury.wounds,0)
         for step in (*outgoing,*attacks(result,'minion1')):
             intent=step.proof.weapon_intent
             self.assertIs(intent.attack_skill,Skill.BRAWN)

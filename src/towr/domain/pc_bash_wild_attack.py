@@ -6,7 +6,7 @@ penalty; it does not predict future wins or execute hypothetical combat.
 """
 from towr.domain.attack_models import DamageImpactSpec, effective_damage_modifiers, effective_ignores_armour
 from towr.domain.condition_models import Condition
-from towr.domain.pc_musician_effect_models import musician_defends_ties
+from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie
 from towr.domain.talent_catalog import TalentId
 from towr.domain.test_models import Skill
 from towr.domain.turn_models import CombatActionKind
@@ -67,7 +67,7 @@ def committed_melee_wild_attack(state, intent, kernel, utility, reason):
             return _impact_value(distribution, protection, damage, resilience,
                 impact.damage.success_multiplier, injury.conditions.has(Condition.STAGGERED),
                 injury.conditions.has(Condition.DEFENCELESS),
-                defender_wins_ties=musician_defends_ties(state,intent.target_id))
+                defender_wins_ties=special_attack_defender_wins_tie(state,intent.target_id))
 
         before, after = value(normal), value(wild)
         combat = state.round_state

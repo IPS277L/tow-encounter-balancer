@@ -442,19 +442,24 @@ def npc_ranged_reload_declaration(state: PcMeleeState, actor: str):
         improvise_approach_id=reload_approach_id(weapon.weapon_instance_id))
 
 
+def npc_reload_weapon(state: PcMeleeState, actor: str) -> ReloadableWeaponState:
+    weapon = _held_npc_ranged(state,actor,loaded=False)
+    if type(weapon) is not ReloadableWeaponState:
+        raise ValueError('Free-with-Attack bows do not open a separate Reload action')
+    enemy = state.enemy(actor)
+    if enemy.state.tool_inventory.occupied_hands:
+        raise ValueError('NPC Reload requires its instrument to be stowed before using both hands')
+    return weapon
+
+
 def build_pc_npc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     from towr.domain.pc_reload_help_models import reload_test_id
     if state.round_state.active_turn is None or state.pending or state.pending_wound is not None:
         raise ValueError('NPC Reload requires its actual own turn after mandatory work')
     actor = state.round_state.active_turn.actor_id
-    weapon = _held_npc_ranged(state,actor,loaded=False)
-    if type(weapon) is not ReloadableWeaponState:
-        raise ValueError('Free-with-Attack bows do not open a separate Reload action')
-    enemy = state.enemy(actor)
+    weapon = npc_reload_weapon(state,actor)
     action = pc_melee_action_id(state,actor)
-    if enemy.state.tool_inventory.occupied_hands:
-        raise ValueError('NPC Reload requires its instrument to be stowed before using both hands')
     from towr.domain.pc_medical_models import effective_medical_injury
     return ReloadActionExecutionRequest(action+':reload:execute',state.round_state,actor,
         effective_medical_injury(state,actor).conditions,1,weapon,

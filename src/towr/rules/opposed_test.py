@@ -34,6 +34,9 @@ def complete_opposed_test(request: OpposedTestRequest, initiator: TestResult,
     for actual,source in ((initiator,request.initiator),(opponent,request.opponent)):
         if type(actual) is not TestResult or actual.trace.request_id != source.id:
             raise ValueError('opposed completion requires its actual bound Test results')
+        if source.automatic_failure_rule_id is not None:
+            from towr.domain.talent_test_source import validate_completed_talent_test
+            validate_completed_talent_test(source,actual)
         if actual.honour_bound is not None:
             replace(actual)
             if actual.honour_bound.activation.source_request.test != source:

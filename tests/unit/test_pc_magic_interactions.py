@@ -145,6 +145,8 @@ class PcMagicInteractionTests(unittest.TestCase):
             if modifier.kind is PcMagicTaskKind.FELLOWSHIP_GRIM),('pc1',))
 
     def test_daylight_blindness_survives_healing_or_expiry_of_an_independent_wound(self):
+        from towr.domain.pc_sunlight_blindness_models import pc_sunlight_blindness
+
         prefix = [9,9,9,10]+[1,10,7]+[10]*10
         for healing in (False,True):
             source = with_wounding_attacks(magic_scenario(enemies=1,rounds=2))
@@ -157,16 +159,15 @@ class PcMagicInteractionTests(unittest.TestCase):
                 temporary = wounded.party[0].timed_wounds[0].effect
                 self.assertIs(temporary.condition,Condition.BLINDED)
                 self.assertEqual(temporary.wound_sequence,1)
-                magical = next(modifier for modifier in wounded.magic_modifiers
-                    if modifier.kind is PcMagicTaskKind.BLINDED)
-                self.assertIn(magical,result.state.magic_modifiers)
-                self.assertTrue(result.state.party[0].injury.conditions.has(Condition.BLINDED))
-                self.assertTrue(any(modifier.kind is PcMagicTaskKind.BLINDED for modifier in result.state.magic_modifiers))
+                magical = pc_sunlight_blindness(wounded,'pc1')
+                self.assertIsNotNone(magical)
+                self.assertEqual(pc_sunlight_blindness(result.state,'pc1'),magical)
+                self.assertFalse(result.state.party[0].injury.conditions.has(Condition.BLINDED))
                 self.assertEqual(result.state.party[0].timed_wounds,())
                 self.assertEqual(result.state.party[0].injury.wounds[0].healed,healing)
                 self.assertFalse(any(q.quality is TestQuality.GRIM for q in
                     _pc_test(result.state,'pc1','mental-query',Skill.WILLPOWER).quality_modifiers))
-                self.assertTrue(any(q.quality is TestQuality.GRIM for q in
+                self.assertFalse(any(q.quality is TestQuality.GRIM for q in
                     _pc_test(result.state,'pc1','physical-query',Skill.MELEE).quality_modifiers))
 
     def test_wind_prone_survives_healing_when_wound_prone_blocked_standard_removal(self):

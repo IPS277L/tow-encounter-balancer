@@ -153,7 +153,10 @@ class PcPrayerEffectTests(TestCase):
                 self.assertEqual(pc_active_prayer_sources(after),(proof.effect.source,))
                 self.assertEqual(replace(deepcopy(after)),after)
                 with self.assertRaises(ValueError):PcMeleeStep(after,proof)
-                with self.assertRaises(ValueError):initial_pc_melee_state(before.source)
+                if prayer is PrayerId.SWORD_OF_JUSTICE:
+                    self.assertEqual(initial_pc_melee_state(before.source),before)
+                else:
+                    with self.assertRaises(ValueError):initial_pc_melee_state(before.source)
 
     def test_current_faith_breach_suspends_effect_without_replacing_or_repaying_its_source(self):
         from tests.integration.test_pc_faith_journal import judgement

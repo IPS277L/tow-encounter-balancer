@@ -67,10 +67,9 @@ class PcProjectionPhaseTests(TestCase):
         with self.assertRaises((TypeError,ValueError)):
             _same(forged,expected,'changed actual clock')
 
-    def test_full_frame_delegation_is_still_refused_by_the_updates_only_path(self):
+    def test_aim_consumption_has_canonical_updates(self):
         step=next(step for step in self.aim.steps if type(step.proof) is PcAimConsumptionProof)
         before=deepcopy(step.source)
         self.assertEqual(project_pc_step(step.source,step.proof),step.state)
-        with self.assertRaisesRegex(ValueError,'no canonical updates for project_pc_aim_step'):
-            _project_pc_step_updates(step.source,step.proof)
+        self.assertEqual(replace(step.source,**_project_pc_step_updates(step.source,step.proof)),step.state)
         self.assertEqual(step.source,before)

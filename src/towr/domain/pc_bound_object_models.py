@@ -271,7 +271,9 @@ def selected_bound_weapon_instance(state):
         from towr.domain.pc_melee_models import PcMeleePolicy
         if state.source.participant(turn.actor_id).policy is not PcMeleePolicy.AUTOMATIC_COMBAT:return None
     from towr.domain.pc_actor_models import pc_active_actor_ids,pc_actor_side,pc_actor_injury
-    from towr.domain.pc_ongoing_spell_models import _spell_ended_ids,_attempts,choose_ongoing_dispel
+    from towr.domain.pc_ongoing_spell_models import (
+        _spell_ended_ids, _attempts, _affected_by_dispel, choose_ongoing_dispel, ongoing_dispel_access,
+    )
     from towr.domain.talent_actor_models import actor_has_talent
     from towr.domain.talent_catalog import TalentId
     actor=turn.actor_id;alive=pc_active_actor_ids(state)
@@ -280,15 +282,16 @@ def selected_bound_weapon_instance(state):
     if (state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.casting_window is not None or state.ongoing_dispel_window is not None):return None
     ended=_spell_ended_ids(state.source,state.history)
+    live=set(alive)
     for row in state.source.ongoing_spells:
         seed=row.bound_object
         if seed is None or seed.owner_actor_id!=actor or row.instance.id in ended:continue
-        if not any(effect.target_id in alive and pc_actor_side(state,effect.target_id) is not pc_actor_side(state,actor)
-                for effect in row.instance.execution.follow_ups):continue
+        if not _affected_by_dispel(state,row,actor,live):continue
         attempts=_attempts(state,row.instance.id)
         dispelled=bool(attempts and attempts[-1].progress.completed)
         if not dispelled:
-            if not any(other in row.accessible_actor_ids and pc_actor_side(state,other) is pc_actor_side(state,actor)
+            access = ongoing_dispel_access(state,row)
+            if not any(other in access and pc_actor_side(state,other) is pc_actor_side(state,actor)
                     and actor_has_talent(state,other,TalentId.DISPELLER) for other in alive):continue
             if actor_has_talent(state,actor,TalentId.DISPELLER) and choose_ongoing_dispel(state,actor) is not None:continue
         try:bind_pc_bound_weapon_permission(state,seed.bind(state.source,row.instance.id))
@@ -338,14 +341,12 @@ def _brawn(state,actor,identifier):
     from towr.domain.pc_weighted_net_models import _brawn_test
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_armour_models import actor_armour_test_modifiers,actor_armour_quality_modifiers
-    from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
     from towr.domain.pc_oath_models import filter_honour_test
     test=_brawn_test(state,actor,identifier)
     conditions=pc_actor_injury(state,actor).conditions
-    body_dice,body_quality=npc_champion_test_modifiers(state,actor,Skill.BRAWN)
-    modifiers=(*test.dice_modifiers,*body_dice,*actor_armour_test_modifiers(state,actor,Skill.BRAWN))
+    modifiers=(*test.dice_modifiers,*actor_armour_test_modifiers(state,actor,Skill.BRAWN))
     if conditions.has(Condition.DRAINED):modifiers=tuple(value for value in modifiers if value.amount<=0)
-    qualities=(*test.quality_modifiers,*body_quality,*actor_armour_quality_modifiers(state,actor))
+    qualities=(*test.quality_modifiers,*actor_armour_quality_modifiers(state,actor))
     if conditions.has(Condition.BLINDED) and not any(value.rule_id=='RULE-HEALTH-008:blinded' for value in qualities):
         qualities=(*qualities,QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM))
     if conditions.has(Condition.DRAINED):qualities=tuple(value for value in qualities if value.quality is not TestQuality.GLORIOUS)
@@ -453,11 +454,12 @@ def project_pc_bound_weapon(state,proof):
 def expected_bound_spell_completion(state):
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:return None
     from towr.domain.pc_ongoing_spell_models import _spell_ended_ids,_attempts
+    from towr.domain.pc_ongoing_lifetime_models import active_initial_spell_effects
     from towr.domain.ongoing_spell_models import (OngoingBoundSpellCompletionRequest,
         OngoingBoundSpellCompletionResult,OngoingSpellLifetimeSnapshot,OngoingSpellStatus)
     ended=_spell_ended_ids(state.source,state.history)
     for row in state.source.ongoing_spells:
-        if row.bound_object is None or row.instance.id in ended:continue
+        if row.bound_object is None or not active_initial_spell_effects(state,row,ended_ids=ended):continue
         attempts=_attempts(state,row.instance.id)
         if not attempts or not attempts[-1].progress.completed:continue
         physical=next((proof.result for proof in state.history if type(proof) is PcBoundWeaponDestructionProof

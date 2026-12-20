@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_mount_models import PcDismountProof
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
+    from towr.domain.pc_spectral_steed_models import PcSpectralEnd
+    from towr.domain.pc_spatial_miscast_models import PcMiscastTransport
 
 
 def _candidate(before):
@@ -37,9 +39,21 @@ def _candidate(before):
     completed={row.producer_index for row in before.history if type(row) is PcPortalForcedMovementProof
         and row.phase is PortalForcedPhase.FALL}
     completed.update(row.request.dismount_history_index for row in before.history if type(row) is PcFallingProof)
+    from towr.domain.pc_spectral_steed_models import PcSpectralEnd
+    from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
     for index,row in enumerate(before.history):
-        if type(row) is not PcDismountProof or index in completed:continue
-        actor=row.actor_id
+        if index in completed:continue
+        transport = miscast_transport_from_proof(row)
+        if transport is not None:
+            actor = transport.falling_actor_id
+            if actor is None:continue
+            row = transport
+        elif type(row) is PcSpectralEnd:
+            actor=row.falling_actor_id
+            if actor is None:continue
+        elif type(row) is PcDismountProof:
+            actor=row.actor_id
+        else:continue
         if not battlefield_is_midair(before.battlefield,actor):continue
         origin=before.battlefield.spatial.placement_for(actor).zone_id
         path=(battlefield_ground_below(before.battlefield,origin),)
@@ -118,7 +132,7 @@ class PcPortalForcedMovementRequest:
     actor_id:str
     phase:PortalForcedPhase
     producer_index:int
-    producer:PcDismountProof|PcCompanionLandingProof
+    producer:PcDismountProof|PcCompanionLandingProof|PcSpectralEnd|PcMiscastTransport
     path:tuple[str,...]
 
     def __post_init__(self):

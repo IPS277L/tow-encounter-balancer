@@ -14,14 +14,14 @@ from towr.domain.generated_npc_models import GeneratedWeapon
 from towr.domain.minion_defeat_models import NpcDefeatDisposition
 from towr.domain.pc_melee_result_models import PcMeleeOutcome as Outcome
 from towr.simulation.pc_melee_models import PcMeleeSimulationRequest
-from towr.simulation.pc_melee_simulation import run_pc_melee_simulation, run_pc_melee_trial
+from towr.simulation.pc_melee_simulation import run_pc_melee_simulation, _run_prepared_pc_trial
 from towr.simulation.pc_melee_summary import summarize_pc_melee_simulation
 
 
 def tiny_request():
     source = make_pc_melee_scenario(max_rounds=1)
     space = NpcSearchSpace(weapon_count=(1,), weapon_skill=(2,),strength=(1,),toughness=(1,),agility=(1,),
-        melee=(2,),athletics=(2,),defence=(2,),brawn=(4,),weapon=(GeneratedWeapon.STAFF,),
+        melee=(2,),athletics=(2,),defence=(2,),brawn=(4,),endurance=(4,),weapon=(GeneratedWeapon.STAFF,),
         armour=(None,),shield=(None,),abilities=((),),allowed_talents=())
     return DynamicEncounterRequest(source.party, source.facts, source.day_id, space,
         1, 1, .5, 1., 42, 3, 2, 3, 2, 12, 1, NpcDefeatDisposition.KILLED)
@@ -67,12 +67,12 @@ class DynamicEncounterProgressTests(unittest.TestCase):
         baseline = search_dynamic_encounter(source)
         events, records = [], {}
 
-        def actual_trial(request, index, **kwargs):
-            record = run_pc_melee_trial(request, index, **kwargs)
+        def actual_trial(request, index, prepared, **kwargs):
+            record = _run_prepared_pc_trial(request, index, prepared, **kwargs)
             records.setdefault(request.scenario.id, []).append(record)
             return record
 
-        with patch('towr.simulation.pc_melee_simulation.run_pc_melee_trial', side_effect=actual_trial):
+        with patch('towr.simulation.pc_melee_simulation._run_prepared_pc_trial', side_effect=actual_trial):
             observed = search_dynamic_encounter(source, on_progress=events.append)
         self.assertEqual(observed, baseline)
         self.assertEqual({e.phase for e in events}, set(Phase))
@@ -123,7 +123,7 @@ class DynamicEncounterProgressTests(unittest.TestCase):
             if event.phase is Phase.SIMULATING and event.completed_trials == 1:
                 cancelled.set()
 
-        with patch('towr.simulation.pc_melee_simulation.run_pc_melee_trial', wraps=run_pc_melee_trial) as trial:
+        with patch('towr.simulation.pc_melee_simulation._run_prepared_pc_trial', wraps=_run_prepared_pc_trial) as trial:
             with self.assertRaises(DynamicEncounterCancelled):
                 search_dynamic_encounter(tiny_request(), cancel_requested=cancelled.is_set,
                     on_progress=observer)
@@ -133,7 +133,7 @@ class DynamicEncounterProgressTests(unittest.TestCase):
 
     def test_invalid_progress_observer_does_not_execute_simulation(self):
         source = tiny_request()
-        with patch('towr.simulation.pc_melee_simulation.run_pc_melee_trial') as trial:
+        with patch('towr.simulation.pc_melee_simulation._run_prepared_pc_trial') as trial:
             with self.assertRaises(TypeError):
                 search_dynamic_encounter(source, on_progress=object())
         trial.assert_not_called()

@@ -42,9 +42,31 @@ class PcSpellId(str, Enum):
     CREATE_SPRING = 'create_spring'
     EYE_OF_THE_STORM = 'eye_of_the_storm'
     SUMMON_EARTH_SPIRIT = 'summon_earth_spirit'
+    GLITTERING_ROBE = 'glittering_robe'
+    MIND_RAZOR = 'mind_razor'
+    COLUMN_OF_CRYSTAL = 'column_of_crystal'
+    SHIMMERING_BEAST = 'shimmering_beast'
+    FRIENDLY_FACE = 'friendly_face'
+    FOOLS_GOLD = 'fools_gold'
+    GLAMOUR = 'glamour'
+    MORRS_APPARITION = 'morrs_apparition'
+    THROW_VOICE = 'throw_voice'
+    BILOCATION = 'bilocation'
+    DESTROY_UNDEAD = 'destroy_undead'
+    VANHELS_DANSE_MACABRE = 'vanhels_danse_macabre'
+    THE_DWELLERS_BELOW = 'the_dwellers_below'
+    FACE_OF_DEATH = 'face_of_death'
+    THE_FINAL_ACT = 'the_final_act'
+    RAISE_THE_DEAD = 'raise_the_dead'
+    INVIGORATING_VITAE = 'invigorating_vitae'
+    SCREAMING_SKULL = 'screaming_skull'
+    CURSE_OF_YEARS = 'curse_of_years'
+    SEANCE_OF_THE_STOLEN_VOICE = 'seance_of_the_stolen_voice'
+    SPECTRAL_STEED = 'spectral_steed'
 
 
 ENVIRONMENT_SPELLS = (PcSpellId.COMFORT,PcSpellId.CREATE_SPRING,PcSpellId.EYE_OF_THE_STORM)
+NECROMANCY_ITEMS = (PcSpellId.INVIGORATING_VITAE,PcSpellId.SCREAMING_SKULL)
 
 
 def _integer(value: int, name: str, minimum: int, maximum: int | None = None) -> None:
@@ -100,10 +122,75 @@ class PcWizardProfile:
 
 def pc_spell_definition(spell: PcSpellId) -> FormalSpellDefinition:
     """Return fresh immutable canonical metadata, independent of actor identity."""
-    from towr.domain.pc_improvised_spell_models import PcPettySpell
-    if type(spell) is PcPettySpell:
+    from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
+    if type(spell) is PcImprovisedSpell:
         return spell.casting_definition
     _spell(spell)
+    if spell is PcSpellId.THE_FINAL_ACT:
+        return FormalSpellDefinition('RULE-SPELL-005:the-final-act', 'necromancy',
+            2, SpellTargetKind.OBJECT, SpellRange.CLOSE, SpellDuration.INSTANT)
+    if spell is PcSpellId.RAISE_THE_DEAD:
+        return FormalSpellDefinition('RULE-SPELL-005:raise-the-dead', 'necromancy',
+            3, SpellTargetKind.OBJECT, SpellRange.CLOSE, SpellDuration.POTENCY_DAYS)
+    if spell is PcSpellId.INVIGORATING_VITAE:
+        return FormalSpellDefinition('RULE-SPELL-005:invigorating-vitae', 'necromancy',
+            3, SpellTargetKind.OBJECT, SpellRange.CLOSE, SpellDuration.POTENCY_DAYS)
+    if spell is PcSpellId.SCREAMING_SKULL:
+        return FormalSpellDefinition('RULE-SPELL-005:screaming-skull', 'necromancy',
+            3, SpellTargetKind.OBJECT, SpellRange.CLOSE, SpellDuration.BATTLE)
+    if spell is PcSpellId.CURSE_OF_YEARS:
+        return FormalSpellDefinition('RULE-SPELL-005:curse-of-years', 'necromancy',
+            3, SpellTargetKind.CREATURE, SpellRange.SHORT, SpellDuration.INSTANT)
+    if spell is PcSpellId.SEANCE_OF_THE_STOLEN_VOICE:
+        return FormalSpellDefinition('RULE-SPELL-005:seance-of-the-stolen-voice', 'necromancy',
+            3, SpellTargetKind.OTHER, SpellRange.SELF, SpellDuration.INSTANT)
+    if spell is PcSpellId.SPECTRAL_STEED:
+        return FormalSpellDefinition('RULE-SPELL-005:spectral-steed', 'necromancy',
+            2, SpellTargetKind.OBJECT, SpellRange.CLOSE, SpellDuration.OTHER)
+    if spell is PcSpellId.THE_DWELLERS_BELOW:
+        return FormalSpellDefinition('RULE-SPELL-005:the-dwellers-below', 'necromancy',
+            1, SpellTargetKind.ZONE, SpellRange.LONG, SpellDuration.POTENCY_TURNS)
+    if spell is PcSpellId.FACE_OF_DEATH:
+        return FormalSpellDefinition('RULE-SPELL-005:face-of-death', 'necromancy',
+            2, SpellTargetKind.SELF, SpellRange.SELF, SpellDuration.BATTLE)
+    if spell is PcSpellId.DESTROY_UNDEAD:
+        from towr.domain.pc_necromancy_models import DESTROY_UNDEAD_RULE_ID
+        return FormalSpellDefinition(DESTROY_UNDEAD_RULE_ID, 'necromancy',
+            3, SpellTargetKind.CREATURE, SpellRange.SHORT, SpellDuration.BATTLE)
+    if spell is PcSpellId.VANHELS_DANSE_MACABRE:
+        from towr.domain.pc_necromancy_models import VANHEL_RULE_ID
+        return FormalSpellDefinition(VANHEL_RULE_ID, 'necromancy',
+            2, SpellTargetKind.CREATURE, SpellRange.LONG, SpellDuration.BATTLE)
+    if spell is PcSpellId.BILOCATION:
+        from towr.domain.pc_bilocation_models import BILOCATION_DEFINITION
+        return BILOCATION_DEFINITION
+    if spell is PcSpellId.MORRS_APPARITION:
+        return FormalSpellDefinition('RULE-SPELL-004:morrs-apparition','illusion',
+            3,SpellTargetKind.CREATURE,SpellRange.SHORT,SpellDuration.OTHER)
+    if spell is PcSpellId.THROW_VOICE:
+        return FormalSpellDefinition('RULE-SPELL-004:throw-voice','illusion',
+            1,SpellTargetKind.ZONE,SpellRange.MEDIUM,SpellDuration.INSTANT)
+    if spell is PcSpellId.FRIENDLY_FACE:
+        return FormalSpellDefinition('RULE-SPELL-004:friendly-face','illusion',
+            3,SpellTargetKind.CREATURE,SpellRange.CLOSE,SpellDuration.PERMANENT)
+    if spell is PcSpellId.FOOLS_GOLD:
+        return FormalSpellDefinition('RULE-SPELL-004:fools-gold','illusion',
+            1,SpellTargetKind.OBJECT,SpellRange.CLOSE,SpellDuration.BATTLE)
+    if spell is PcSpellId.GLAMOUR:
+        return FormalSpellDefinition('RULE-SPELL-004:glamour','illusion',
+            2,SpellTargetKind.CREATURE,SpellRange.CLOSE,SpellDuration.BATTLE)
+    if spell is PcSpellId.GLITTERING_ROBE:
+        return FormalSpellDefinition('RULE-SPELL-004:glittering-robe','illusion',
+            1, SpellTargetKind.SELF, SpellRange.CLOSE, SpellDuration.POTENCY_TURNS)
+    if spell is PcSpellId.MIND_RAZOR:
+        return FormalSpellDefinition('RULE-SPELL-004:mind-razor','illusion',
+            2, SpellTargetKind.CREATURE, SpellRange.LONG, SpellDuration.INSTANT)
+    if spell is PcSpellId.COLUMN_OF_CRYSTAL:
+        return FormalSpellDefinition('RULE-SPELL-004:column-of-crystal','illusion',
+            2, SpellTargetKind.SELF, SpellRange.CLOSE, SpellDuration.POTENCY_TURNS)
+    if spell is PcSpellId.SHIMMERING_BEAST:
+        return FormalSpellDefinition('RULE-SPELL-004:shimmering-beast','illusion',
+            1, SpellTargetKind.ZONE, SpellRange.LONG, SpellDuration.BATTLE)
     if spell is PcSpellId.HAMMERHAND:
         return FormalSpellDefinition('RULE-SPELL:hammerhand', 'battle_magic',
             1, SpellTargetKind.SELF, SpellRange.SELF, SpellDuration.POTENCY_TURNS)
@@ -167,23 +254,33 @@ def pc_spell_definition(spell: PcSpellId) -> FormalSpellDefinition:
 
 def pc_spell_damage(spell: PcSpellId, potency: int, armoured: bool) -> int:
     """Printed direct Damage for an already admitted positive-Potency effect."""
-    from towr.domain.pc_improvised_spell_models import PcPettySpell, PettyEffect
+    from towr.domain.pc_improvised_spell_models import PcImprovisedSpell, PettyEffect
     _integer(potency, 'spell effect Potency', 1)
     if type(armoured) is not bool:
         raise TypeError('spell target armour must be an exact bool fact')
-    if type(spell) is PcPettySpell and spell.effect is PettyEffect.DAMAGE:
-        return 4 + potency
+    if type(spell) is PcImprovisedSpell and spell.effect is PettyEffect.DAMAGE:
+        return spell.damage_base + potency
     _spell(spell)
     if spell in (*ENVIRONMENT_SPELLS,PcSpellId.HAMMERHAND,PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.WIND_BLAST,
             PcSpellId.OAKEN_SHIELD,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
             PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.STAUNCH,PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH,
             PcSpellId.PIT_OF_DESPAIR,PcSpellId.FIERY_AEGIS,PcSpellId.FLAMING_SWORD,PcSpellId.PLAGUE_OF_RUST,
-            PcSpellId.SUMMON_EARTH_SPIRIT):
+            PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.GLITTERING_ROBE,
+            PcSpellId.COLUMN_OF_CRYSTAL,PcSpellId.SHIMMERING_BEAST,
+            PcSpellId.FRIENDLY_FACE,PcSpellId.FOOLS_GOLD,PcSpellId.GLAMOUR,
+            PcSpellId.MORRS_APPARITION,PcSpellId.THROW_VOICE,PcSpellId.VANHELS_DANSE_MACABRE,
+            PcSpellId.THE_DWELLERS_BELOW,PcSpellId.FACE_OF_DEATH,PcSpellId.THE_FINAL_ACT,PcSpellId.RAISE_THE_DEAD,
+            PcSpellId.INVIGORATING_VITAE,PcSpellId.SCREAMING_SKULL,
+            PcSpellId.CURSE_OF_YEARS,PcSpellId.SEANCE_OF_THE_STOLEN_VOICE,PcSpellId.SPECTRAL_STEED):
         raise ValueError('this formal spell has no immediate Damage')
     if spell is PcSpellId.LIGHTNING_BLAST:
         return 4 + potency + int(armoured)
     if spell is PcSpellId.FIREBALL:
         return 5 + potency
+    if spell is PcSpellId.MIND_RAZOR:
+        return 3 + potency
+    if spell is PcSpellId.DESTROY_UNDEAD:
+        return 8 + potency
     return 3 if armoured else 4
 
 

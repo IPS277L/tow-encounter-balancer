@@ -54,7 +54,7 @@ class PcBookEncounterTests(unittest.TestCase):
                 replace(source,enemies=(replace(enemy,definition=definition),))
         forged=deepcopy(source)
         object.__setattr__(forged.enemies[0].definition.protection[0],'skill',Skill.DEFENCE)
-        with patch('towr.engine.pc_melee_runner.resolve_test') as rng:
+        with patch('towr.engine.pc_action_execution.resolve_test') as rng:
             with self.assertRaises((TypeError,ValueError)):
                 run_pc_melee_scenario(forged,Random(42))
             rng.assert_not_called()

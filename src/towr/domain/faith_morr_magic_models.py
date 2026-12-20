@@ -168,8 +168,9 @@ class MorrPettyConditionChange:
         if (type(self.lifetime) is not PcCastSpellLifetime or type(self.modifier) is not PcMagicModifier
                 or self.modifier.kind is not PcMagicTaskKind.SPELL_CONDITION
                 or type(self.retaining) is not bool or type(self.step_count) is not int or self.step_count < 1
-                or (self.modifier.source_id in self.lifetime.expired_effect_ids) is self.retaining
-                or not any(effect.target_id == self.modifier.target_id and effect.resolution_id == self.modifier.source_id
+                or (self.modifier.lifetime_effect_id in self.lifetime.expired_effect_ids) is self.retaining
+                or not any(effect.target_id == (self.modifier.effect_placement_id or self.modifier.target_id)
+                    and effect.resolution_id == self.modifier.lifetime_effect_id
                     for effect in self.lifetime.origin.instance.execution.follow_ups)):
             raise ValueError('Petty Condition expiry requires its actual completed lifetime and target')
         from towr.domain.faith_morr_death_models import _injury
@@ -249,7 +250,7 @@ class MorrMagicConditions:
             pit = self.task.kind is PcMagicTaskKind.PIT_RESISTANCE
             suffix = ':athletics' if pit else ':willpower'
             if (self.task.kind not in (PcMagicTaskKind.RALLY, PcMagicTaskKind.CURSE_RESISTANCE,
-                        PcMagicTaskKind.PIT_RESISTANCE)
+                        PcMagicTaskKind.PIT_RESISTANCE,PcMagicTaskKind.MIND_RAZOR_RESISTANCE)
                     or self.phase is not MorrMagicConditionPhase.WITHOUT_WOUND
                     or self.request.id!=self.task.id+suffix or type(self.result) is not TestResult
                     or self.result.honour_bound is not None):
@@ -260,16 +261,20 @@ class MorrMagicConditions:
                     raise ValueError('only a successful Pit Test applies Prone')
                 after = replace(self.previous_state,conditions=self.previous_state.conditions.with_condition(Condition.PRONE))
             elif self.task.kind is PcMagicTaskKind.RALLY:
-                if not self.result.succeeded or not self.previous_state.conditions.has(Condition.BROKEN):
+                if (self.result.effective_successes < self.previous_state.conditions.broken_recovery_threshold
+                        or not self.previous_state.conditions.has(Condition.BROKEN)):
                     raise ValueError('Rally condition removal requires actual successful recipient Willpower')
                 after = recovered_broken_injury(self.previous_state)
             else:
                 from towr.domain.pc_cowardly_flight_models import CURSE_RULE_ID
-                if self.result.effective_successes >= self.task.value:
-                    raise ValueError('a resisted Curse leaves the body unchanged')
+                from towr.domain.pc_illusion_spell_models import RAZOR_RULE_ID
+                razor = self.task.kind is PcMagicTaskKind.MIND_RAZOR_RESISTANCE
+                resisted = self.result.succeeded if razor else self.result.effective_successes >= self.task.value
+                if resisted:
+                    raise ValueError('a resisted psychological spell leaves the body unchanged')
                 application = resolve_condition_application(ConditionApplicationRequest(
                     self.request.id+':broken', self.previous_state.conditions,
-                    Condition.BROKEN, CURSE_RULE_ID, EffectClassification.PSYCHOLOGICAL))
+                    Condition.BROKEN, RAZOR_RULE_ID if razor else CURSE_RULE_ID, EffectClassification.PSYCHOLOGICAL))
                 after = replace(self.previous_state, conditions=application.state)
         else:raise TypeError('magical Conditions require an existing typed physical owner')
         body = replace(after,conditions=self.previous_state.conditions)

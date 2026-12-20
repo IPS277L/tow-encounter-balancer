@@ -80,7 +80,7 @@ def _ready_later_shooter(state, actor, target, after):
         from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
         from towr.domain.pc_scene_feature_models import scene_attack_visibility
         if (actor_bound_to_chivalric_combat(state, ally)
-                or not scene_attack_visibility(state, ally, target, Skill.SHOOTING).visible):
+                or not scene_attack_visibility(state, ally, target, Skill.SHOOTING, check_arcane_sight=False).visible):
             continue
         hands = (tuple(WeaponGrip(hand.value) for hand in usable_hands(state.participant(ally)))
             if ally in state.source.pc_activation_order else (WeaponGrip.LEFT, WeaponGrip.RIGHT))

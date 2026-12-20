@@ -63,9 +63,9 @@ class FaithMagicMortalityTests(TestCase):
 
     def test_actual_condition_application_preserves_health_and_rejects_replaced_result(self):
         before=body_ledger()
-        task=PcMagicTask('actual:blindness',K.BLINDED,'hero',note=MiscastTableEntryId.SUNLIGHT_BLINDNESS)
+        task=PcMagicTask('actual:blindness',K.SPELL_CONDITION,'hero',spell_condition=Condition.BLINDED)
         request=ConditionApplicationRequest(task.id,before.state.conditions,Condition.BLINDED,
-            'RULE-MISCAST-TABLE:'+task.note.value)
+            task.condition_rule_id)
         result=resolve_condition_application(request)
         effect=MorrMagicConditions('battle',task,before.state,request,result,
             MorrMagicConditionPhase.WITHOUT_WOUND)

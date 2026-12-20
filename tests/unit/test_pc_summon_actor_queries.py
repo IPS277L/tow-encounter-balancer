@@ -65,10 +65,12 @@ def prepared(*rows, round_number=1):
     ally = replace(ally, state=replace(ally.state, side=CombatSide.PLAYERS_AND_ALLIES))
     original = SimpleNamespace(id='battle', pc_activation_order=('pc',),
         npc_activation_order=('npc', 'ally'), player_activation_order=('pc', 'ally'),
-        enemy_activation_order=('npc',), npc_sources=(enemy, ally))
+        enemy_activation_order=('npc',), npc_sources=(enemy, ally),
+        battlefield=None, ongoing_spells=())
     return ActorView(source=original,
         party=(SimpleNamespace(actor_id='pc', injury=CharacterInjuryState(), weapon_inventory=None),),
         enemies=(enemy, ally), summons=rows, companions=(), mounts=(), history=(),
+        morr_protections=(), casting_window=None,
         exited_npc_ids=(), round_state=CombatRoundState(round_number, PARTICIPANTS))
 
 

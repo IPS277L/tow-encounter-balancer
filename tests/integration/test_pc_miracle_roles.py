@@ -13,7 +13,7 @@ from towr.domain.pc_actor_models import pc_actor_side
 from towr.domain.pc_faith_models import actor_faith
 from towr.domain.pc_martyr_prayer_models import prepare_pc_martyr
 from towr.domain.pc_melee_result_models import (
-    PcMeleeStep, initial_pc_melee_state, prepare_pc_melee_state, pc_melee_round_participants,
+    PcMeleeStep, initial_pc_melee_state, pc_melee_round_participants,
 )
 from towr.domain.pc_miracle_models import build_pc_miracle
 from towr.domain.pc_prayer_action_models import build_pc_prayer_action, execute_pc_prayer_action
@@ -33,8 +33,9 @@ OFFER = FaithMiracleOffer('gm:one-healing', 'gm:ally-scene', DeityId.SHALLYA,
 def priest_source(*, opposing=False):
     base = allied_source()
     priest = replace(base.npc_allies[0].definition.generated_components,
-        talents=faith_talents(3, deity=DeityId.SHALLYA))
-    context = replace(base.battlefield.faith_context, miracle_offers=(OFFER,))
+        talents=faith_talents(3, deity=DeityId.SHALLYA),reason=3,willpower=4)
+    context = replace(base.battlefield.faith_context, miracle_offers=(OFFER,),
+        shallya_merciful_actor_ids=())
     pc = replace(base.party[0], combat_equipment=())
     if not opposing:
         return replace(base, party=(pc,), npc_allies=(priest.participant('ally',
@@ -116,18 +117,14 @@ class PcMiracleRoleNativeTests(TestCase):
 
     def test_allied_profile_priest_heals_actual_pc_wound_with_own_lifetime_use(self):
         source = priest_source()
-        with self.assertRaisesRegex(ValueError, 'faith'):
-            initial_pc_melee_state(source)
-        state = paid_other_patient(prepare_pc_melee_state(source))
+        state = paid_other_patient(initial_pc_melee_state(source))
         state = settle(strike(start_attack(finish_turn(state)), attacker_value=10))
         state = settle(strike(start_attack(finish_turn(state)), values=(1,)))
         self.assert_actual_recovery(next_round(state), CombatSide.PLAYERS_AND_ALLIES)
 
     def test_opposing_profile_priest_can_heal_pc_without_pc_fate_or_source_rebinding(self):
         source = priest_source(opposing=True)
-        with self.assertRaisesRegex(ValueError, 'faith'):
-            initial_pc_melee_state(source)
-        state = settle(strike(start_attack(prepare_pc_melee_state(source)), attacker_value=10))
+        state = settle(strike(start_attack(initial_pc_melee_state(source)), attacker_value=10))
         state = paid_other_patient(finish_turn(state))
         state = settle(strike(start_attack(finish_turn(state)), values=(1,)))
         state = next_round(state)

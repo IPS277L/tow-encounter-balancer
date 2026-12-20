@@ -15,6 +15,11 @@ class EnvironmentMoment(str, Enum):
     SUNRISE = 'sunrise'
     SUNSET = 'sunset'
     RAINFALL = 'rainfall'
+    MANNSLIEB_RISE = 'mannslieb_rise'
+    MANNSLIEB_FULL = 'mannslieb_full'
+    MORRSLIEB_VISIBLE = 'morrslieb_visible'
+    MORRSLIEB_HIDDEN = 'morrslieb_hidden'
+    MORRSLIEB_FULL = 'morrslieb_full'
 
 
 class ComfortMode(str, Enum):
@@ -184,6 +189,13 @@ def active_environment_scene(scene):
         or scene.weather_hazards or scene.water_needs)
 
 
+def moon_boundary_reached(state, effect_round: int, moment: EnvironmentMoment) -> bool:
+    scene = state.source.battlefield
+    return scene is not None and any(row.moment is moment
+        and effect_round < row.round_number <= state.round_state.round_number
+        for row in scene.environment_boundaries)
+
+
 def environment_expired(state, spell, creation_round):
     moments = {
         PcSpellId.COMFORT: (EnvironmentMoment.SUNRISE,EnvironmentMoment.SUNSET),
@@ -194,21 +206,40 @@ def environment_expired(state, spell, creation_round):
         for row in state.source.battlefield.environment_boundaries)
 
 
-def environment_lifetimes(state, spell):
+def validate_initial_environment_zones(source, spell, zones) -> None:
+    scene = source.battlefield
+    valid = set()
+    if scene is not None:
+        if spell is PcSpellId.CREATE_SPRING:
+            indices = (site.zone for site in scene.spring_sites)
+        else:
+            indices = (row.zone for row in scene.environment_zones if
+                (row.comfort is not None if spell is PcSpellId.COMFORT else row.eye_of_the_storm))
+        valid = {f'{source.facts.zone_id}:zone:{index}' for index in indices}
+    if not set(zones) <= valid:
+        raise ValueError(f'initial {spell.value} requires its actual declared ground Zones or spring site')
+
+
+def environment_effect_groups(state, spell):
+    """Keep target Zones grouped by actual spell instance (including before battle)."""
     from towr.domain.pc_countercasting_models import completed_casting_proofs
-    from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
-    if not active_environment_scene(state.source.battlefield) or not any(
-            cast.spell_id is spell for cast in completed_casting_proofs(state.history)):
+    from towr.domain.pc_ongoing_lifetime_models import active_initial_spell_effects, pc_cast_spell_lifetimes
+    if not active_environment_scene(state.source.battlefield):
         return ()
     definition = pc_spell_definition(spell)
-    return tuple(row for row in pc_cast_spell_lifetimes(state)
-        if row.active and row.instance.preflight.definition == definition)
+    initial = tuple(effects for row in state.source.ongoing_spells
+        if row.instance.preflight.definition == definition
+        and (effects := active_initial_spell_effects(state,row)))
+    if not any(cast.spell_id is spell for cast in completed_casting_proofs(state.history)):
+        return initial
+    return (*initial, *(row.active_effects for row in pc_cast_spell_lifetimes(state)
+        if row.active and row.instance.preflight.definition == definition))
 
 
 def comfort_mode(state, zone):
     from towr.domain.pc_formal_spell_scene_models import ground_zone_id
-    if not any(effect.target_id == zone for row in environment_lifetimes(state,PcSpellId.COMFORT)
-            for effect in row.active_effects):
+    if not any(effect.target_id == zone for effects in environment_effect_groups(state,PcSpellId.COMFORT)
+            for effect in effects):
         return None
     return next(row.comfort for row in state.source.battlefield.environment_zones if ground_zone_id(state,row.zone)==zone)
 
@@ -216,8 +247,8 @@ def comfort_mode(state, zone):
 def storm_cover(state, origin, destination):
     if origin == destination:
         return False
-    for row in environment_lifetimes(state,PcSpellId.EYE_OF_THE_STORM):
-        zones = {effect.target_id for effect in row.active_effects}
+    for effects in environment_effect_groups(state,PcSpellId.EYE_OF_THE_STORM):
+        zones = {effect.target_id for effect in effects}
         if destination in zones and origin not in zones:
             return True
     return False
@@ -228,8 +259,8 @@ def weather_suppressed(state, fact):
     zone = ground_zone_id(state,fact.zone)
     if fact.comfort_cold_only:
         return comfort_mode(state,zone) is not ComfortMode.COLD
-    if any(effect.target_id == zone for row in environment_lifetimes(state,PcSpellId.EYE_OF_THE_STORM)
-            for effect in row.active_effects):
+    if any(effect.target_id == zone for effects in environment_effect_groups(state,PcSpellId.EYE_OF_THE_STORM)
+            for effect in effects):
         return True
     mode = comfort_mode(state,zone)
     return mode is not None and fact.kind in (WeatherKind.COLD,WeatherKind.HEAT)
@@ -245,10 +276,14 @@ def spring_area_locked(state, site):
     from towr.domain.pc_countercasting_models import completed_casting_proofs
     from towr.domain.pc_formal_spell_scene_models import ground_zone_id
     rain = _rain_round(state,site.area_id)
-    if site.awaiting_rain and not rain:
+    if not rain and site.awaiting_rain:
         return True
     area = {ground_zone_id(state,row.zone) for row in state.source.battlefield.spring_sites
         if row.area_id == site.area_id}
+    spring_definition = pc_spell_definition(PcSpellId.CREATE_SPRING)
+    if not rain and any(row.instance.preflight.definition == spring_definition
+            and row.instance.preflight.selected_target_id in area for row in state.source.ongoing_spells):
+        return True
     return any(cast.spell_id is PcSpellId.CREATE_SPRING and cast.ongoing_origin.creation_round >= rain
         and cast.targets.selected_target_id in area for cast in completed_casting_proofs(state.history)
         if cast.ongoing_origin is not None)
@@ -261,8 +296,8 @@ def spring_supply(state, zone):
     if scene is None or not scene.spring_sites:
         return 0
     sites = {ground_zone_id(state,row.zone):row for row in scene.spring_sites}
-    return max((effect.potency for row in environment_lifetimes(state,PcSpellId.CREATE_SPRING)
-        for effect in row.active_effects if any(ground_zone_id(state,part)==zone
+    return max((effect.potency for effects in environment_effect_groups(state,PcSpellId.CREATE_SPRING)
+        for effect in effects if any(ground_zone_id(state,part)==zone
             for site in (sites[effect.target_id],) for part in (site.zone,*site.downhill_zones))),default=0)
 
 
@@ -296,7 +331,7 @@ def environment_affected_actors(state,spell,zones):
         if row.zone_id in zones and row.entity_id in live)
 
 
-def environment_plan(state, actor, spell, potency, targets, maximum_targets):
+def environment_plan(state, actor, spell, potency, targets, maximum_targets, *, recast=False):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_side
     from towr.domain.pc_battlefield_models import _zone_distance
     from towr.domain.pc_formal_spell_scene_models import ground_zone_id
@@ -309,12 +344,12 @@ def environment_plan(state, actor, spell, potency, targets, maximum_targets):
     origin = spatial.placement_for(actor).zone_id
     distance = 0 if spell is PcSpellId.CREATE_SPRING else 1
     already = set() if spell is PcSpellId.CREATE_SPRING else {
-        effect.target_id for row in environment_lifetimes(state,spell) for effect in row.active_effects}
+        effect.target_id for effects in environment_effect_groups(state,spell) for effect in effects}
     allies = set(pc_active_actor_ids(state,pc_actor_side(state,actor)))
     candidates = []
     for row in scene.spring_sites if spell is PcSpellId.CREATE_SPRING else scene.environment_zones:
         zone = ground_zone_id(state,row.zone)
-        if zone in already or targets is not None and zone not in targets or _zone_distance(spatial.graph,origin,zone)>distance:
+        if (zone in already and not recast) or targets is not None and zone not in targets or _zone_distance(spatial.graph,origin,zone)>distance:
             continue
         if spell is PcSpellId.CREATE_SPRING:
             if spring_area_locked(state,row):
@@ -335,7 +370,7 @@ def environment_plan(state, actor, spell, potency, targets, maximum_targets):
                 value += .35 * sum(weather.zone == row.zone for weather in scene.weather_hazards)
             if row.comfort is ComfortMode.COLD and spell is PcSpellId.COMFORT:
                 value = .18 + .4*enemies-.15*friends
-        if value > 0:
+        if value > 0 or recast:
             candidates.append((zone,value))
     quota = 1 if spell is PcSpellId.CREATE_SPRING else potency
     if maximum_targets is not None:

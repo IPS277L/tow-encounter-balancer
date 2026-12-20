@@ -63,6 +63,7 @@ def pc_flagellant_recover_selected(state, actor_id):
 
 def build_pc_npc_recover(state):
     from towr.domain.pc_melee_result_models import pc_melee_action_id
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     turn = state.round_state.active_turn
     if turn is None or not pc_flagellant_recover_selected(state, turn.actor_id):
         raise ValueError('no selected wounded Flagellant can Recover')
@@ -73,18 +74,18 @@ def build_pc_npc_recover(state):
     return RecoverActionExecutionRequest(pc_melee_action_id(state, actor)+':npc-recover:execute',
         state.round_state, actor, conditions, True, 1, RecoverMode.STANDARD,
         RecoverStandardChoice(WizardMagicState(), staggered_target=target(Condition.STAGGERED),
-            prone_target=target(Condition.PRONE)))
+            prone_target=dwellers_prone_target(state, target(Condition.PRONE))))
 
 
-def flagellant_recovered_injury(before):
+def flagellant_recovered_injury(before, execution):
     if type(before) is not ProfileInjuryState:
         raise TypeError('Flagellant recovery requires its exact profile injury')
     replace(before)
     if (type(before.wounds) is not int or before.wounds != 1 or before.wound_limit != 2
             or before.defeated or before.defeat_cause is not None):
         raise ValueError('only a living wounded Flagellant heals one Wound')
-    return replace(before, wounds=0,
-        conditions=before.conditions.without_condition(Condition.STAGGERED).without_condition(Condition.PRONE))
+    from towr.domain.pc_battlefield_movement_models import battlefield_recovered_injury
+    return replace(battlefield_recovered_injury(before, execution), wounds=0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +111,7 @@ class PcNpcRecoverProof:
         replace(self.execution)
         if self.execution.source_request != self.request or self.request.actor_conditions != self.previous_injury.conditions:
             raise ValueError('NPC Recover is detached from its source or actor Conditions')
-        if self.injury != flagellant_recovered_injury(self.previous_injury):
+        if self.injury != flagellant_recovered_injury(self.previous_injury,self.execution):
             raise ValueError('NPC Recover changed its single-Wound heal or standard self benefits')
 
 

@@ -59,6 +59,7 @@ from towr.domain.magic_models import (
     SpellEffectApplicationRequest,
 )
 from towr.domain.npc_effect_models import DropHeldHandItemRequest
+from towr.domain.bilocation_impact_models import BilocationImpactTarget, BilocationImpactReveal
 from towr.domain.spatial_models import SpatialBattleState, SpatialEntityPlacement
 from towr.domain.test_models import Skill, TestQuality, TestRequest, TestResult
 from towr.domain.wound_interception_models import DeferredCharacterWound
@@ -171,6 +172,7 @@ class GiveGroundResolutionRequest:
     close_before: tuple[str, ...] = field(default=(), kw_only=True)
     close_after: tuple[str, ...] = field(default=(), kw_only=True)
     ally_entity_ids: tuple[str, ...] = field(default=(), kw_only=True)
+    away_from_zone_id: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         validate_acrobatic_source(self.acrobatic,self.mover_id)
@@ -192,6 +194,11 @@ class GiveGroundResolutionRequest:
             )
             if self.away_from_entity_id == self.mover_id:
                 raise ValueError("mover cannot Give Ground away from itself")
+        if self.away_from_zone_id is not None:
+            _validate_non_empty_string(self.away_from_zone_id, "away_from_zone_id")
+            if (self.away_from_entity_id is not None or not self.state.graph.contains(self.away_from_zone_id)
+                    or self.within_zone):
+                raise ValueError("Give Ground from a fixed point requires an actual Zone and outward movement")
         path_entity_ids = tuple(self.path_entity_ids)
         for entity_id in path_entity_ids:
             _validate_non_empty_string(entity_id, "path entity_id")
@@ -414,8 +421,12 @@ class ConditionAfterGiveGroundRequest:
     target_effect_immunities: tuple[EffectImmunity, ...] = field(
         default_factory=tuple
     )
+    broken_recovery_threshold: int = field(default=1, kw_only=True)
 
     def __post_init__(self) -> None:
+        if (type(self.broken_recovery_threshold) is not int or self.broken_recovery_threshold < 1
+                or self.broken_recovery_threshold > 1 and self.condition is not Condition.BROKEN):
+            raise ValueError('only Broken can impose an elevated recovery threshold')
         _validate_non_empty_string(self.resolution_id, "resolution_id")
         if not isinstance(self.condition, Condition):
             raise TypeError("condition must be a Condition")
@@ -1271,8 +1282,10 @@ class StaggerImpactRequest:
     fixed_character_wound: FixedWoundSelection | None = field(default=None, kw_only=True)
     living_profile_harm: MorrProfileHarmPermission | None = field(default=None, kw_only=True)
     require_choice: bool = field(default=False, kw_only=True)
+    bilocation_target: BilocationImpactTarget | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_bilocation_target(self.target_id, self.bilocation_target)
         _validate_bool(self.require_choice, 'require_choice')
         if self.require_choice and (self.minion_stagger_defeat is not None or self.first_stagger_wound is not None):
             raise ValueError('an explicit retreat/prone/wound choice does not apply Staggered')
@@ -1384,6 +1397,7 @@ class StaggerImpactResult:
     minion_stagger_defeat: MinionStaggerDefeatResult | None = None
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
     familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
+    bilocation_reveal: BilocationImpactReveal | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1421,6 +1435,7 @@ class ConditionAfterGiveGroundResult:
 class IdentifiedStaggerTarget:
     target_id: str
     impact: StaggerImpactRequest
+    placement_id: str | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.target_id, "target_id")
@@ -1428,6 +1443,15 @@ class IdentifiedStaggerTarget:
             raise TypeError("impact must be a StaggerImpactRequest")
         if self.impact.target_id != self.target_id:
             raise ValueError("Stagger impact belongs to another target")
+        if self.placement_id is not None:
+            target = self.impact.bilocation_target
+            if target is None or self.placement_id not in (
+                    self.target_id, target.effect.source_cast_id + ':bilocation-body'):
+                raise ValueError("secondary placement requires its actual Bilocation body")
+
+    @property
+    def physical_target_id(self) -> str:
+        return self.placement_id or self.target_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -1445,7 +1469,7 @@ class NearbyTargetsStaggerResolutionRequest:
         targets = tuple(self.targets)
         if not all(isinstance(item, IdentifiedStaggerTarget) for item in targets):
             raise TypeError("targets must contain IdentifiedStaggerTarget values")
-        target_ids = tuple(item.target_id for item in targets)
+        target_ids = tuple(item.physical_target_id for item in targets)
         if self.primary_target_id in target_ids:
             raise ValueError("the primary target cannot be a secondary target")
         if len(set(target_ids)) != len(target_ids):
@@ -1642,8 +1666,10 @@ class HazardResolutionRequest:
         default_factory=tuple
     )
     living_profile_harm: MorrProfileHarmPermission | None = field(default=None,kw_only=True)
+    bilocation_target: BilocationImpactTarget | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_bilocation_target(self.target_id, self.bilocation_target)
         if self.living_profile_harm is not None:
             from towr.domain.morr_profile_harm_models import validate_living_profile_harm
             validate_living_profile_harm(self.living_profile_harm,target_id=self.target_id,
@@ -1711,6 +1737,7 @@ class HazardResolutionResult:
     ) = None
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
     familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
+    bilocation_reveal: BilocationImpactReveal | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1740,8 +1767,10 @@ class KernelAttackRequest:
     first_stagger_wound: FirstStaggerWoundSpec | None = field(default=None, kw_only=True)
     fixed_character_wound: FixedWoundSelection | None = field(default=None, kw_only=True)
     living_profile_harm: MorrProfileHarmPermission | None = field(default=None, kw_only=True)
+    bilocation_target: BilocationImpactTarget | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_bilocation_target(self.target_id, self.bilocation_target)
         if self.living_profile_harm is not None:
             from towr.domain.morr_profile_harm_models import validate_living_profile_harm
             validate_living_profile_harm(self.living_profile_harm,target_id=self.target_id,
@@ -1898,6 +1927,17 @@ class ResolutionResult:
     minion_stagger_defeat: MinionStaggerDefeatResult | None = None
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
     familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
+    bilocation_reveal: BilocationImpactReveal | None = field(default=None, kw_only=True)
+
+
+def _validate_bilocation_target(target_id: str, target: BilocationImpactTarget | None) -> None:
+    if target is None:
+        return
+    if type(target) is not BilocationImpactTarget:
+        raise TypeError('impact requires its exact Bilocation target')
+    replace(target)
+    if target_id not in (target.body_id, target.effect.caster_id):
+        raise ValueError('Bilocation impact changed its physical body or owner')
 
 
 def _validate_fixed_character_wound(spec, policy, state) -> None:

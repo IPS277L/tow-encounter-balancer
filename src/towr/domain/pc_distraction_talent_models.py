@@ -16,9 +16,10 @@ def beast_or_monster(state, actor):
     if pc_summon(state,actor) is not None:
         return True
     from towr.domain.pc_reinforcement_models import pc_reinforcement
+    from towr.domain.faith_miracle_reinforcement_models import MiracleReinforcementArrival
     arrival = pc_reinforcement(state,actor)
-    if arrival is not None and (arrival.source.abilities is not None
-            or arrival.source.arrival.spec.beast_or_monster is True):
+    if arrival is not None and type(arrival.source.arrival) is MiracleReinforcementArrival and (
+            arrival.source.abilities is not None or arrival.source.arrival.spec.beast_or_monster is True):
         return True
     if pc_companion(state,actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_profile

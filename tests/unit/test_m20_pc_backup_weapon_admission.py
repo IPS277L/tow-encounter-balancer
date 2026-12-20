@@ -27,10 +27,19 @@ class PcBackupAdmissionTests(unittest.TestCase):
                 accepted=PcMeleeSimulationRequest(replace(source,party=(member,*source.party[1:])),42,1)
                 self.assertEqual(accepted.scenario.party[0].backup_weapon_policy,policy)
 
-    def test_two_weapons_require_carry_capacity_and_two_handed_primary(self):
+    def test_two_weapons_over_capacity_cause_burdened_and_require_two_handed_primary(self):
         member=backup_weapon_source().party[0]
-        with self.assertRaises(ValueError):
-            replace(member,pc=replace(member.pc,strength=1))
+        from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
+        from towr.domain.weapon_inventory_models import carrying_burden_rule_ids,WEAPON_COUNT_BURDEN_RULE_ID
+        from towr.domain.pc_melee_result_models import initial_pc_melee_state
+        from towr.domain.condition_models import Condition
+        over=replace(member,pc=replace(member.pc,strength=1))
+        inventory=initial_pc_weapon_inventory(over)
+        self.assertEqual(len(inventory.items),2)
+        self.assertEqual(carrying_burden_rule_ids(inventory,over.pc.strength),(WEAPON_COUNT_BURDEN_RULE_ID,))
+        source=backup_weapon_source()
+        state=initial_pc_melee_state(replace(source,party=(over,*source.party[1:])))
+        self.assertTrue(state.participant(over.actor_id).injury.conditions.has(Condition.BURDENED))
         with self.assertRaises(ValueError):
             replace(member,pc=replace(member.pc,weapon=PcMeleeWeapon.STAFF),initial_weapon_hand=PcWeaponHand.LEFT)
         for value in (PcMeleeWeapon.PICKAXE,PcMeleeWeapon.FLAIL,PcMeleeWeapon.GREATHAMMER):

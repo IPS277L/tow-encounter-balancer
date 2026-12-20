@@ -109,6 +109,7 @@ class PcSocialStanding:
     modifier: DiceModifier | None
     revealed_bloodline_id: str | None = None
     disguise_id: str | None = None
+    glamour_status: TalentStatusTier | None = None
 
     @property
     def applied_rule_ids(self):
@@ -116,7 +117,9 @@ class PcSocialStanding:
         disguise = () if self.disguise_id is None else (QUICK_CHANGE_RULE_ID,)
         bloodline = () if self.revealed_bloodline_id is None else (SECRET_BLOODLINE_RULE_ID,)
         modifier = () if self.modifier is None else (self.modifier.rule_id,)
-        return tuple(dict.fromkeys((*voucher,*disguise,*bloodline,*modifier)))
+        from towr.domain.pc_magic_source_models import PcSpellId, pc_spell_definition
+        glamour = () if self.glamour_status is None else (pc_spell_definition(PcSpellId.GLAMOUR).rule_id,)
+        return tuple(dict.fromkeys((*voucher,*disguise,*bloodline,*glamour,*modifier)))
 
     @property
     def disgraced_ids(self):
@@ -141,9 +144,13 @@ def pc_social_standing(state, actor, npc, opportunity_id, skill):
     _, actor_facts = _owner(state,actor)
     _, listener_facts = _owner(state,npc)
     status = getattr(actor_facts,'status',None)
+    from towr.domain.pc_social_illusion_models import glamour_apparent_status
+    glamour = glamour_apparent_status(state,actor,npc,opportunity_id,status)
     disguise = (successful_quick_change(state,actor,encounter.quick_change_id)
-        if encounter.knows_actor_well is False else None)
-    if disguise is not None:
+        if glamour is None and encounter.knows_actor_well is False else None)
+    if glamour is not None:
+        status = glamour
+    elif disguise is not None:
         status = disguise.request.preparation.apparent_status
     voucher = encounter.voucher_id
     if voucher is not None and actor_has_talent(state,voucher,TalentId.VOUCH_FOR_THEM):
@@ -170,7 +177,7 @@ def pc_social_standing(state, actor, npc, opportunity_id, skill):
     elif verdict is ExpectationResponse.CONFORMS and not pc_actor_injury(state,actor).conditions.has(Condition.DRAINED):
         modifier = DiceModifier(rule,1)
     return PcSocialStanding(encounter,status,voucher,modifier,bloodline,
-        None if disguise is None else disguise.request.preparation.id)
+        None if disguise is None else disguise.request.preparation.id,glamour)
 
 
 def social_expectation_test(test, standing):

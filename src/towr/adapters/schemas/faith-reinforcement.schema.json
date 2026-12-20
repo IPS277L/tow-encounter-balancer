@@ -413,6 +413,10 @@
                 "unclassified",
                 "psychological"
               ]
+            },
+            "broken_recovery_threshold": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           "required": [
@@ -491,6 +495,9 @@
                 "unclassified",
                 "psychological"
               ]
+            },
+            "also_when_staggered": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -967,7 +974,10 @@
       "type": "object",
       "properties": {
         "beast_or_monster": {
-          "type": ["boolean", "null"]
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "shallya_merciful": {
           "type": [
@@ -1006,6 +1016,12 @@
           "type": [
             "boolean",
             "null"
+          ]
+        },
+        "undead_form": {
+          "enum": [
+            "skeleton",
+            "zombie"
           ]
         },
         "undead_mind": {

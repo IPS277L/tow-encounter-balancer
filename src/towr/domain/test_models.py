@@ -216,12 +216,15 @@ class TestRequest:
     quality_modifiers: tuple[QualityModifier, ...] = field(default_factory=tuple)
     success_modifiers: tuple[SuccessModifier, ...] = field(default_factory=tuple)
     reroll_locks: tuple[RerollLock, ...] = field(default_factory=tuple)
+    automatic_failure_rule_id: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str):
             raise TypeError("test request id must be a string")
         if not self.id.strip():
             raise ValueError("test request id must not be empty")
+        if self.automatic_failure_rule_id is not None:
+            _validate_rule_id(self.automatic_failure_rule_id)
         object.__setattr__(self, "dice_modifiers", tuple(self.dice_modifiers))
         object.__setattr__(self, "quality_modifiers", tuple(self.quality_modifiers))
         object.__setattr__(self, "success_modifiers", tuple(self.success_modifiers))
@@ -443,6 +446,9 @@ def _expected_initial_roll_parameters(
         request.profile.maximum_dice,
     )
     dice_before_minimum = capped_dice + bypassing_dice
+    if request.automatic_failure_rule_id is not None:
+        return (request.profile.base_dice,request.profile.maximum_dice,regular_delta,
+            bypassing_dice,dice_before_minimum,0,request.profile.threshold,False)
     minimum_die_rule_applied = dice_before_minimum < 1
     rolled_dice = max(1, dice_before_minimum)
     threshold = 1 if minimum_die_rule_applied else request.profile.threshold

@@ -115,11 +115,17 @@ def _journal(state):
             raise ValueError('Aim receipts require an admitted ranged Awareness source')
         return {}, None
     bank, consumed = {}, set()
+    from towr.domain.pc_bilocation_combat import PcBilocationEnd, PcBilocationRevealProof, aim_body_keys
+    focused,update_focus = aim_body_keys(state)
     pending = None
+    pending_key = None
     replacement = None
     from towr.domain.pc_stand_and_shoot_models import spent_stand_and_shoot_aim
     for proof in state.history:
         if pending is not None:
+            if update_focus is not None and type(proof) in (PcBilocationRevealProof,PcBilocationEnd):
+                update_focus(proof)
+                continue
             if type(proof) is not PcAimConsumptionProof or proof != pending:
                 raise ValueError('the actual next action must consume or lose Aim exactly once')
             validate_pc_melee_source_types(proof,pending)
@@ -127,24 +133,28 @@ def _journal(state):
             if aim.request_id in consumed:
                 raise ValueError('Aim source has already been consumed')
             consumed.add(aim.request_id)
-            bank[aim.bonus.actor_id] = replacement
+            bank[pending_key] = replacement
             pending, replacement = None, None
             continue
         if type(proof) is PcAimConsumptionProof:
             raise ValueError('Aim consumption has no actual next action')
+        if update_focus is not None:
+            update_focus(proof)
         spent = spent_stand_and_shoot_aim(proof)
         if spent is not None and spent.bonus.actor_id in state.source.pc_activation_order:
             actor = spent.bonus.actor_id
-            if bank.get(actor) != spent or spent.request_id in consumed:
+            key = focused.get(actor,actor)
+            if bank.get(key) != spent or spent.request_id in consumed:
                 raise ValueError('Stand and Shoot must spend its current PC Aim once')
             consumed.add(spent.request_id)
-            bank[actor] = None
+            bank[key] = None
             continue
         receipt = _action(proof)
         if receipt is None or receipt.actor_id not in state.source.pc_activation_order:
             continue
         actor = receipt.actor_id
-        previous = bank.get(actor)
+        key = focused.get(actor,actor)
+        previous = bank.get(key)
         fresh = proof.result if type(proof) is PcAimProof else None
         if fresh is not None:
             replace(fresh)
@@ -153,10 +163,12 @@ def _journal(state):
                 raise ValueError('Aim source belongs to another actor, loadout or consumed action')
         if previous is not None:
             pending = _consumption(previous,proof,receipt)
+            pending_key = key
             replacement = fresh
         elif fresh is not None:
-            bank[actor] = fresh
-    return bank, pending
+            bank[key] = fresh
+    return {actor:bank.get(focused.get(actor,actor))
+        for actor in (*bank,*focused)}, pending
 
 
 def current_pc_aim(state, actor):
@@ -228,7 +240,10 @@ def pc_aim_awareness_test(state, actor, target, *, assisted=True):
     if use is None:
         raise ValueError('Aim Awareness requires the actual ranged weapon')
     identifier = aim_test_id(state,actor,target,use.primary_item_id)
-    return _pc_test(state,actor,identifier,Skill.AWARENESS,focus_actor_id=target,aim_help=assisted)
+    test = _pc_test(state,actor,identifier,Skill.AWARENESS,focus_actor_id=target,aim_help=assisted)
+    from towr.domain.miscast_effect_models import MiscastArcaneSightTestContext
+    from towr.domain.pc_arcane_sight_models import pc_arcane_sight_test
+    return pc_arcane_sight_test(state,actor,test,MiscastArcaneSightTestContext.AFFECTED_NORMAL_AWARENESS)
 
 
 def pc_aim_attack_modifiers(state, actor, target):

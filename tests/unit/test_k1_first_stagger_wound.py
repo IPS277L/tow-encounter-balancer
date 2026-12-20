@@ -68,7 +68,7 @@ class FirstStaggerWoundTests(unittest.TestCase):
         source=request(conditions=(Condition.PRONE,Condition.DRAINED))
         impact=StaggerImpactRequest(source.id,source.target_id,source.target_policy,
             source.target_state,True,False,first_stagger_wound=source.first_stagger_wound)
-        rng=ScriptedD10([]);decisions=Mock()
+        rng=ScriptedD10([]);decisions=Mock(spec_set=['choose_repeated_stagger'])
         result=resolve_stagger_impact(impact,rng,decisions=decisions)
         rng.assert_exhausted();decisions.choose_repeated_stagger.assert_not_called()
         self.assertEqual(result.state.conditions,source.target_state.conditions)
@@ -152,7 +152,7 @@ class FirstStaggerWoundTests(unittest.TestCase):
 
     def test_ordinary_repeated_stagger_remains_a_real_selected_wound_price(self):
         source=request(selected=False,conditions=(Condition.STAGGERED,))
-        decisions=Mock();decisions.choose_repeated_stagger.return_value=StaggerChoice.SUFFER_WOUND
+        decisions=Mock(spec_set=['choose_repeated_stagger']);decisions.choose_repeated_stagger.return_value=StaggerChoice.SUFFER_WOUND
         rng=ScriptedD10([1,10]);result=resolve_kernel_attack(source,rng,decisions=decisions)
         rng.assert_exhausted();decisions.choose_repeated_stagger.assert_called_once()
         self.assertEqual(result.stagger.selected_choice,StaggerChoice.SUFFER_WOUND)

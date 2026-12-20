@@ -128,6 +128,53 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if turn is None or not turn.action_slots or turn.action_slots[-1].closed:
         raise ValueError('action execution requires an unexecuted reserved slot')
     actor = turn.actor_id
+    declaration = turn.action_slots[-1].declaration
+    from towr.domain.pc_fascinating_rift_models import rift_run_selected
+    if declaration.manoeuvre is ManoeuvreKind.RUN and rift_run_selected(state):
+        return _resolve_manoeuvre_step(state, rng, decisions)
+    if declaration.manoeuvre is ManoeuvreKind.MOVE_QUIETLY:
+        from towr.engine.pc_short_size_execution import execute_short_size_hiding
+        proof = execute_short_size_hiding(state, rng, decisions)
+        if proof is None:
+            raise ValueError('reserved Move Quietly requires its actual hiding opportunity')
+        return proof
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:
+        kind=declaration.kind
+        if kind is CombatActionKind.MANOEUVRE:
+            return _resolve_manoeuvre_step(state,rng,decisions)
+        if kind is CombatActionKind.RECOVER:
+            return _resolve_bilocation_recover(state,rng,decisions)
+        if kind is CombatActionKind.AIM:
+            return _resolve_aim_step(state,rng,decisions)
+        if kind is CombatActionKind.IMPROVISE:
+            from towr.domain.turn_models import ImproviseKind
+            if declaration.improvise_kind is ImproviseKind.SKILL:
+                return _resolve_reload_step(state,rng,decisions)
+            proof=_resolve_magic_step(state,rng,decisions)
+            if proof is not None:
+                return proof
+        raise ValueError('Bilocation action requires its actual non-interacting body')
+    from towr.domain.pc_apparition_models import REASSURE
+    if turn.action_slots[-1].declaration == REASSURE:
+        from towr.engine.pc_apparition_execution import execute_apparition_reassurance
+        return execute_apparition_reassurance(state,rng,decisions)
+    if declaration.kind is CombatActionKind.RECOVER:
+        from towr.domain.pc_vitae_models import build_vitae, selected_vitae
+        if selected_vitae(state) is not None:
+            return build_vitae(state)
+        from towr.domain.pc_spectral_steed_models import build_spectral_mount, spectral_mount_available
+        if spectral_mount_available(state) is not None:
+            return build_spectral_mount(state)
+    if turn.action_slots[-1].declaration.kind is CombatActionKind.ATTACK:
+        from towr.engine.pc_necromancy_item_execution import execute_skull_strike
+        skull_strike = execute_skull_strike(state,rng,decisions)
+        if skull_strike is not None:
+            return skull_strike
+        from towr.engine.pc_spatial_illusion_execution import execute_beast_action
+        illusion = execute_beast_action(state,rng,decisions,paid=True)
+        if illusion is not None:
+            return illusion
     from towr.domain.pc_earth_spirit_models import EARTH_SPIRIT_COMMAND
     if turn.action_slots[-1].declaration == EARTH_SPIRIT_COMMAND:
         from towr.engine.pc_earth_spirit_execution import execute_earth_spirit_order
@@ -158,12 +205,6 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
         else:
             roll,decline,glorious = resolve_test(test,rng,decisions=decisions),None,None
         return PcChariotControlProof(crossing,test,roll,decline,glorious)
-    if turn.action_slots[-1].declaration.manoeuvre is ManoeuvreKind.MOVE_QUIETLY:
-        from towr.engine.pc_short_size_execution import execute_short_size_hiding
-        proof = execute_short_size_hiding(state, rng, decisions)
-        if proof is None:
-            raise ValueError('reserved Move Quietly requires its actual hiding opportunity')
-        return proof
     if turn.action_slots[-1].quick_throw is not None:
         from towr.domain.pc_npc_shield_models import expected_npc_shield_drop
         from towr.domain.pc_npc_weapon_inventory import expected_npc_weapon_equip
@@ -455,18 +496,9 @@ def _resolve_recover_step(state, rng, decisions):
     from towr.domain.pc_scarab_recover_models import selected_scarab_healing, build_scarab_healing
     if selected_scarab_healing(state) is not None:
         return build_scarab_healing(state)
-    from towr.domain.pc_extinguish_models import pc_extinguish_selected, build_pc_extinguish, PcExtinguishProof
+    from towr.domain.pc_extinguish_models import pc_extinguish_selected
     if pc_extinguish_selected(state):
-        request = build_pc_extinguish(state)
-        effective = request.choice.test
-        decline = glorious = None
-        if actor in scenario.pc_activation_order:
-            test, decline, glorious, effective = _resolve_pc_test(state, actor, Skill.ATHLETICS, request.choice.test, rng, decisions)
-        else:
-            test = resolve_test(effective, rng, decisions=decisions)
-        choice = replace(request.choice, test=effective)
-        result = _expected_recover_execution(replace(request, choice=choice), _complete_condition_removal_after_test(choice, test))
-        return PcExtinguishProof(request, result, decline, glorious)
+        return _resolve_extinguish(state,rng,decisions)
     recovery = pc_melee_net_recovery(state)
     weapon_recovery = pc_melee_briarroot_weapon_recovery(state)
     briarroot = pc_melee_briarroot_recovery(state)
@@ -522,21 +554,9 @@ def _resolve_recover_step(state, rng, decisions):
         return PcBattlefieldRecoverProof(request, actual, before, battlefield_recovered_injury(before, actual))
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     if actor in pc_npc_actor_ids(state):
-        from towr.domain.pc_npc_champion_models import is_npc_champion, npc_champion_recover_request, npc_champion_body, PcNpcChampionRecoverProof
-        if is_npc_champion(state, actor):
-            from towr.domain.pc_heavy_wound_models import critical_for_action
-            request = npc_champion_recover_request(state)
-            before = npc_champion_body(state, actor)
-            actual = execute_recover_action(request, rng)
-            injury = battlefield_recovered_injury(before.injury, actual)
-            injury = critical_for_action(replace(before, injury=injury), CombatActionKind.RECOVER, removes_prone=before.injury.conditions.has(Condition.PRONE) and (not injury.conditions.has(Condition.PRONE)))
-            return PcNpcChampionRecoverProof(request, actual, before.injury, injury)
-        from towr.domain.pc_magic_models import npc_magic_recover_request, PcNpcMagicRecoverProof, _npc_magic_recovered_injury
-        magic_recover = npc_magic_recover_request(state)
-        if magic_recover is not None:
-            before = state.enemy(actor).state.injury
-            actual = execute_recover_action(magic_recover, rng)
-            return PcNpcMagicRecoverProof(magic_recover, actual, before, _npc_magic_recovered_injury(before, actual))
+        magical = _resolve_npc_body_recover(state,rng)
+        if magical is not None:
+            return magical
         if pc_battlefield_npc_recover_selected(state):
             request = build_pc_battlefield_npc_recover(state)
             before = state.enemy(actor).state.injury
@@ -544,11 +564,70 @@ def _resolve_recover_step(state, rng, decisions):
             return PcBattlefieldRecoverProof(request, actual, before, battlefield_recovered_injury(before, actual))
         request = build_pc_npc_recover(state)
         before = state.enemy(actor).state.injury
-        return PcNpcRecoverProof(request, execute_recover_action(request, rng), before, flagellant_recovered_injury(before))
+        execution = execute_recover_action(request, rng)
+        return PcNpcRecoverProof(request, execution, before, flagellant_recovered_injury(before, execution))
     else:
         request = build_pc_melee_recover(state)
         actual = execute_recover_action(request, rng, decisions=decisions)
         return PcRecoverProof(actual, briarroot_weapon_pickup=complete_briarroot_pc_pickup(state, actual), pc_shield_pickup=complete_pc_shield_pickup(state, actual))
+
+
+def _resolve_extinguish(state,rng,decisions):
+    from towr.domain.pc_extinguish_models import build_pc_extinguish, PcExtinguishProof
+    request = build_pc_extinguish(state)
+    effective = request.choice.test
+    decline = glorious = None
+    if request.actor_id in state.source.pc_activation_order:
+        test,decline,glorious,effective = _resolve_pc_test(state,request.actor_id,Skill.ATHLETICS,
+            effective,rng,decisions)
+    else:
+        test = resolve_test(effective,rng,decisions=decisions)
+    choice = replace(request.choice,test=effective)
+    result = _expected_recover_execution(replace(request,choice=choice),_complete_condition_removal_after_test(choice,test))
+    return PcExtinguishProof(request,result,decline,glorious)
+
+
+def _resolve_bilocation_recover(state,rng,decisions):
+    from towr.domain.pc_condition_recover_models import build_condition_recover
+    from towr.domain.pc_extinguish_models import pc_extinguish_selected
+    from towr.domain.pc_medical_tactics import committed_medical_intent
+    medical = committed_medical_intent(state)
+    if medical is not None:
+        return _resolve_medical_step(state,rng,decisions,medical)
+    if pc_extinguish_selected(state):
+        return _resolve_extinguish(state,rng,decisions)
+    from towr.domain.pc_vitae_models import build_vitae, selected_vitae
+    if selected_vitae(state) is not None:
+        return build_vitae(state)
+    condition = build_condition_recover(state)
+    if condition is not None:
+        return resolve_condition_recover(state,condition,rng,decisions)
+    if state.round_state.active_turn.actor_id in state.source.pc_activation_order:
+        return PcRecoverProof(execute_recover_action(build_pc_melee_recover(state),rng,decisions=decisions))
+    proof = _resolve_npc_body_recover(state,rng)
+    if proof is None:
+        raise ValueError('Bilocation Recover requires the actual NPC Wizard')
+    return proof
+
+
+def _resolve_npc_body_recover(state,rng):
+    actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_npc_champion_models import is_npc_champion, npc_champion_recover_request, npc_champion_body, PcNpcChampionRecoverProof
+    if is_npc_champion(state, actor):
+        from towr.domain.pc_heavy_wound_models import critical_for_action
+        request = npc_champion_recover_request(state)
+        before = npc_champion_body(state, actor)
+        actual = execute_recover_action(request, rng)
+        injury = battlefield_recovered_injury(before.injury, actual)
+        injury = critical_for_action(replace(before, injury=injury), CombatActionKind.RECOVER, removes_prone=before.injury.conditions.has(Condition.PRONE) and (not injury.conditions.has(Condition.PRONE)))
+        return PcNpcChampionRecoverProof(request, actual, before.injury, injury)
+    from towr.domain.pc_magic_models import npc_magic_recover_request, PcNpcMagicRecoverProof, _npc_magic_recovered_injury
+    magic_recover = npc_magic_recover_request(state)
+    if magic_recover is not None:
+        before = state.enemy(actor).state.injury
+        actual = execute_recover_action(magic_recover, rng)
+        return PcNpcMagicRecoverProof(magic_recover, actual, before, _npc_magic_recovered_injury(before, actual))
+    return None
 
 
 def _resolve_help_step(state, rng, decisions):
@@ -559,7 +638,7 @@ def _resolve_help_step(state, rng, decisions):
     from towr.domain.pc_help_models import selected_scene_help
     from towr.domain.pc_npc_help_models import pc_npc_help_beneficiary
     scene_help = selected_scene_help(state) is not None
-    if not scene_help and actor in scenario.npc_activation_order and pc_npc_help_beneficiary(state) is not None:
+    if not scene_help and pc_npc_help_beneficiary(state) is not None:
         request = build_pc_npc_help_action(state)
         return PcNpcHelpProof(request, execute_automatic_help_action(request))
     else:

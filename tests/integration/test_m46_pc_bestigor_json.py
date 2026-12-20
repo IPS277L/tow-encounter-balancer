@@ -105,11 +105,10 @@ class PcBestigorJsonTests(unittest.TestCase):
         for selected in (False,True):
             raw=bestigor_document(selected=selected)
             command=wire.parse_pc_melee_simulation_request(json.dumps(raw))
-            native=[]
-            def observe(source,rng):
-                result=run_pc_melee_scenario(source,rng);native.append(result);return result
-            with patch('towr.simulation.pc_melee_simulation.run_pc_melee_scenario',side_effect=observe):
-                result=run_pc_melee_simulation(command.request)
+            from random import Random
+            native=tuple(run_pc_melee_scenario(command.request.scenario,Random(command.request.seed_for(index)))
+                for index in range(command.request.trials))
+            result=run_pc_melee_simulation(command.request)
             summary=summarize_pc_melee_simulation(result)
             for battle,record in zip(native,result.records,strict=True):
                 self.assertEqual(record.executed_actions,battle.executed_actions)

@@ -159,13 +159,13 @@ class HeedCastingNativeTests(TestCase):
         with self.assertRaisesRegex(ValueError,'Casting phase changed'):
             commit(before,replace(proof,intent=None))
 
-    def test_real_triggered_miscast_changes_protected_caster_conditions_and_keeps_actual_pool(self):
+    def test_real_triggered_miscast_changes_protected_caster_sight_and_keeps_actual_pool(self):
         from towr.domain.pc_magic_models import PcMiscastRollProof
         from towr.domain.pc_magic_actor_models import actor_magic_state
         from towr.domain.magic_models import MiscastTableEntryId
         from towr.domain.condition_models import Condition
         from towr.rules.miscast_resolution import resolve_miscast_roll
-        from towr.domain.faith_morr_magic_models import MorrMagicConditions
+        from towr.domain.pc_sunlight_blindness_models import pc_sunlight_blindness, scene_dark_for
         before=warded_casting_boundary(protected_scene(level=1),protect='minion1')
         test,rolled=cast_test(before,(9,9,9))
         self.assertIs(test.execution.casting.test.trace.quality,TestQuality.GRIM)
@@ -179,9 +179,10 @@ class HeedCastingNativeTests(TestCase):
         blinded=commit(state,effect)
         final=commit(blinded,PcMagicCleanupProof(blinded.magic_pending.source_id))
         ledger=final.morr_protections[0]
-        self.assertTrue(ledger.state.conditions.has(Condition.BLINDED))
+        self.assertFalse(ledger.state.conditions.has(Condition.BLINDED))
         self.assertEqual(ledger.state,final.enemy('minion1').state.injury)
-        self.assertTrue(any(type(row) is MorrMagicConditions for row in ledger.entries))
+        self.assertIsNotNone(pc_sunlight_blindness(final,'minion1'))
+        self.assertTrue(scene_dark_for(final,'minion1',final.battlefield.spatial.placement_for('pc').zone_id))
         self.assertFalse(ledger.dead)
         self.assertEqual(actor_magic_state(final,'minion1').miscast_dice,0)
         self.assertIsNone(final.magic_pending)
@@ -201,6 +202,34 @@ class HeedCastingNativeTests(TestCase):
         self.assertEqual(after.participant('pc').injury.wounds[0].table_total,3)
         self.assertEqual(after.participant('pc').daily_wounds.wound_count,1)
         self.assertFalse(after.morr_protections[0].dead)
+
+    def test_mind_razor_resistance_keeps_protected_body_and_mortality_in_sync(self):
+        from tests.integration.test_pc_morr_combat import Constant
+        from towr.domain.condition_models import Condition
+        from towr.domain.faith_morr_magic_models import MorrMagicConditions
+        from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+        from towr.engine.pc_priority_reactions import resolve_pc_reaction_step
+        from towr.engine.pc_melee_runner import _Decisions
+
+        source = protected_scene()
+        npc = source.enemies[0].definition.generated_components
+        npc = replace(npc,wizard=replace(npc.wizard,lores=('illusion',),memorised_spells=(PcSpellId.MIND_RAZOR,)))
+        party = tuple(replace(member,pc=replace(member.pc,toughness=20,reason=3,willpower=1))
+            for member in source.party)
+        source = replace(source,party=party,enemies=(npc.participant('minion1'),))
+        before = warded_casting_boundary(source,protect='pc')
+        _,rolled = cast_test(before,(1,)*6)
+        state = commit(rolled,build_pc_casting_commit(rolled))
+        rng = Constant(10)
+        decisions = _Decisions()
+        while state.magic_pending is not None:
+            state = commit(state,resolve_pc_reaction_step(state,rng,decisions))
+        protection, = state.morr_protections
+        self.assertTrue(protection.state.conditions.has(Condition.BROKEN))
+        self.assertEqual(protection.state,state.participant('pc').injury)
+        receipt, = (row for row in protection.entries if type(row) is MorrMagicConditions
+            and row.task.kind is PcMagicTaskKind.MIND_RAZOR_RESISTANCE)
+        self.assertTrue(receipt.state.conditions.has(Condition.BROKEN))
 
     def test_actual_spell_profile_wound_uses_causer_and_real_morr_health_source(self):
         from towr.domain.faith_morr_magic_models import MorrMagicProfileWound

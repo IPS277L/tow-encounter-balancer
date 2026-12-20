@@ -241,6 +241,106 @@ $env:PYTHONPATH = 'src'
 
 Для Жителя ночи (Night Dweller) используются существующие `scene.darkness` и направленные факты `scene.visibility`. Приобретение `night_dweller` стоит 2 XP. Для отбора NPC его можно указать в `search_space.allowed_talents`. Способность видеть на Дальней дистанции (Long) действует там, где обзор допускают остальные факты сцены. [Игровые правила](../../rules/talents.md#житель-ночи-night-dweller).
 
+### Слепота при солнечном свете (Sunlight Blindness)
+
+Укажите освещение в `scene.illumination` динамического запроса. Для повтора боя тот же массив сохраняется в `scenario.battlefield.illumination`.
+
+```json
+{
+  "illumination": [
+    {"zone": 0, "kind": "sunlight", "gm_confirmation_id": "gm:open-sky"},
+    {"zone": 2, "kind": "torchlight", "gm_confirmation_id": "gm:wall-torch"}
+  ]
+}
+```
+
+`zone` — индекс существующей наземной зоны. Укажите каждый вид света один раз на зону. Допустимые значения `kind` — `sunlight`, `other_natural_light`, `torchlight`, `other_artificial_light`, `arcane_illumination`. После Осечки (Miscast) 19–20 маг видит на обычную дальность в зоне цели при одном из трёх последних видов света. В остальных зонах он видит как в темноте. Объявленный свет действует всю сцену. Факты об укрытиях и препятствиях продолжают действовать. Период отдыха (Downtime) остаётся внешним событием кампании. [Правило](../../decisions/ADR-0173-sunlight-blindness.md).
+
+### Чародейское зрение (Arcane Sight)
+
+Для окончания Осечки (Miscast) 27–28 добавьте подтверждённое полнолуние Моррслиба (Morrslieb) в `scene.environment_boundaries`. При повторе боя событие сохраняется в `scenario.battlefield.environment_boundaries`.
+
+```json
+{
+  "environment_boundaries": [
+    {"id": "full-moon", "gm_confirmation_id": "gm:moon-phase", "round_number": 2, "moment": "morrslieb_full"}
+  ]
+}
+```
+
+Событие действует с начала указанного раунда. В примере заканчиваются эффекты, возникшие в первом раунде. Новая Осечка (Miscast) во втором раунде получает свой срок. `morrslieb_visible` и `morrslieb_hidden` задают видимость луны. Для обнаружения заклинаний сохраняются объявленные возможности `arcane_observations`. [Игровые правила](../../decisions/ADR-0174-arcane-sight.md).
+
+Для Шороха теней (Shadow Chittering), Осечка (Miscast) 7–8, задайте `moment: "mannslieb_full"` в том же массиве. Событие завершает более ранние эффекты с начала указанного раунда. `mannslieb_rise` отмечает восход луны. Моменты повторения звука определяет ведущий. [Правила Осечек (Miscasts)](../../rules/magic.md).
+
+### Связанный правдой (Truthbound)
+
+Ведущий может объявить `speech_intent` в вопросе `seances[].questions[]` или в `arcane_observations[].bargain`. Например, в вопросе Сеанса украденного голоса (Seance of the Stolen Voice) можно задать правдивую замену с отдельным ответом духа.
+
+```json
+{
+  "speaker_id": "ally:1",
+  "question": "Я нашёл твой ключ. Кто был у колодца?",
+  "answer": "Там был сторож.",
+  "speech_intent": {
+    "gm_confirmation_id": "gm:speaker-belief",
+    "believes_true": false,
+    "truthful_replacement": "Кто был у колодца?"
+  },
+  "replacement_answer": "Сторож и мельник."
+}
+```
+
+При действующей Осечке (Miscast) 25–26 ложная реплика пропускается, если ведущий не объявил замену. Уговор духа (Spite) применяет это к полю `reason`. В нативном повторе те же поля находятся в `scenario.battlefield`. Период отдыха (Downtime) подтверждается существующим внешним календарём. [Игровые правила](../../decisions/ADR-0175-truthbound.md).
+
+### Иллюзия заклятого врага (Feared Foe Illusion)
+
+Объявите облик на случай Осечки (Miscast) 29–30 в `scene.feared_foes`. При повторе боя массив сохраняется в `scenario.battlefield.feared_foes`.
+
+```json
+{
+  "feared_foes": [
+    {
+      "caster_id": "pc",
+      "feared_foe_reference_id": "fear:red-knight",
+      "gm_confirmation_id": "gm:appearance",
+      "informed_observer_ids": ["generated-npc:1"]
+    }
+  ]
+}
+```
+
+Ссылка на облик обозначает описанного ведущим противника. Включать его в состав боя не нужно. Укажите по одной записи на мага. Перечисленные наблюдатели знают об иллюзии, остальные видят облик при обычной видимости. Предел раундов сохраняет последний снимок. Фактическое завершение боя снимает эффект. [Игровые правила](../../decisions/ADR-0176-feared-foe-illusion.md).
+
+### Порча припасов (Food Spoiled) и Неестественная погода (Unnatural Weather)
+
+Добавьте поля в `scene` динамического запроса. В нативном JSON1 те же поля находятся в `scenario.battlefield`.
+
+```json
+{
+  "food_stocks": [
+    {"id": "bread", "state": "fresh", "carrier_id": "pc", "gm_confirmation_id": "gm:bread"},
+    {"id": "pickles", "state": "preserved", "zone": 0, "gm_confirmation_id": "gm:pickles"}
+  ],
+  "unnatural_weather": [
+    {
+      "caster_id": "pc", "description": "Снег в разгар лета", "gm_confirmation_id": "gm:storm",
+      "zones": [0], "duration_rounds": 2, "hazard_ids": ["snow"]
+    }
+  ],
+  "weather_hazards": [
+    {
+      "id": "snow", "zone": 0, "kind": "snow", "gm_confirmation_id": "gm:snow",
+      "hazard": {
+        "avoidance_skill": "endurance", "rating": 1, "inflicts_wound": false,
+        "triggers": ["entry", "turn_end"], "failure_conditions": ["prone"]
+      }
+    }
+  ]
+}
+```
+
+Для запаса требуется либо `zone`, либо `carrier_id`. При Осечке (Miscast) 9–10 портятся только свежие запасы в пределах Дальней дистанции (Long). Укажите до одного погодного явления на мага. Связанные через `hazard_ids` Опасности (Hazards) действуют с момента Осечки (Miscast) 15–16. Срок в два раунда заканчивается в начале второго раунда **после** Осечки либо при более раннем завершении боя. При опущенном `hazard_ids` явление сохраняется в журнале без боевого воздействия. Несвязанные погодные Опасности действуют по обычным правилам. [Игровые правила](../../decisions/ADR-0177-miscast-food-and-weather.md).
+
 ## Передышка и воздействие Хаоса
 
 Добавьте в `scene` массив `aftermath` для последствий после завершённого боя. В нативном повторе те же данные находятся в `scenario.battlefield`. В примере `hero` нужно заменить на `actor_id` бойца. Для броска Силы воли (Willpower) PC или NPC нужны реальные значения Рассудка (Reason) и Силы воли (Willpower).
@@ -279,7 +379,7 @@ $env:PYTHONPATH = 'src'
 
 Для наблюдения на чужом ходу укажите `kind: "spell"` и `observe_casting: true`. Поле `target_id` указывает колдующего, а `gm_confirmation_id` подтверждает разрешение ведущего на попутную Бдительность (Awareness). В указанном раунде объявление срабатывает на первой фактической Проверке колдовства (Casting Test), включая попытку мгновенного заклинания.
 
-Элемент `scene.petty_spells` связывает эффект с действительными участниками.
+Элемент `scene.improvised_spells` связывает эффект с действительными участниками. В формате PC JSON1 этот же список находится в `scenario.battlefield`.
 
 ```json
 {
@@ -289,6 +389,7 @@ $env:PYTHONPATH = 'src'
   "lore_id": "battle_magic",
   "gm_confirmation_id": "approved-stone",
   "description": "Бросок камня",
+  "tier": "petty",
   "effect": "damage",
   "range": "close",
   "arcane_paraphernalia": true
@@ -304,6 +405,16 @@ $env:PYTHONPATH = 'src'
 Для длительной Опасности (Hazard) дополнительно задайте `hazard.triggers` с одним или несколькими значениями `appearance`, `entry`, `turn_end`. Зона (Zone) фиксируется по положению опорного `target_id` при сотворении. `entry` учитывает фактическое прибытие подкрепления в область. Все три триггера используют `area_targets`. Для длительной или расширенной Опасности (Hazard), способной нанести рану (Wound) или наложить Пошатывание (Staggered), укажите `hazard.profile_defeat_disposition` со значением `killed` или `knocked_out`.
 
 Для генерируемых NPC используйте `search_space.allowed_talents: ["spiteseer"]` и происхождение `wood_elf` либо `search_space.allowed_touched_lore_ids` и допустимые происхождения. Поля сцены редактируются в JSON и сохраняются в повторе. [Источники и текущие границы](../../project-status.md#в-работе-видящий-духов-spiteseer-и-прикосновение-ветров-touched-by-the-winds).
+
+### Старшие уровни импровизации
+
+Поле `tier` обязательно для каждой записи и принимает `petty`, `cardinal`, `advanced` или `master`. Генерируемому магу задайте полный источник в `search_space.allowed_magic_sources` с уровнем 2, 3 или 4, соответствующими приобретениями и известным Знанием магии (Magic Lore).
+
+`area: "close_to_target"` на Cardinal охватывает опорную цель и участников на Близкой дистанции (Close) от неё. `area: "zone"` на Advanced или Master охватывает всю зону цели. Без `area` применяется урон (Damage) по одиночной цели, а `extra_zones` добавляет платные связанные зоны. В области укажите `profile_defeat_disposition` для `damage` либо `stagger`. Для продолжительной Опасности (Hazard) область фиксируется по зонам.
+
+`additional_conditions` содержит записи вида `{"condition":"drained","serious":true}`. Её можно использовать для состояния (`effect: "condition"`) вместе с основным `condition` либо для `damage`. Для Cardinal допустимо одно состояние. Урон с длительностью наносится один раз, срок относится к состояниям. Дополнительное Пошатывание (Staggered) разрешается сразу по общим правилам. Для Advanced можно задать `extra_wound_die: true`, для Master — `additional_wounds` и необязательный `master_base_cv` от 12. Сочетания дополнительных ран и дополнительных состояний не допускаются.
+
+Например, для Cardinal с Уроном (Damage) по Близкой группе (Close) и Пылающим состоянием (Ablaze) можно добавить к записи `"tier":"cardinal", "area":"close_to_target", "additional_conditions":[{"condition":"ablaze"}], "profile_defeat_disposition":"knocked_out"`. Для прочих объявленных эффектов используйте `effect: "narrative"` с описанием и, при необходимости, сроком. [Механика и решения](../../decisions/ADR-0164-improvised-spell-tiers.md).
 
 ### Помощь при наблюдении духов и магии
 
@@ -813,16 +924,96 @@ $env:PYTHONPATH = 'src'
 
 [Малый запрос](npc-magic.request.json) разрешает знания магии через `search_space.allowed_magic_sources`: каждый источник объединяет `magic`, настоящее приобретение `wizard` и `talent_facts`, но не готовые характеристики NPC. Числовые диапазоны `reason`/`willpower` задаются отдельно и варьируются генератором. Пустой список разрешений не создаёт случайных магов. При одновременном разрешении магических, обетных и медицинских источников генератор выбирает совместимые Origin/Lore/Anatomy; исходные факты и приобретения не переписываются. Приобретения/Requirements/уровень сверяются с реальным NPC; неподтверждённые принадлежности не дают сотворять заклинания.
 
-NPC обеих сторон используют тот же Casting, выбор целей, свой Miscast Pool и Recover, что PC, сохраняя свой тип ран и не получая Fate. Сейчас исполняются только Удар молнии (Lightning Blast) и Огненное дыхание (Fire Breath), а не вся область Magic. `magic_counts` включает исходных PC/NPC-магов, в том числе нулевые строки; replay сохраняет весь источник. Сам Рассеиватель (Dispeller) пока не допущен: подготовка C26/C27 не заменяет native reactions/ongoing/bound-object lifecycle.
+NPC обеих сторон используют общие Колдовство (Casting), выбор целей, Резерв осечки (Miscast Pool) и Восстановление (Recover), сохраняя свой тип ран. В реестре доступны все 42 формальных заклинания (Formal Spells), четыре уровня импровизации (Improvised Spells) и Рассеиватель (Dispeller) с соответствующими требованиями. `magic_counts` включает исходных PC/NPC-магов, в том числе нулевые строки. Повтор боя сохраняет весь источник.
 
 ```powershell
 $env:PYTHONPATH = 'src'
 .venv/Scripts/python.exe -m towr generate-encounter docs/examples/dynamic/npc-magic.request.json
 ```
 
+### Пространственные Осечки (Miscasts)
+
+В Dynamic JSON1 эти объявления находятся в `scene`, а в PC JSON1 — в `scenario.battlefield`. Случайный перенос (Random Transport) использует фактическое поле боя.
+
+```json
+{
+  "miscast_hazard": {
+    "gm_confirmation_id": "gm:sparks",
+    "triggers": ["appearance", "entry", "turn_end"],
+    "profile_defeat_disposition": "knocked_out",
+    "failure_conditions": ["blinded"]
+  },
+  "miscast_small_objects": [
+    {"id": "candle", "zone": 0, "creature": "mouse", "gm_confirmation_id": "gm:small-candle"}
+  ]
+}
+```
+
+Для зональной Опасности (Zone Hazard) можно выбрать любое непустое сочетание трёх триггеров. Рейтинг и доступный навык определяет симулятор. `failure_conditions` необязателен. Для Превращения предметов (Objects Transfigured) каждая запись объявляет один малый предмет и существо, в которое он превратится. Движок выбирает подходящие предметы и направления случайно. [Решения](../../decisions/ADR-0165-native-spatial-miscasts.md).
+
+При Зловонии (Hideous Stench) 13–14 обе семьи JSON1 используют уже заданные факты поля. Боец в пределах Короткой дистанции (Short) от точки броска отступает (Give Ground) по законному маршруту либо получает −1d на следующую проверку. Например, если объявленная проверка плавания прерывает отход, штраф появляется после этой попытки. [Правило](../../decisions/ADR-0172-hideous-stench.md).
+
+### Всплеск магии (Arcane Spill)
+
+Добавьте `arcane_spills` в `scene` для Dynamic JSON1 или в `scenario.battlefield` для PC JSON1. На мага приходится одна запись.
+
+```json
+{
+  "arcane_spills": [
+    {
+      "caster_id": "pc",
+      "lore_id": "illusion",
+      "description": "Полупрозрачная птица пролетает у воина",
+      "near_actor_id": "generated-npc:1",
+      "gm_confirmation_id": "gm:minor-illusion"
+    }
+  ]
+}
+```
+
+Для места укажите `near_actor_id` либо индекс наземной зоны в `zone`. Если оба поля пропущены, проявление происходит в точке броска. При Осечке (Miscast) 11–12 проверяется фактическая Короткая дистанция (Short) от каждой точки броска. Маг должен изучить `lore_id`, а указанные акторы должны присутствовать в каждом допустимом составе. Описание сохраняется в журнале. Пошатывание (Staggered) применяется и при отсутствии подходящего объявления. [Правило и решения](../../decisions/ADR-0171-arcane-spill.md).
+
+### Повтор заклинания (Spell Recast)
+
+Добавьте `miscast_recast_targets` в `scene` для Dynamic JSON1 или в `scenario.battlefield` для PC JSON1. `spell` — идентификатор формального заклинания или `id` из `improvised_spells` этого мага.
+
+```json
+"miscast_recast_targets": [
+  {"caster_id": "pc", "spell": "lightning_blast", "gm_confirmation_id": "gm:repeat",
+    "target_ids": ["generated-npc:1"]},
+  {"caster_id": "pc", "spell": "wind_blast", "gm_confirmation_id": "gm:wind-repeat",
+    "zones": [1], "round_number": 2}
+]
+```
+
+`target_ids` задаёт бойца, предмет или запись сцены, которую требует исходное заклинание. Для зональных эффектов, таких как Порыв ветра (Wind Blast), укажите индекс одной наземной зоны (Zone) в `zones`. Чума ржавчины (Plague of Rust) требует зону и предмет. `round_number` необязателен. Запись на конкретный раунд имеет приоритет над общей записью того же мага и заклинания. Если цель недопустима в момент Осечки (Miscast), журнал сохраняет выбранный выпуск и причину. [Решения](../../decisions/ADR-0166-native-spell-recast.md).
+
+Если получатель может использовать Билокацию (Bilocation), укажите физическое тело, например `"recipient_bodies": [{"actor_id": "generated-npc:1", "body": "second"}]`. ID бойца должен присутствовать в `target_ids` и в объявлении Билокации (Bilocation). Допустимы `first` и `second`. При исчезновении указанного тела или отсутствии выбора между двумя действующими телами повтор фиксирует недоступную цель.
+
+### Демонический разлом (Daemon Rift)
+
+Добавьте `daemon_rifts` в `scene` для Dynamic JSON1 или в `scenario.battlefield` для PC JSON1. Один элемент задаёт `caster_id`, `gm_confirmation_id`, `zone` (целый индекс наземной зоны), `course` и полный `npc`. Формат `npc` общий с прибывающими существами. Вариант `generated` содержит `components` с тем же описанием, что в `npc_allies`. Вариант `creature` содержит полный профиль существа. [Схема профиля](../../../src/towr/adapters/schemas/faith-reinforcement.schema.json).
+
+`act_immediately` ставит демона на сторону противников мага и даёт ближайший законный ход. `flee_and_plot` фиксирует появление и выход со сцены. Поле `profile_defeat_disposition` задаёт исход профильного поражения цели демона, а `manifestation_defeat_disposition` — исход профильного поражения самого демона. Оба принимают `killed` или `knocked_out`. Необязательный список `close_actor_ids` задаёт подтверждённые цели на Близкой (Close) дистанции в зоне появления. В сцене с Порогом портала (Portal’s Threshold) укажите в `portal_sides` сторону каждой применимой границы. [Решения](../../decisions/ADR-0167-native-daemon-rift.md).
+
+### Завораживающий разлом (Fascinating Rift)
+
+Поле `fascinating_rifts` размещается в `scene` для Dynamic JSON1 или в `scenario.battlefield` для PC JSON1. `zone` задаёт индекс наземной зоны. `witness_ids` задаёт порядок проверок фактически присутствующих свидетелей. Необязательные `restraints` подтверждают удержание, пока указанный участник может держать свидетеля на Близкой дистанции (Close). Необязательное `emergence` закрывает разлом по объявленному появлению.
+
+```json
+"fascinating_rifts": [
+  {"caster_id": "pc", "gm_confirmation_id": "gm:rift", "zone": 1,
+    "witness_ids": ["generated-npc:1", "pc"],
+    "restraints": [{"witness_id": "pc", "holder_id": "ally:guard"}],
+    "emergence": {"id": "gm:rift-emergence", "round_number": 3}}
+]
+```
+
+Идентификаторы должны присутствовать в каждом допустимом составе. В примере требуется союзник `ally:guard` и лимит не менее трёх раундов. Вход выводит бойца из сцены без смерти. Первый вход или объявленное появление закрывает разлом. [Решения](../../decisions/ADR-0168-native-fascinating-rift.md).
+
 ## Магия персонажей
 
-Добавьте талант Маг (Wizard) в карточке игрока. Появятся Разум (Reason/Re), Воля (Willpower), происхождение (Origin), уровень мага (Wizard Level 1–4), запомненные заклинания (Memorised Spells) и магические принадлежности (Arcane Paraphernalia). В бою доступны Удар молнии (Lightning Blast), Огненное дыхание (Fire Breath), Молотобой (Hammerhand) и три заклинания следующего раздела. Знания магии (Magic Lores) должны включать школу каждого выбранного заклинания. В UI и JSON вводятся факты персонажа. Момент Колдовства (Casting), заклинание и цели выбирает симулятор.
+Добавьте талант Маг (Wizard) в карточке игрока. Появятся Разум (Reason/Re), Воля (Willpower), происхождение (Origin), уровень мага (Wizard Level 1–4), запомненные заклинания (Memorised Spells) и магические принадлежности (Arcane Paraphernalia). Доступны 42 формальных заклинания (Formal Spells) четырёх школ. Знания магии (Magic Lores) должны включать школу каждого выбранного заклинания. В UI и JSON вводятся факты персонажа, сцены и решения ведущего. Момент Колдовства (Casting), заклинание и допустимые цели выбирает симулятор.
 
 Сила воли (Willpower) — общий навык: `skills.willpower` от1до10 требует настоящий `characteristics.reason`, но не создаёт талант Маг (Wizard). В native PC эти факты находятся в `pc.reason`/`pc.willpower`; в generated NPC — в общих `reason`/`willpower`. Внутри `magic`/native `wizard` рейтинга Willpower нет.
 
@@ -849,9 +1040,22 @@ $env:PYTHONPATH = 'src'
 
 Маг использует настоящий Exacting Willpower Test: успехи накапливаются, сила (Potency) берётся из последнего броска, девятки нельзя перебросить. Lightning Blast наносит4+Potency Damage, по бронированному —5+Potency; Fire Breath поражает доPotency разных врагов, по3Damage или4без брони. Это прямой урон без Attack/Protection Test. Обычный Recover уменьшает Miscast Pool; прерывание активной попытки даёт свой куб. Эффекты Miscast обязательны и после победного заклинания.
 
-Сцена явно дневная; Dynamic использует описанный выше battlefield против генерируемых Minions. Заклинания проверяют настоящую дальность, а Fire Breath — зону основной и дополнительных целей; наличие магии не превращает все цели в Close. Отдельный stationary native-путь сохраняет свою явную сцену. В скачанном native replay сохраняются полный профиль `wizard` и `facts.daylight_confirmed=true`. Поддержаны боевые строки Miscast1–4/7–16/19–22/25–32/35–36/39+. Результаты5–6/17–18/23–24/33–34/37–38 требуют предметного/пространственного/GM-продолжения: сохраняются настоящий roll и точный `UNSUPPORTED_PATH`. Это не пропущенный эффект. Любой observed unsupported исключает состав из рекомендаций, поэтому `selected` может быть пустым; увеличение trials повышает шанс обнаружить эту границу. Общая магия всей книги и исчерпывающее покрытие Miscasts пока не заявляются.
+Сцена явно дневная; Dynamic использует описанный выше battlefield против генерируемых Minions. Заклинания проверяют настоящую дальность, а Fire Breath — зону основной и дополнительных целей; наличие магии не превращает все цели в Close. Отдельный stationary native-путь сохраняет свою явную сцену. В скачанном native replay сохраняются полный профиль `wizard` и `facts.daylight_confirmed=true`. Все строки таблицы Осечек (Miscasts) подключены. Пространственные и предметные исходы используют объявленные факты сцены. При отсутствии обязательного объявления сохраняются бросок и точный `UNSUPPORTED_PATH`. Такой результат исключает состав из рекомендаций.
 
 В статистике UI показаны средние Casting/spells/Miscasts/неподдержанные Miscasts за бой. JSON `magic_counts` содержит суммарные целые `casting_actions`, `spell_casts`, `miscasts`, `unsupported_miscasts` для каждого мага в исходном порядке, включая нули. Эффекты заклинания и Miscast не считаются дополнительными действиями. При отсутствии магов поле отсутствует. Начальные накопления/пулы и запас предметов независимы в каждом trial; replay сохраняет факты и воспроизводит расходы. Автоматические диапазоны NPC учитывают Lightning Blast, ручные ограничения не заменяются. [Принятое решение](../../decisions/ADR-0120-pc-elemental-magic-in-dynamic-encounters.md).
+
+### Смешение Ветров и отказ от Колдовства (Casting)
+
+Ведущий может объявить конкретный ход человека-мага (Human Wizard) со Смешением Ветров (Mixing the Winds), а также добровольное прекращение активного Колдовства (Casting). Поля размещаются в `scene` Dynamic JSON1 или `scenario.battlefield` PC JSON1.
+
+```json
+{
+  "mixing_winds": [{"actor_id": "pc", "round_number": 1, "dice": 2}],
+  "casting_abandonments": [{"actor_id": "pc", "round_number": 2}]
+}
+```
+
+`dice` задаёт число желаемых дополнительных кубиков. Применяется обычный предел пула проверки, а каждый фактически добавленный кубик попадает в Резерв осечки (Miscast Pool) вместе с девятками. Без объявления добавочных кубиков нет. Отказ от активного Колдовства прекращает накопление и разыгрывает Осечку (Miscast) на всём непустом резерве. Необязательное `cast_before_miscast: true` разрешает предварительно выпустить доступное заклинание с сохранённым Потенциалом (Potency), добавляя один кубик к броску таблицы. Для Билокации (Bilocation) в обеих записях указывается `body: "first"` или `body: "second"`. Исходы зависят от фактического состояния мага и его тела. Player’s Guide 1.4, гл. V, с. 107, гл. VIII, с. 156–158 и 168.
 
 ### Мгновенные боевые заклинания (Formal Spells)
 
@@ -926,7 +1130,7 @@ $env:PYTHONPATH = 'src'
 }
 ```
 
-Для Малого импровизированного заклинания (Petty Improvised Spell) с `effect: "damage"` задайте `fire: true`, если его Урон (Damage) исходит от магического огня. [Огненные эффекты и границы](../../decisions/ADR-0150-elemental-fire.md).
+Для импровизированного заклинания (Improvised Spell) с `effect: "damage"` задайте `fire: true`, если его Урон (Damage) исходит от магического огня. [Огненные эффекты и границы](../../decisions/ADR-0150-elemental-fire.md).
 
 ### Чума ржавчины (Plague of Rust)
 
@@ -984,6 +1188,262 @@ $env:PYTHONPATH = 'src'
 ```
 
 Для Лидерства (Leadership) нужны указанные Общительность (Fellowship) и навык. Цель перехода должна быть смежной с фактической зоной духа. Для `knock_prone` и `destroy_object` укажите `target_id` бойца или объявленного стационарного предмета в зоне духа и `rebellion_zone`. Для Сложной местности (Difficult Terrain) используйте `difficult_terrain`. Команда применяется, когда призыв действует и выполнены её условия. [Решение и источники](../../decisions/ADR-0153-earth-spirit.md).
+
+### Первые Иллюзии (Illusion)
+
+Добавьте `illusion` в Магические знания (Magic Lores), затем `glittering_robe` и `mind_razor` в Запомненные заклинания (Memorised Spells) или Гримуар (Grimoire). Поля одинаковы для партии и разрешённых источников магии NPC. Лезвие разума (Mind Razor) использует Силу воли (Willpower) цели. Участникам партии и фиксированным союзникам, против которых его может применить NPC, задайте Рассудок (Reason) и Силу воли (Willpower). Подбор генерируемых NPC использует объявленные диапазоны.
+
+Разрешение на Рассеивание (Dispelling) Сверкающей мантии (Glittering Robe) указывается через `runtime_dispel_access` со значением `spell: "glittering_robe"`. [Решение и источники](../../decisions/ADR-0154-robe-and-mind-razor.md).
+
+### Пространственные Иллюзии (Illusion)
+
+В `party[].magic` или источнике мага NPC выберите знание `illusion` и подготовьте `column_of_crystal` или `shimmering_beast`. В `scene` объявите применимые поля. Этот фрагмент ставит Преграду (Column of Crystal) между зонами 0 и 1. NPC знает об иллюзии, а PC знает позицию NPC для Мрачного (Grim) выстрела. Зверь (Shimmering Beast) начинает в зоне 1 и по команде перемещается в зону 0. На своём ходу NPC проверяет Бдительность (Awareness) и при неудаче может потратить атаку на видимую иллюзию.
+
+```json
+{
+  "crystal_columns": [
+    {
+      "caster_id": "pc",
+      "first_zone": 0,
+      "second_zone": 1,
+      "gm_confirmation_id": "gm:column",
+      "informed_actor_ids": ["generated-npc:1"],
+      "known_shots": [["pc", "generated-npc:1"]]
+    }
+  ],
+  "shimmering_beasts": [
+    {
+      "caster_id": "pc",
+      "zone": 1,
+      "size": "beast",
+      "appearance": "wolf",
+      "gm_confirmation_id": "gm:wolf"
+    }
+  ],
+  "shimmering_beast_actions": [
+    {
+      "caster_id": "pc",
+      "actor_id": "pc",
+      "round_number": 2,
+      "kind": "move",
+      "destination_zone": 0,
+      "gm_confirmation_id": "gm:wolf-move"
+    },
+    {
+      "caster_id": "pc",
+      "actor_id": "generated-npc:1",
+      "round_number": 2,
+      "kind": "inspect",
+      "gm_confirmation_id": "gm:wolf-inspect"
+    },
+    {
+      "caster_id": "pc",
+      "actor_id": "generated-npc:1",
+      "round_number": 2,
+      "kind": "attack",
+      "gm_confirmation_id": "gm:wolf-attack"
+    }
+  ]
+}
+```
+
+Размеры `small`, `beast`, `human_sized` и `mighty` соответствуют CV от 1 до 4. Для проверки Бдительности (Awareness) нужны фактические Инициатива (Initiative) и Бдительность (Awareness). Действие выполняется, если в объявленный ход уже действует соответствующий экземпляр заклинания и соблюдены требования видимости или атаки. [Решение](../../decisions/ADR-0155-spatial-illusions.md).
+
+### Иллюзии знакомства, ценности и облика
+
+Подготовьте `friendly_face`, `fools_gold` или `glamour` из Знания (Lore) `illusion` у PC или источника мага NPC. Поля ниже задают объявление ведущего. `opportunity_id` связывает бонус с уже объявленной одиночной проверкой общения. `round_number` должен попадать в лимит симуляции. Для оценки сдвинутого общественного положения (Status) используется запись `social_encounters` для того же собеседника и той же возможности. Положительные и отрицательные значения `dice_modifier` ограничены фактическим Потенциалом (Potency). Для проверки Бдительности (Awareness) нужны Инициатива (Initiative) и навык Бдительности (Awareness).
+
+```json
+{
+  "friendly_faces": [
+    {
+      "caster_id": "pc",
+      "target_id": "generated-npc:1",
+      "plausible_acquaintance": "Встречались на рынке",
+      "gm_confirmation_id": "gm:handshake"
+    }
+  ],
+  "fools_gold": [
+    {
+      "caster_id": "pc",
+      "object_id": "market:coins",
+      "zone": 0,
+      "original_appearance": "Латунные монеты",
+      "apparent_appearance": "Золотые монеты",
+      "gm_confirmation_id": "gm:touch"
+    }
+  ],
+  "glamours": [
+    {
+      "caster_id": "pc",
+      "target_id": "pc",
+      "more_attractive": true,
+      "status_shift": 1,
+      "wardrobe_confirmation_id": "gm:coat",
+      "gm_confirmation_id": "gm:glamour"
+    }
+  ],
+  "social_illusion_checks": [
+    {
+      "spell": "friendly_face",
+      "caster_id": "pc",
+      "actor_id": "pc",
+      "target_id": "generated-npc:1",
+      "opportunity_id": "plea",
+      "round_number": 2,
+      "gm_confirmation_id": "gm:plausible-request"
+    },
+    {
+      "spell": "glamour",
+      "caster_id": "pc",
+      "actor_id": "pc",
+      "target_id": "generated-npc:1",
+      "opportunity_id": "plea",
+      "round_number": 2,
+      "dice_modifier": 1,
+      "gm_confirmation_id": "gm:impressed"
+    }
+  ],
+  "social_illusion_inspections": [
+    {
+      "spell": "fools_gold",
+      "caster_id": "pc",
+      "observer_id": "generated-npc:1",
+      "round_number": 2,
+      "gm_confirmation_id": "gm:inspect"
+    }
+  ]
+}
+```
+
+Эффекты учитываются после успешного колдовства или сразу при объявленном начальном заклинании. Для обнаружения Дружеского лица (Friendly Face) укажите `spell: "friendly_face"` и наблюдателя с талантом Маг (Wizard). Успех открывает доступ к этому экземпляру при обычных условиях Рассеивания (Dispelling). [Правила и границы](../../decisions/ADR-0156-social-illusions.md).
+
+Для получателя с Билокацией (Bilocation) укажите `body: "first"` или `body: "second"` в `friendly_faces` или `glamours`. Начальный подтверждённый выпуск, унаследованный при появлении копии, допускает `body: "both"`. Социальная проверка использует эффект фактически участвующего тела, а успешное Рассеивание (Dispelling) снимает весь исходный экземпляр. Для обычного получателя поле можно опустить. [Решение](../../decisions/ADR-0158-bilocation.md#социальные-иллюзии-отдельных-тел).
+
+### Голос и мнимая рана
+
+Подготовьте `throw_voice` или `morrs_apparition` из Знания (Lore) `illusion`. Добавьте применимые объявления в `scene`. Для Видения Морра (Morr’s Apparition) цель должна иметь Рассудок (Reason) и Силу воли (Willpower). Возможные реакции `continue`, `fall` и `flee`. Для `apparition_help` укажите действительного союзника с Общительностью (Fellowship) и Лидерством (Leadership). Существующие акустические препятствия из `scene.music_acoustics` влияют на слышимость реплики и союзника.
+
+```json
+{
+  "throw_voices": [
+    {
+      "caster_id": "pc",
+      "zone": 2,
+      "words": "Кто идёт?",
+      "apparent_voice": "Дозорный",
+      "listener_ids": ["generated-npc:1"],
+      "gm_confirmation_id": "gm:voice"
+    }
+  ],
+  "apparitions": [
+    {
+      "caster_id": "pc",
+      "target_id": "generated-npc:1",
+      "reaction": "flee",
+      "gm_confirmation_id": "gm:vision"
+    }
+  ]
+}
+```
+
+Объявление помощи использует `helper_id`, `target_id`, `round_number` и `gm_confirmation_id`. В назначенный ход помощь тратит действие, если Видение ещё действует, цель слышит союзника и находится на Близкой дистанции (Close). [Решения и границы](../../decisions/ADR-0157-voice-and-apparition.md).
+
+Для цели с двумя телами Билокации (Bilocation) добавьте `"body": "first"` или `"body": "second"` к соответствующей строке `apparitions` и к строке `apparition_help`. Для начального выпуска до появления копии укажите `"body": "both"` только в `apparitions`, вместе с подтверждённым экземпляром `morrs_apparition` в `ongoing_spells`. Каждое тело распознаёт его независимо. Рассеивание (Dispelling) действует на весь экземпляр. [Решение](../../decisions/ADR-0158-bilocation.md#психологические-заклинания-отдельных-тел).
+
+### Последний акт и Поднять мёртвых
+
+В профиле мага с Некромантией (Necromancy) используйте `the_final_act` или `raise_the_dead` в `memorised_spells` или гримуаре (Grimoire). В Dynamic JSON1 поместите объявления в `scene`, в PC JSON1 — в `battlefield`.
+
+```json
+{
+  "necromancy_corpses": [
+    {
+      "corpse_id": "fallen-watchman",
+      "zone": 0,
+      "gm_confirmation_id": "gm:watchman-body",
+      "death_confirmation_id": "gm:watchman-death",
+      "ritual_access_actor_ids": ["pc"],
+      "dying_actions": ["Тянется к чаше", "Падает"],
+      "raising": {"weapon": "spear", "order": {"target_id": "generated-npc:1"}}
+    }
+  ],
+  "raise_dead_orders": [
+    {
+      "caster_id": "pc",
+      "corpse_id": "fallen-watchman",
+      "round_number": 2,
+      "order": {},
+      "gm_confirmation_id": "gm:guard-order"
+    }
+  ],
+  "raise_dead_corruption": [
+    {"caster_id": "pc", "degree": "profane", "gm_confirmation_id": "gm:taint"}
+  ],
+  "aftermath": [
+    {
+      "id": "end-day-taint",
+      "target_id": "pc",
+      "gm_confirmation_id": "gm:end-of-day",
+      "raise_dead_failure_condition": "drained"
+    }
+  ]
+}
+```
+
+`dying_actions` задаёт видимые действия для Последнего акта (The Final Act). `raising` даёт выбор `spear` или `warbow` и первый приказ. Пустой `order` означает «Охраняй» (Guard), `target_id` означает «Убей» (Kill). Можно указать `close_actor_ids` для подтверждённой Близкой дистанции (Close) при появлении и `portal_sides` со стороной каждой границы Порога портала (Portal’s Threshold). Срок расходуется по событиям `dawn` или `sunrise` в `environment_boundaries`. Доступ к Рассеиванию (Dispelling) задаётся через `runtime_dispel_access`. При совместном использовании `aftermath.chaos` его `failure_condition` совпадает с `raise_dead_failure_condition`. [Решение](../../decisions/ADR-0161-necromancy-confirmed-remains.md).
+
+### Обитатели глубин и Лик смерти
+
+В профиле мага с областью Некромантии (Necromancy) используйте `the_dwellers_below` или `face_of_death` в `memorised_spells` или гримуаре (Grimoire). Обитатели глубин (The Dwellers Below) выбирают текущую наземную зону в пределах Дальней дистанции (Long). Лик смерти (Face of Death) применяется к самому колдующему. Для разрешённого Рассеивания (Dispelling) этих эффектов укажите колдующего и разрешённых участников в `scene.runtime_dispel_access`. [Решение](../../decisions/ADR-0160-necromancy-terrain-and-fear.md).
+
+### Уничтожение нежити и Танец Ванхеля
+
+В профиле мага добавьте `necromancy` в список областей магии (Lores) и нужное заклинание в `memorised_spells` или гримуар (Grimoire). Идентификаторы заклинаний — `destroy_undead` и `vanhels_danse_macabre`. Пример факта сцены для Dynamic и PC JSON1.
+
+```json
+{
+  "undead_creatures": [
+    {
+      "actor_id": "generated-npc:1",
+      "gm_confirmation_id": "gm:skeleton",
+      "mind": "mindless",
+      "form": "skeleton",
+      "speed": "slow"
+    }
+  ]
+}
+```
+
+Для поиска составов участник должен входить во все кандидаты. Поле `mind` принимает `mindless` или `sentient`. Указывайте `form` для Скелета (Skeleton) или Зомби (Zombie). `speed` задаёт подтверждённую базовую Скорость (Speed). У прибывающего через Чудо (Miracle) существа используются `undead`, `undead_mind` и `undead_form` в его полном объявлении. Доступ к Рассеиванию (Dispelling) Танца Ванхеля (Vanhel’s Danse Macabre) задаётся через `runtime_dispel_access`. [Решение](../../decisions/ADR-0159-necromancy-undead-creatures.md).
+
+### Билокация (Bilocation)
+
+Маг (Wizard) знает `bilocation` из области Иллюзий (Illusion). Ведущий добавляет объявление в `scene.bilocations` для Dynamic JSON1 или в `battlefield.bilocations` для PC JSON1. `second_zone_id` задаёт полное имя зоны появления. При выпуске она должна находиться на Близкой дистанции (Close) от мага. Пример для `max_rounds: 2`:
+
+```json
+{
+  "bilocations": [
+    {
+      "caster_id": "pc",
+      "second_zone_id": "arena:zone:0",
+      "gm_confirmation_id": "gm:bilocation",
+      "turns": [
+        {"round_number": 1, "physical_body": "first"},
+        {"round_number": 2, "physical_body": "second"}
+      ]
+    }
+  ]
+}
+```
+
+`first` обозначает тело на исходной позиции, `second` — появившееся. Ведущий указывает выбор для каждого возможного раунда. После раскрытия оставшееся тело продолжает действовать как маг. [Правило и границы](../../decisions/ADR-0158-bilocation.md).
+
+Оба тела могут Прицеливаться (Aim) и выполнять платную Перезарядку (Reload) удерживаемого оружия. Прицеливание принадлежит выбранному телу, а готовность оружия общая. Например, второе тело может перезарядить пистолет (Pistol) перед выстрелом первого. Выбор этих действий использует обычные характеристики и фактическую экипировку мага.
+
+Чтобы разрешить Рассеивание (Dispelling) до раскрытия, добавьте запись в `runtime_dispel_access` с `spell: "bilocation"`, тем же `caster_id`, списком `accessible_actor_ids` и `gm_confirmation_id`. При успехе сохраняется тело, указанное в `turns` для текущего раунда. Маг сможет снова выпустить заклинание, если зона появления доступна. [Решение](../../decisions/ADR-0158-bilocation.md).
+
+Для попутного движения через Порог портала (Portal’s Threshold) используйте обычные пути из `faith_context.portal_scene`. В объявлении Билокации (Bilocation) можно указать `"second_portal_sides": [{"boundary_id": "gm:line", "side": "second"}]`. Граница должна существовать в сцене. Исходная сторона первого тела берётся из фактической позиции мага. Для прохода с неизвестной стороны требуется другой доступный маршрут. [Решение](../../decisions/ADR-0158-bilocation.md).
 
 ## Seed и воспроизводимость
 
@@ -1150,13 +1610,352 @@ $env:PYTHONPATH = 'src'
 .venv/Scripts/python.exe -m towr generate-encounter docs/examples/dynamic/initial-spells.request.json
 ```
 
-Необязательное корневое поле `ongoing_spells` использует те же строки, что `scenario.ongoing_spells` native PC JSON1: `instance_id`, `spell`, `caster_id`, `potency`, `recipient_ids`, `gm_confirmation_id`, `accessible_actor_ids`. При отсутствии или `[]` начальных эффектов нет. Пока поддержан `spell: "oaken_shield"`; это начальное действующее заклинание, не новый доступный автоматике Casting spell.
+Необязательное корневое поле `ongoing_spells` использует те же строки, что `scenario.ongoing_spells` в PC JSON1. Поддерживаются `oaken_shield`, `hammerhand`, `glittering_robe`, `fleetfoot`, `rally`, `fiery_aegis`, `vanhels_danse_macabre`, `flaming_sword`, `ignite_missiles`, `column_of_crystal`, `the_dwellers_below`, `comfort`, `eye_of_the_storm`, `create_spring`, `face_of_death` и `glamour`. Массив содержит подтверждённые ведущим выпуски до боя.
 
-Заклинатель и получатели — ID постоянной партии или `npc_allies`; caster должен действительно знать Battle Magic. Получатели должны включать caster и не превышать caster + Potency союзников. Доступ к рассеиванию (Dispelling) можно подтвердить для постоянных участников и `generated-npc:1…minimum_npcs`: такие ID присутствуют во всех проверяемых составах. При minimum1 нельзя ссылаться на generated-npc:2, даже если maximum10. Dispeller допущен; сам GM-факт доступа не выдаёт талант и не заменяет его prerequisites или actual Reason/Willpower.
+Заклинатель и получатели должны присутствовать в каждом допустимом составе. На стороне игроков указываются ID персонажей и `npc_allies`. На стороне противников используются `generated-npc:1…minimum_npcs`. Для Дубового щита (Oaken Shield) получатели включают заклинателя и до Потенциала (Potency) союзников. В примере для генерируемой стороны ведущий объявляет мага `generated-npc:2` и защиту для первых двух NPC. При `minimum: 1` позиция `generated-npc:2` недоступна, даже если `maximum: 10`. [Пример запроса](generated-oaken-shield.request.json).
 
-При создании каждого кандидата восстанавливаются его собственные canonical источники и модификаторы целей. Чужой battle_id не копируется. Поле сохраняется в исходном запросе отчёта, скачанном native replay, при правке карточек и переключении JSON в UI. Специальной формы начальных spells пока нет; редактируйте JSON. GM не подтверждает автоматически прошлое сотворение у случайно сгенерированных NPC. C27 сроки подключены; связанное оружие описано ниже, остальные типы bound inventory ещё в работе.
+Для Молотобоя (Hammerhand) и Сверкающей мантии (Glittering Robe) получатель — сам маг. Поле `remaining_turns` указывает остаток от исходного `potency`. В этом примере один ход уже прошёл. Если у мага есть Магическое сопротивление (Magic Resistance), снижающее Потенциал на 1, эффект закончится после его первого собственного хода. Для Дубового щита (Oaken Shield) поле пропускается.
+
+```json
+{
+  "instance_id": "start:robe",
+  "spell": "glittering_robe",
+  "caster_id": "generated-npc:2",
+  "potency": 3,
+  "remaining_turns": 2,
+  "recipient_ids": ["generated-npc:2"],
+  "gm_confirmation_id": "gm:before-combat",
+  "accessible_actor_ids": ["pc"]
+}
+```
+
+Быстроногость (Fleetfoot) и Сплочение (Rally) тоже требуют `remaining_turns`. Добавьте `cast_zone_id` с идентификатором зоны на момент сотворения и перечислите подтверждённых получателей из этой зоны в `recipient_ids`. Число получателей не превышает исходный `potency`. Например, маг на второй позиции может заранее наложить Сплочение (Rally) только на союзника на первой, после чего они начинают бой в разных зонах.
+
+```json
+{
+  "instance_id": "start:rally",
+  "spell": "rally",
+  "caster_id": "generated-npc:2",
+  "potency": 2,
+  "remaining_turns": 1,
+  "cast_zone_id": "before:road",
+  "recipient_ids": ["generated-npc:1"],
+  "gm_confirmation_id": "gm:before-combat",
+  "accessible_actor_ids": ["pc"]
+}
+```
+
+Огненная эгида (Fiery Aegis) выбирает одного участника. Для Танца Ванхеля (Vanhel’s Danse Macabre) перечислите до `potency` участников и укажите для каждого `form: "skeleton"` или `form: "zombie"` в `scene.undead_creatures`. Для обоих получатели могут быть на любой стороне, когда ведущий подтверждает законное прошлое сотворение. Эти заклинания действуют до конца боя, поэтому пропустите `remaining_turns` и `cast_zone_id`.
+
+Для указанной позиции генератор выбирает разрешённого Мага (Wizard) со всеми требуемыми Знаниями магии (Magic Lores). Сверкающая мантия (Glittering Robe), Кристальная преграда (Column of Crystal) и Очарование (Glamour) требуют Иллюзии (Illusion). Огненная эгида (Fiery Aegis), Пылающий меч (Flaming Sword) и заклинания погоды и воды требуют Стихийную магию (Elementalism). Танец Ванхеля (Vanhel’s Danse Macabre), Обитатели глубин (The Dwellers Below) и Лик смерти (Face of Death) требуют Некромантию (Necromancy), остальные заклинания — Боевую магию (Battle Magic). При отсутствии совместимого профиля запрос отклоняется. Указать доступ к Рассеиванию (Dispelling) можно для гарантированных участников любой стороны.
+
+Каждый кандидат связывает объявление с собственным боем и модификаторами фактических получателей. Поле сохраняется в исходном запросе отчёта, скачанном повторе боя и при переключении JSON в UI. Стартовый эффект задаётся в JSON. [Дубовый щит](../../decisions/ADR-0169-generated-initial-oaken-shield.md), [заклинания со сроком в ходах](../../decisions/ADR-0170-initial-potency-turn-spells.md).
 
 Пример намеренно использует три симуляции для демонстрации передачи источников; это не репрезентативная оценка баланса. Для подбора используйте обычный автоматический план или явную точность.
+
+### Начальные зачарования оружия и боеприпасов
+
+`recipient_ids` содержит одного участника. Для Пылающего меча (Flaming Sword) укажите ID строки физического оружия ближнего боя в `weapon_source_item_id`. Пример использует меч `weapon:1` из запроса со Стихийной магией (Elementalism):
+
+```json
+{
+  "instance_id": "start:flaming-sword",
+  "spell": "flaming_sword",
+  "caster_id": "pc",
+  "potency": 3,
+  "remaining_turns": 2,
+  "recipient_ids": ["pc"],
+  "weapon_source_item_id": "weapon:1",
+  "gm_confirmation_id": "gm:before-combat",
+  "accessible_actor_ids": []
+}
+```
+
+Для Поджечь боеприпасы (Ignite Missiles) укажите `spell: "ignite_missiles"` и замените `weapon_source_item_id` на `ammunition_batch_id`. Он ссылается на запас того же получателя в `scene.ignite_missiles`. Укажите в `shot_count` оставшиеся зачарованные стрелы или болты на старт боя. Для генерируемого получателя `weapon_source_item_id` имеет вид `item:N`. Генератор выбирает допустимое оружие для указанного источника и совместимое оружие для объявленных боеприпасов. [Решения](../../decisions/ADR-0178-initial-item-enchantments.md).
+
+### Начальные преграда и сложная местность
+
+Для Кристальной преграды (Column of Crystal) объявите `spell: "column_of_crystal"`, укажите самого мага в `recipient_ids` и добавьте его границу в `scene.crystal_columns`. Прежние поля знания и известной позиции работают с первого хода.
+
+Для Обитателей глубин (The Dwellers Below) `cast_zone_id` указывает затронутую наземную зону текущего поля. `recipient_ids` оставьте пустым. Пример строки `ongoing_spells` для мага со знанием Некромантии (Necromancy):
+
+```json
+{
+  "instance_id": "start:dwellers",
+  "spell": "the_dwellers_below",
+  "caster_id": "pc",
+  "potency": 3,
+  "remaining_turns": 2,
+  "cast_zone_id": "arena:zone:1",
+  "recipient_ids": [],
+  "gm_confirmation_id": "gm:before-combat",
+  "accessible_actor_ids": []
+}
+```
+
+Для обоих заклинаний `remaining_turns` задаёт оставшиеся собственные ходы мага. Правила прохода, видимости и Сложной местности (Difficult Terrain) действуют с начала боя. [Решение](../../decisions/ADR-0179-initial-spatial-spells.md).
+
+### Начальные эффекты погоды и воды
+
+Добавьте в `ongoing_spells` подтверждённый выпуск. `target_zone_ids` содержит полные ID зон в порядке объявления. Для Комфорта (Comfort) и Ока бури (Eye of the Storm) зоны берутся из `environment_zones`, число зон ограничено Потенциалом (Potency). Для Создать источник (Create Spring) укажите одну зону из `spring_sites`. `recipient_ids` оставьте пустым.
+
+```json
+{
+  "instance_id": "start:spring",
+  "spell": "create_spring",
+  "caster_id": "pc",
+  "potency": 3,
+  "target_zone_ids": ["arena:zone:0"],
+  "recipient_ids": [],
+  "gm_confirmation_id": "gm:spring-before-combat",
+  "accessible_actor_ids": []
+}
+```
+
+Для этих заклинаний срок задаёт `environment_boundaries`. Подходящее событие перед первым раундом завершает ранее сотворённое заклинание до первого хода. Для начального источника повтор в той же местности доступен после дождя. [Факты сцены](#погода-и-вода-elementalism), [решение](../../decisions/ADR-0152-elemental-weather.md#действующие-к-началу-боя-эффекты).
+
+### Начальные Лик смерти и Очарование
+
+Добавьте в `ongoing_spells` подтверждённый выпуск. Для Лика смерти (Face of Death) укажите самого мага в `recipient_ids`. При фактическом Отходе (Give Ground) после его атаки применяется действующий Потенциал (Potency).
+
+```json
+{
+  "instance_id": "start:face-of-death",
+  "spell": "face_of_death",
+  "caster_id": "pc",
+  "potency": 3,
+  "recipient_ids": ["pc"],
+  "gm_confirmation_id": "gm:before-combat",
+  "accessible_actor_ids": []
+}
+```
+
+Для Очарования (Glamour) используйте `spell: "glamour"` и одного получателя из совпадающего объявления в `scene.glamours`. Подтверждённая одежда и `social_illusion_checks` действуют с первой подходящей встречи. Оба заклинания используют срок «Бой» (Battle), поэтому поле `remaining_turns` пропускается. [Социальные факты](#иллюзии-знакомства-ценности-и-облика), [Лик смерти](../../decisions/ADR-0160-necromancy-terrain-and-fear.md#лик-смерти-к-началу-боя), [Очарование](../../decisions/ADR-0156-social-illusions.md#очарование-к-началу-боя).
+
+### Начальные Дружеское лицо и Золото дураков
+
+Для Дружеского лица (Friendly Face) укажите в `recipient_ids` получателя из объявления `scene.friendly_faces` того же мага. Оставьте `accessible_actor_ids` пустым. Распознавание назначается через `scene.social_illusion_inspections`. Для Золота дураков (Fool’s Gold) оставьте `recipient_ids` пустым: предмет определяется по объявлению этого мага в `scene.fools_gold`. У обоих поле `remaining_turns` пропускается.
+
+```json
+[
+  {
+    "instance_id": "start:friendly-face",
+    "spell": "friendly_face",
+    "caster_id": "pc",
+    "potency": 2,
+    "recipient_ids": ["generated-npc:1"],
+    "gm_confirmation_id": "gm:before-combat-greeting",
+    "accessible_actor_ids": []
+  },
+  {
+    "instance_id": "start:fools-gold",
+    "spell": "fools_gold",
+    "caster_id": "pc",
+    "potency": 2,
+    "recipient_ids": [],
+    "gm_confirmation_id": "gm:before-combat-coins",
+    "accessible_actor_ids": []
+  }
+]
+```
+
+Для обоих заклинаний магу нужны Иллюзии (Illusion). Подтверждённый предмет возвращает исходный облик при завершении боя, ложное знакомство сохраняется. [Социальные факты](#иллюзии-знакомства-ценности-и-облика), [решение](../../decisions/ADR-0156-social-illusions.md#дружеское-лицо-и-золото-дураков-к-началу-боя).
+
+### Начальные Мерцающий зверь и Призыв духа земли
+
+Добавьте в `ongoing_spells` подтверждённое проявление. `cast_zone_id` указывает наземную зону, `recipient_ids` остаётся пустым, поле `remaining_turns` пропускается. Для Мерцающего зверя (Shimmering Beast) добавьте совпадающее объявление мага и зоны в `scene.shimmering_beasts`. Облик и Стоимость колдовства (Casting Value) берутся из этого объявления, а действия — из `scene.shimmering_beast_actions`. Для Призыва духа земли (Summon Earth Spirit) зона берётся из начального заклинания, команды — из `scene.earth_spirit_orders`.
+
+```json
+[
+  {
+    "instance_id": "start:beast",
+    "spell": "shimmering_beast",
+    "caster_id": "pc",
+    "potency": 3,
+    "recipient_ids": [],
+    "cast_zone_id": "arena:zone:1",
+    "gm_confirmation_id": "gm:before-combat-beast",
+    "accessible_actor_ids": []
+  },
+  {
+    "instance_id": "start:earth-spirit",
+    "spell": "summon_earth_spirit",
+    "caster_id": "pc",
+    "potency": 2,
+    "recipient_ids": [],
+    "cast_zone_id": "arena:zone:0",
+    "gm_confirmation_id": "gm:before-combat-spirit",
+    "accessible_actor_ids": []
+  }
+]
+```
+
+Для этого примера маг знает Иллюзии (Illusion) и Стихийную магию (Elementalism). Обоим проявлениям можно объявить допуск к Рассеиванию (Dispelling) через `accessible_actor_ids`. [Факты зверя](#пространственные-иллюзии-illusion), [команды духу](#призыв-духа-земли-summon-earth-spirit).
+
+### Начальная Билокация (Bilocation)
+
+Добавьте в `ongoing_spells` подтверждённое заклинание с самим магом в `recipient_ids`. Зону второго тела, выбор тел по раундам и стороны Порога портала (Portal’s Threshold) задаёт обычное объявление в `bilocations`. Зона должна быть в пределах Близкой дистанции (Close) от начальной позиции мага. Для уже действующего экземпляра доступ к Рассеиванию (Dispelling) берётся из этой строки. Срок «Бой» (Battle) не требует `remaining_turns`. [Объявление тел](#билокация-bilocation), [решение](../../decisions/ADR-0158-bilocation.md#билокация-к-началу-боя).
+
+```json
+{
+  "instance_id": "start:bilocation",
+  "spell": "bilocation",
+  "caster_id": "pc",
+  "potency": 2,
+  "recipient_ids": ["pc"],
+  "gm_confirmation_id": "gm:before-combat-copy",
+  "accessible_actor_ids": []
+}
+```
+
+### Длительные эффекты Билокации (Bilocation)
+
+Для `oaken_shield`, `hammerhand`, `glittering_robe`, `fleetfoot`, `rally`, `fiery_aegis`, `face_of_death` и `vanhels_danse_macabre` укажите `recipient_bodies` для каждого получателя с действующей начальной Билокацией (Bilocation). Например, второе тело мага уже защищено Огненной эгидой (Fiery Aegis), а первое сохраняет свою обычную защиту.
+
+```json
+{
+  "instance_id": "start:aegis",
+  "spell": "fiery_aegis",
+  "caster_id": "pc",
+  "potency": 2,
+  "recipient_ids": ["pc"],
+  "recipient_bodies": [{"actor_id": "pc", "body": "second"}],
+  "gm_confirmation_id": "gm:ward-after-copy",
+  "accessible_actor_ids": []
+}
+```
+
+`first` и `second` обозначают физического получателя выпуска после появления копии. `both` подтверждает предшествующий выпуск с наследованием обоими телами и считается одной исходной целью. Для получателя без действующей начальной Билокации поле не задаётся отдельной строкой. Исходные требования к школе, Потенциалу (Potency), числу целей и сроку сохраняются. [Решение](../../decisions/ADR-0158-bilocation.md#длительные-формальные-эффекты-отдельных-тел).
+
+### Начальные Кричащий череп и Живительная кровь
+
+Укажите подтверждённые предметы из `thinking_skulls` или `blood_vials` в `target_item_ids`. Каждый предмет принадлежит указанному магу и связан с подтверждёнными останками из `necromancy_corpses`. Для Живительной крови (Invigorating Vitae) укажите один флакон и остаток дней `remaining_days` в пределах Потенциала (Potency). Для Кричащего черепа (Screaming Skull) можно указать до Потенциала черепов. Поле `recipient_ids` остаётся пустым.
+
+```json
+[
+  {
+    "instance_id": "start:skull",
+    "spell": "screaming_skull",
+    "caster_id": "pc",
+    "potency": 3,
+    "recipient_ids": [],
+    "target_item_ids": ["skull:fallen"],
+    "gm_confirmation_id": "gm:before-combat-skull",
+    "accessible_actor_ids": []
+  },
+  {
+    "instance_id": "start:blood",
+    "spell": "invigorating_vitae",
+    "caster_id": "pc",
+    "potency": 3,
+    "recipient_ids": [],
+    "target_item_ids": ["blood:fallen"],
+    "remaining_days": 2,
+    "gm_confirmation_id": "gm:before-combat-blood",
+    "accessible_actor_ids": []
+  }
+]
+```
+
+Для обоих заклинаний маг знает Некромантию (Necromancy). Команды черепам и выпитые флаконы учитываются с первого хода. Черепа теряют чары при фактическом завершении боя, кровь сохраняет оставшийся срок. [Объявления предметов](#живительная-кровь-и-кричащий-череп), [решение](../../decisions/ADR-0162-necromantic-items.md#некромантические-предметы-к-началу-боя).
+
+### Начальное Поднять мёртвых (Raise the Dead)
+
+Поля `ongoing_spells` ссылаются на конкретные `corpse_id` из `necromancy_corpses`. Для каждого тела нужно объявление `raising` с экипировкой и приказом. Маг знает Некромантию (Necromancy), число всех его начальных Скелетов (Skeleton Warriors) ограничено уровнем Мага (Wizard). Пример одного экземпляра:
+
+```json
+[
+  {
+    "instance_id": "start:raise",
+    "spell": "raise_the_dead",
+    "caster_id": "pc",
+    "potency": 3,
+    "recipient_ids": [],
+    "target_item_ids": ["fallen:1"],
+    "remaining_days": 2,
+    "gm_confirmation_id": "gm:previous-raising",
+    "accessible_actor_ids": []
+  }
+]
+```
+
+Скелет уже присутствует к началу первого раунда. При истечении срока или Рассеивании (Dispelling) останки возвращаются в фактическую зону. [Объявления останков](#последний-акт-и-поднять-мёртвых), [решение](../../decisions/ADR-0161-necromancy-confirmed-remains.md#скелеты-к-началу-боя).
+
+### Начальный Призрачный скакун (Spectral Steed)
+
+Добавьте объявление `spectral_steeds` в сцену. Начальный экземпляр действующего заклинания ссылается на него, а `initially_mounted` подтверждает посадку до начала боя. Пример для мага `pc` и его скакуна в исходной зоне 0:
+
+```json
+{
+  "spectral_steeds": [
+    {
+      "id": "departed:steed",
+      "caster_id": "pc",
+      "rider_id": "pc",
+      "zone": 0,
+      "mount": "horse",
+      "departed_mount_confirmation_id": "gm:departure",
+      "gm_confirmation_id": "gm:steed",
+      "initially_mounted": true
+    }
+  ]
+}
+```
+
+В `ongoing_spells`:
+
+```json
+[
+  {
+    "instance_id": "start:steed",
+    "spell": "spectral_steed",
+    "caster_id": "pc",
+    "potency": 2,
+    "recipient_ids": [],
+    "target_item_ids": ["departed:steed"],
+    "gm_confirmation_id": "gm:previous-summoning",
+    "accessible_actor_ids": []
+  }
+]
+```
+
+У мага должна быть школа Некромантии (Necromancy). Без `initially_mounted` посадка происходит в бою по обычным правилам. Срок определяет следующий объявленный восход (Sunrise) из `environment_boundaries`. Для редких скакунов сохраняются `skull_item_id` и применимый `rider_kind`; ведущий подтверждает законность прошлого призыва. Для отдельно стоящего скакуна в зоне Порога портала (Portal’s Threshold) дополнительно укажите `portal_sides`. [Решение](../../decisions/ADR-0163-ageing-seance-and-spectral-steed.md#призрачный-скакун-к-началу-боя).
+
+### Начальное Видение Морра (Morr’s Apparition)
+
+Пример для гарантированного генерируемого мага `generated-npc:2`, который до начала боя наложил иллюзию на `pc`. В `scene`:
+
+```json
+{
+  "apparitions": [
+    {
+      "caster_id": "generated-npc:2",
+      "target_id": "pc",
+      "reaction": "continue",
+      "gm_confirmation_id": "gm:apparition",
+      "imagined_wound_dice": [10, 10, 10]
+    }
+  ]
+}
+```
+
+В `ongoing_spells`:
+
+```json
+[
+  {
+    "instance_id": "start:vision",
+    "spell": "morrs_apparition",
+    "caster_id": "generated-npc:2",
+    "potency": 3,
+    "recipient_ids": ["pc"],
+    "gm_confirmation_id": "gm:previous-release",
+    "accessible_actor_ids": []
+  }
+]
+```
+
+Разрешённый профиль мага должен знать Иллюзии (Illusion), а минимальная численность NPC — включать позицию 2. Для NPC-цели поле `imagined_wound_dice` отсутствует. `reaction` принимает `continue`, `fall` или `flee`. `apparition_help` и `accessible_actor_ids` используют общий порядок помощи и Рассеивания (Dispelling). [Решение](../../decisions/ADR-0157-voice-and-apparition.md#видение-морра-к-началу-боя).
 
 ### Связанный предмет (Bound Object)
 
@@ -1476,3 +2275,167 @@ $env:PYTHONPATH = 'src'
 ## Яма отчаяния (Pit of Despair)
 
 Добавьте `pit_of_despair` к известным заклинаниям Боевой магии (Battle Magic). При необходимости задайте в `scene` поле `"pit_death_after_rounds": 2`. Оно оставляет погребённых в бою до начала второго следующего раунда. При отсутствии поля срок гибели отсутствует. Для NPC в выбранной зоне требуется источник Атлетики (Athletics). Раскопка использует собственную Мощь (Brawn) помощника. [Решение и источники](../../decisions/ADR-0149-pit-of-despair.md).
+
+### Начальное погребение в Яме отчаяния
+
+В `scene` можно объявить результат предшествующего сотворения. Пример для генерируемого мага на второй гарантированной позиции и погребённого NPC на первой:
+
+```json
+{
+  "initial_pit_burials": [
+    {
+      "id": "pit:prior",
+      "caster_id": "generated-npc:2",
+      "actor_id": "generated-npc:1",
+      "gm_confirmation_id": "gm:prior-burial",
+      "remaining_rounds": 1
+    }
+  ]
+}
+```
+
+Минимальная численность включает обе позиции, а разрешённый профиль мага знает Боевую магию (Battle Magic). `remaining_rounds: 1` даёт обычному существу первый раунд для спасения. По его завершении, при начале второго раунда, наступает гибель, если оно ещё погребено. Без поля срок не задан. Чудовище (Monstrosity) определяется фактическим профилем и может выбраться за ход. Для повтора боя используется то же поле в `scenario.battlefield`. При начальной Билокации (Bilocation) укажите `body: "first"` или `body: "second"` в каждом факте погребения. У каждого тела собственный срок. [Решение](../../decisions/ADR-0149-pit-of-despair.md#погребение-к-началу-боя).
+
+### Живительная кровь и Кричащий череп
+
+Магу с областью Некромантии (Necromancy) доступны `invigorating_vitae` и `screaming_skull` в `memorised_spells` или в гримуаре (Grimoire). Эти поля сцены используют те же подтверждённые `necromancy_corpses`, что и Последний акт (The Final Act). В примере `fallen` уже объявлен в `necromancy_corpses`, а `pc` и `generated-npc:1` участвуют в каждом составе поиска.
+
+```json
+{
+  "blood_vials": [
+    {
+      "id": "blood:fallen",
+      "corpse_id": "fallen",
+      "caster_id": "pc",
+      "donor_species": "human",
+      "caster_species": "human",
+      "recent_death_confirmation_id": "gm:recent",
+      "gm_confirmation_id": "gm:blood",
+      "corruption_degree": "profane"
+    }
+  ],
+  "thinking_skulls": [
+    {
+      "id": "skull:fallen",
+      "corpse_id": "fallen",
+      "caster_id": "pc",
+      "thinking_being_confirmation_id": "gm:thinking",
+      "gm_confirmation_id": "gm:skull"
+    }
+  ],
+  "skull_orders": [
+    {
+      "caster_id": "pc",
+      "skull_id": "skull:fallen",
+      "target_id": "generated-npc:1",
+      "round_number": 1,
+      "gm_confirmation_id": "gm:skull-bash"
+    }
+  ],
+  "skull_strikes": [
+    {
+      "actor_id": "generated-npc:1",
+      "skull_id": "skull:fallen",
+      "round_number": 1,
+      "gm_confirmation_id": "gm:skull-strike"
+    }
+  ]
+}
+```
+
+В собственный ход маг может потратить Восстановление (Recover) на подходящий флакон. Для него `environment_boundaries` отмечают новый день, а `aftermath` принимает `vitae_failure_condition` для объявленной Порчи (Corruption). При совместной дневной проверке используется одно значение `failure_condition`. Для обоих заклинаний ведущий может объявить `runtime_dispel_access`. Попытка разбить череп выполняется, если к ходу атакующего он ещё существует и находится в пределах досягаемости. [Решение](../../decisions/ADR-0162-necromantic-items.md).
+
+### Старение, сеанс и призрачный скакун
+
+Добавьте `curse_of_years`, `seance_of_the_stolen_voice` или `spectral_steed` в список заклинаний мага с Некромантией (Necromancy). Факты сцены поддерживаются в Dynamic и PC JSON1. Пример для `pc`, `ally:1` и первого гарантированного противника. `fallen` объявляется в `necromancy_corpses`, а `keepsake` означает ID действительно удерживаемого предмета мага.
+
+```json
+{
+  "age_facts": [
+    {"actor_id": "generated-npc:1", "age": 35, "permanent_drained_age": 70, "gm_confirmation_id": "gm:age"}
+  ],
+  "seances": [
+    {
+      "id": "seance:fallen",
+      "caster_id": "pc",
+      "corpse_id": "fallen",
+      "spirit_name": "Matthias",
+      "item_id": "keepsake",
+      "familiarity_confirmation_id": "gm:name",
+      "recently_departed_confirmation_id": "gm:recent",
+      "valued_item_confirmation_id": "gm:keepsake",
+      "gm_confirmation_id": "gm:seance",
+      "questions": [{"speaker_id": "ally:1", "question": "Где ключ?", "answer": "У колодца."}],
+      "theft_at_question": 1
+    }
+  ],
+  "spectral_steeds": [
+    {
+      "id": "departed:horse",
+      "caster_id": "pc",
+      "rider_id": "ally:1",
+      "zone": 0,
+      "mount": "horse",
+      "departed_mount_confirmation_id": "gm:departure",
+      "gm_confirmation_id": "gm:steed"
+    }
+  ],
+  "environment_boundaries": [
+    {"id": "moon:visible", "gm_confirmation_id": "gm:calendar", "round_number": 1, "moment": "morrslieb_visible"},
+    {"id": "sunrise", "gm_confirmation_id": "gm:calendar", "round_number": 3, "moment": "sunrise"},
+    {"id": "moon:rise", "gm_confirmation_id": "gm:calendar", "round_number": 4, "moment": "mannslieb_rise"}
+  ]
+}
+```
+
+Для полёта также объявите `airspace`. `morrslieb_hidden` закрывает окно видимости луны. Для редкого скакуна укажите `skull_item_id` и, когда профиль этого требует, `rider_kind`. `recast_round` разрешает автоматическому магу заменить действующий призыв с указанного раунда. Доступ к Рассеиванию (Dispelling) задаётся через `runtime_dispel_access`. Вопрос о царстве Морра (Morr’s realm) требует `about_morr_realm: true` и `answer: null`. [Решения](../../decisions/ADR-0163-ageing-seance-and-spectral-steed.md).
+
+
+### Начальное старение и потеря голоса
+
+В обоих JSON1 добавьте в сцену подтверждённые результаты прошлых выпусков. `age` здесь означает возраст до перечисленных выпусков. Количество значений `dice` равно фактическому Потенциалу (Potency), сами значения — уже выпавшие d10. Каждый последующий выпуск использует накопленный возраст. При действующей начальной Билокации (Bilocation) добавьте `body: "first"` или `body: "second"` к каждой записи `initial_ageing`. Возраст накапливается отдельно. При достижении объявленного порога Истощение (Drained) пожизненное; иначе оно заканчивается с боем. `initial_stolen_voices` принимает подтверждение потери голоса самого мага до ближайшего восхода Маннслиба (Mannslieb). При отсутствии события восхода молчание сохраняется. Оба объявления требуют соответствующей школы у мага на гарантированной позиции.
+
+```json
+{
+  "age_facts": [
+    {"actor_id": "generated-npc:1", "age": 35, "permanent_drained_age": 70, "gm_confirmation_id": "gm:age"}
+  ],
+  "initial_ageing": [
+    {"id": "age:prior", "caster_id": "pc", "actor_id": "generated-npc:1", "dice": [4, 6], "gm_confirmation_id": "gm:previous-curse"}
+  ],
+  "initial_stolen_voices": [
+    {"id": "voice:prior", "caster_id": "pc", "gm_confirmation_id": "gm:previous-seance"}
+  ],
+  "environment_boundaries": [
+    {"id": "moon:rise", "gm_confirmation_id": "gm:calendar", "round_number": 2, "moment": "mannslieb_rise"}
+  ]
+}
+```
+
+[Решение](../../decisions/ADR-0163-ageing-seance-and-spectral-steed.md#старение-и-потеря-голоса-к-началу-боя).
+
+
+### Начальные материальные последствия
+
+Ведущий может подтвердить результаты заклинаний, исполненных до начала боя. Оба JSON1 сохраняют исходный предмет и его фактическую утрату функции, уже горящую зону и магическое Горение (Ablaze) конкретного существа. Начальные результаты не расходуют действий Колдовства (Casting). Для уничтоженного оружия объявите исходный физический экземпляр, а для уже отремонтированной ржавчины используйте `initially_rusted` вместе с `repair_confirmation_id`.
+
+```json
+{
+  "rust_objects": [
+    {"id": "blade", "kind": "weapon", "owner_id": "generated-npc:1", "weapon_source_id": "item:1", "initially_destroyed": true, "gm_confirmation_id": "gm:prior-rust"}
+  ],
+  "smash_objects": [
+    {"id": "hinges", "caster_id": "pc", "zone": 0, "touch_confirmed": true, "mundane_confirmed": true, "size_or_part_confirmed": true,
+      "gm_confirmation_id": "gm:prior-smash", "thresholds": [{"minimum_potency": 1, "damage": "disabled"}], "initial_potency": 1}
+  ],
+  "combustible_objects": [
+    {"id": "tree", "zone": 0, "minimum_potency": 2, "initially_burning": true, "gm_confirmation_id": "gm:prior-ignition",
+      "hazard": {"avoidance_skill": "endurance", "rating": 2, "inflicts_wound": false, "failure_conditions": ["staggered"], "profile_defeat_disposition": "knocked_out", "triggers": ["entry", "turn_end"]}}
+  ],
+  "initial_burning_actors": [
+    {"actor_id": "pc", "potency": 3, "gm_confirmation_id": "gm:prior-fire"}
+  ]
+}
+```
+
+Свойство `initial_potency` использует объявленные пороги разрушения. `initial_burning_actors[].potency` задаёт действующий магический рейтинг после сопротивления цели. Для цели с действующей начальной Билокацией (Bilocation) добавьте `body: "first"` или `body: "second"` к записи; допустима одна запись рейтинга на каждое тело. Для начального огня предмета воздействие `appearance` уже прошло, дальнейшие входы и концы ходов разыгрываются. Для заявленной части брони или оружия генератор выбирает совместимый разрешённый профиль и сохраняет ограничение при мутации. [Ржавчина](../../decisions/ADR-0151-plague-of-rust.md#материальные-последствия-к-началу-боя), [Разрушение (Smash)](../../decisions/ADR-0148-battle-object-spells.md), [Самовозгорание (Spontaneous Combustion)](../../decisions/ADR-0145-instant-formal-spells.md).

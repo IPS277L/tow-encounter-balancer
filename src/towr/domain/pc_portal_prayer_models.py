@@ -271,9 +271,16 @@ def _compile_movement_plan(before,intent):
         expected=(before.round_state,field,injury.conditions,speed)
         if actual!=expected:raise ValueError('Portal positioning changed its actual current actor/clock/body/field')
         validate_pc_melee_source_types(actual,expected)
-        if intent.movement_request is None and not _same(intent.state,field):
+        from towr.domain.pc_bilocation_combat import current_bilocation_target
+        bilocated=current_bilocation_target(before,actor) is not None
+        if intent.movement_request is None and not _same(intent.state,field) and not (bilocated and intent.close_to_ids):
             raise ValueError('within-Zone Portal positioning requires its explicit actual local path/side intent')
         route=() if intent.movement_request is None else intent.movement_request.traversed_zone_ids
+        from towr.domain.pc_fascinating_rift_models import active_fascinating_rift
+        if bilocated or active_fascinating_rift(before, actor, intent.target_id) is not None:
+            from towr.domain.pc_battlefield_movement_models import expected_pc_action_positioning
+            if not _same(intent,expected_pc_action_positioning(before)):
+                raise ValueError('ordered movement requires the actual selected body and route')
         if not battlefield_path_available(before,actor,route,close_to_ids=intent.close_to_ids):
             raise ValueError('Portal positioning cannot bypass an actual non-Portal path/body restriction')
         return PortalMovementPlan(actor,before.round_state,field,injury.conditions,speed,route,
@@ -350,6 +357,7 @@ def pc_portal_physical_subjects(state,actor):
     current=pc_companion(state,body_id)
     original=next((row for row in initial_pc_actor_companions(state) if row.rider_id==actor),None)
     if current is None or original is None:raise ValueError('mounted Portal movement lost its actual original animal body')
+    original=replace(original,retained_since_round=None)
     attached=PortalAttachedBodySource(actor,mounted,original,current,companion_profile(state,body_id),source=state)
     if body_id in tuple(row.entity_id for row in state.battlefield.spatial.placements):
         raise ValueError('a mounted Portal subject cannot also have an independent body Placement')
@@ -364,11 +372,17 @@ def _portal_creature(state,actor,attached,*,effective):
         return None  # Accepted C49: inert remains are not an active undead creature.
     scene=_scene(state);context=state.source.battlefield.faith_context
     creature=next((fact for fact in scene.undead_minds if fact.actor_id==actor),None)
+    if creature is None:
+        from towr.domain.pc_necromancy_models import scene_undead_creature
+        fact = scene_undead_creature(state.source.battlefield, actor)
+        if fact is not None:
+            from towr.domain.faith_undead_prayer_models import FaithUndeadCreatureFact
+            creature = FaithUndeadCreatureFact(context.gm_confirmation_id, actor, fact.mind)
     from towr.domain.pc_reinforcement_models import pc_reinforcement
     arrival=pc_reinforcement(state,actor)
-    if arrival is not None and arrival.source.arrival.spec.undead_mind is not None:
+    if arrival is not None and arrival.source.undead_mind is not None:
         from towr.domain.faith_undead_prayer_models import FaithUndeadCreatureFact
-        actual=FaithUndeadCreatureFact(context.gm_confirmation_id,actor,arrival.source.arrival.spec.undead_mind)
+        actual=FaithUndeadCreatureFact(context.gm_confirmation_id,actor,arrival.source.undead_mind)
         if creature is not None and creature!=actual:
             raise ValueError('Portal cannot replace the actual paid arrival creature mind')
         creature=actual
@@ -452,6 +466,14 @@ def pc_portal_sides(state):
         return ()
     scene=_scene(state)
     result={(row.boundary_id,row.actor_id):row for row in scene.initial_sides}
+    from towr.domain.pc_bilocation_combat import BILOCATION_PROOFS, portal_sides_after_bilocation
+    from towr.domain.pc_raise_dead_models import raised_skeleton_arrival, skeleton_portal_sides
+    from towr.domain.pc_spectral_steed_models import spectral_arrival_from_proof, PcSpectralEnd
+    from towr.domain.pc_mount_models import PcDismountProof
+    from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof, portal_sides_after_transport
+    from towr.domain.pc_daemon_rift_models import PcDaemonDeparture, daemon_arrival_from_proof, daemon_portal_sides
+    from towr.domain.pc_fascinating_rift_models import PcFascinatingRiftClose
+    bilocation_placements={}
     for row in state.history:
         from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
         from towr.domain.pc_summon_models import PcSummonPrayerEffect,pc_summon_arrival_sides
@@ -465,9 +487,49 @@ def pc_portal_sides(state):
             for arrival in row.reinforcements:
                 for fact in reinforcement_arrival_sides(context,arrival):
                     result[fact.boundary_id,fact.actor_id]=fact
+        elif (arrival:=raised_skeleton_arrival(row)) is not None:
+            for fact in skeleton_portal_sides(arrival,context):
+                result[fact.boundary_id,fact.actor_id]=fact
+        elif (arrival := daemon_arrival_from_proof(row)) is not None:
+            for fact in daemon_portal_sides(arrival, context):
+                result[fact.boundary_id, fact.actor_id] = fact
+        elif type(row) is PcDaemonDeparture:
+            result = {key: fact for key, fact in result.items() if fact.actor_id != row.actor_id}
+        elif type(row) is PcFascinatingRiftClose and row.entrant_id is not None:
+            result = {key: fact for key, fact in result.items() if fact.actor_id not in row.departed_placements}
+        elif (transport := miscast_transport_from_proof(row)) is not None:
+            result = {(fact.boundary_id,fact.actor_id):fact for fact in
+                portal_sides_after_transport(tuple(result.values()),transport,scene)}
+        elif (steed := spectral_arrival_from_proof(row)) is not None:
+            body = steed.companion.snapshot.state.actor_id
+            zone = f'{state.source.facts.zone_id}:zone:{steed.source.zone}'
+            if steed.round_number == 0 and not steed.mount.mounted:
+                from towr.domain.faith_portal_scene_models import PortalActorSideFact
+                for side in steed.source.portal_sides:
+                    fact = PortalActorSideFact(steed.effect_id+':arrival-side:'+side.boundary_id,
+                        context.gm_confirmation_id,side.boundary_id,body,zone,side.side)
+                    result[fact.boundary_id,fact.actor_id] = fact
+            else:
+                anchor = steed.source.rider_id if steed.mount.mounted else steed.source.caster_id
+                if steed.previous_battlefield.spatial.placement_for(anchor).zone_id == zone:
+                    result={(fact.boundary_id,fact.actor_id):fact for fact in pc_portal_shared_sides(
+                        tuple(result.values()),anchor,body,steed.effect_id+':arrival-side')}
+        elif type(row) is PcSpectralEnd and row.disappears:
+            body = row.arrival.companion.snapshot.state.actor_id
+            result={key:fact for key,fact in result.items() if fact.actor_id != body}
+        elif type(row) is PcDismountProof and row.spectral_field is not None:
+            from towr.domain.pc_companion_models import mount_companion_actor_id
+            body = mount_companion_actor_id(row.actor_id)
+            # Its old side belonged to the position where this rider mounted.
+            retained = tuple(fact for fact in result.values() if fact.actor_id != body)
+            result={(fact.boundary_id,fact.actor_id):fact for fact in pc_portal_shared_sides(
+                retained,row.actor_id,body,row.source_id+':spectral-side')}
         if type(row) in pc_portal_movement_proof_types():
             _,sides=pc_portal_proof_banks(row)
             result={(fact.boundary_id,fact.actor_id):fact for fact in sides}
+        elif type(row) in BILOCATION_PROOFS:
+            result={(fact.boundary_id,fact.actor_id):fact for fact in
+                portal_sides_after_bilocation(tuple(result.values()),row,bilocation_placements)}
         else:
             from towr.domain.pc_mount_retention_models import PcMountRetentionProof
             if type(row) is PcMountRetentionProof:
@@ -494,10 +556,12 @@ def pc_portal_shared_sides(facts,rider,body_id,identifier):
     return tuple(result.values())
 
 
-def pc_portal_drained_conditions(state,actor):
+def pc_portal_drained_conditions(state,actor,*,body=None):
     from towr.domain.condition_models import Condition
     if not getattr(state,'faith_actors',()):return frozenset()
-    return (frozenset((Condition.DRAINED,)) if any(cause.actor_id==actor
+    from towr.domain.pc_bilocation_combat import portal_physical_body_id
+    body_id = portal_physical_body_id(state,actor,body=body)
+    return (frozenset((Condition.DRAINED,)) if any(cause.crossing.request.physical_actor_id==body_id
         for history in pc_portal_histories(state) for cause in history.drained_causes) else frozenset())
 
 
@@ -519,6 +583,21 @@ def pc_portal_touches_route(state,actor,path=()):
     return any(zone in offer.shape.zone_ids for zone in (origin,*path) for offer in scene.boundaries)
 
 
+def pc_portal_positioning_path_known(state,actor,path,close_to_ids):
+    """Only complete GM route facts are available to the automatic approach."""
+    spec = state.source.battlefield
+    if spec.faith_context is None or spec.faith_context.portal_scene is None or not state.faith_actors:
+        return True
+    if not pc_portal_touches_route(state,actor,path):
+        return True
+    from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
+    from towr.domain.pc_actor_models import pc_actor_injury
+    plan = PortalMovementPlan(actor,state.round_state,state.battlefield,pc_actor_injury(state,actor).conditions,
+        pc_battlefield_actor_speed(state,actor),path,close_to_ids,PortalMovementBudget.FREE)
+    request = PortalRouteSegmentRequest(state.source.id+':bilocation-route-preview',pc_portal_segment_view(state),plan)
+    return _segment_paths(request,allow_missing=True) is not None
+
+
 def pc_portal_failed_voluntary_intent(state,actor):
     """Automatic tactic only: after refusal continue the action from here."""
     if not getattr(state,'faith_actors',()):return None
@@ -527,12 +606,15 @@ def pc_portal_failed_voluntary_intent(state,actor):
     if context is None or context.portal_scene is None:return None
     turn=state.round_state.active_turn
     if turn is None or turn.actor_id!=actor:return None
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
+    body = current_bilocation_target(state,actor)
     from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
     for row in reversed(state.history):
         if type(row) not in (PcPortalMovementProof,PcPortalDismountMovementProof):continue
         plan=row.request.plan
         if (plan.actor_id==actor and plan.budget is PortalMovementBudget.FREE
-                and plan.source_round.round_number==state.round_state.round_number and row.result.blocked):return row
+                and plan.source_round.round_number==state.round_state.round_number and row.result.blocked
+                and current_bilocation_target(row.source,actor)==body):return row
     return None
 
 
@@ -618,7 +700,7 @@ class PortalRouteSegmentResult:
         for name,value in values.items():object.__setattr__(self,name,value)
 
 
-def _segment_paths(request):
+def _segment_paths(request, *, allow_missing=False):
     """Select an explicit consistent physical path; absence never means clear."""
     plan=request.plan;actor=plan.actor_id
     context=request.view.source.battlefield.faith_context
@@ -668,7 +750,9 @@ def _segment_paths(request):
                     and route.relation is PortalRouteRelation.CROSSING and route.from_side is plan.local_from_side
                     and route.to_side is plan.local_to_side for offer,route in rows):continue
             candidates.append(tuple(rows))
-        if not candidates:raise ValueError('Portal route needs actual GM path relations and the current physical side')
+        if not candidates:
+            if allow_missing:return None
+            raise ValueError('Portal route needs actual GM path relations and the current physical side')
         # A selected path remains explicit. Automatic movement avoids a
         # known impossible mindless crossing when a declared alternative exists.
         if selected_path is None and plan.budget is not PortalMovementBudget.FORCED:
@@ -880,11 +964,13 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
                                     value for value in frozen.quality_modifiers if value.rule_id!=HONOUR_BOUND_GLORIOUS_RULE_ID)))
                             other=test(baseother,frozen=True)
                         tie=pc_opposed_tie_break(current,subject,threshold.source.activation.actor_id)
+                    from towr.domain.pc_bilocation_combat import portal_physical_body_id
+                    body_id=portal_physical_body_id(current,subject)
                     raw=PortalCrossingRequest(identifier,threshold,source,creature,geometry,current.battlefield,
                         pc_actor_injury(current,subject).conditions,presence,
                         None if one is None else one.source,
                         None if other is None or presence.status is not PortalCasterStatus.PRESENT else other.source,tie,
-                        attached_subject=attached)
+                        attached_subject=attached,physical_body_id=None if body_id==subject else body_id)
                     opposed=None if one is None else complete_opposed_test(OpposedTestRequest(identifier+':opposed',
                         one.source.test,other.source.test,tie),one.test,other.test)
                     actual=PortalCrossingResult(raw,one,other,opposed)
@@ -993,6 +1079,8 @@ def execute_pc_portal_segment(request,rng,decisions=None):
 
 
 def pc_portal_segment_view(before,updates=None):
+    if type(before) is PortalPhysicalView and updates is None:
+        return before
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     view=before if updates is None else MorrPhysicalView(before,updates)
     return PortalPhysicalView(view,pc_portal_histories(before),pc_portal_sides(before))
@@ -1130,7 +1218,9 @@ def apply_pc_portal_boundary(before,boundary,updates):
             history.threshold.source.activation.battle_id,history.threshold.id)
         following=replace(history,events=(*history.events,event));after.append(following)
         if history.drained_causes:cleanups.append(PortalDrainedCleanup(history,following))
-    actors=tuple(dict.fromkeys(cause.actor_id for cleanup in cleanups for cause in cleanup.removed_causes))
+    from towr.domain.pc_bilocation_combat import portal_physical_body_id
+    actors=tuple(dict.fromkeys(cause.actor_id for cleanup in cleanups for cause in cleanup.removed_causes
+        if cause.crossing.request.physical_actor_id == portal_physical_body_id(before,cause.actor_id)))
     for actor in actors:
         view=PortalPhysicalView(MorrPhysicalView(before,dict(updates)),histories,pc_portal_sides(before))
         receipt=MorrPortalConditionChange(boundary.id+':portal-body:'+actor,actor,view,tuple(after),(),

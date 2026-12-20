@@ -56,21 +56,25 @@ def resolve_give_ground(
         if request.is_enemy_entity(crossed.entity_id) and not validate_acrobatic_source(request.acrobatic,request.mover_id):
             raise ValueError("Give Ground cannot move through an enemy")
 
-    if request.away_from_entity_id is not None and not request.within_zone:
-        pursuer = state.placement_for(request.away_from_entity_id)
+    source_zone = request.away_from_zone_id
+    if source_zone is None and request.away_from_entity_id is not None:
+        source_zone = state.placement_for(request.away_from_entity_id).zone_id
+    if source_zone is not None and not request.within_zone:
         origin_distance = _zone_distance(
             state.graph,
-            pursuer.zone_id,
+            source_zone,
             mover.zone_id,
         )
         destination_distance = _zone_distance(
             state.graph,
-            pursuer.zone_id,
+            source_zone,
             request.destination_zone_id,
         )
         if origin_distance is None or destination_distance is None:
             raise ValueError("mover and pursuer must share a connected Zone graph")
         if destination_distance <= origin_distance:
+            if request.away_from_zone_id is not None:
+                raise ValueError("Give Ground must move away from its fixed source Zone")
             raise ValueError("Give Ground must move away from the attacker")
 
     updated_placements = tuple(

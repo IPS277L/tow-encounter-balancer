@@ -42,9 +42,9 @@ def request_document(*, balance=False, use_second_action=True):
 
 
 class PcHochlandSourceTests(unittest.TestCase):
-    def test_nine_actor_facts_and_item_charge_policy_roundtrip_in_both_families(self):
+    def test_actor_facts_and_item_charge_policy_roundtrip_in_both_families(self):
         self.assertEqual((len(PC_RANGED_WEAPONS), len(PC_TWO_HANDED_RANGED_WEAPONS),
-            len(PC_FREE_RELOAD_WEAPONS)), (13,9,4))
+            len(PC_FREE_RELOAD_WEAPONS)), (15,10,5))
         for balance in (False,True):
             for use_policy in (False,True):
                 raw = request_document(balance=balance,use_second_action=use_policy)
@@ -56,8 +56,10 @@ class PcHochlandSourceTests(unittest.TestCase):
                 with self.subTest(balance=balance,use_policy=use_policy):
                     self.assertEqual(scenario_document(scene),raw[key])
                     self.assertEqual(member.pc.awareness_profile,TestProfile(3,4))
+                    self.assertEqual(raw[key]['party'][0]['pc']['initiative'],3)
+                    self.assertEqual(raw[key]['party'][0]['pc']['dexterity'],4)
                     self.assertIs(member.initial_weapon_hand,PcTwoHandedGrip.BOTH)
-                    self.assertEqual(len(raw[key]['party'][0]['pc']['ranged']),9)
+                    self.assertEqual(len(raw[key]['party'][0]['pc']['ranged']),6)
                     self.assertIs(raw[key]['party'][0]['combat_equipment'][0]['initially_loaded'],True)
                     self.assertEqual(raw[key]['party'][0]['pc']['awareness'],4)
                     self.assertEqual(member.aim_second_action_policy,PcAimSecondActionPolicy(0) if use_policy else None)
@@ -109,7 +111,7 @@ class PcHochlandSourceTests(unittest.TestCase):
         with self.assertRaises(TypeError):replace(member,initial_weapon_hand=PcWeaponHand.RIGHT)
         with self.assertRaises(ValueError):replace(source,short_range_opening=None,
             facts=replace(source.facts,all_opponents_close=True))
-        with self.assertRaises(ValueError):PcGloriousPolicy((Skill.AWARENESS,),0,0)
+        self.assertEqual(PcGloriousPolicy((Skill.AWARENESS,),0,0).skills,(Skill.AWARENESS,))
         old = make_pc_handgun_scenario()
         with_awareness=replace(old.party[0].pc,
             awareness=4)
@@ -118,7 +120,7 @@ class PcHochlandSourceTests(unittest.TestCase):
             aim_second_action_policy=PcAimSecondActionPolicy(0),fate_policy=PcFatePolicy.CONFIGURED)
         raw = request_document()
         raw['scenario'] = scenario_document(old)
-        self.assertEqual(len(raw['scenario']['party'][0]['pc']['ranged']),7)
+        self.assertEqual(len(raw['scenario']['party'][0]['pc']['ranged']),6)
         wire.parse_pc_melee_simulation_request(json.dumps(raw))
         for field,value in (('awareness',4),):
             aware = deepcopy(raw);aware['scenario']['party'][0]['pc'][field] = value

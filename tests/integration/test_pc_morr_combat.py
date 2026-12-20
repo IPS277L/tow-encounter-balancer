@@ -60,7 +60,9 @@ def patient_scene(*,enemy_count=3):
         enemy_target_priority=('patient','pc'),battlefield=replace(base.battlefield,faith_context=context),max_rounds=2)
 
 
-def commit(state,proof):return PcMeleeStep(state,PcFaithCombatProof(state,proof)).state
+def commit(state,proof):
+    from towr.engine.pc_melee_runner import complete_pc_melee_step
+    return complete_pc_melee_step(state,proof).state
 
 
 def paid_patient(description=None):

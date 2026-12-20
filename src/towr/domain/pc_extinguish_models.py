@@ -41,6 +41,10 @@ def pc_extinguish_selected(state):
     turn=state.round_state.active_turn
     if turn is None:return False
     actor=turn.actor_id
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:
+        from towr.domain.pc_battlefield_manoeuvre_models import _has_athletics_source
+        return _can_extinguish(state,actor) and _has_athletics_source(state,actor)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_models import PcMeleePolicy
         from towr.domain.pc_tactical_models import select_pc_tactic

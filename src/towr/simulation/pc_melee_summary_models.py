@@ -92,6 +92,7 @@ class PcMeleeSimulationSummary:
     oath_counts: tuple[PcOathCount,...] | None = field(default=None,kw_only=True)
     npc_ally_counts: tuple[PcNpcAllyCount,...] | None = field(default=None,kw_only=True)
     aftermath_counts: tuple[PcAftermathCount, ...] | None = field(default=None, kw_only=True)
+    party_defeated_with_rift_departure_count: int = field(default=0, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_request, PcMeleeSimulationRequest):
@@ -153,15 +154,25 @@ class PcMeleeSimulationSummary:
         allied_actions=sum(row.actions for row in self.npc_ally_counts or ())
         terminal = counts.objective_achieved+counts.party_defeated
         members = len(self.source_request.scenario.party)
-        from towr.simulation.pc_mounted_action_statistics import mounted_action_budget
+        from towr.simulation.pc_mounted_action_statistics import daemon_action_budget, mounted_action_budget, skeleton_action_budget
+        from towr.simulation.pc_bilocation_statistics import bilocation_channels_in_budget
         mounted_actions=mounted_action_budget(self.source_request.scenario,started,self.companion_counts,trials=self.trials)
+        channels=bilocation_channels_in_budget(self.source_request.scenario,self.magic_counts,started,trials=self.trials)
+        daemon_actions = daemon_action_budget(self.source_request.scenario, self.magic_counts, started)
+        skeleton_actions = skeleton_action_budget(self.source_request.scenario, started, trials=self.trials)
         if not max(completed, terminal+limited*budget) <= self.total_action_count <= (
-                members+len(self.source_request.scenario.enemies))*started+self.total_npc_extra_attack_count+allied_actions+pc_extras+seconds+rapid+companion_actions+mounted_actions:
+                members+len(self.source_request.scenario.enemies))*started+self.total_npc_extra_attack_count+allied_actions+pc_extras+seconds+rapid+companion_actions+mounted_actions+channels+daemon_actions+skeleton_actions:
             raise ValueError('actions contradict outcomes/rounds/actor count')
         if type(self.any_pc_defeated_count) is not int:
             raise TypeError('trials with a confirmed PC death must be an integer')
         any_death = self.any_pc_defeated_count
-        if not counts.party_defeated <= any_death <= self.trials:
+        rift_losses = self.party_defeated_with_rift_departure_count
+        scene = self.source_request.scenario.battlefield
+        if (type(rift_losses) is not int or not 0 <= rift_losses <= counts.party_defeated
+                or rift_losses and (scene is None or not scene.fascinating_rifts)):
+            raise ValueError('Rift losses require a declared scene and actual party defeats')
+        all_dead = counts.party_defeated - rift_losses
+        if not all_dead <= any_death <= self.trials:
             raise ValueError('trials with PC deaths contradict party outcomes/denominator')
         if type(self.pc_defeat_counts) is not tuple:
             raise TypeError('per-PC death counts must be a canonical tuple')
@@ -169,14 +180,14 @@ class PcMeleeSimulationSummary:
             if type(item) is not PcMeleeDefeatCount:
                 raise TypeError('per-PC death counts require typed observations')
             replace(item)
-            if not counts.party_defeated <= item.count <= any_death:
+            if not all_dead <= item.count <= any_death:
                 raise ValueError('per-PC death counts contradict party/any-death counts')
         if tuple(item.actor_id for item in self.pc_defeat_counts) != tuple(
                 member.actor_id for member in self.source_request.scenario.party):
             raise ValueError('per-PC death counts must cover the full source-ordered party')
         deaths = sum(item.count for item in self.pc_defeat_counts)
-        if not any_death+counts.party_defeated*(members-1) <= deaths <= (
-                any_death-counts.party_defeated)*(members-1)+counts.party_defeated*members:
+        if not any_death+all_dead*(members-1) <= deaths <= (
+                any_death-all_dead)*(members-1)+all_dead*members:
             raise ValueError('any-death count contradicts individual observations')
         validate_npc_warped_form_counts(self.npc_warped_form_counts,self.source_request.scenario,
             trials=self.trials,activation_trials=self.npc_warped_form_trial_count,
@@ -212,10 +223,10 @@ class PcMeleeSimulationSummary:
             actions=self.total_action_count,started_rounds=self.total_started_round_count)
         validate_pc_ranged_counts(self.pc_ranged_counts,self.source_request.scenario,
             actions=self.total_action_count,started_rounds=self.total_started_round_count,help_counts=self.help_action_counts,
-            rapid_reload_counts=self.rapid_reload_counts)
+            rapid_reload_counts=self.rapid_reload_counts,trials=self.trials)
         validate_npc_ranged_counts(self.npc_ranged_counts,self.source_request.scenario,
             actions=self.total_action_count,started_rounds=self.total_started_round_count,
-            rapid_reload_counts=self.rapid_reload_counts)
+            rapid_reload_counts=self.rapid_reload_counts,trials=self.trials)
         validate_magic_counts(self.magic_counts,self.source_request.scenario,trials=self.trials,
             actions=self.total_action_count,started_rounds=self.total_started_round_count,
             unsupported_trials=counts.unsupported_path)
@@ -223,7 +234,7 @@ class PcMeleeSimulationSummary:
             self.source_request.scenario,started_rounds=self.total_started_round_count,
             potion_counts=self.potion_use_counts,magic_counts=self.magic_counts,
             pc_extra_counts=self.pc_extra_attack_counts,aim_counts=self.aim,rapid_reload_counts=self.rapid_reload_counts,
-            pc_ranged_counts=self.pc_ranged_counts,music_counts=self.music_counts,oath_counts=self.oath_counts)
+            pc_ranged_counts=self.pc_ranged_counts,music_counts=self.music_counts,oath_counts=self.oath_counts,trials=self.trials)
         if type(self.npc_help_action_trial_count) is not int:
             raise TypeError('NPC Help trial count must be an integer')
         validate_npc_help_counts(self.npc_help_action_counts,self.source_request.scenario,trials=self.trials,
@@ -237,6 +248,7 @@ class PcMeleeSimulationSummary:
             warped_form_counts=self.npc_warped_form_counts)
         validate_npc_action_budget(self.npc_extra_attack_counts,self.npc_help_action_counts,
             self.npc_recover_action_counts,started_rounds=self.total_started_round_count,
+            scenario=self.source_request.scenario,trials=self.trials,
             ranged_counts=self.npc_ranged_counts,rapid_reload_counts=self.rapid_reload_counts,npc_aim_counts=self.npc_aim_counts,
             music_counts=self.music_counts,oath_counts=self.oath_counts)
         if sum(item.count for item in (*self.help_action_counts,*self.ally_recover_action_counts,

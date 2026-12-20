@@ -105,9 +105,9 @@ def casting_used_hands(state,actor,intent):
     hand=actor_magic_hand(state,actor)
     hands=() if hand is None else (WeaponGrip(hand.value),)
     wizard=actor_wizard(state,actor)
-    from towr.domain.pc_improvised_spell_models import PcPettySpell
+    from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
     if (intent is None or wizard is None or wizard.grimoire is None
-            or type(intent.spell_id) is PcPettySpell
+            or type(intent.spell_id) is PcImprovisedSpell
             or intent.spell_id in wizard.memorised_spells):return hands
     if intent.spell_id not in wizard.grimoire.spells or not grimoire_readable(state,actor):
         raise ValueError('committed grimoire reading needs its actual readable physical source')
@@ -122,6 +122,8 @@ def grimoire_cast_selected(state,actor=None)->bool:
     turn=state.round_state.active_turn
     actor=actor or (None if turn is None else turn.actor_id)
     if actor is None:return False
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:return False
     from towr.domain.pc_magic_actor_models import actor_wizard,npc_magic_tactic
     wizard=actor_wizard(state,actor)
     if wizard is None or wizard.grimoire is None:return False
@@ -144,6 +146,22 @@ def grimoire_cast_selected(state,actor=None)->bool:
             or pc_actor_injury(state,actor).conditions.has(Condition.BROKEN)):
         return False
     return npc_magic_tactic(state,actor) is CombatActionKind.IMPROVISE
+
+
+def grimoire_uses_selected_lore(state,actor):
+    """Preparing a book only serves a Casting Test in a Lore it contains."""
+    from towr.domain.pc_magic_actor_models import actor_wizard
+    from towr.domain.pc_magic_models import casting_lore_choice
+    from towr.domain.pc_magic_source_models import pc_spell_definition
+    from towr.domain.pc_improvised_spell_models import casting_spells
+    wizard=actor_wizard(state,actor)
+    if wizard is None or wizard.grimoire is None:return False
+    available=casting_spells(state,actor,preparable=True)
+    book_spells=tuple(spell for spell in wizard.grimoire.spells
+        if spell not in wizard.memorised_spells and spell in available)
+    if not book_spells:return False
+    lore=casting_lore_choice(state,actor)
+    return any(pc_spell_definition(spell).lore_id==lore for spell in book_spells)
 
 
 def grimoire_pickup_selected(state,actor=None)->bool:
@@ -186,7 +204,7 @@ class PcGrimoireEquipmentProof:
     def changes_equipment(self):return self.equipment.changes_equipment
 
 
-def expected_grimoire_preparation(state,actor=None,*,pickup=False):
+def expected_grimoire_preparation(state,actor=None,*,pickup=False,allow_handoff=True):
     """Arrange one real book; ground pickup is reserved for paid Recover."""
     from towr.domain.pc_magic_actor_models import actor_wizard
     from towr.domain.pc_musician_equipment_models import plan_musician_equipment,_body,_participant,_usable
@@ -201,10 +219,10 @@ def expected_grimoire_preparation(state,actor=None,*,pickup=False):
     if item.location is WeaponItemLocation.UNAVAILABLE:return None
     if not pickup and item.location is WeaponItemLocation.DROPPED:return None
     familiar=_familiar(state,actor)
-    want_familiar=_bookrest(familiar,transfer=True)
+    want_familiar=allow_handoff and _bookrest(familiar,transfer=True)
     if item.location is WeaponItemLocation.FAMILIAR_HELD:
         if grimoire_readable(state,actor):return None
-        if not _can_retrieve(familiar,item):return None
+        if not allow_handoff or not _can_retrieve(familiar,item):return None
     elif item.location is WeaponItemLocation.HELD and not want_familiar and grimoire_readable(state,actor):
         return None
     equipment=plan_musician_equipment(state,actor,item.id,pickup=pickup)
@@ -244,7 +262,9 @@ def project_grimoire_equipment(state,proof,*,pickup=False):
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
     if type(proof) is not PcGrimoireEquipmentProof or not _same(proof.source,state):
         raise ValueError('grimoire preparation lost its actual full preceding source')
-    expected=expected_grimoire_preparation(state,proof.actor_id,pickup=pickup)
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    expected=expected_grimoire_preparation(state,proof.actor_id,pickup=pickup,
+        allow_handoff=active_bilocation_channel(state) is None)
     if expected is None or not _same(proof,expected):
         raise ValueError('grimoire preparation changed its actual book, hands, holder or clock')
     validate_pc_melee_source_types(proof,expected)
@@ -298,6 +318,7 @@ class PcGrimoireRecoverProof:
 
 
 def build_grimoire_recover(state):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     from towr.domain.condition_models import Condition
     from towr.domain.injury_models import CharacterInjuryState
     from towr.domain.pc_medical_models import medical_raw_body,effective_medical_injury
@@ -317,7 +338,7 @@ def build_grimoire_recover(state):
     identifier=pc_melee_action_id(state,actor)
     from towr.domain.pc_magic_actor_models import actor_magic_state
     magic=actor_magic_state(state,actor) or WizardMagicState()
-    choice=RecoverStandardChoice(magic,staggered_target=target(Condition.STAGGERED),prone_target=target(Condition.PRONE),
+    choice=RecoverStandardChoice(magic,staggered_target=target(Condition.STAGGERED),prone_target=dwellers_prone_target(state, target(Condition.PRONE)),
         object_interaction=RecoverObjectInteractionFollowUp(identifier+':pickup-grimoire',actor,planned.equipment.item_id,True))
     from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
     occupied,valour=recover_enemy_zone_source(state,actor,body.injury.conditions,_enemy_in_zone(state,actor))

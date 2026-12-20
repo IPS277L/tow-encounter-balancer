@@ -109,10 +109,11 @@ def validate_perception_scenario_sources(scenario):
 
 def pc_perception_revealed_target(state, observer, target):
     """Only a real successful observation grants this observer's knowledge."""
-    from towr.domain.pc_melee_result_models import pc_melee_proof_event
-    return any(type(proof:=pc_melee_proof_event(row)) is PcPerceptionProof
+    from towr.domain.pc_bilocation_combat import bilocation_body_history
+    target_history = {index for index,_ in bilocation_body_history(state,target,since_creation=True)}
+    return any(type(proof) is PcPerceptionProof and index in target_history
         and proof.actor_id==observer and proof.request.opportunity.target_id==target
-        and proof.result.revealed_target for row in state.history)
+        and proof.result.revealed_target for index,proof in bilocation_body_history(state,observer,since_creation=True))
 
 
 def pc_perception_target_hidden(state, observer, target):
@@ -247,6 +248,7 @@ class PcPerceptionProof:
     glorious: object | None = None
     opposition_decline: object | None = None
     opposition_glorious: object | None = None
+    apparent_foe_reference_id: str | None = None
 
     @property
     def id(self): return self.request.id
@@ -282,6 +284,14 @@ def perception_closed_clock(state, request):
     return before,replace(before,active_turn=replace(turn,action_slots=(replace(slot,execution=receipt),))),receipt
 
 
+def perception_apparent_foe(state,result):
+    request = result.source_request
+    if not result.success or request.opportunity.kind is PerceptionKind.FAINT_SOUND:
+        return None
+    from towr.domain.pc_feared_foe_models import observed_feared_foe
+    return observed_feared_foe(state,request.actor_id,request.opportunity.target_id)
+
+
 def perception_test_participants(proof):
     request=proof.result.source_request
     return (() if request.actor_test is None else (
@@ -304,6 +314,8 @@ def project_pc_perception(state, proof):
     if expected is None or proof.request!=expected or proof.source!=_perception_source(state,proof.actor_id)[1]:
         raise ValueError('visual observation changed its actual source, opportunity, body, language, sight or once use')
     validate_pc_melee_source_types(proof.request,expected)
+    if proof.apparent_foe_reference_id != perception_apparent_foe(state,proof.result):
+        raise ValueError('visual observation changed its actual perceived appearance')
     party={row.actor_id:row for row in state.party}
     updates={}
     for actor,skill,request,test,decline,glorious in (

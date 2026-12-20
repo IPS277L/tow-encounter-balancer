@@ -73,7 +73,7 @@ class PcBrokenBlockedProof:
 PC_BROKEN_BATTLEFIELD_PROOFS=(PcBrokenMoveProof,PcBrokenRunProof,PcBrokenBlockedProof)
 
 
-def _actor(state):
+def _actor(state,*,include_apparition=False):
     turn=state.round_state.active_turn
     if turn is None:return None
     actor=turn.actor_id
@@ -82,7 +82,9 @@ def _actor(state):
     if turn.side is not side:
         raise ValueError('Broken turn differs from the actual actor side')
     if actor not in pc_active_actor_ids(state,side):return None
-    if not pc_actor_injury(state,actor).conditions.has(Condition.BROKEN):return None
+    if not pc_actor_injury(state,actor).conditions.has(Condition.BROKEN):
+        from towr.domain.pc_apparition_models import apparition_fleeing
+        if not include_apparition or not apparition_fleeing(state,actor):return None
     if state.battlefield is None and rally_recover_source(state,actor) is None:return None
     return actor
 
@@ -142,10 +144,19 @@ def recover_enemy_zone_source(state, actor, conditions, default_enemy_presence):
 
 
 def pc_broken_turn_blocked(state):
-    actor=_actor(state)
-    if actor is None:return False
+    actor=_actor(state,include_apparition=True)
+    if actor is None:
+        turn=state.round_state.active_turn
+        scene=state.source.battlefield
+        if turn is None or scene is None or not scene.apparitions:return False
+        actor=turn.actor_id
     from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
-    for proof in state.history:
+    from towr.domain.pc_bilocation_combat import PcBilocationChannelStart, PcBilocationChannelEnd
+    for proof in reversed(state.history):
+        if (type(proof) is PcBilocationChannelStart and proof.focus.turn_actor_id==actor
+                or type(proof) is PcBilocationChannelEnd and proof.focus is not None
+                and proof.focus.turn_actor_id==actor):
+            break
         if (type(proof) is PcBrokenBlockedProof and proof.actor_id==actor
                 and proof.source_round.round_number==state.round_state.round_number):return True
         if (type(proof) is PcPortalManoeuvreProof and proof.actor_id==actor
@@ -239,6 +250,9 @@ def selected_broken_rally(state):
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     from towr.domain.pc_battlefield_models import battlefield_range
     actor = turn.actor_id
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:
+        return None
     from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_summon_registry_models import pc_summon
     if pc_companion(state,actor) is not None or pc_summon(state,actor) is not None:
@@ -280,6 +294,8 @@ def build_broken_recover(state):
     target_conditions = actor_conditions if self_recover else pc_actor_injury(state,target).conditions
     occupied, valour = recover_enemy_zone_source(state,actor,actor_conditions,_enemy_in_zone(state,actor))
     rally=rally_recover_source(state,actor) if self_recover and occupied and valour is None else None
+    from towr.domain.pc_bilocation_combat import current_bilocation_target, surviving_bilocation_target
+    body = (current_bilocation_target(state,actor) or surviving_bilocation_target(state,actor)) if rally is not None and rally.target_id != actor else None
     identifier = pc_melee_action_id(state,actor) + ':broken-recover'
     if self_recover:
         skill = Skill.WILLPOWER
@@ -293,7 +309,7 @@ def build_broken_recover(state):
     choice = RecoverConditionRemovalChoice(RecoverConditionTarget(target,target_conditions,None if self_recover else True),
         Condition.BROKEN,test,skill,True)
     return RecoverActionExecutionRequest(identifier,state.round_state,actor,actor_conditions,
-        occupied,len(turn.action_slots),RecoverMode.REMOVE_CONDITION,choice,valour=valour,rally=rally)
+        occupied,len(turn.action_slots),RecoverMode.REMOVE_CONDITION,choice,valour=valour,rally=rally,rally_body=body)
 
 
 def _route(state,actor,limit):
@@ -326,12 +342,17 @@ def _route(state,actor,limit):
 
 def _plan(state):
     if state.battlefield is None:return None
-    actor=_actor(state)
+    actor=_actor(state,include_apparition=True)
     if actor is None or state.pending or state.pending_wound is not None or state.magic_pending is not None:return None
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+    if pit_burial(state,actor) is not None:return None
     if pc_broken_turn_blocked(state):return None
     conditions=_conditions(state,actor)
     if conditions.has(Condition.DEFENCELESS):return actor,'blocked',PcBrokenBlockReason.DEFENCELESS
-    if not pc_broken_must_leave_zone(state,actor):return None
+    from towr.domain.pc_apparition_models import apparition_fleeing
+    must_leave = (pc_broken_has_enemy_in_zone(state,actor) if apparition_fleeing(state,actor)
+        else pc_broken_must_leave_zone(state,actor))
+    if not must_leave:return None
     if conditions.has(Condition.PRONE):return actor,'blocked',PcBrokenBlockReason.PRONE
     from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
     speed=pc_battlefield_actor_speed(state,actor)

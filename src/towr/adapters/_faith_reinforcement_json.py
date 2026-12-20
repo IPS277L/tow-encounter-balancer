@@ -19,6 +19,7 @@ from towr.domain.faith_miracle_reinforcement_models import (
 from towr.domain.faith_prayer_test_models import _same
 from towr.domain.faith_summon_models import WhiteWolfAbilities,white_wolf_definition
 from towr.domain.faith_undead_prayer_models import PortalSide,UndeadMind
+from towr.domain.undead_creature_models import UndeadForm
 from towr.domain.generated_npc_models import GeneratedNpc
 from towr.domain.movement_models import MovementSpeed
 from towr.domain.npc_attack_preparation_models import NpcAttackProfile
@@ -101,7 +102,7 @@ def _hazard(raw):
 
 
 def _effect(raw):
-    raw=_closed(raw,{'kind','rule_id'},{'condition','classification','affects_monstrosities'})
+    raw=_closed(raw,{'kind','rule_id'},{'condition','classification','affects_monstrosities','broken_recovery_threshold','also_when_staggered'})
     kind=raw['kind']
     if type(kind) is not str or kind not in _EFFECTS:raise ValueError('unknown finite secondary effect kind')
     if kind=='prone_before_give_ground':
@@ -110,9 +111,14 @@ def _effect(raw):
     if kind=='nearby_targets_stagger':
         _closed(raw,{'kind','rule_id'})
         return NearbyTargetsStaggerSpec(raw['rule_id'])
-    _closed(raw,{'kind','rule_id','condition','classification'})
+    extra = {}
+    if kind == 'condition_after_give_ground':
+        extra['broken_recovery_threshold'] = raw.get('broken_recovery_threshold',1)
+    elif kind == 'condition_on_give_ground_or_wound':
+        extra['also_when_staggered'] = raw.get('also_when_staggered',False)
+    _closed(raw,{'kind','rule_id','condition','classification'},set(extra))
     return _EFFECTS[kind](_enum(raw['condition'],Condition),raw['rule_id'],
-        _enum(raw['classification'],EffectClassification))
+        _enum(raw['classification'],EffectClassification),**extra)
 
 
 def _attack(raw):
@@ -202,7 +208,7 @@ def parse_reinforcements(raw,*,path,error_type)->tuple[MiracleReinforcementSpec,
         result=[];seen=set()
         for index,row in enumerate(_array(raw)):
             item_path=path+'/'+str(index)
-            row=_closed(row,{'id','npc','arrival','disposition','nature'},optional={'conscious','undead','undead_mind','shallya_merciful','beast_or_monster'})
+            row=_closed(row,{'id','npc','arrival','disposition','nature'},optional={'conscious','undead','undead_mind','undead_form','shallya_merciful','beast_or_monster'})
             arrival=_closed(row['arrival'],{'zone_id','close_actor_ids','portal_sides'})
             sides=[]
             for side in _array(arrival['portal_sides']):
@@ -213,7 +219,8 @@ def parse_reinforcements(raw,*,path,error_type)->tuple[MiracleReinforcementSpec,
                 _enum(row['disposition'],MiracleReinforcementDisposition),nature=_enum(row['nature'],CreatureNature),
                 conscious=row.get('conscious'),undead=row.get('undead'),shallya_merciful=row.get('shallya_merciful'),
                 beast_or_monster=row.get('beast_or_monster'),undead_mind=(None
-                    if row.get('undead_mind') is None else _enum(row['undead_mind'],UndeadMind)))
+                    if row.get('undead_mind') is None else _enum(row['undead_mind'],UndeadMind)),
+                undead_form=None if 'undead_form' not in row else _enum(row['undead_form'],UndeadForm))
             if spec.id in seen:raise ValueError('reinforcement sources cannot duplicate their actual IDs')
             seen.add(spec.id);result.append(spec)
         return tuple(result)
@@ -276,4 +283,6 @@ def reinforcements_document(specs)->list:
             undead_mind=None if spec.undead_mind is None else spec.undead_mind.value))
         if spec.beast_or_monster is not None:
             result[-1]['beast_or_monster'] = spec.beast_or_monster
+        if spec.undead_form is not None:
+            result[-1]['undead_form'] = spec.undead_form.value
     return result

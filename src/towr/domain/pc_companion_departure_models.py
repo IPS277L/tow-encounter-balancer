@@ -267,7 +267,8 @@ def _confirmation(state,rider):
         elif type(proof) is PcMagicEffectProof:
             if proof.task.target_id!=rider:continue
             actual=_confirmed_death_source(prefix,rider)
-            expected=proof.task.id if proof.task.kind is PcMagicTaskKind.DEATH else proof.task.id+':defeat'
+            expected=(proof.task.id if proof.task.kind in (PcMagicTaskKind.DEATH, PcMagicTaskKind.DESTROY_UNDEAD)
+                else proof.task.id+':defeat')
             if actual!=expected:continue
             source_id=actual
         elif type(proof) is PcWoundCompletionProof and type(injury) is CharacterInjuryState:

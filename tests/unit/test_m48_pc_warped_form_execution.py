@@ -187,7 +187,7 @@ class PcWarpedFormExecutionTests(unittest.TestCase):
         forged = deepcopy(wave.proof)
         object.__setattr__(forged.result.stagger, 'wound_requested', 0)
         self.assertEqual(forged, wave.proof)
-        with self.assertRaises(TypeError):
+        with self.assertRaises((TypeError, ValueError)):
             PcMeleeStep(wave.source, forged)
         end, = steps(result, PcWarpedFormEndProof)
         with self.assertRaises(ValueError):

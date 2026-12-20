@@ -87,7 +87,8 @@ def _departed_morr_archive(state):
     from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
     from towr.domain.pc_reinforcement_end_models import _ending,PcReinforcementEndReceipt
     from towr.domain.faith_prayer_test_models import _same
-    departed=tuple(row for row in pc_reinforcement_bank(state) if row.departed)
+    departed=tuple(row for row in pc_reinforcement_bank(state)
+        if row.battle_end is not None and row.battle_end.departed)
     if not departed:return (),{}
     ending=_ending(state.history)
     if ending is None:raise ValueError('departed Morr body needs its actual historical battle ending')
@@ -353,6 +354,10 @@ def _observe_morr_contacts(physical_state,proof,faith_actors,protections,*,battl
     if len({row.target_id for row in protections})!=len(protections):
         raise ValueError('Morr mortality has one actual body ledger per target')
     departed_ids,archived=_departed_morr_archive(current)
+    from towr.domain.pc_daemon_rift_models import PcDaemonDeparture
+    from towr.domain.pc_fascinating_rift_models import rift_departed_actor_ids
+    rift_departed = frozenset(rift_departed_actor_ids(current))
+    departed_bodies = {row.actor_id for row in current.history if type(row) is PcDaemonDeparture} | rift_departed
     updated=[]
     for protection in protections:
         if replace(protection)!=protection:
@@ -405,6 +410,8 @@ def _observe_morr_contacts(physical_state,proof,faith_actors,protections,*,battl
                     conscious=False
                     consciousness_source=next(row.current_facts.id for row in body.terminal_body if not row.current_facts.conscious)
             touching=contact.latest.touching_confirmed
+            if protection.target_id in departed_bodies or owner.actor_id in rift_departed:
+                touching=False
             if miracle_end or reinforcement_end or (summon_end and any(row.source.actor_id==protection.target_id for row in physical_state.summons)):
                 touching=False
             if owner.actor_id in hand_actors:touching=False

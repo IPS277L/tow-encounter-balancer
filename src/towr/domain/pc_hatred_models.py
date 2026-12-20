@@ -70,7 +70,7 @@ def visible_hated_enemies(state, actor, talent):
     return tuple(other for other in present if other != actor
         and pc_actor_side(state, other) is not side
         and hatred_matches(talent, actor_group_memberships(state, other))
-        and scene_attack_visibility(state, actor, other, Skill.SHOOTING).visible)
+        and scene_attack_visibility(state, actor, other, Skill.SHOOTING, check_arcane_sight=False).visible)
 
 
 def _physically_present(state,actor):

@@ -15,6 +15,7 @@ from towr.domain.injury_models import (
     WoundRestrictionEffect,
 )
 from towr.domain.magic_models import SpellEffectApplicationRequest, WizardMagicState
+from towr.domain.bilocation_impact_models import BilocationImpactTarget
 from towr.domain.spatial_models import SpatialBattleState
 from towr.domain.talent_models import AcquiredTalent
 from towr.domain.test_models import Skill, TestRequest, TestResult
@@ -216,6 +217,14 @@ class RecoverConditionRemovalChoice:
     underlying_cause_allows_removal: bool
     rule_id: str = RECOVER_CONDITION_RULE_ID
 
+    @property
+    def minimum_successes(self):
+        return self.target.conditions.broken_recovery_threshold if self.condition is Condition.BROKEN else 1
+
+    def test_succeeds(self, result: TestResult) -> bool:
+        return result.succeeded and (self.minimum_successes == 1
+            or result.effective_successes >= self.minimum_successes)
+
     def __post_init__(self) -> None:
         if not isinstance(self.target, RecoverConditionTarget):
             raise TypeError("target must be a RecoverConditionTarget")
@@ -310,6 +319,7 @@ class RecoverActionExecutionRequest:
     healing_potion: HealingPotionRecoverSource | None = field(default=None, kw_only=True)
     valour: ValourRecoverSource | None = field(default=None, kw_only=True)
     rally: SpellEffectApplicationRequest | None = field(default=None, kw_only=True)
+    rally_body: BilocationImpactTarget | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Recover request id")
@@ -320,9 +330,14 @@ class RecoverActionExecutionRequest:
             raise TypeError("actor_conditions must be a ConditionState")
         replace(self.actor_conditions)
         _validate_bool(self.actor_has_enemy_in_zone, "actor_has_enemy_in_zone")
+        if self.rally_body is not None:
+            if (type(self.rally_body) is not BilocationImpactTarget or self.rally is None
+                    or self.rally_body.effect.caster_id != self.actor_id):
+                raise ValueError('Rally body requires the actual physical recipient')
+            replace(self.rally_body)
         if self.rally is not None:
             if (type(self.rally) is not SpellEffectApplicationRequest or self.rally.spell_rule_id!=RALLY_RECOVER_RULE_ID
-                    or self.rally.target_id!=self.actor_id or self.valour is not None
+                    or (self.rally.target_id!=self.actor_id and self.rally_body is None) or self.valour is not None
                     or not self.actor_has_enemy_in_zone or not self.actor_conditions.has(Condition.BROKEN)
                     or type(self.choice) is not RecoverConditionRemovalChoice
                     or self.choice.condition is not Condition.BROKEN or self.choice.test_skill is not Skill.WILLPOWER
@@ -588,7 +603,7 @@ class RecoverConditionRemovalResult:
         if self.previous_conditions != self.source.target.conditions:
             raise ValueError("Condition removal uses stale Conditions")
         expected_removed = (
-            self.test_result.succeeded
+            self.source.test_succeeds(self.test_result)
             and self.source.underlying_cause_allows_removal
         )
         if self.removed != expected_removed:

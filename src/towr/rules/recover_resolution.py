@@ -217,7 +217,7 @@ def _complete_condition_removal_after_test(choice: RecoverConditionRemovalChoice
         raise ValueError('an ongoing cause prevents Condition removal')
     if result.trace.request_id != choice.test.id:
         raise ValueError('Condition Recover result belongs to another actual Test')
-    removed = result.succeeded
+    removed = choice.test_succeeds(result)
     return RecoverConditionRemovalResult(
         source=choice,
         test_result=result,

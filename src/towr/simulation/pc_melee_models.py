@@ -90,11 +90,13 @@ def validate_aim_counts(counts, scenario, *, trials, actions, started_rounds, gl
     if tuple(row.actor_id for row in glorious_counts) != tuple(member.actor_id for member in scenario.party):
         raise ValueError('joint Fate observations require complete source-ordered Glorious rows')
     glorious = {row.actor_id:row.count for row in glorious_counts}
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     from towr.domain.pc_ranald_luck_models import scenario_pc_fate_source
     for member,aim,second in zip(scenario.party,counts.action_counts,counts.second_action_spend_counts,strict=True):
         fate = scenario_pc_fate_source(scenario, member.actor_id)
         spendable = fate.remaining_spends+fate.remaining_temporary_spends
-        if aim.count > min(started_rounds,trials*scenario.max_rounds):
+        extra = bilocation_channel_budget(scenario,member.actor_id,started_rounds,trials=trials)
+        if aim.count > min(started_rounds,trials*scenario.max_rounds)+extra:
             raise ValueError('Aim count exceeds the one-Aim-per-own-turn budget')
         if aim.count and member.pc.awareness is None:
             raise ValueError('Aim counts require this actor actual ranged Awareness source')
@@ -317,8 +319,10 @@ def validate_npc_recover_counts(counts,scenario,*,trials:int,recover_trials:int|
     # Every non-Recover trial still starts at least one round. Each configured NPC
     # can execute at most one ordinary action per started round in this family.
     budget=min(started_rounds-(trials-recover_trials),recover_trials*scenario.max_rounds)
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     for item in counts:
-        if (item.count and item.actor_id not in actors) or item.count>budget:
+        channels=bilocation_channel_budget(scenario,item.actor_id,started_rounds,trials=trials)
+        if (item.count and item.actor_id not in actors) or item.count>budget+channels:
             raise ValueError('NPC Recover count exceeds its configured role/round budget')
 
 
@@ -330,6 +334,8 @@ def validate_npc_exit_counts(counts,scenario,*,trials:int,exit_trials:int|None) 
     commanded=set() if world is None else {offer.beast_id for offer in world.beast_orders
         if any(goal is not None and goal.kind is BeastGoalKind.LEAVE
             for goal in (offer.combat_goal,offer.misunderstood_goal))}
+    rift_witnesses = {actor for row in (() if scenario.battlefield is None else scenario.battlefield.fascinating_rifts)
+        for actor in row.witness_ids}
     if type(counts) is not tuple:
         raise TypeError('NPC exit counts require a source-ordered tuple')
     for item in counts:
@@ -349,7 +355,7 @@ def validate_npc_exit_counts(counts,scenario,*,trials:int,exit_trials:int|None) 
     for enemy,item in zip(scenario.enemies,counts,strict=True):
         allowed=(scenario.npc_broken_exit_policy is not None
             and enemy.definition.id in OFFICIAL_DEFINITION_IDS)
-        allowed=allowed or enemy.state.actor_id in commanded
+        allowed=allowed or enemy.state.actor_id in commanded or enemy.state.actor_id in rift_witnesses
         eligible+=int(allowed)
         if item.count>exit_trials or (item.count and not allowed):
             raise ValueError('NPC exit count contradicts the selected source/batch')
@@ -552,6 +558,7 @@ class PcMagicCount:
 
 def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
                           started_rounds: int, unsupported_trials: int) -> None:
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     from towr.domain.pc_magic_actor_models import magic_count_actors
     actors = magic_count_actors(scenario)
     if not actors:
@@ -579,12 +586,20 @@ def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
         from towr.domain.pc_magic_actor_models import source_actor_wizard
         has_wizard=source_actor_wizard(scenario,row.actor_id) is not None
         has_petty=has_talent(talents,TalentId.TOUCHED_BY_THE_WINDS) and scenario.battlefield is not None and any(
-            spell.actor_id == row.actor_id for spell in scenario.battlefield.petty_spells)
+            spell.actor_id == row.actor_id for spell in scenario.battlefield.improvised_spells)
         can_cast=has_wizard or has_petty
         has_dispeller=has_talent(talents,TalentId.DISPELLER)
         can_dispel=has_dispeller and any(row.actor_id in spell.accessible_actor_ids for spell in scenario.ongoing_spells)
         own_magic_slots=(2 if row.actor_id in scenario.pc_activation_order else 1) if can_dispel else int(can_cast)
-        miscast_budget=budget*(own_magic_slots+int(has_dispeller))
+        channels=bilocation_channel_budget(scenario,row.actor_id,started_rounds,trials=trials)
+        miscast_budget=budget*(own_magic_slots+int(has_dispeller))+channels
+        scene = scenario.battlefield
+        if can_cast and scene is not None:
+            # A declared voluntary Miscast occurs before an ordinary action.
+            # The same turn may then contain a fresh Casting Test and Miscast.
+            miscast_budget += sum(trials if choice.round_number == 1
+                else min(trials, max(0, started_rounds - trials) // (choice.round_number - 1))
+                for choice in scene.casting_abandonments if choice.actor_id == row.actor_id)
         if has_wizard and any(spell.instance.caster_id==row.actor_id for spell in scenario.ongoing_spells):
             # Maintaining is not once/round: each other actor's actual paid
             # ability can be opposed. Automatic PC slots are at most2 (Fate),
@@ -595,7 +610,7 @@ def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
                     scenario.participant(actor).talents if actor in scenario.pc_activation_order
                     else scenario.enemy(actor).definition.talents,TalentId.DISPELLER))
             miscast_budget+=min(actions,budget*eligible)
-        if row.casting_actions > budget*int(can_cast) or row.miscasts > miscast_budget:
+        if row.casting_actions > budget*int(can_cast)+channels or row.miscasts > miscast_budget:
             raise ValueError('Casting or Miscast observations exceed the actor turn budget')
 
 
@@ -651,9 +666,10 @@ def validate_potion_use_counts(counts, scenario, *, trials: int, actions: int,
 def validate_automatic_action_budget(help_counts,recover_counts,scenario,*,started_rounds,
                                      potion_counts=None, magic_counts=None,
                                      pc_extra_counts=None, aim_counts=None,rapid_reload_counts=None,
-                                     pc_ranged_counts=None,music_counts=None,oath_counts=None):
+                                     pc_ranged_counts=None,music_counts=None,oath_counts=None,trials=1):
     """An automatic PC cannot count two support actions in its one turn."""
     from towr.domain.pc_melee_models import PcMeleePolicy
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     potions = Counter()
     for row in potion_counts or ():
         potions[row.actor_id] += row.count
@@ -662,42 +678,49 @@ def validate_automatic_action_budget(help_counts,recover_counts,scenario,*,start
     aiming = {row.actor_id: row.count for row in aim_counts.action_counts} if aim_counts is not None else {}
     rapid=rapid_reload_count_by_actor(rapid_reload_counts,scenario)
     ranged={row.actor_id:row.shots+row.reload_actions for row in pc_ranged_counts or ()}
+    reloaded={row.actor_id:row.reload_actions for row in pc_ranged_counts or ()}
     seconds={row.actor_id:row.count for row in aim_counts.second_action_spend_counts} if aim_counts is not None else {}
     music={row.actor_id:row.actions+row.pickups for row in music_counts or ()}
     prayers={row.actor_id:row.prayers for row in oath_counts or ()}
     for member,helped,recovered in zip(scenario.party,help_counts,recover_counts,strict=True):
+        actor=member.actor_id
+        channels=bilocation_channel_budget(scenario,actor,started_rounds,trials=trials)
+        casts=casting.get(actor,0)
+        aims=aiming.get(actor,0)
+        standard=helped.count+recovered.count+potions[actor]+casts+music.get(actor,0)+prayers.get(actor,0)
+        budget=started_rounds+rapid.get(actor,0)
+        support_seconds=seconds.get(actor,0) if music.get(actor,0) or prayers.get(actor,0) else 0
         # A Duellist pair consumes the standard Attack and the only second
         # action. It cannot share that source turn with Aim/Help/Recover/Cast.
-        if (pc_extra_counts is not None and helped.count+recovered.count
-                +potions[member.actor_id]+casting.get(member.actor_id,0)
-                +music.get(member.actor_id,0)+prayers.get(member.actor_id,0)
-                +extras.get(member.actor_id,0)+aiming.get(member.actor_id,0)>started_rounds+rapid.get(member.actor_id,0)
-                    +(seconds.get(member.actor_id,0) if music.get(member.actor_id,0) or prayers.get(member.actor_id,0) else 0)):
+        counted=standard+extras.get(actor,0)+aims
+        if pc_extra_counts is not None and counted>budget+min(channels,casts+aims)+support_seconds:
             raise ValueError('Duellist pairs and other standard actions exceed the same actor turn budget')
         if (member.policy is PcMeleePolicy.AUTOMATIC_COMBAT
-                and helped.count+recovered.count+potions[member.actor_id]+casting.get(member.actor_id,0)
-                    +music.get(member.actor_id,0)+prayers.get(member.actor_id,0)>started_rounds+(seconds.get(member.actor_id,0) if music.get(member.actor_id,0) or prayers.get(member.actor_id,0) else 0)):
+                and standard>started_rounds+min(channels,casts)+support_seconds):
             raise ValueError('automatic Help, ally Recover, potions and Casting exceed the same actor turn budget')
-        if (helped.count+recovered.count+potions[member.actor_id]+casting.get(member.actor_id,0)
-                +music.get(member.actor_id,0)+prayers.get(member.actor_id,0)
-                +extras.get(member.actor_id,0)+aiming.get(member.actor_id,0)+ranged.get(member.actor_id,0)
-                >started_rounds+rapid.get(member.actor_id,0)+seconds.get(member.actor_id,0)):
+        allowance=min(channels,casts+aims+reloaded.get(actor,0))
+        if counted+ranged.get(actor,0)>budget+seconds.get(actor,0)+allowance:
             raise ValueError('PC observed actions exceed the same actor standard and actual second-action budget')
 
 
 def validate_npc_action_budget(extra_counts,help_counts,recover_counts,*,started_rounds,ranged_counts=None,
+                              scenario=None,trials=1,
                               rapid_reload_counts=None,npc_aim_counts=None,music_counts=None,oath_counts=None):
     """An ability Attack pair cannot borrow another actor's unused turn."""
     helped={row.actor_id:row.count for row in help_counts}
     recovered={row.actor_id:row.count for row in recover_counts}
     ranged={row.actor_id:row.shots+row.reload_actions for row in ranged_counts or ()}
+    reloaded={row.actor_id:row.reload_actions for row in ranged_counts or ()}
     rapid={row.actor_id:row.count for row in rapid_reload_counts or ()}
     aimed={row.actor_id:row.count for row in npc_aim_counts or ()}
     music={row.actor_id:row.actions+row.pickups for row in music_counts or ()}
     prayers={row.actor_id:row.prayers for row in oath_counts or ()}
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     for row in extra_counts:
+        channels=0 if scenario is None else bilocation_channel_budget(scenario,row.actor_id,started_rounds,trials=trials)
+        allowance=min(channels,recovered[row.actor_id]+reloaded.get(row.actor_id,0)+aimed.get(row.actor_id,0))
         if (row.count+helped[row.actor_id]+recovered[row.actor_id]+ranged.get(row.actor_id,0)
-                +aimed.get(row.actor_id,0)+music.get(row.actor_id,0)+prayers.get(row.actor_id,0)>started_rounds+rapid.get(row.actor_id,0)):
+                +aimed.get(row.actor_id,0)+music.get(row.actor_id,0)+prayers.get(row.actor_id,0)>started_rounds+rapid.get(row.actor_id,0)+allowance):
             raise ValueError('NPC Attack pairs and other actions exceed the same actor turn budget')
 
 
@@ -794,6 +817,7 @@ class PcMeleeTrialRecord:
     oath_counts: tuple[PcOathCount,...] | None = field(default=None,kw_only=True)
     npc_ally_counts: tuple[PcNpcAllyCount,...] | None = field(default=None,kw_only=True)
     aftermath_counts: tuple[PcAftermathCount, ...] | None = field(default=None, kw_only=True)
+    rift_departed_pc_ids: tuple[str, ...] = field(default=(), kw_only=True)
 
     def __post_init__(self) -> None:
         validate_pc_melee_scenario_admission(self.source_scenario)
@@ -845,9 +869,13 @@ class PcMeleeTrialRecord:
             started_rounds=self.started_rounds,actions=self.executed_actions)
         allied_actions=sum(row.actions for row in self.npc_ally_counts or ())
         actors = len(self.source_scenario.party) + len(self.source_scenario.enemies)
-        from towr.simulation.pc_mounted_action_statistics import mounted_action_budget
+        from towr.simulation.pc_mounted_action_statistics import daemon_action_budget, mounted_action_budget, skeleton_action_budget
+        from towr.simulation.pc_bilocation_statistics import bilocation_channels_in_budget
         mounted_actions=mounted_action_budget(self.source_scenario,self.started_rounds,self.companion_counts)
-        if not self.completed_rounds <= self.executed_actions <= actors*self.started_rounds+allied_actions+extras+pc_extras+seconds+rapid+companion_actions+mounted_actions:
+        channels=bilocation_channels_in_budget(self.source_scenario,self.magic_counts,self.started_rounds,trials=1)
+        daemon_actions = daemon_action_budget(self.source_scenario, self.magic_counts, self.started_rounds)
+        skeleton_actions = skeleton_action_budget(self.source_scenario, self.started_rounds)
+        if not self.completed_rounds <= self.executed_actions <= actors*self.started_rounds+allied_actions+extras+pc_extras+seconds+rapid+companion_actions+mounted_actions+channels+daemon_actions+skeleton_actions:
             raise ValueError('actions contradict the round/actor budget')
         if self.outcome is PcMeleeOutcome.ROUND_LIMIT and self.completed_rounds != self.source_scenario.max_rounds:
             raise ValueError('round limit must complete the full source budget')
@@ -858,8 +886,15 @@ class PcMeleeTrialRecord:
         ids = tuple(member.actor_id for member in self.source_scenario.party)
         if tuple(actor for actor in ids if actor in self.defeated_pc_ids) != self.defeated_pc_ids:
             raise ValueError('confirmed PC deaths must be a unique source-ordered party subset')
-        if (self.defeated_pc_ids == ids) != (self.outcome is PcMeleeOutcome.PARTY_DEFEATED):
-            raise ValueError('all PC deaths must agree with the party-defeated outcome')
+        departed = self.rift_departed_pc_ids
+        scene = self.source_scenario.battlefield
+        if (type(departed) is not tuple or tuple(actor for actor in ids if actor in departed) != departed
+                or set(departed) & set(self.defeated_pc_ids)
+                or departed and (scene is None or any(not any(actor in row.witness_ids for row in scene.fascinating_rifts)
+                    for actor in departed))):
+            raise ValueError('departures require distinct source-ordered living Rift witnesses')
+        if (set(self.defeated_pc_ids) | set(departed) == set(ids)) != (self.outcome is PcMeleeOutcome.PARTY_DEFEATED):
+            raise ValueError('PC deaths and Rift departures must agree with the party-defeated outcome')
         validate_npc_warped_form_counts(self.npc_warped_form_counts,self.source_scenario,trials=1,
             activation_trials=None,actions=self.executed_actions,started_rounds=self.started_rounds)
         pc_injury_budget=self.executed_actions+warped_form_target_budget(
@@ -901,6 +936,7 @@ class PcMeleeTrialRecord:
             warped_form_counts=self.npc_warped_form_counts)
         validate_npc_action_budget(self.npc_extra_attack_counts,self.npc_help_action_counts,
             self.npc_recover_action_counts,started_rounds=self.started_rounds,ranged_counts=self.npc_ranged_counts,
+            scenario=self.source_scenario,
             rapid_reload_counts=self.rapid_reload_counts,npc_aim_counts=self.npc_aim_counts,
             music_counts=self.music_counts,oath_counts=self.oath_counts)
         if sum(item.count for item in (*self.help_action_counts,*self.ally_recover_action_counts,

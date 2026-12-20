@@ -70,7 +70,7 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
     from towr.domain.pc_talent_advice import pc_test_distribution,pc_wild_test_variant
     from towr.domain.pc_generated_talents import actor_stagger_removable, has_generated_talent
     from towr.domain.generated_npc_models import TalentId
-    from towr.domain.pc_musician_effect_models import musician_defends_ties
+    from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie
     member=state.participant(actor)
     initial_use=pc_attack_weapon_use(state,actor)
     if initial_use is None:return 0.0,None
@@ -129,7 +129,7 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
             from towr.domain.pc_tactical_models import stagger_attack_value
             value=stagger_attack_value(pc_test_distribution(state,actor,skill,request,include_policy=True),
                 (1.0,) if defenceless else _distribution(protection),enemy.state.injury.conditions.has(Condition.STAGGERED),
-                defender_wins_ties=musician_defends_ties(state,target))
+                defender_wins_ties=special_attack_defender_wins_tie(state,target))
             from towr.domain.pc_bash_advice import bash_follow_up_value
             value+=bash_follow_up_value(state,actor,target,
                 pc_test_distribution(state,actor,skill,request,include_policy=True),
@@ -171,7 +171,7 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
         value=_impact_value(pc_test_distribution(state,actor,skill,request,include_policy=state.source.participant(actor).pc.ranged is not None),
             (1.0,) if defenceless else _distribution(protection),base,resistance,damage.success_multiplier,
             enemy.state.injury.conditions.has(Condition.STAGGERED),defenceless,stance,
-            defender_wins_ties=musician_defends_ties(state,target))
+            defender_wins_ties=special_attack_defender_wins_tie(state,target))
         if skill is Skill.BRAWN:
             from towr.domain.pc_bash_advice import bash_follow_up_value
             value+=bash_follow_up_value(state,actor,target,pc_test_distribution(state,actor,skill,request),
@@ -234,7 +234,7 @@ def _distribution_request_value(state,actor,request,skill,target,*,budget):
     from towr.domain.pc_weapon_inventory import pc_attack_weapon_use
     from towr.domain.weapon_effect_preparation import weapon_damage_preparation
     from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
-    from towr.domain.pc_musician_effect_models import musician_defends_ties,pc_attack_success_wins
+    from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie,pc_attack_success_wins
     enemy=pc_actor_npc_snapshot(state,target)
     selected,protection=npc_protection_test(state,target,actor,'tactics:protection',attack_skill=skill)
     defenceless=enemy.state.injury.conditions.has(Condition.DEFENCELESS)
@@ -275,7 +275,7 @@ def _distribution_request_value(state,actor,request,skill,target,*,budget):
         literal=(0.0,)*successes+(1.0,)
         rows.append((_impact_value(literal,distribution,base,resilience,damage.success_multiplier,
             enemy.state.injury.conditions.has(Condition.STAGGERED),defenceless,stance,
-            defender_wins_ties=musician_defends_ties(state,target)),after,chance))
+            defender_wins_ties=special_attack_defender_wins_tie(state,target)),after,chance))
     return tuple(rows)
 
 

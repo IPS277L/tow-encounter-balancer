@@ -66,7 +66,7 @@ class PcBitterSourceTests(TestCase):
         disease=replace(ailment('actual:dangerous-poison'),conditions=frozenset((Condition.CRITICALLY_INJURED,)))
         source=ailments(description(PrayerId.BITTER_CARTHASIS),'minion1',disease)
         no_profile=replace(source,enemies=(replace(npc(),endurance=None).participant('minion1'),))
-        with self.assertRaisesRegex(ValueError,'actual NPC profile before RNG'):
+        with self.assertRaisesRegex(ValueError,'initial ailment consequence requires actual endurance profile'):
             validate_pc_initial_ailments(no_profile)
         supplied=replace(source,enemies=(replace(npc(),endurance=4).participant('minion1'),))
         validate_pc_initial_ailments(supplied)
@@ -116,6 +116,8 @@ class PcBitterSourceTests(TestCase):
         from towr.domain.pc_extinguish_models import _can_extinguish
         disease=replace(ailment('actual:burning-illness'),conditions=frozenset((Condition.ABLAZE,)))
         scene=description(PrayerId.BITTER_CARTHASIS)
+        from tests.unit.test_talent_actor_source import npc
+        scene=replace(scene,enemies=(replace(npc(),endurance=4).participant('minion1'),))
         for actor in ('pc','minion1'):
             with self.subTest(actor=actor):
                 before=prepare_pc_melee_state(ailments(scene,actor,disease))

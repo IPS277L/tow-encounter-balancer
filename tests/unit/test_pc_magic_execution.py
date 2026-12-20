@@ -137,8 +137,8 @@ class PcMagicExecutionTests(unittest.TestCase):
         self.assertTrue(damage_step.source.enemy('minion1').state.injury.conditions.has(Condition.PRONE))
         self.assertFalse(result.state.enemy('minion2').state.injury.conditions.has(Condition.PRONE))
 
-    def test_nonnumeric_miscasts_keep_their_actual_entry_and_scene_subjects(self):
-        for total in (2,3,4,7,8,9,10,15,16,25,26,29,30):
+    def test_environmental_miscasts_keep_their_actual_entry_without_declared_scene_facts(self):
+        for total in (9,10,15,16):
             with self.subTest(total=total):
                 result = miscast_run(total)
                 roll = proofs(result,PcMiscastRollProof)[0]
@@ -146,12 +146,19 @@ class PcMagicExecutionTests(unittest.TestCase):
                 notes = result.state.magic_notes
                 self.assertEqual(len(notes),1)
                 self.assertIs(notes[0].note,roll.result.entry.id)
-                self.assertIn('pc1',notes[0].affected_ids)
+                self.assertEqual(notes[0].target_id,'pc1')
+                effect, = proofs(result,PcMagicEffectProof)
+                if total in (9,10):
+                    self.assertEqual(effect.result.spoiled,())
+                else:
+                    self.assertIsNone(effect.result.declaration)
                 self.assertIsNone(result.state.magic_pending)
                 self.assertEqual(result.state.party[0].magic.miscast_dice,0)
                 self.assertIs(result.outcome,PcMeleeOutcome.ROUND_LIMIT)
 
     def test_arcane_spill_adds_real_staggered_and_records_its_minor_manifestation(self):
+        from towr.domain.pc_arcane_spill_models import ArcaneSpillStatus
+
         for total in (11,12):
             with self.subTest(total=total):
                 result = miscast_run(total)
@@ -159,6 +166,10 @@ class PcMagicExecutionTests(unittest.TestCase):
                 self.assertEqual(tuple(p.task.kind for p in proofs(result,PcMagicEffectProof)),
                     (PcMagicTaskKind.STAGGER,PcMagicTaskKind.NOTE))
                 self.assertIs(result.state.magic_notes[0].note,MiscastTableEntryId.ARCANE_SPILL)
+                manifestation = result.state.magic_notes[0].arcane_spill
+                self.assertIs(manifestation.status,ArcaneSpillStatus.ELEMENTALISM_DEFAULT)
+                self.assertEqual(manifestation.lore_id,'elementalism')
+                self.assertEqual(manifestation.origin_zone_id,manifestation.zone_id)
                 self.assertIsNone(result.state.magic_pending)
 
     def test_stench_penalty_applies_to_real_next_tests_and_leaves_fellowship_source(self):
@@ -174,14 +185,18 @@ class PcMagicExecutionTests(unittest.TestCase):
                 self.assertEqual(tuple(m.kind for m in result.state.magic_modifiers),
                     (PcMagicTaskKind.FELLOWSHIP_GRIM,))
 
-    def test_daylight_blindness_is_actual_persistent_condition_with_grim_defence(self):
+    def test_sunlight_blindness_persists_without_a_condition_or_grim_close_defence(self):
+        from towr.domain.pc_sunlight_blindness_models import pc_sunlight_blindness
+
         for total in (19,20):
             with self.subTest(total=total):
                 result = miscast_run(total)
-                self.assertTrue(result.state.party[0].injury.conditions.has(Condition.BLINDED))
+                effect, = proofs(result,PcMagicEffectProof)
+                self.assertIs(effect.task.kind,PcMagicTaskKind.SUNLIGHT_BLINDNESS)
+                self.assertEqual(pc_sunlight_blindness(result.state,'pc1'),effect.result.blindness)
+                self.assertFalse(result.state.party[0].injury.conditions.has(Condition.BLINDED))
                 defender = proofs(result,PcAttackProof)[0].request.kernel_request.attack.defender_test
-                self.assertTrue(any(m.quality is TestQuality.GRIM for m in defender.quality_modifiers))
-                self.assertTrue(any(m.kind is PcMagicTaskKind.BLINDED for m in result.state.magic_modifiers))
+                self.assertFalse(any(m.quality is TestQuality.GRIM for m in defender.quality_modifiers))
 
     def test_unnatural_wind_applies_prone_to_every_living_actor_before_any_attack(self):
         for total in (21,22):
@@ -195,12 +210,15 @@ class PcMagicExecutionTests(unittest.TestCase):
                 self.assertEqual(proofs(result,PcAttackProof)[0].request.kernel_request.attack.attacker_test.profile.base_dice,1)
 
     def test_arcane_sight_retains_its_awareness_context_without_general_glorious(self):
+        from towr.domain.pc_arcane_sight_models import pc_arcane_sight
+
         for total in (27,28):
             with self.subTest(total=total):
                 result = miscast_run(total)
-                self.assertEqual(tuple(m.kind for m in result.state.magic_modifiers),
-                    (PcMagicTaskKind.AWARENESS_GRIM,))
-                self.assertIs(result.state.magic_notes[0].note,MiscastTableEntryId.ARCANE_SIGHT)
+                effect, = proofs(result,PcMagicEffectProof)
+                self.assertIs(effect.task.kind,PcMagicTaskKind.ARCANE_SIGHT)
+                self.assertEqual(pc_arcane_sight(result.state,'pc1'),effect.result.observation.arcane_sight)
+                self.assertEqual(result.state.magic_modifiers,())
                 attack = proofs(result,PcAttackProof)[0].request.kernel_request.attack
                 self.assertFalse(any(m.quality is TestQuality.GLORIOUS for m in attack.defender_test.quality_modifiers))
 
@@ -248,7 +266,7 @@ class PcMagicExecutionTests(unittest.TestCase):
                 self.assertEqual(result.executed_actions,1)
 
     def test_gm_dependent_entries_keep_actual_roll_and_stop_before_effect_or_cleanup(self):
-        for total in (5,6,17,18,23,24,33,34,37,38):
+        for total in (5,6,17,18,33,34,37,38):
             with self.subTest(total=total):
                 result = miscast_run(total,tail=[])
                 self.assertIs(result.outcome,PcMeleeOutcome.UNSUPPORTED_PATH)

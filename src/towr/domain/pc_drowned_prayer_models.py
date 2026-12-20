@@ -408,7 +408,7 @@ def pc_drowned_give_ground_prohibited(state,actor):
     return False
 
 
-def _ordinary_stagger_sources(state,target):
+def _ordinary_stagger_sources(state,target,*,body=None):
     """Only actually applied ordinary causes; adrenaline/Recover retire them."""
     from towr.domain.pc_melee_result_models import PcAttackProof,PcAttackerStaggerProof,PcWoundCompletionProof,PcRecoverProof
     from towr.domain.pc_npc_champion_models import PcNpcChampionRecoverProof
@@ -427,8 +427,9 @@ def _ordinary_stagger_sources(state,target):
     from towr.domain.condition_models import StaggerOutcome
     from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleOutcome
     from towr.domain.recover_models import RecoverStandardResult
+    from towr.domain.pc_bilocation_combat import bilocation_body_history
     attacks={};sources=[]
-    for proof in state.history:
+    for _,proof in bilocation_body_history(state,target,body=body):
         if type(proof) is PcSigmarRecoveryProof and proof.actor_id==target:
             sources=[]
         elif type(proof) is PcAttackProof:

@@ -161,9 +161,18 @@ def validate_pc_minion_defeat_equipment(state) -> None:
             deadline=next((proof for proof in state.history if type(proof) is PcPitDeadline
                 and proof.burial.actor_id==target and cause.source_id==proof.id+':death'
                 and cause.rule_id == PIT_RULE_ID),None)
+            from towr.domain.pc_necromancy_models import DESTROY_UNDEAD_RULE_ID, destroy_undead_cast
+            destruction = None
+            if cause.rule_id == DESTROY_UNDEAD_RULE_ID:
+                death = next((proof for proof in reversed(state.history) if type(proof) is PcMagicEffectProof
+                    and proof.task.id == cause.source_id and proof.task.target_id == target
+                    and proof.task.kind is PcMagicTaskKind.DESTROY_UNDEAD and proof.result is None), None)
+                if death is not None:
+                    destruction = destroy_undead_cast(state.history, death.task)
             if roll is not None and cause.rule_id != 'RULE-MISCAST-TABLE:catastrophic_death':
                 raise ValueError('direct NPC Miscast death changed its fatal rule')
-            if (death is None or (roll is None and deadline is None) or type(death.previous_injury) is not ProfileInjuryState
+            if (death is None or (roll is None and deadline is None and destruction is None)
+                    or type(death.previous_injury) is not ProfileInjuryState
                     or death.previous_injury.defeated
                     or enemy.state.injury!=replace(death.previous_injury,defeated=True,defeat_cause=cause)):
                 raise ValueError('direct NPC death lacks its actual live body and fatal source')

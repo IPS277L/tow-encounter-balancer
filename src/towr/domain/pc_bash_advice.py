@@ -37,7 +37,7 @@ def bash_follow_up_value(state,actor,target,attack,protection,*,parent_damage=No
     from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
     from towr.domain.pc_shield_models import pc_shield_resilience
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
-    from towr.domain.pc_musician_effect_models import musician_defends_ties,pc_attack_success_wins
+    from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie,pc_attack_success_wins
     use=selected.use
     conditions=actor_injury(state,actor).conditions
     victim=actor_injury(state,target).conditions
@@ -86,7 +86,7 @@ def bash_follow_up_value(state,actor,target,attack,protection,*,parent_damage=No
     continuation=_impact_value(_distribution(test),_distribution(defence),base,
         resilience.without_armour if effective_ignores_armour(impact) else resilience.total,
         damage.damage.success_multiplier,True,
-        defender_wins_ties=musician_defends_ties(state,target))
+        defender_wins_ties=special_attack_defender_wins_tie(state,target))
     # Releasing a working Shield has a real defensive opportunity cost.
     continuation=max(0.0,continuation-(.1 if selected.release_shield else 0.0))
     trigger=0.0

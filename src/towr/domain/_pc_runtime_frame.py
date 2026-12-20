@@ -125,9 +125,12 @@ class _PcRuntimeOwner:
         exited=before.exited_npc_ids
         if appended:
             from towr.domain.pc_npc_exit_models import PcNpcExitProof
+            from towr.domain.pc_fascinating_rift_models import PcFascinatingRiftClose
             if type(proof) is PcNpcExitProof and frame.source.npc_broken_exit_policy is not None:
                 members=set((*exited,proof.request.actor_id))
                 exited=tuple(actor for actor in self._npc_ids if actor in members)
+            if type(proof) is PcFascinatingRiftClose and proof.entrant_id in self._npc_ids:
+                exited=tuple(actor for actor in self._npc_ids if actor in (*exited,proof.entrant_id))
         object.__setattr__(frame,'_exited',exited)
         for name in _FRAME_FIELDS:
             if name in ('source', 'history'):

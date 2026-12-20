@@ -134,8 +134,12 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     familiar_dice=pc_familiar_dispel_modifiers(state,actor,magical_purpose)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        return _pc_test(state,actor,identifier,Skill.WILLPOWER,familiar_dice,casting=casting,
+        test = _pc_test(state,actor,identifier,Skill.WILLPOWER,familiar_dice,casting=casting,
             magical_reaction=magical_reaction,focus_actor_id=focus_actor_id)
+        if casting:
+            from towr.domain.pc_casting_choice_models import apply_mixing_winds
+            test = apply_mixing_winds(state, actor, test)
+        return test
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
     source=pc_npc_creature_source(state,actor)
@@ -169,6 +173,8 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     if casting:
         from towr.domain.pc_casting_help_models import apply_casting_help
         test = apply_casting_help(state, actor, test)
+        from towr.domain.pc_casting_choice_models import apply_mixing_winds
+        test = apply_mixing_winds(state, actor, test)
     return test
 
 
@@ -178,8 +184,8 @@ def npc_magic_tactic(state,actor,*,with_utility=False):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.injury_models import injury_is_defeated
     wizard=actor_wizard(state,actor)
-    from towr.domain.pc_improvised_spell_models import actor_petty_spells, casting_spells
-    if wizard is None and not actor_petty_spells(state,actor) or actor in state.source.pc_activation_order:
+    from towr.domain.pc_improvised_spell_models import actor_improvised_spells, casting_spells
+    if wizard is None and not actor_improvised_spells(state,actor) or actor in state.source.pc_activation_order:
         if with_utility:
             from towr.domain.pc_npc_weapon_inventory import _utility
             from towr.domain.pc_npc_normal_help_models import npc_normal_help_choice

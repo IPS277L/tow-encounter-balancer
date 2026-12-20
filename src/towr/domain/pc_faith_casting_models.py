@@ -157,7 +157,25 @@ def project_faith_casting_mortality(state,proof,updates,protection):
     if type(proof) is PcPitRelease:
         return project_pit_release_mortality(state,proof,protection)
     target=protection.target_id
+    from towr.domain.pc_curse_of_years_models import PcInitialAgeing
+    from towr.domain.pc_initial_material_models import PcInitialCombustion
+    if type(proof) in (PcInitialAgeing, PcInitialCombustion) and proof.fact.actor_id == target:
+        from towr.domain.pc_bilocation_combat import current_bilocation_target
+        if proof.task.bilocation_target is not None and proof.task.bilocation_target != current_bilocation_target(state,target):
+            return protection
+        from towr.domain.pc_magic_models import magic_condition_request
+        from towr.domain.faith_morr_magic_models import MorrMagicConditions, MorrMagicConditionPhase
+        request = magic_condition_request(state, proof.task, protection.state.conditions)
+        return append_morr_mortality(protection, MorrMagicConditions(state.source.id, proof.task,
+            protection.state, request, proof.result.application if type(proof) is PcInitialAgeing else proof.result,
+            MorrMagicConditionPhase.WITHOUT_WOUND))
     actual=_casting_test(proof)
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    if type(proof) is PcMagicEffectProof and proof.task.kind is PcMagicTaskKind.RECAST_SMASH_RESISTANCE:
+        from towr.domain.pc_smash_models import recast_smash_holder_test
+        holder, request = recast_smash_holder_test(state, proof.task)
+        actual = (holder.owner_id, request, proof.result, proof.glorious, False)
     if actual is not None and actual[0]==target and type(protection.state) is CharacterInjuryState:
         actor,request,test,glorious,casting=actual
         if casting:
@@ -175,7 +193,6 @@ def project_faith_casting_mortality(state,proof,updates,protection):
             from towr.domain.faith_morr_test_models import MorrTestConsumption
             request=glorious.test if glorious is not None else request
             protection=append_morr_mortality(protection,MorrTestConsumption(target,protection.state,request,test))
-    from towr.domain.pc_magic_models import PcMagicEffectProof
     if type(proof) is not PcMagicEffectProof or proof.task.target_id!=target:return protection
     from towr.domain.resolution_models import StaggerImpactResult
     from towr.domain.condition_models import ConditionApplicationResult,Condition
@@ -183,9 +200,13 @@ def project_faith_casting_mortality(state,proof,updates,protection):
     from towr.domain.injury_models import ProfileWoundResult
     from towr.domain.pc_magic_models import magic_effect_stagger_request,magic_effect_profile_wound_request
     from towr.domain.faith_morr_magic_models import MorrMagicConditions,MorrMagicConditionPhase,MorrMagicProfileWound
-    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
     from towr.domain.wound_interception_models import DeferredCharacterWound
     result=proof.result
+    from towr.domain.bilocation_impact_models import BilocationImpactReveal
+    if type(result) is BilocationImpactReveal or getattr(result, 'bilocation_reveal', None) is not None:
+        return protection
+    if result is None and proof.task.bilocation_target is not None:
+        return protection
     if proof.task.kind is PcMagicTaskKind.PIT_RESISTANCE and result is not None:
         from towr.domain.pc_pit_of_despair_models import pit_test
         from towr.domain.injury_models import WoundRestriction,WoundRestrictionEffect
@@ -199,17 +220,26 @@ def project_faith_casting_mortality(state,proof,updates,protection):
             protection = append_morr_mortality(protection,MorrMagicConditions(state.source.id,proof.task,
                 protection.state,request,result,MorrMagicConditionPhase.WITHOUT_WOUND))
         return protection
+    if proof.task.kind is PcMagicTaskKind.CURSE_OF_YEARS:
+        from towr.domain.pc_magic_models import magic_condition_request
+        request = magic_condition_request(state, proof.task, protection.state.conditions)
+        return append_morr_mortality(protection, MorrMagicConditions(state.source.id, proof.task,
+            protection.state, request, result.application, MorrMagicConditionPhase.WITHOUT_WOUND))
     if proof.task.kind is PcMagicTaskKind.STAUNCH:
         from towr.domain.faith_morr_magic_models import MorrStaunchWound
         if result.state != result.before:
             return append_morr_mortality(protection, MorrStaunchWound(state.source.id, proof.task, result))
         return protection
-    if proof.task.kind in (PcMagicTaskKind.RALLY, PcMagicTaskKind.CURSE_RESISTANCE) and result is not None:
+    if proof.task.kind in (PcMagicTaskKind.RALLY, PcMagicTaskKind.CURSE_RESISTANCE,
+            PcMagicTaskKind.MIND_RAZOR_RESISTANCE) and result is not None:
         from towr.domain.pc_formal_buff_models import rally_test
         from towr.domain.pc_cowardly_flight_models import curse_resistance
+        from towr.domain.pc_illusion_spell_models import mind_razor_test
         from towr.domain.injury_models import WoundRestriction,WoundRestrictionEffect
         rally = proof.task.kind is PcMagicTaskKind.RALLY
-        request = rally_test(state, proof.task) if rally else curse_resistance(state, proof.task).test
+        razor = proof.task.kind is PcMagicTaskKind.MIND_RAZOR_RESISTANCE
+        request = (rally_test(state, proof.task) if rally else mind_razor_test(state,proof.task) if razor
+            else curse_resistance(state, proof.task).test)
         if proof.glorious is not None:
             request = proof.glorious.test
         if type(protection.state) is CharacterInjuryState and any(
@@ -217,7 +247,8 @@ def project_faith_casting_mortality(state,proof,updates,protection):
                 for effect in protection.state.active_wound_effects):
             from towr.domain.faith_morr_test_models import MorrTestConsumption
             protection=append_morr_mortality(protection,MorrTestConsumption(target,protection.state,request,result))
-        changes_condition = result.succeeded if rally else result.effective_successes < proof.task.value
+        changes_condition = (result.effective_successes >= protection.state.conditions.broken_recovery_threshold
+            if rally else not result.succeeded if razor else result.effective_successes < proof.task.value)
         if changes_condition:
             protection=append_morr_mortality(protection,MorrMagicConditions(state.source.id,proof.task,
                 protection.state,request,result,MorrMagicConditionPhase.WITHOUT_WOUND))
@@ -268,6 +299,10 @@ def project_faith_casting_mortality(state,proof,updates,protection):
         request=magic_condition_request(state,proof.task,protection.state.conditions)
         protection=append_morr_mortality(protection,MorrMagicConditions(state.source.id,proof.task,
             protection.state,request,result,MorrMagicConditionPhase.WITHOUT_WOUND))
+    elif proof.task.kind is PcMagicTaskKind.DESTROY_UNDEAD:
+        from towr.domain.pc_necromancy_models import MorrNecromanticDestruction, destroy_undead_cast
+        protection = append_morr_mortality(protection, MorrNecromanticDestruction(
+            state.source.id, destroy_undead_cast(state.history, proof.task), proof.task, protection.state))
     elif proof.task.kind is PcMagicTaskKind.DEATH:
         if state.magic_pending.miscast_roll is not None:
             protection=append_morr_mortality(protection,_catastrophe(state,proof))

@@ -74,7 +74,7 @@ def give_ground_allies_in_zone(state, actor, zone):
         if other != actor and spatial.placement_for(other).zone_id == zone)
 
 
-def give_ground_request(state, source, actor, attacker, destination):
+def give_ground_request(state, source, actor, attacker, destination, *, away_from_zone_id=None):
     from towr.domain.pc_actor_models import pc_combatant_actor_ids
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.talent_catalog import TalentId
@@ -91,6 +91,7 @@ def give_ground_request(state, source, actor, attacker, destination):
         is RangedWeaponRange.CLOSE) if resolute is not None and not path else ()
     return GiveGroundResolutionRequest(source, spatial, actor, destination, _injury(state, actor).conditions,
         away_from_entity_id=None if actor == attacker else attacker,
+        away_from_zone_id=away_from_zone_id,
         enemy_entity_ids=_enemies(state, actor), acrobatic=actor_acrobatic_source(state, actor),
         path_entity_ids=pc_enemy_path_blockers(state, actor, path), resolute=resolute, valour=valour,
         close_before=close, ally_entity_ids=give_ground_allies_in_zone(state, actor, destination)
@@ -119,7 +120,7 @@ class PcGiveGroundContext:
             raise ValueError('Give Ground requires its actual available destination')
 
 
-def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
+def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False, away_from_zone_id=None):
     """Choose a real destination, preferring to avoid entering enemy Zones.
 
     The secondary-impact owner may retain a friendly/self source. A self
@@ -162,7 +163,8 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
     from towr.domain.talent_actor_models import actor_has_talent
     from towr.domain.talent_catalog import TalentId
     adjacent = before.spatial.graph.adjacent_zone_ids(origin)
-    destinations = (*adjacent, origin) if actor_has_talent(state, actor, TalentId.RESOLUTE) else adjacent
+    destinations = ((*adjacent, origin) if away_from_zone_id is None and actor_has_talent(state, actor, TalentId.RESOLUTE)
+        else adjacent)
     for destination in destinations:
         path = () if destination == origin else (destination,)
         if not battlefield_path_available(state,actor,path):
@@ -174,7 +176,7 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False):
         if difficult_terrain_crossed(state,actor,before,path,moved=True,flying=flying):
             continue
         try:
-            request=give_ground_request(state,source,actor,attacker,destination)
+            request=give_ground_request(state,source,actor,attacker,destination,away_from_zone_id=away_from_zone_id)
             actual=resolve_give_ground(request)
         except ValueError:
             continue

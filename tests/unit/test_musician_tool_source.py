@@ -71,8 +71,10 @@ def native_document(source):
 class MusicianToolSourceTests(unittest.TestCase):
     def test_explicit_leadership_glorious_policy_is_admitted_without_changing_defaults(self):
         self.assertEqual(PcGloriousPolicy((Skill.LEADERSHIP,), 0, 0).skills, (Skill.LEADERSHIP,))
+        without_skill = character().participant('session', NpcDefeatDisposition.KILLED)
         default = character(fellowship=4, leadership=4).participant('session', NpcDefeatDisposition.KILLED)
-        self.assertNotIn(Skill.LEADERSHIP, default.glorious_policy.skills)
+        self.assertNotIn(Skill.LEADERSHIP, without_skill.glorious_policy.skills)
+        self.assertEqual(set(default.glorious_policy.skills), set(without_skill.glorious_policy.skills) | {Skill.LEADERSHIP})
         configured = replace(default, glorious_policy=PcGloriousPolicy((Skill.LEADERSHIP,), 0, 0))
         command = parse_dynamic_encounter_request(json.dumps(dynamic_document()))
         source = command.request.scenario((creature(),), 'leadership:glorious')

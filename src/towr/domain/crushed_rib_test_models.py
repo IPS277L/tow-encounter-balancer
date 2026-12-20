@@ -335,7 +335,8 @@ def _completed_casting(source, result):
     _completed_test(effective, result.test)
     for value in (result.request_id, result.caster_id, result.lore_id):
         _identifier(value)
-    for value in (result.previous_casting_successes, result.latest_roll_successes, result.miscast_dice_added):
+    for value in (result.previous_casting_successes, result.latest_roll_successes, result.miscast_dice_added,
+            result.mixing_winds_dice):
         _integer(value)
     _magic(result.state)
     _ordered(result.follow_ups)
@@ -347,14 +348,8 @@ def _completed_casting(source, result):
         _integer(follow.amount)
         _typed(follow.source_kind, MiscastPoolIncreaseSourceKind)
         replace(follow)
-    successes = result.test.effective_successes
-    nines = result.test.trace.final_values.count(9)
-    follow_ups = () if not nines else (MiscastPoolIncreaseRequest(request.id + ':rule-of-nine', request.caster_id,
-        nines, MiscastPoolIncreaseSourceKind.TEST, request.test.id, request.rule_id, _NINE_RULE),)
-    expected = CastingTestResult(request.id, request.caster_id, request.lore_id, result.test,
-        replace(request.state, casting_successes=request.state.casting_successes + successes,
-                casting_lore_id=request.lore_id, latest_casting_roll_successes=successes),
-        request.state.casting_successes, successes, nines, follow_ups, (request.rule_id, _NINE_RULE))
+    from towr.rules.casting_test_resolution import _complete_casting_test
+    expected = _complete_casting_test(request, result.test)
     if result != expected:
         raise ValueError('Crushed Rib Casting result differs from its full parent/state/follow-ups')
 

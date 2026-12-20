@@ -6,11 +6,20 @@ from towr.domain.pc_summon_registry_models import pc_summon
 
 def summon_attack_pair(state, actor, target):
     from towr.domain.pc_reinforcement_models import pc_reinforcement
+    from towr.domain.faith_miracle_reinforcement_models import MiracleReinforcementArrival
+    from towr.domain.pc_daemon_rift_models import daemon_defeat_disposition
+    if daemon_defeat_disposition(state, actor, target) is not None:
+        return True
     return (pc_summon(state,actor) is not None or pc_summon(state,target) is not None
-        or pc_reinforcement(state,actor) is not None or pc_reinforcement(state,target) is not None)
+        or any(type(row.source.arrival) is MiracleReinforcementArrival
+            for subject in (actor,target) if (row:=pc_reinforcement(state,subject)) is not None))
 
 
-def _outcome(state):
+def _outcome(state, actor=None, target=None):
+    if actor is not None and target is not None:
+        from towr.domain.pc_daemon_rift_models import daemon_defeat_disposition
+        if (disposition := daemon_defeat_disposition(state, actor, target)) is not None:
+            return disposition
     context=None if state.source.battlefield is None else state.source.battlefield.faith_context
     outcome=None if context is None else context.summon_defeat_disposition
     if outcome is None:
@@ -40,7 +49,7 @@ def validate_pc_summon_defeat_source(state, actor, kernel):
     # A profile Wound is one plus the real positive extra-Wound sources.
     # Do not require a defeat outcome for a body that cannot yet be defeated.
     maximum=1+sum(source.count for source in kernel.additional_profile_wounds)
-    if body.wound_limit-body.wounds<=maximum:_outcome(state)
+    if body.wound_limit-body.wounds<=maximum:_outcome(state, actor, kernel.target_id)
 
 
 def pc_summon_profile_defeat_decision(state, attack):
@@ -50,4 +59,4 @@ def pc_summon_profile_defeat_decision(state, attack):
         raise ValueError('summon defeat source cannot replace an unrelated original Attack pair')
     result=pc_kernel_resolution(attack).profile_wound
     if result is None or not result.wounds_inflicted or not result.state.defeated:return None
-    return MinionDefeatDecision(request.actor_id,request.target_id,_outcome(state),True)
+    return MinionDefeatDecision(request.actor_id,request.target_id,_outcome(state, request.actor_id, request.target_id),True)

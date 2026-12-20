@@ -48,8 +48,8 @@ def attainable_short_size_hiding(state, actor):
     from towr.domain.pc_perception_models import declared_perception_stealth_profile
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     talent = next((row for row in actor_acquired_talents(state, actor) if row.id is TalentId.SHORT_SIZE), None)
-    from towr.domain.pc_melee_result_models import pc_melee_proof_event
-    from towr.domain.pc_vanguard_models import vanguard_hiding
+    from towr.domain.pc_bilocation_combat import bilocation_body_history, current_bilocation_target
+    from towr.domain.pc_vanguard_models import covered_hiding
     from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_summon_registry_models import pc_summon
     has_cover = any(row.cover or row.concealment for row in scene.zone_features)
@@ -70,11 +70,12 @@ def attainable_short_size_hiding(state, actor):
                 for condition in (Condition.BURDENED, Condition.PRONE, Condition.BROKEN))):
         return None
     zone = state.battlefield.spatial.placement_for(actor).zone_id
-    used = {row.request.hiding_position_id for event in state.history
-        if type(row := pc_melee_proof_event(event)) is PcShortSizeHidingProof and row.actor_id == actor
+    bilocated = current_bilocation_target(state,actor) is not None
+    used = {row.request.hiding_position_id for _,row in bilocation_body_history(state,actor,since_creation=True)
+        if type(row) is PcShortSizeHidingProof and row.actor_id == actor
         and (row.request.short_size_hiding is not None or row.result.hidden_attack_opportunity is not None)}
     if has_cover:
-        quiet = vanguard_hiding(state,actor,speed,used)
+        quiet = covered_hiding(state,actor,speed,used,ordinary_cover=bilocated)
         if quiet is not None:
             return quiet
     if talent is None:
@@ -89,23 +90,24 @@ def attainable_short_size_hiding(state, actor):
 
 
 def move_quietly_id(state, permission):
-    from towr.domain.pc_vanguard_models import VanguardHiding
+    from towr.domain.pc_vanguard_models import CoveredHiding
     from towr.domain.pc_melee_result_models import pc_melee_action_id
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
     actor = permission.actor_id
     return (pc_melee_action_id(state,actor)+':move-quietly:'+permission.position_id
-        if type(permission) is VanguardHiding
+        if type(permission) is CoveredHiding or current_bilocation_target(state,actor) is not None
         else state.source.id+':short-size:'+actor+':'+permission.position_id)
 
 
 def move_quietly_opposition(state, permission):
     from towr.domain.pc_scrutiny_models import _social_test
     from towr.domain.pc_tactical_models import _distribution
-    from towr.domain.pc_vanguard_models import VanguardHiding
+    from towr.domain.pc_vanguard_models import CoveredHiding
     actor = permission.actor_id
-    advance = type(permission) is VanguardHiding
+    covered = type(permission) is CoveredHiding
     identifier = move_quietly_id(state,permission)
-    candidates = permission.observer_ids if advance else (permission.larger_observer_id,)
-    tests = tuple((enemy,_social_test(state,enemy,identifier+':awareness'+(':'+enemy if advance else ''),Skill.AWARENESS,actor))
+    candidates = permission.observer_ids if covered else (permission.larger_observer_id,)
+    tests = tuple((enemy,_social_test(state,enemy,identifier+':awareness'+(':'+enemy if covered else ''),Skill.AWARENESS,actor))
         for enemy in candidates)
     observer,awareness = max(tests,key=lambda row: sum(number*chance
         for number,chance in enumerate(_distribution(row[1]))))
@@ -124,7 +126,7 @@ def build_short_size_hiding(state):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
     from towr.domain.pc_scrutiny_models import _social_test
-    from towr.domain.pc_vanguard_models import VanguardHiding
+    from towr.domain.pc_vanguard_models import CoveredHiding
     from towr.domain.movement_models import FreeMovementRequest
     from towr.domain.pc_acrobatic_models import actor_acrobatic_source
     from towr.domain.pc_movement_block_models import pc_enemy_path_blockers
@@ -133,22 +135,22 @@ def build_short_size_hiding(state):
     actor = permission.actor_id
     conditions = pc_actor_injury(state,actor).conditions
     speed = pc_battlefield_actor_speed(state,actor)
-    advance = type(permission) is VanguardHiding
+    covered = type(permission) is CoveredHiding
+    route = permission.route if covered else ()
     identifier = move_quietly_id(state,permission)
     observer, awareness, observers = move_quietly_opposition(state,permission)
     stealth = _social_test(state,actor,move_quietly_help_test_id(state,permission,observer),
         Skill.STEALTH,observer,sight_required=False,assisted=True)
-    route = permission.route if advance else ()
-    terrain = advance and terrain_test_required_for_route(state,actor,route)
+    terrain = bool(route) and terrain_test_required_for_route(state,actor,route)
     movement = (FreeMovementRequest(identifier+':movement',state.round_state,state.battlefield.spatial,actor,
         speed,conditions,route,vanguard=permission.movement,acrobatic=actor_acrobatic_source(state,actor),
         crosses_difficult_terrain=terrain,terrain_resolution_deferred=terrain,
-        path_entity_ids=pc_enemy_path_blockers(state,actor,route)) if advance else None)
+        path_entity_ids=pc_enemy_path_blockers(state,actor,route)) if route else None)
     return MoveQuietlyActionExecutionRequest(identifier,actor,1,speed,conditions,observers,
         OpposedTestRequest(identifier+':opposed', stealth, awareness, TieBreak(MOVE_QUIETLY_TIE_RULE_ID, OpposedSide.INITIATOR)),
-        state.round_state,state.battlefield.spatial,advance,
-        MoveQuietlyHidingChoice.HIDE_ALONG_ROUTE if advance else MoveQuietlyHidingChoice.HIDE_IN_CURRENT_ZONE,
-        free_movement=movement,hiding_position_id=permission.position_id,short_size_hiding=None if advance else permission)
+        state.round_state,state.battlefield.spatial,covered,
+        MoveQuietlyHidingChoice.HIDE_ALONG_ROUTE if route else MoveQuietlyHidingChoice.HIDE_IN_CURRENT_ZONE,
+        free_movement=movement,hiding_position_id=permission.position_id,short_size_hiding=None if covered else permission)
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,22 +185,23 @@ def hidden_from_short_size(state, attacker, defender):
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types
     from towr.domain.pc_melee_result_models import pc_melee_proof_event
     from towr.domain.pc_perception_models import PcPerceptionProof
+    from towr.domain.pc_bilocation_combat import PcBilocationAppearance, bilocation_body_history
     history = getattr(state,'history',())
+    defender_history = {index for index,_ in bilocation_body_history(state,defender,since_creation=True)}
     current = None
-    for index in range(len(history)-1, -1, -1):
-        row = pc_melee_proof_event(history[index])
+    for index,row in reversed(tuple(bilocation_body_history(state,attacker,since_creation=True))):
         if type(row) in pc_kernel_attack_types() and row.request.actor_id == attacker:
             break
         if (type(row) is PcTerrainTraversalProof and row.request.actor_id == attacker
                 and row.result.prone_application is not None):
             break
-        if (type(row) is PcPerceptionProof and row.actor_id == defender
+        if (type(row) is PcPerceptionProof and row.actor_id == defender and index in defender_history
                 and row.request.opportunity.target_id == attacker and row.result.revealed_target):
             break
         if type(row) is PcShortSizeHidingProof and row.actor_id == attacker:
             current = row
             break
-    if current is None or current.result.hidden_attack_opportunity is None:
+    if current is None or index not in defender_history or current.result.hidden_attack_opportunity is None:
         return False
     opportunity = current.result.hidden_attack_opportunity
     if defender not in opportunity.unaware_enemy_ids:
@@ -206,18 +209,62 @@ def hidden_from_short_size(state, attacker, defender):
     from towr.domain.pc_battlefield_movement_models import pc_battlefield_after_history_entry
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     field = field_after_quiet_hiding(current)
-    pair = frozenset((attacker, defender))
-    def position(battlefield):
-        return (tuple(row for row in battlefield.spatial.placements if row.entity_id in pair),
-            any(frozenset(actors) == pair for actors in battlefield.close_pairs))
+    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+    from towr.domain.pc_bilocation_combat import (
+        PcBilocationChannelEnd, PcBilocationChannelStart, PcBilocationEnd,
+        PcBilocationFocus, PcBilocationRevealProof, _survivor_after_reveal,
+    )
+    poses = (attacker, defender)
+    appearances = {row.cast_id: row.bodies.source.caster_id for row in history
+        if type(row) is PcBilocationAppearance}
+    focused = {}
+
+    def follow(proof, poses):
+        if type(proof) in (PcBilocationChannelStart, PcBilocationChannelEnd):
+            proof = proof.focus
+        if type(proof) is PcBilocationFocus:
+            caster = appearances[proof.cast_id]
+            parked = proof.cast_id+':bilocation-body'
+            focused[proof.cast_id] = proof.body
+            if proof.before != proof.after:
+                swapped = {caster:parked,parked:caster}
+                return tuple(swapped.get(actor,actor) for actor in poses)
+        if type(proof) in (PcBilocationRevealProof,PcBilocationEnd):
+            from towr.domain.pc_bilocation_models import BilocationBody
+            survivor = _survivor_after_reveal(proof) if type(proof) is PcBilocationRevealProof else proof.survivor
+            caster = survivor.effect.caster_id
+            cast_id = survivor.effect.source_cast_id
+            parked = cast_id+':bilocation-body'
+            first_focused = focused.get(cast_id,BilocationBody.FIRST) is BilocationBody.FIRST
+            keep, lost = (caster,parked) if (survivor.body_id == caster) == first_focused else (parked,caster)
+            if lost in poses:
+                return None
+            return tuple(caster if actor == keep else actor for actor in poses)
+        return poses
+
+    def position(battlefield, ids):
+        placements = {row.entity_id:row for row in battlefield.spatial.placements}
+        if any(actor not in placements for actor in ids):
+            return None
+        return (tuple((placements[actor].zone_id,placements[actor].side_id) for actor in ids),
+            battlefield_range(battlefield,*ids) is RangedWeaponRange.CLOSE)
+
+    for proof in history[:index+1]:
+        follow(proof,())
     terminal = native_terminal_equipment_changes(state)
     for offset in range(index+1, len(history)):
-        updated = pc_battlefield_after_history_entry(state, field, offset, history[offset],
+        proof = pc_melee_proof_event(history[offset])
+        next_poses = follow(proof,poses)
+        if next_poses is None:
+            return False
+        updated = pc_battlefield_after_history_entry(state, field, offset, proof,
             terminal.get(offset, ()))
-        if position(updated) != position(field):
+        if position(updated,next_poses) != position(field,poses):
             return False
         field = updated
-    return position(field) == position(state.battlefield)
+        poses = next_poses
+    return poses == (attacker,defender) and position(field,poses) == position(state.battlefield,poses)
 
 
 def project_short_size_hiding(state, proof):

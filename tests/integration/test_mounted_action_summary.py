@@ -40,7 +40,7 @@ class MountedActionSummaryTests(TestCase):
         def consume(before,proof):
             step=complete_pc_melee_step(before,proof);steps.append(step);rng.after_step(step)
             return step.state
-        def complete(after,stop):return PcMeleeScenarioResult(description,tuple(steps),stop.outcome,stop.unsupported)
+        def complete(after,stop,aftermath):return PcMeleeScenarioResult(description,tuple(steps),stop.outcome,stop.unsupported,aftermath=aftermath)
         result=_run_pc_melee_loop(prepare_pc_melee_state(description),rng,consume,complete)
         attacks=tuple(raw(step) for step in result.steps if type(raw(step)) is PcAttackProof
             and raw(step).request.actor_id=='minion1')

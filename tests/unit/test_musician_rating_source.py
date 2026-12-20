@@ -149,7 +149,9 @@ class MusicianRatingSourceTests(unittest.TestCase):
         self.assertEqual(compiled.pc.leadership_profile, TestProfile(5, 6))
         self.assertIs(compiled.talent_facts, facts)
         self.assertEqual(compiled.talents, ())
-        for changes in (dict(fellowship=True), dict(fellowship=None),
+        from_facts = replace(original, fellowship=None).participant('ratings', NpcDefeatDisposition.KILLED)
+        self.assertEqual(from_facts, compiled)
+        for changes in (dict(fellowship=True),
                 dict(leadership=True), dict(leadership=11),
                 dict(talent_facts=TalentOwnerFacts(fellowship=4))):
             with self.subTest(changes=changes), self.assertRaises((TypeError, ValueError)):
@@ -195,7 +197,7 @@ class MusicianRatingSourceTests(unittest.TestCase):
             command = parse_dynamic_encounter_request(json.dumps(raw))
             member = command.request.party[0]
             with self.subTest(present_nulls=present_nulls):
-                self.assertIsNone(member.pc.fellowship)
+                self.assertEqual(member.pc.fellowship, 4)
                 self.assertIsNone(member.pc.leadership)
                 self.assertEqual(member.talent_facts.fellowship, 4)
                 self.assertEqual(json.loads(command.source_json), raw)

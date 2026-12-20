@@ -9,7 +9,7 @@ from dataclasses import dataclass,replace
 
 from towr.domain.condition_models import Condition
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-from towr.domain.test_models import DiceModifier,Skill
+from towr.domain.test_models import DiceModifier, QualityModifier, Skill, TestQuality
 
 
 SCENE_COVER_RULE_ID='RULE-COMBAT-013:cover-and-concealment'
@@ -94,18 +94,20 @@ def validate_scene_visibility_actors(spec,actor_ids):
 
 
 def scene_zone_features(state,zone_id):
-    """Combine source terrain and live Earth Spirit commands in this ground Zone."""
+    """Combine the scene and active effects in this ground Zone."""
     _id(zone_id)
     spec=state.source.battlefield
     if spec is None:return None
     feature = next((feature for feature in spec.zone_features
         if f'{state.source.facts.zone_id}:zone:{feature.index}'==zone_id),None)
-    if not spec.earth_spirit_orders:
-        return feature
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_in_zone
+    difficult = bool(dwellers_in_zone(state, zone_id))
+    cover = False
     from towr.domain.pc_earth_spirit_models import EarthSpiritOrderKind, live_earth_spirits
-    effects = {row.order.kind for row in live_earth_spirits(state) if row.zone_id == zone_id and row.order is not None}
-    difficult = EarthSpiritOrderKind.DIFFICULT_TERRAIN in effects
-    cover = EarthSpiritOrderKind.COVER in effects
+    if spec.earth_spirit_orders:
+        effects = {row.order.kind for row in live_earth_spirits(state) if row.zone_id == zone_id and row.order is not None}
+        difficult = difficult or EarthSpiritOrderKind.DIFFICULT_TERRAIN in effects
+        cover = EarthSpiritOrderKind.COVER in effects
     if not (difficult or cover):
         return feature
     if feature is None:
@@ -122,9 +124,12 @@ class PcSceneAttackVisibility:
     cover: bool
     concealment: bool
     modifiers: tuple[DiceModifier,...]
+    column_blocks_attack: bool = False
+    known_column_shot: bool = False
+    arcane_sight_obstruction: str | None = None
 
 
-def scene_sight_clear(state, observer, target):
+def scene_sight_clear(state, observer, target, *, ignore_column=False):
     """Check line of sight independently of the observer's awareness or Attack Skill."""
     if observer == target:
         return True
@@ -135,10 +140,25 @@ def scene_sight_clear(state, observer, target):
         and row.target_id == target), None)
     if fact is not None and not fact.visible:
         return False
-    if not spec.darkness:
-        return True
+    if not ignore_column and spec.crystal_columns:
+        from towr.domain.pc_spatial_illusion_models import columns_between
+        spatial = state.battlefield.spatial
+        if columns_between(state,spatial.placement_for(observer).zone_id,spatial.placement_for(target).zone_id):
+            return False
     from towr.domain.pc_battlefield_models import battlefield_range
-    distance = battlefield_range(state.battlefield, observer, target)
+    from towr.domain.pc_sunlight_blindness_models import scene_dark_for
+    zone = state.battlefield.spatial.placement_for(target).zone_id
+    if not scene_dark_for(state,observer,zone):
+        return True
+    return _darkness_allows_sight(state,observer,battlefield_range(state.battlefield,observer,target))
+
+
+def scene_light_allows_sight(state, observer, target_zone_id, distance):
+    from towr.domain.pc_sunlight_blindness_models import scene_dark_for
+    return not scene_dark_for(state,observer,target_zone_id) or _darkness_allows_sight(state,observer,distance)
+
+
+def _darkness_allows_sight(state, observer, distance):
     if distance is RangedWeaponRange.EXTREME:
         return False
     if distance is RangedWeaponRange.LONG:
@@ -155,7 +175,7 @@ def scene_target_hidden(state, observer, target):
         or hidden_from_short_size(state, target, observer))
 
 
-def scene_attack_visibility(state,actor,target,skill):
+def scene_attack_visibility(state,actor,target,skill,*,check_arcane_sight=True):
     """Read actual placements and source facts without changing awareness."""
     _id(actor);_id(target)
     if type(skill) is not Skill:
@@ -166,7 +186,10 @@ def scene_attack_visibility(state,actor,target,skill):
         raise ValueError('scene attack visibility requires two actual encounter actors')
     ranged=skill in (Skill.SHOOTING,Skill.THROWING)
     conditions=pc_actor_injury(state, actor).conditions
-    visible=(not (ranged and conditions.has(Condition.BLINDED))
+    from towr.domain.pc_arcane_sight_models import pc_arcane_sight
+    arcane_sight = pc_arcane_sight(state,actor) if ranged and check_arcane_sight else None
+    cannot_see = ranged and (conditions.has(Condition.BLINDED) or arcane_sight is not None)
+    visible=(not cannot_see
         and scene_sight_clear(state,actor,target) and not scene_target_hidden(state,actor,target))
     zone=None;cover=concealment=False
     spec=state.source.battlefield
@@ -181,7 +204,25 @@ def scene_attack_visibility(state,actor,target,skill):
             ward = storm_cover(state,battlefield.spatial.placement_for(actor).zone_id,zone)
             cover,concealment = cover or ward,concealment or ward
     modifiers=(DiceModifier(SCENE_COVER_RULE_ID,-1),) if ranged and (cover or concealment) else ()
-    return PcSceneAttackVisibility(actor,target,zone,visible,cover,concealment,modifiers)
+    blocked = known_shot = False
+    if spec is not None and spec.crystal_columns:
+        from towr.domain.pc_spatial_illusion_models import columns_between
+        columns = columns_between(state,battlefield.spatial.placement_for(actor).zone_id,zone)
+        known_shot = (bool(columns) and ranged and not conditions.has(Condition.BLINDED)
+            and scene_sight_clear(state,actor,target,ignore_column=True)
+            and not scene_target_hidden(state,actor,target)
+            and all((actor,target) in fact.known_shots for fact in columns))
+        blocked = bool(columns) and not known_shot
+    return PcSceneAttackVisibility(actor,target,zone,visible,cover,concealment,modifiers,blocked,known_shot,
+        None if arcane_sight is None else arcane_sight.rule_id)
+
+
+def unseen_attack_quality(visibility):
+    from towr.domain.pc_spatial_illusion_models import COLUMN_RULE_ID
+
+    rule = (COLUMN_RULE_ID if visibility.known_column_shot
+        else visibility.arcane_sight_obstruction or 'RULE-HEALTH-008:blinded')
+    return QualityModifier(rule,TestQuality.GRIM)
 
 
 def difficult_terrain_crossed(state,actor,before,path,*,moved,move_carefully=False,flying=False):

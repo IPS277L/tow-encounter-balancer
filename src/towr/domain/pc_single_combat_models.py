@@ -52,6 +52,8 @@ def single_combat_active(state,actor,target):
     from towr.domain.pc_briarroot_models import PcBriarrootReleaseProof
     from towr.domain.pc_weighted_net_models import PcNetReleaseProof
     from towr.domain.pc_perception_models import PcPerceptionProof, perception_test_participants
+    from towr.domain.pc_spell_recast_models import PcRecastSpellRelease, PcSpellRecast
+    from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.pc_countercasting_models import PcCastingCommitProof,PcCastingTestProof,PcCountercastingProof
     from towr.domain.pc_ongoing_spell_models import PcOngoingDispelCommitProof,armour_spell_instance,ongoing_armour_sources
     from towr.domain.pc_warped_form_models import PcWarpedFormActivationProof
@@ -122,23 +124,27 @@ def single_combat_active(state,actor,target):
                     and bonus.beneficiary_test_id not in tested):
                 return False
         return True
-    for proof in state.history:
+    for index,proof in enumerate(state.history):
         if type(proof) is PcCastingCommitProof:
             proof=proof.casting
+        elif type(proof) is PcMagicEffectProof and type(proof.result) is PcSpellRecast:
+            proof = proof.result.release
         if type(proof) in pc_kernel_attack_types():
             actors={proof.request.actor_id,proof.request.target_id}
             if actors&pair and not actors<=pair:
                 return False
             area=getattr(proof,'weapon_area',None)
             if area is not None:
-                actors={proof.request.actor_id,*area.target_ids}
+                bodies = dict(area.bodies)
+                actors={proof.request.actor_id,*(bodies[target].effect.caster_id if target in bodies else target
+                    for target in area.target_ids)}
                 if actors&pair and not actors<=pair:
                     return False
             nearby=getattr(proof,'nearby_snapshot',None)
             if nearby is not None:
                 # A real nearby wave is external intervention even if the
                 # primary opposed Test happened within the declared pair.
-                actors={proof.request.actor_id,*nearby.cluster.target_ids}
+                actors={proof.request.actor_id,*(target.target_id for target in nearby.request.targets)}
                 if actors&pair and not actors<=pair:
                     return False
         elif type(proof) in (PcHelpProof,PcNpcHelpProof):
@@ -149,7 +155,7 @@ def single_combat_active(state,actor,target):
                 change.entity_id for change in proof.result.resolution.condition_changes]}
             if actors&pair and not actors<=pair:
                 return False
-        elif type(proof) is PcCastingProof and proof.targets is not None:
+        elif type(proof) in (PcCastingProof, PcRecastSpellRelease) and proof.targets is not None:
             from towr.domain.pc_magic_source_models import PcSpellId
             targets = {victim.target_id for victim in proof.targets.targets}
             if proof.spell_id is PcSpellId.IGNITE_MISSILES:
@@ -161,7 +167,8 @@ def single_combat_active(state,actor,target):
             elif proof.spell_id is PcSpellId.PLAGUE_OF_RUST:
                 targets = {row.owner_id for row in state.source.battlefield.rust_objects
                     if row.id in targets and row.owner_id is not None}
-            actors={proof.actor_id,*targets}
+            from towr.domain.pc_bilocation_combat import spell_recipient_owner
+            actors={proof.actor_id,*(spell_recipient_owner(state,target,history=state.history[:index]) for target in targets)}
             if actors&pair and not actors<=pair:
                 return False
         elif type(proof) is PcOngoingDispelCommitProof:

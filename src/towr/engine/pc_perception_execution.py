@@ -4,6 +4,7 @@ from dataclasses import replace
 from towr.domain.perception_models import PerceptionResult
 from towr.domain.pc_perception_models import (
     PcPerceptionProof, prepare_pc_perception, perception_closed_clock, _perception_source,
+    perception_apparent_foe,
 )
 from towr.domain.test_models import Skill
 
@@ -30,4 +31,5 @@ def execute_pc_perception(state, rng, decisions, *, incidental=False):
     result=PerceptionResult(effective,values[0][0],values[1][0])
     before,after,receipt=perception_closed_clock(state,effective)
     return PcPerceptionProof(request,result,_perception_source(state,request.actor_id)[1],before,after,receipt,
-        values[0][1],values[0][2],values[1][1],values[1][2])
+        values[0][1],values[0][2],values[1][1],values[1][2],
+        apparent_foe_reference_id=perception_apparent_foe(state,result))

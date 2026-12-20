@@ -22,6 +22,7 @@ from towr.domain.condition_models import (
     ConditionApplicationRequest,
     ConditionState,
 )
+from towr.domain.bilocation_impact_models import BilocationHarm, BilocationImpactReveal
 from towr.domain.brawn_impact_models import (
     BrawnDisplacementImpactSpec, BrawnDisplacementImpactResult, BrawnDisplacementRequest,
 )
@@ -99,6 +100,7 @@ def resolve_kernel_attack(
     decisions: ResolutionDecisionProvider | None = None,
 ) -> ResolutionResult:
     if (request.minion_stagger_defeat is not None or request.first_stagger_wound is not None
+            or request.bilocation_target is not None
             or request.living_profile_harm is not None):
         replace(request)
     attack = resolve_attack(request.attack, rng, decisions=decisions)
@@ -397,6 +399,7 @@ def stagger_impact_request_for_kernel(request: KernelAttackRequest,
         first_stagger_wound=request.first_stagger_wound,
         fixed_character_wound=request.fixed_character_wound,
         living_profile_harm=request.living_profile_harm,
+        bilocation_target=request.bilocation_target,
     )
 
 
@@ -435,6 +438,7 @@ def _resolve_stagger_impact(
             impact.deferred_wound_condition_immunities
         ),
         minion_stagger_defeat=impact.minion_stagger_defeat,
+        bilocation_reveal=impact.bilocation_reveal,
     )
 
 
@@ -538,6 +542,10 @@ def _resolve_wound(
     rng: RandomSource,
     decisions: ResolutionDecisionProvider | None,
 ) -> ResolutionResult:
+    if request.bilocation_target is not None:
+        reveal = BilocationImpactReveal(request.id, request.bilocation_target, BilocationHarm.WOUND)
+        return ResolutionResult(request.id, attack, None, state, None, None, None, None, None, (),
+            bilocation_reveal=reveal)
     follow_ups: list[FollowUpRequest] = []
     if request.target_policy in {
         TargetInjuryPolicy.PLAYER,

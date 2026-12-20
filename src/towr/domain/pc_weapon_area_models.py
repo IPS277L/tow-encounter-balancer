@@ -9,6 +9,7 @@ from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass, field, replace
 
 from towr.domain.attack_models import AttackOutcome, HazardImpactSpec
+from towr.domain.bilocation_impact_models import BilocationImpactTarget
 from towr.domain.condition_models import Condition, ConditionApplicationRequest, ConditionApplicationResult
 from towr.rules.condition_effect_resolution import resolve_condition_application
 from towr.domain.injury_models import (
@@ -82,6 +83,7 @@ class PcWeaponAreaSnapshot:
     hit: bool
     battlefield: PcBattlefieldState | None
     target_ids: tuple[str, ...]
+    bodies: tuple[tuple[str, BilocationImpactTarget], ...] = ()
 
 
 def weapon_area_snapshot(state, request, execution, use):
@@ -89,12 +91,16 @@ def weapon_area_snapshot(state, request, execution, use):
         return None
     hit = execution.resolution.attack.outcome is AttackOutcome.HIT
     centre = request.target_id if hit else request.actor_id
+    from towr.domain.pc_bilocation_combat import bilocation_targets_by_placement
+    targets = weapon_area_target_ids(state,use.kind,centre,hit=hit)
+    bodies = bilocation_targets_by_placement(state)
     return PcWeaponAreaSnapshot(request.id, request.actor_id, request.target_id,
-        use.kind, hit, state.battlefield,weapon_area_target_ids(state,use.kind,centre,hit=hit))
+        use.kind, hit, state.battlefield,targets,tuple((target,bodies[target]) for target in targets if target in bodies))
 
 
 def weapon_area_target_ids(state,kind,centre,*,hit=True):
-    actors = pc_active_actor_ids(state)
+    from towr.domain.pc_bilocation_combat import physical_spell_targets
+    actors = physical_spell_targets(state,pc_active_actor_ids(state))
     targets = []
     for actor in actors:
         if kind is WeaponKind.OIL_FLASK and not hit:
@@ -117,14 +123,14 @@ def throwing_special_value(state,actor,target,kind,attacker,defender):
     another Monte Carlo sample. Blast's miss and friendly casualties count.
     """
     from towr.domain.pc_tactical_models import stagger_attack_value,_distribution
-    from towr.domain.pc_musician_effect_models import musician_defends_ties,pc_attack_success_wins
+    from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie,pc_attack_success_wins
     hit=sum(chance*other for successes,chance in enumerate(attacker)
         for opposed,other in enumerate(defender)
         if pc_attack_success_wins(state,actor,target,successes,opposed))
     conditions=_injury(state,target).conditions
     if kind is WeaponKind.ROCK:
         return stagger_attack_value(attacker,defender,conditions.has(Condition.STAGGERED),
-            defender_wins_ties=musician_defends_ties(state,target))
+            defender_wins_ties=special_attack_defender_wins_tie(state,target))
     if kind is WeaponKind.WEIGHTED_NET:
         return .2*hit if not conditions.has(Condition.BURDENED) else 0.0
     if kind not in (WeaponKind.OIL_FLASK,WeaponKind.BLASTING_CHARGE):
@@ -144,10 +150,15 @@ def throwing_special_value(state,actor,target,kind,attacker,defender):
         return sum(chance*min(1.5,max(0,rating-successes)*.7)
             for successes,chance in enumerate(distribution))
     side=pc_actor_side(state,actor)
+    from towr.domain.pc_bilocation_combat import parked_bilocation_bodies
+    parked = {body:(owner,conditions) for owner,body,conditions in parked_bilocation_bodies(state)}
     def score(centre,hit):
         total=0.0
-        for victim in weapon_area_target_ids(state,kind,centre,hit=hit):
-            if kind is WeaponKind.OIL_FLASK and _injury(state,victim).conditions.has(Condition.ABLAZE):
+        for placement in weapon_area_target_ids(state,kind,centre,hit=hit):
+            victim, conditions = parked.get(placement,(placement,None))
+            if conditions is None:
+                conditions = _injury(state,victim).conditions
+            if kind is WeaponKind.OIL_FLASK and conditions.has(Condition.ABLAZE):
                 continue
             opponent=pc_actor_side(state,victim) is not side
             loss=expected_loss(victim,2 if kind is WeaponKind.OIL_FLASK else 3)
@@ -161,6 +172,7 @@ class PcWeaponAreaConditionProof:
     action_id: str
     actor_id: str
     application: ConditionApplicationResult
+    placement_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +193,8 @@ class PcWeaponHazardRequest:
     wound_dice_modifiers: tuple[WoundDiceModifier, ...] = field(default=(),kw_only=True)
     wound_negation_options: tuple[WoundNegationOption, ...] = field(default=(),kw_only=True)
     periodic_clock: CombatRoundState | None = field(default=None,kw_only=True)
+    bilocation_target: BilocationImpactTarget | None = field(default=None,kw_only=True)
+    placement_id: str | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         from towr.domain.injury_models import WoundNegationOption
@@ -226,20 +240,30 @@ def current_weapon_area(state):
 
 
 def _remaining_area_targets(state, area):
-    used = {proof.actor_id for proof in state.history if type(proof) is PcWeaponAreaConditionProof
+    from towr.domain.pc_bilocation_combat import frozen_bilocation_body_present
+    used = {proof.placement_id or proof.actor_id for proof in state.history if type(proof) is PcWeaponAreaConditionProof
         and proof.action_id == area.action_id}
-    used.update(proof.request.actor_id for proof in state.history if type(proof) is PcWeaponHazardProof
+    used.update(proof.request.placement_id or proof.request.actor_id for proof in state.history if type(proof) is PcWeaponHazardProof
         and proof.request.event_id == area.action_id)
     if area.weapon is WeaponKind.OIL_FLASK and area.hit:
         used.add(area.target_id)  # K1 already applied this exact primary condition.
     live = frozenset(pc_active_actor_ids(state))
-    return tuple(actor for actor in area.target_ids if actor not in used and actor in live)
+    bodies = dict(area.bodies)
+    remaining = []
+    for placement in area.target_ids:
+        body = bodies.get(placement)
+        actor = placement if body is None else body.effect.caster_id
+        if (placement not in used and actor in live
+                and (body is None or frozen_bilocation_body_present(state,body))):
+            remaining.append((placement,actor,body))
+    return tuple(remaining)
 
 
-def _hazard_request(state, actor, event, rating, rule):
+def _hazard_request(state, actor, event, rating, rule, *, placement_id=None):
     from towr.domain.pc_falling_models import prepare_hazard_avoidance
     from towr.domain.pc_melee_result_models import pc_after_test
-    identifier = event + ':exposure:' + str(len(actor)) + ':' + actor
+    subject = actor if placement_id is None else placement_id
+    identifier = event + ':exposure:' + str(len(subject)) + ':' + subject
     exposure = HazardExposureRequest(identifier, identifier + ':endurance', rating,
         Skill.ENDURANCE, rule, True, ())
     test = prepare_hazard_avoidance(state, actor, exposure,environmental=rule==ABLAZE_HAZARD_RULE_ID)
@@ -248,6 +272,7 @@ def _hazard_request(state, actor, event, rating, rule):
     from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
     from towr.domain.pc_oath_models import pc_oath_wound_options
     from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
     champion=is_npc_champion(state,actor)
     talents=(state.source.participant(actor).talents if pc else
         pc_actor_npc_snapshot(state,actor).definition.talents if champion else ())
@@ -255,61 +280,100 @@ def _hazard_request(state, actor, event, rating, rule):
         pc_after_test(state, actor) if pc else npc_champion_after_test(state,actor) if champion else injury,
         TargetInjuryPolicy.PLAYER if pc else pc_actor_npc_snapshot(state,actor).definition.injury_policy,
         wound_dice_modifiers=hardy_wound_dice_modifiers(talents),
-        wound_negation_options=pc_oath_wound_options(state,actor))
+        wound_negation_options=pc_oath_wound_options(state,actor),
+        bilocation_target=current_bilocation_target(state,actor),placement_id=placement_id)
 
 
-def expected_weapon_area_step(state):
+def _ready_weapon_area(state):
     if state.pending_wound is not None:
         return None
     if any(type(pending) is not HazardExposureRequest for pending in state.pending):
         return None
-    area = current_weapon_area(state)
+    return current_weapon_area(state)
+
+
+def expected_weapon_bilocation_focus(state):
+    from towr.domain.pc_bilocation_combat import focus_for_bilocation_target
+    if weapon_hazard_completion(state) is not None:
+        return None
+    area = _ready_weapon_area(state)
+    if area is not None and area.bodies:
+        targets = _remaining_area_targets(state,area)
+        if targets:
+            return focus_for_bilocation_target(state,targets[0][2])
+    _,_,_,body = _next_ablaze_exposure(state)
+    return focus_for_bilocation_target(state,body)
+
+
+def expected_weapon_area_step(state):
+    area = _ready_weapon_area(state)
     if area is None:
         return None
     targets = _remaining_area_targets(state, area)
     if not targets:
         return PcWeaponAreaEndProof(area.action_id)
-    actor = targets[0]
+    placement, actor, body = targets[0]
+    placement_id = placement if body is not None else None
     if area.weapon is WeaponKind.BLASTING_CHARGE:
-        return _hazard_request(state, actor, area.action_id, 3, BLAST_IMPACT_RULE_ID)
+        return _hazard_request(state, actor, area.action_id, 3, BLAST_IMPACT_RULE_ID,placement_id=placement_id)
     injury = _injury(state, actor)
     from towr.domain.pc_fire_spell_models import fire_immunities
-    application = resolve_condition_application(ConditionApplicationRequest(area.action_id + ':nearby-ablaze:' + actor,
+    application = resolve_condition_application(ConditionApplicationRequest(area.action_id + ':nearby-ablaze:' + placement,
         injury.conditions,Condition.ABLAZE,OIL_IMPACT_RULE_ID,immunities=fire_immunities(state,actor)))
-    return PcWeaponAreaConditionProof(area.action_id, actor, application)
+    return PcWeaponAreaConditionProof(area.action_id, actor, application, placement_id)
 
 
-def expected_ablaze_hazard(state):
+def _next_ablaze_exposure(state):
+    from towr.domain.pc_bilocation_combat import (
+        bilocation_body_targets, parked_bilocation_bodies, surviving_bilocation_target, bilocation_body_view,
+    )
     from towr.domain.pc_fire_spell_models import exposed_fire_rating
     from towr.domain.pc_water_hazard_models import _end_phase_ready
     if current_weapon_area(state) is not None or not _end_phase_ready(state):
-        return None
+        return None,None,None,None
     actor = state.round_state.active_turn.actor_id
     # A mounted body keeps its own HP and ongoing effects. The paid turn is
     # still the rider's; the animal receives no extra action or Fate window.
     bodies = tuple(row.snapshot.state.actor_id for row in state.companions
         if row.rider_id == actor and any(mount.actor_id == actor and mount.mounted for mount in state.mounts))
-    for victim in (actor, *bodies):
-        if (injury_is_defeated(_injury(state,victim))):
+    placements = bilocation_body_targets(state,actor)
+    parked = {placement:conditions for owner,placement,conditions in parked_bilocation_bodies(state)
+        if owner == actor}
+    injury = _injury(state,actor)
+    if placements:
+        subjects = tuple((actor,parked.get(placement,injury.conditions),body)
+            for placement,body in sorted(placements.items(),key=lambda row: row[1].body_id != actor))
+    else:
+        subjects = ((actor,injury.conditions,surviving_bilocation_target(state,actor)),)
+    subjects += tuple((victim,_injury(state,victim).conditions,None) for victim in bodies)
+    for victim, conditions, body in subjects:
+        if injury_is_defeated(_injury(state,victim)):
             continue
-        if not _injury(state, victim).conditions.has(Condition.ABLAZE):
+        if not conditions.has(Condition.ABLAZE):
             continue
-        event = f'{state.source.id}:r{state.round_state.round_number}:{victim}:ablaze'
+        subject = victim if body is None else body.body_id
+        event = f'{state.source.id}:r{state.round_state.round_number}:{subject}:ablaze'
         if any(type(proof) is PcWeaponHazardProof and proof.request.event_id == event for proof in state.history):
             continue
-        conditions = _injury(state,victim).conditions
-        rating = exposed_fire_rating(state,victim,conditions)
-        if not rating:
-            continue
-        request = _hazard_request(state, victim, event, rating, ABLAZE_HAZARD_RULE_ID)
-        return replace(request, periodic_clock=state.round_state) if pc_companion(state, victim) is not None else request
-    return None
+        view = state if body is None else bilocation_body_view(state,body)
+        rating = exposed_fire_rating(view,victim,conditions)
+        if rating:
+            return victim,event,rating,body
+    return None,None,None,None
+
+
+def expected_ablaze_hazard(state):
+    victim,event,rating,_ = _next_ablaze_exposure(state)
+    if victim is None:
+        return None
+    request = _hazard_request(state,victim,event,rating,ABLAZE_HAZARD_RULE_ID)
+    return replace(request,periodic_clock=state.round_state) if pc_companion(state,victim) is not None else request
 
 
 def weapon_hazard_resolution_request(request, test):
     return HazardResolutionRequest(request.id, request.actor_id, request.exposure, test,
         request.target_policy, request.target_injury,wound_dice_modifiers=request.wound_dice_modifiers,
-        wound_negation_options=request.wound_negation_options)
+        wound_negation_options=request.wound_negation_options,bilocation_target=request.bilocation_target)
 
 
 def weapon_hazard_completion(state):
@@ -337,6 +401,12 @@ def weapon_hazard_completion(state):
 def _canonical_hazard(request, test, result):
     if type(result) is not HazardResolutionResult:
         raise TypeError('weapon Hazard needs its actual typed result')
+    if request.bilocation_target is not None or result.bilocation_reveal is not None:
+        from towr.domain.pc_martyr_models import _NoNewDice
+        from towr.rules.hazard_resolution import resolve_hazard
+        expected = resolve_hazard(weapon_hazard_resolution_request(request,test),_NoNewDice())
+        _same(result,expected,'weapon Hazard changed the actual impact on a Bilocation body')
+        return
     if result.familiar_destruction is not None:
         if request.wound_negation_options:
             raise ValueError('selected automatic Wound cancellation precedes Familiar sacrifice')
@@ -406,7 +476,7 @@ def weapon_hazard_attack_wound_source(state, proof):
     attack = next((row for row in reversed(state.history) if type(row) is PcAttackProof
         and row.weapon_area is not None and row.weapon_area.hit
         and row.weapon_area.action_id == proof.request.event_id
-        and row.request.target_id == proof.request.actor_id), None)
+        and row.request.target_id == (proof.request.placement_id or proof.request.actor_id)), None)
     if attack is None:
         return None
     kernel = attack.request.kernel_request

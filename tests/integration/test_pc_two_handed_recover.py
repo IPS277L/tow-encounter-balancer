@@ -8,6 +8,8 @@ from towr.domain.attack_models import DamageProfile, ResilienceProfile
 from towr.domain.condition_models import Condition
 from towr.domain.pc_combat_equipment_models import PcItemLocation, PcWeaponItem
 from towr.domain.pc_heavy_wound_models import PcBodyFactKind, usable_hands
+from towr.domain.pc_weapon_inventory import PcWeaponSwapProof
+from towr.domain.weapon_inventory_models import weapon_unit_id, WeaponItemLocation
 from towr.domain.pc_melee_models import (
     PcBackupWeaponPolicy, PcFatePolicy, PcMeleePolicy, PcMeleeWeapon,
     PcNearMissPolicy, PcTwoHandedGrip, PcWeaponHand,
@@ -169,12 +171,16 @@ class AutomaticTwoHandedRecoverTests(unittest.TestCase):
 
     def test_one_hand_uses_the_existing_backup_instead_of_getting_stuck_recovering(self):
         result = self.execute(scene(backup=True), heavy_prefix(16))
-        draws = tuple(step for step in result.steps if type(step.proof) is PcBackupWeaponDrawProof)
+        draws = tuple(step for step in result.steps if type(step.proof) is PcWeaponSwapProof)
         self.assertEqual(len(draws), 1)
         draw, = draws
         self.assertTrue(draw.state.participant('pc1').using_backup_weapon)
         self.assertIs(draw.state.participant('pc1').weapon_hand, PcWeaponHand.RIGHT)
-        self.assertEqual(draw.state.participant('pc1').weapon_inventory.active_item_id, 'sword:owned')
+        unit = weapon_unit_id('pc1','sword:owned',0)
+        self.assertEqual(draw.state.participant('pc1').weapon_inventory.active_item_id,unit)
+        self.assertIs(draw.source.participant('pc1').weapon_inventory.item(unit).location,WeaponItemLocation.CARRIED)
+        self.assertIs(draw.state.participant('pc1').weapon_inventory.item(unit).location,WeaponItemLocation.HELD)
+        self.assertEqual(draw.source.round_state,draw.state.round_state)
         later_attacks = tuple(step for step in result.steps if type(step.proof) is PcAttackProof
             and step.proof.request.actor_id == 'pc1'
             and step.source.round_state.round_number > 1)
@@ -185,11 +191,11 @@ class AutomaticTwoHandedRecoverTests(unittest.TestCase):
     def test_no_hand_does_not_draw_the_carried_backup(self):
         result = self.execute(scene(enemies=4, backup=True), zero_hand_prefix())
         self.assert_no_free_restoration(recovers(result), 0)
-        self.assertFalse(any(type(step.proof) is PcBackupWeaponDrawProof for step in result.steps))
+        self.assertFalse(any(type(step.proof) in (PcBackupWeaponDrawProof,PcWeaponSwapProof) for step in result.steps))
         self.assertFalse(result.state.participant('pc1').using_backup_weapon)
         inventory = result.state.participant('pc1').weapon_inventory
-        self.assertIs(next(item for item in inventory.items if item.id == 'sword:owned').location,
-            PcItemLocation.CARRIED)
+        self.assertIs(inventory.item(weapon_unit_id('pc1','sword:owned',0)).location,
+            WeaponItemLocation.CARRIED)
 
     def test_near_miss_negates_the_actual_hand_loss_without_creating_recover_fallback(self):
         source = scene()

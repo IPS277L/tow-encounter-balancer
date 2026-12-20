@@ -28,7 +28,10 @@ class PcBriarrootWeaponIntegrationTests(unittest.TestCase):
                     member=source.party[0]
                     member=replace(member,pc=replace(member.pc,toughness=20,
                         weapon=PcMeleeWeapon.DAGGER if mounted else member.pc.weapon,
-                        weapon_skill=1 if mounted else member.pc.weapon_skill,
+                        # The rider's own missed Attack must produce both the
+                        # binding and rider Staggered. With WS1 the Horse's
+                        # attack is preferred and its miss staggers the Horse.
+                        weapon_skill=2 if mounted else member.pc.weapon_skill,
                         strength=1 if mounted else member.pc.strength),
                         mount=CombatMount.HORSE if mounted else None,
                         combat_equipment=((replace(member.combat_equipment[0],weapon=PcMeleeWeapon.DAGGER),)
@@ -37,7 +40,7 @@ class PcBriarrootWeaponIntegrationTests(unittest.TestCase):
                         armour=ArmourLoadout(shield=shield_kind),mount=CombatMount.HORSE if mounted else None)
                     source=replace(source,party=(member,),enemies=(npc.participant('minion1'),),
                         facts=replace(source.facts,unmounted=not mounted))
-                    values=([10]*3+[1]*2+[1]*3+[10]+[1] if mounted else
+                    values=([10]*2+[1]*2+[1]*3+[10]*2 if mounted else
                         [10]*3+[1]*2+[1]*2+[10]*3+[1])
                     result=run_pc_melee_scenario(source,SequenceRandom(values))
                     attack=next(step for step in result.steps if type(step.proof) is PcAttackProof

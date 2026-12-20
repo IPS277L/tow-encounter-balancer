@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from towr.domain.condition_models import (
     ConditionApplicationRequest,
     ConditionApplicationResult,
@@ -78,6 +80,9 @@ def resolve_condition_after_give_ground(
             immunities=request.target_effect_immunities,
         )
     )
+    if not application.blocked and request.broken_recovery_threshold > application.state.broken_recovery_threshold:
+        application = replace(application, state=replace(application.state,
+            broken_recovery_threshold=request.broken_recovery_threshold))
     if isinstance(state, CharacterInjuryState):
         updated_state: TargetInjuryState = CharacterInjuryState(
             wounds=state.wounds,

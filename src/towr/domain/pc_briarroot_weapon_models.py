@@ -594,6 +594,7 @@ def briarroot_pc_pickup_updates(state,result,pickup):
 
 
 def build_briarroot_weapon_pickup(state,actor,weapon_id):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     from towr.domain.pc_weighted_net_models import _has_close_enemy
     turn=_own_turn(state,actor)
@@ -610,7 +611,7 @@ def build_briarroot_weapon_pickup(state,actor,weapon_id):
     occupied,valour=recover_enemy_zone_source(state,actor,conditions,_has_close_enemy(state,actor))
     return RecoverActionExecutionRequest(action,state.round_state,actor,conditions,occupied,
         len(turn.action_slots),RecoverMode.STANDARD,RecoverStandardChoice(WizardMagicState(),
-            staggered_target=target(Condition.STAGGERED),prone_target=target(Condition.PRONE),
+            staggered_target=target(Condition.STAGGERED),prone_target=dwellers_prone_target(state, target(Condition.PRONE)),
             object_interaction=RecoverObjectInteractionFollowUp(action+':object',actor,weapon_id,True)),valour=valour)
 
 

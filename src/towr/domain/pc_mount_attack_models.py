@@ -4,7 +4,7 @@ from towr.domain.injury_models import injury_wound_count
 
 from towr.domain.injury_models import injury_is_defeated
 from dataclasses import dataclass, replace, field
-from towr.domain.pc_musician_effect_models import musician_defends_ties
+from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie
 from enum import Enum
 
 from towr.domain.attack_models import AttackRequest, DamageImpactSpec, DamageProfile
@@ -122,7 +122,7 @@ def _mount_weapon_utility(state,actor,target,ability):
         (1.0,) if attack.defender_test is None else _distribution(attack.defender_test),
         attack.impact_spec.damage.base,attack.impact_spec.resilience.total,attack.impact_spec.damage.success_multiplier,
         kernel.target_state.conditions.has(Condition.STAGGERED),helpless,
-        defender_wins_ties=musician_defends_ties(state,target))
+        defender_wins_ties=special_attack_defender_wins_tie(state,target))
 
 
 def pc_mount_primary_needed(state, actor):
@@ -255,7 +255,11 @@ def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=
         qualities = (*qualities, *honour_quality_modifiers(state, actor))
     # No rider ratings, weapon Traits, Agilulf overrides, hand Critical or
     # already-consumed rider Attack Help are a mount's printed Abilities.
-    test = filter_honour_test(TestRequest(identifier, actual.profile, tuple(modifiers), qualities))
+    test = TestRequest(identifier, actual.profile, tuple(modifiers), qualities)
+    if attack_skill is Skill.MELEE:
+        from towr.domain.pc_necromancy_models import vanhel_melee_test
+        test = vanhel_melee_test(state, body.snapshot.state.actor_id, test)
+    test = filter_honour_test(test)
     return prepare_pc_honour_test(state, actor, test) if actor in state.source.pc_activation_order else test
 
 
@@ -295,6 +299,10 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
     trapped = pit_burial(state,actor)
     if trapped is not None and not trapped.monstrosity:
         raise ValueError('burial prevents a physical mounted Attack')
+    if state.source.battlefield is not None and state.source.battlefield.crystal_columns:
+        from towr.domain.pc_scene_feature_models import scene_attack_visibility
+        if scene_attack_visibility(state,actor,target,attack_skill).column_blocks_attack:
+            raise ValueError('Crystal Column blocks the selected mounted Attack')
     if ability is PcMountAttackAbility.TRAMPLE and not pc_actor_injury(state,target).conditions.has(Condition.PRONE):
         raise ValueError('Trample only attacks a real Prone enemy')
     attacker = pc_mounted_attack_test(state, actor, target, identifier+':attack',
@@ -415,13 +423,15 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
     from towr.domain.pc_oath_models import pc_oath_wound_options
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+    from towr.domain.pc_bilocation_combat import current_bilocation_target
     kernel = KernelAttackRequest(identifier+':kernel', target, _expected_protection(protection)[0],
         policy, target_injury, ground.can_leave and briarroot_allows_give_ground(state,target),
         ground.given_this_round, physical_attack=True,
         wound_dice_modifiers=(hardy_wound_dice_modifiers(actor_acquired_talents(state,target))
             if policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION) else ()),
         minion_stagger_defeat=minion_defeat, first_stagger_wound=first_stagger,
-        target_effect_immunities=immunities, wound_negation_options=pc_oath_wound_options(state,target))
+        target_effect_immunities=immunities, wound_negation_options=pc_oath_wound_options(state,target),
+        bilocation_target=current_bilocation_target(state,target))
     return kernel, protection
 
 
@@ -444,6 +454,10 @@ def pc_best_mount_attack(state, actor, *, grim=False,exclude_target=None):
     for target in priority:
         if target==exclude_target or target not in targets or pc_enemy_range(state, actor, target) is not RangedWeaponRange.CLOSE:
             continue
+        if state.source.battlefield is not None and state.source.battlefield.crystal_columns:
+            from towr.domain.pc_scene_feature_models import scene_attack_visibility
+            if scene_attack_visibility(state,actor,target,Skill.MELEE).column_blocks_attack:
+                continue
         qualities = (QualityModifier('tactics:mount-grim', TestQuality.GRIM),) if grim else ()
         kernel, _ = prepare_pc_mounted_attack(state, actor, target, 'tactics:mount:'+actor,
             extra_qualities=qualities)
@@ -455,7 +469,7 @@ def pc_best_mount_attack(state, actor, *, grim=False,exclude_target=None):
             (1.0,) if attack.defender_test is None else _distribution(attack.defender_test),
             attack.impact_spec.damage.base, attack.impact_spec.resilience.total,
             attack.impact_spec.damage.success_multiplier, kernel.target_state.conditions.has(Condition.STAGGERED), defenceless,
-            defender_wins_ties=musician_defends_ties(state,target))
+            defender_wins_ties=special_attack_defender_wins_tie(state,target))
         if best[1] is None or utility > best[0] + 1e-12:
             best = utility, target
     return best
@@ -515,7 +529,7 @@ def pc_npc_mount_primary_selected(state, actor):
         impact.resilience.without_armour if effective_ignores_armour(impact) else impact.resilience.total,
         profile.damage.success_multiplier, target_injury.conditions.has(Condition.STAGGERED),
         target_injury.conditions.has(Condition.DEFENCELESS),
-        defender_wins_ties=musician_defends_ties(state,target))
+        defender_wins_ties=special_attack_defender_wins_tie(state,target))
     from towr.domain.pc_fight_as_one_models import pc_fight_as_one_advice_value
     followup=pc_fight_as_one_advice_value(state,actor,target)
     if followup is not None:rider_value+=followup

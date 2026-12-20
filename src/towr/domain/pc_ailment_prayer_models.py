@@ -150,7 +150,7 @@ def apply_initial_pc_ailments(source,values):
     # Champion metadata contains only Wound provenance, not another HP body.
 
 
-def _ordinary_application_conditions(state,actor):
+def _ordinary_application_conditions(state,actor,*,body=None):
     """Literal independent on-hit applications, retired by actual recovery.
 
     Staggered has its separate canonical price and adrenaline source owner;
@@ -169,18 +169,24 @@ def _ordinary_application_conditions(state,actor):
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     from towr.domain.recover_models import RecoverStandardResult
     from towr.domain.pc_investigation_models import PcInvestigationProof, clue_restarted_attention
-    from towr.domain.pc_melee_result_models import pc_melee_proof_event
+    from towr.domain.pc_bilocation_combat import bilocation_body_history
     from towr.domain.pc_condition_recover_models import PcConditionRecoverProof, transient_condition_application
+    from towr.domain.pc_vitae_models import PcVitaeProof
+    from towr.domain.pc_spectral_steed_models import PcSpectralMountProof
     active=set()
-    for index,entry in enumerate(state.history):
-        proof=pc_melee_proof_event(entry)
+    for index,proof in bilocation_body_history(state,actor,body=body):
         application=transient_condition_application(proof)
         if application is not None:
             target,added,removed=application
             if target==actor:
                 active.difference_update(removed);active.update(added)
             continue
-        if type(proof) is PcSigmarRecoveryProof and proof.actor_id==actor:
+        if type(proof) is PcVitaeProof and proof.item.caster_id == actor:
+            active.difference_update((Condition.DRAINED,Condition.BURDENED))
+        elif type(proof) is PcSpectralMountProof and proof.actor_id == actor:
+            for change in proof.result.resolution.condition_changes:
+                active.difference_update(change.removed_conditions)
+        elif type(proof) is PcSigmarRecoveryProof and proof.actor_id==actor:
             active.discard(Condition.STAGGERED)
         elif type(proof) is PcAttackProof:
             if proof.request.target_id==actor:
@@ -229,11 +235,11 @@ def _ordinary_application_conditions(state,actor):
                 for change in resolution.condition_changes:
                     if change.entity_id==actor:active.difference_update(change.removed_conditions)
     from towr.domain.pc_drowned_prayer_models import _ordinary_stagger_sources
-    if _ordinary_stagger_sources(state,actor):active.add(Condition.STAGGERED)
+    if _ordinary_stagger_sources(state,actor,body=body):active.add(Condition.STAGGERED)
     return frozenset(active)
 
 
-def pc_ailment_independent_conditions(state,actor):
+def pc_ailment_independent_conditions(state,actor,*,body=None):
     """Actual non-ailment sources, never the body's ambiguous raw flag."""
     from towr.domain.pc_actor_models import pc_actor_injury,pc_companion
     from towr.domain.pc_magic_models import external_magic_conditions
@@ -250,8 +256,8 @@ def pc_ailment_independent_conditions(state,actor):
     # humanoid armour, carrying allowance or held-item inventory.
     equipment=(external_armour_conditions(state,actor)|external_inventory_conditions(state,actor)|external_briarroot_conditions(state,actor)
         if companion is None else frozenset())
-    current=(wounds|external_magic_conditions(state,actor)|equipment
-        |pc_prayer_non_ailment_conditions(state,actor)|_ordinary_application_conditions(state,actor))
+    current=(wounds|external_magic_conditions(state,actor,body=body)|equipment
+        |pc_prayer_non_ailment_conditions(state,actor)|_ordinary_application_conditions(state,actor,body=body))
     if companion is not None:
         from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
         current|=companion_wound_band_injury(companion_profile(state,actor),

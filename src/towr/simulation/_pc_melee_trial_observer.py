@@ -57,8 +57,11 @@ def build_pc_melee_trial_record(scenario, trial_index, seed, result, counts, *,
     ranged_actors=pc_ranged_count_actors(scenario)
     ranged_npcs=tuple(policy.actor_id for policy in scenario.npc_ranged_policies
         if policy.actor_id in scenario.enemy_activation_order)
+    from towr.domain.pc_fascinating_rift_models import rift_departed_actor_ids
+    rift_departures = rift_departed_actor_ids(result.state)
+    deaths = result.defeated_pc_ids
     return PcMeleeTrialRecord(scenario, trial_index, seed, result.outcome,
-        result.executed_actions, result.started_rounds, result.completed_rounds, result.defeated_pc_ids,
+        result.executed_actions, result.started_rounds, result.completed_rounds, deaths,
         tuple(PcNearMissBurnCount(member.actor_id,
             len(result.state.participant(member.actor_id).fate.burns)-len(member.fate.burns))
             for member in scenario.party),
@@ -80,6 +83,8 @@ def build_pc_melee_trial_record(scenario, trial_index, seed, result, counts, *,
             for enemy in scenario.enemies),
         tuple(PcNpcWarpedFormCount(enemy.state.actor_id,counts.warped_form[enemy.state.actor_id])
             for enemy in scenario.enemies), aim=aim,potion_use_counts=potion_counts,
+        rift_departed_pc_ids=tuple(member.actor_id for member in scenario.party
+            if member.actor_id in rift_departures and member.actor_id not in deaths),
         magic_counts=magic_counts,
         rapid_reload_counts=rapid_reload_counts,
         immediate_attack_counts=immediate_attack_counts,

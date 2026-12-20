@@ -25,6 +25,9 @@ def pc_shallya_merciful_attacker(state, actor_id:str)->bool:
     from towr.domain.pc_reinforcement_models import pc_reinforcement
     arrival=pc_reinforcement(state,actor_id)
     if arrival is not None:
+        from towr.domain.pc_raise_dead_models import RaisedSkeletonArrival
+        from towr.domain.pc_daemon_rift_models import PcDaemonArrival
+        if type(arrival.source.arrival) in (RaisedSkeletonArrival, PcDaemonArrival):return False
         spec=arrival.source.arrival.spec
         if canonical_nonhuman_creature(spec.npc):return False
         if spec.shallya_merciful is None:

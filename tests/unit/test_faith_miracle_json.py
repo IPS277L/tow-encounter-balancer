@@ -69,8 +69,7 @@ class FaithMiracleJsonTests(TestCase):
         from towr.adapters.pc_melee_json_errors import PcMeleeSimulationInputError
         self.assertEqual(parse_scenario(request['scenario'],path_prefix='/scenario',
             error_type=PcMeleeSimulationInputError),scenario)
-        with self.assertRaisesRegex(PcMeleeSimulationInputError,'faith'):
-            parse_pc_melee_simulation_request(json.dumps(request))
+        self.assertEqual(parse_pc_melee_simulation_request(json.dumps(request)).request.scenario,scenario)
         changed=deepcopy(wire)
         changed['miracle_offers'][0]['reinforcements'][0]['npc']['skills'].pop('endurance')
         with self.assertRaises((TypeError,ValueError)):parse_faith_scene_context(changed)

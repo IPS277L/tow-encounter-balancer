@@ -30,6 +30,10 @@ _AMMUNITION_BY_WEAPON = {
 }
 
 
+def ammunition_weapon_kinds(ammunition: PcAmmunitionKind) -> frozenset[WeaponKind]:
+    return frozenset(kind for kind, allowed in _AMMUNITION_BY_WEAPON.items() if allowed is ammunition)
+
+
 @dataclass(frozen=True, slots=True)
 class PcIgniteMissilesBatch:
     id: str
@@ -50,7 +54,7 @@ class PcIgniteMissilesBatch:
 
 def ignite_missiles_plan(state, actor, potency, targets):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_inventory, pc_actor_side
-    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.pc_bilocation_combat import shared_spell_target_placements
     from towr.domain.pc_countercasting_models import completed_casting_proofs
     from towr.domain.pc_magic_models import SpellChoice
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -60,14 +64,15 @@ def ignite_missiles_plan(state, actor, potency, targets):
     batches = state.source.battlefield.ignite_missiles
     if not batches:
         return SpellChoice()
-    used = {target.target_id for cast in completed_casting_proofs(state.history)
-        if cast.spell_id is PcSpellId.IGNITE_MISSILES for target in cast.targets.follow_ups}
+    used = {row.ammunition_batch_id for row in state.source.ongoing_spells if row.ammunition_batch_id is not None}
+    used.update(target.target_id for cast in completed_casting_proofs(state.history)
+        if cast.spell_id is PcSpellId.IGNITE_MISSILES for target in cast.targets.follow_ups)
     allies = pc_active_actor_ids(state, pc_actor_side(state, actor))
     best = SpellChoice()
     for batch in batches:
         recipient = batch.recipient_id
         if (batch.id in used or targets is not None and batch.id not in targets or recipient not in allies
-                or battlefield_range(state.battlefield, actor, recipient) is not RangedWeaponRange.CLOSE):
+                or not shared_spell_target_placements(state,actor,recipient,(RangedWeaponRange.CLOSE,))):
             continue
         inventory = pc_actor_inventory(state, recipient)
         if inventory is None or not any(item.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED)
@@ -86,7 +91,12 @@ def ignite_missiles_remaining(state, batch, effect, starting_index):
     rule = _shot_source(effect)
     attacks = pc_kernel_attack_types()
     used = 0
+    from towr.domain.pc_screaming_skull_models import PcSkullBreakProof
+    from towr.domain.pc_spatial_illusion_models import PcShimmeringBeastProof
     for proof in state.history[starting_index + 1:]:
+        if type(proof) in (PcShimmeringBeastProof, PcSkullBreakProof) and proof.actor_id == batch.recipient_id and proof.ammunition_rule_id == rule:
+            used += 1
+            continue
         if type(proof) not in attacks or proof.request.actor_id != batch.recipient_id:
             continue
         impact = proof.request.kernel_request.attack.impact_spec
@@ -107,21 +117,37 @@ def prepare_ignited_shot(state, use, impact, target, *, dragon_fire):
     ammunition = _AMMUNITION_BY_WEAPON.get(use.kind)
     if ammunition is None:
         return impact, ()
-    from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
+    rule = selected_ignited_shot_rule(state,use)
+    if rule is not None:
+        damage = DamageModifier(rule, 1, magical_source=True)
+        from towr.domain.pc_fire_spell_models import FIERY_AEGIS_RULE_ID, fire_ward_potency
+        modifiers = (*impact.damage_modifiers, damage)
+        if fire_ward_potency(state,target):
+            modifiers = (*modifiers, DamageModifier(FIERY_AEGIS_RULE_ID,-1,magical_source=True))
+        return replace(impact,damage_modifiers=modifiers),(IGNITE_MISSILES_ABLAZE,)
+    return impact, ()
 
+
+def selected_ignited_shot_rule(state,use):
+    scene = state.source.battlefield
+    ammunition = _AMMUNITION_BY_WEAPON.get(use.kind)
+    if scene is None or ammunition is None:
+        return None
+    from towr.domain.pc_ongoing_lifetime_models import active_initial_spell_effects, pc_cast_spell_lifetimes
     batches = {batch.id: batch for batch in scene.ignite_missiles
         if batch.recipient_id == use.actor_id and batch.ammunition is ammunition}
     if batches:
+        for row in state.source.ongoing_spells:
+            batch = batches.get(row.ammunition_batch_id)
+            if batch is not None:
+                for effect in active_initial_spell_effects(state,row):
+                    if ignite_missiles_remaining(state,batch,effect,-1) > 0:
+                        return _shot_source(effect)
         for lifetime in pc_cast_spell_lifetimes(state):
             if lifetime.instance.preflight.definition.rule_id != IGNITE_MISSILES_RULE_ID:
                 continue
             for effect in lifetime.active_effects:
                 batch = batches.get(effect.target_id)
                 if batch is not None and ignite_missiles_remaining(state, batch, effect, lifetime.creation_history_index) > 0:
-                    damage = DamageModifier(_shot_source(effect), 1, magical_source=True)
-                    from towr.domain.pc_fire_spell_models import FIERY_AEGIS_RULE_ID, fire_ward_potency
-                    modifiers = (*impact.damage_modifiers, damage)
-                    if fire_ward_potency(state,target):
-                        modifiers = (*modifiers, DamageModifier(FIERY_AEGIS_RULE_ID,-1,magical_source=True))
-                    return replace(impact, damage_modifiers=modifiers), (IGNITE_MISSILES_ABLAZE,)
-    return impact, ()
+                    return _shot_source(effect)
+    return None

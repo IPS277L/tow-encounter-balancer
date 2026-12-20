@@ -64,7 +64,8 @@ def validate_aftermath_counts(scenario, counts, trials):
     for source, row in zip(sources, counts, strict=True):
         replace(row)
         if ((trials == 0 and any(getattr(row, field.name) for field in fields(row)[1:]))
-                or (source.chaos is None and row.corruption_checks)
+                or (source.chaos is None and source.raise_dead_failure_condition is None
+                    and source.vitae_failure_condition is None and row.corruption_checks)
                 or (source.chaos is not None and source.chaos.automatic_failure
                     and row.corruption_failures != row.corruption_checks)
                 or (source.chaos is not None and source.chaos.previous_stage is not CorruptionStage.UNAFFECTED

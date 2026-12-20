@@ -31,7 +31,7 @@ def request_document():
             equipment=dict(weapons=[dict(id='weapon:1', weapon='sword', location='left_hand')], armour=[]),
             talents=[], resources=dict(fate=2), consumables=[])],
         search_space=dict(weapon_skill=[3], strength=[3], toughness=[3], agility=[3], melee=[4],
-            defence=[4], athletics=[4], weapon=['sword'], armour=[None, 'heavy_armour'],
+            defence=[4], athletics=[4], weapon=['sword'], weapon_count=[1], initial_loaded=[True], armour=[None, 'heavy_armour'],
             shield=[None], abilities=[[]], allowed_talents=[], ballistic_skill=[3],
             initiative=[3], shooting=[4], dexterity=[4]),
         npc_count=dict(minimum=1, maximum=1),

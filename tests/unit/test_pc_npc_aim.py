@@ -164,18 +164,17 @@ class PcNpcAimTests(unittest.TestCase):
         enemy = replace(enemy, state=replace(enemy.state, injury=replace(enemy.state.injury,
             conditions=ConditionState(frozenset((Condition.BLINDED, Condition.DRAINED))))))
         penalty = PcMagicModifier('actual:next-test', 'minion1', PcMagicTaskKind.NEXT_TEST_PENALTY)
-        grim = PcMagicModifier('actual:awareness', 'minion1', PcMagicTaskKind.AWARENESS_GRIM)
-        state = replace(state, enemies=(enemy,), magic_modifiers=(penalty, grim))
+        state = replace(state, enemies=(enemy,), magic_modifiers=(penalty,))
         _, proof, after = aim(state, (1, 1))  # One die and its mandatory Grim reroll.
         self.assertEqual(proof.request.awareness_test.dice_modifiers,
             (DiceModifier('actual:next-test', -1),))
         self.assertEqual(tuple(q.rule_id for q in proof.request.awareness_test.quality_modifiers),
-            ('actual:awareness', 'RULE-HEALTH-008:blinded'))
+            ('RULE-HEALTH-008:blinded',))
         self.assertTrue(all(q.quality is TestQuality.GRIM
             for q in proof.request.awareness_test.quality_modifiers))
         self.assertEqual(proof.result.awareness_test_result.trace.rolled_dice, 1)
         self.assertEqual(proof.result.bonus.bonus_dice, 1)
-        self.assertEqual(after.magic_modifiers, (grim,))
+        self.assertEqual(after.magic_modifiers, ())
         self.assertEqual(after.enemy('minion1').state.injury.conditions, enemy.state.injury.conditions)
 
     def test_close_broken_defenceless_or_outside_gm_maximum_do_not_select_aim(self):

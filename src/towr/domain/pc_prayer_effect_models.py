@@ -91,9 +91,9 @@ def pc_prayer_healing_history(state)->ShallyaHealingHistory:
     return pc_native_healing_history(state)
 
 
-def _independent_conditions(state,target):
+def _independent_conditions(state,target,*,include_hit_sources=True):
     from towr.domain.condition_models import Condition
-    conditions=_independent_nonconscious_conditions(state,target)
+    conditions=_independent_nonconscious_conditions(state,target,include_hit_sources=include_hit_sources)
     protection=next((row for row in state.morr_protections if row.target_id==target),None)
     if (protection is not None and protection.consciousness_fact is not None
             and not protection.consciousness_fact.conscious):conditions|=frozenset((Condition.DEFENCELESS,))
@@ -123,7 +123,7 @@ def pc_tears_test_request(before,action,injury,sequence,independent):
     return request
 
 
-def _independent_nonconscious_conditions(state,target):
+def _independent_nonconscious_conditions(state,target,*,include_hit_sources=True):
     """Current causes other than the separately replaceable Morr GM observation."""
     from towr.domain.pc_magic_models import external_magic_conditions
     from towr.domain.pc_armour_models import external_armour_conditions
@@ -143,7 +143,7 @@ def _independent_nonconscious_conditions(state,target):
     if weighted_net_condition_sources(state,target):conditions|=frozenset((Condition.BURDENED,))
     if target in state.source.pc_activation_order:
         body=state.participant(target)
-        if body.hit_condition_sources:conditions|=frozenset((Condition.DRAINED,))
+        if include_hit_sources and body.hit_condition_sources:conditions|=frozenset((Condition.DRAINED,))
         if body.net_condition_sources:conditions|=frozenset((Condition.BURDENED,))
     return conditions
 

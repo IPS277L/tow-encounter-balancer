@@ -81,7 +81,10 @@ class PcDemigryphIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(strike.proof.glorious)
         self.assertEqual(strike.proof.glorious.previous_state, pc.fate)
         self.assertEqual(result.state.participant('pc1').fate.remaining_spends, pc.fate.remaining_spends-1)
-        self.assertEqual(result.executed_actions, 1)
+        self.assertEqual(strike.state.round_state,strike.source.round_state)
+        self.assertEqual(len(strike.state.round_state.active_turn.action_slots),1)
+        # The surviving opponent spends its own Recover slot.
+        self.assertEqual(result.executed_actions, 2)
         with self.assertRaises(TypeError):
             PcMeleeStep(strike.source, replace(strike.proof, glorious=None))
 

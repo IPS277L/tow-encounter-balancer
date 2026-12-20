@@ -22,6 +22,7 @@ class RanaldFallingTests(TestCase):
         for npc in (False,True):
             with self.subTest(npc=npc):
                 state=view(npc=npc)
+                state.morr_protections=()
                 actor='minion1' if npc else 'pc'
                 talents=faith_talents(1,deity=DeityId.RANALD)
                 facts=TalentOwnerFacts(origin=TalentOrigin.EMPIRE_HUMAN)

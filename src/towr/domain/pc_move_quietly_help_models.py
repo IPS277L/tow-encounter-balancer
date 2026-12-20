@@ -10,7 +10,7 @@ from towr.domain.test_models import Skill
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
-    from towr.domain.pc_vanguard_models import VanguardHiding
+    from towr.domain.pc_vanguard_models import CoveredHiding
     from towr.domain.short_size_models import ShortSizeHidingPermission
 
 
@@ -84,13 +84,13 @@ def selected_move_quietly_help(state: PcMeleeState) -> tuple[PcMoveQuietlyHelp, 
     return row, move_quietly_help_test_id(state, permission, observer)
 
 
-def move_quietly_help_test_id(state: PcMeleeState, permission: ShortSizeHidingPermission | VanguardHiding,
+def move_quietly_help_test_id(state: PcMeleeState, permission: ShortSizeHidingPermission | CoveredHiding,
                               observer: str) -> str:
     from towr.domain.pc_melee_result_models import pc_melee_action_id
-    from towr.domain.pc_vanguard_models import VanguardHiding
+    from towr.domain.pc_vanguard_models import CoveredHiding
     actor = permission.actor_id
     origin = state.battlefield.spatial.placement_for(actor).zone_id
-    route = permission.route if type(permission) is VanguardHiding else ()
+    route = permission.route if type(permission) is CoveredHiding else ()
     fields = (permission.position_id, observer, origin, *route)
     binding = ':'.join(f'{len(value)}:{value}' for value in fields)
     return f'{pc_melee_action_id(state, actor)}:quiet:{binding}:stealth'

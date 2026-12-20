@@ -31,7 +31,7 @@ def pc_ranged_count_actors(scenario):
             or has_talent(p.talents,TalentId.RAPID_RELOAD)))
 
 
-def validate_pc_ranged_counts(counts,scenario,*,started_rounds,actions,help_counts,rapid_reload_counts=None):
+def validate_pc_ranged_counts(counts,scenario,*,started_rounds,actions,help_counts,rapid_reload_counts=None,trials=1):
     from towr.simulation.pc_rapid_reload_statistics import rapid_reload_count_by_actor
     rapid=rapid_reload_count_by_actor(rapid_reload_counts,scenario)
     actors=pc_ranged_count_actors(scenario)
@@ -42,10 +42,13 @@ def validate_pc_ranged_counts(counts,scenario,*,started_rounds,actions,help_coun
             or tuple(row.actor_id for row in counts)!=actors):
         raise ValueError('PC ranged counts must retain all source actors in order, including zero rows')
     help_by_actor={row.actor_id:row.count for row in help_counts}
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
     for row in counts:
         replace(row)
+        channels = bilocation_channel_budget(scenario,row.actor_id,started_rounds,trials=trials)
+        extra_reloads = min(row.reload_actions,channels)
         paired=min(rapid.get(row.actor_id,0),row.shots,row.reload_actions)
-        if (row.shots+row.shooting_help_tests+row.reload_actions>started_rounds+paired
+        if (row.shots+row.shooting_help_tests+row.reload_actions>started_rounds+paired+extra_reloads
                 or row.weapon_swaps>started_rounds
                 or row.shooting_help_tests>help_by_actor.get(row.actor_id,0)):
             raise ValueError('PC ranged observations exceed their actual action/turn/Help budget')

@@ -5,7 +5,7 @@ import unittest
 
 from tests.support.pc_book_npc_scenarios import book_pc_scenario
 from tests.support.pc_melee_scripted import ScriptedD10
-from tests.unit.test_m28_pc_beast_orc_modifiers import pure_active
+from tests.unit.test_m28_pc_beast_orc_modifiers import pure_active,book_battlefield_preparation
 from towr.domain.condition_models import Condition,ConditionState,StaggerChoice,StaggerRequest
 from towr.domain.injury_models import ProfileInjuryState,ProfileNpcType,ProfileStateChangeRequest
 from towr.domain.pc_melee_models import PcMeleeWeapon
@@ -111,8 +111,8 @@ class PcCreatureExecutionTests(unittest.TestCase):
 
     def test_rending_claws_allow_give_ground_and_do_not_inherit_clamping_jaws_or_bear_grant(self):
         source=scene(white_wolf_claws=1)
-        source=replace(source,facts=replace(source.facts,can_leave_zone=True))
-        kernel=build_pc_melee_attack(pure_active(source,'white_wolf_claws1'))[0].kernel_request
+        source = book_battlefield_preparation(source)
+        kernel=build_pc_melee_attack(pure_active(source,'white_wolf_claws1',battlefield_preparation=True))[0].kernel_request
         self.assertTrue(kernel.can_target_leave_zone)
         self.assertEqual(kernel.attack.impact_spec.damage.base,6)
         self.assertTrue(pc_npc_allows_give_ground(source.enemies[0].definition))

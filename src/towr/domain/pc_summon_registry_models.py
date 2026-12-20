@@ -73,7 +73,20 @@ def pc_creature_undead_status(state, actor: str) -> bool | None:
     from towr.domain.faith_creature_source_models import FullCreatureSource
     row=pc_reinforcement(state,actor)
     if row is not None:
-        spec=row.source.arrival.spec
-        return spec.npc.undead if type(spec.npc) is FullCreatureSource else spec.undead
+        npc=row.source.npc
+        if type(npc) is FullCreatureSource:
+            return npc.undead
+        from towr.domain.pc_daemon_rift_models import PcDaemonArrival
+        if type(row.source.arrival) is PcDaemonArrival:
+            return False
+        return row.source.arrival.spec.undead
+    from towr.domain.pc_necromancy_models import scene_undead_creature
+    if scene_undead_creature(state.source.battlefield, actor) is not None:
+        return True
+    original = next((row for row in state.source.npc_sources if row.state.actor_id == actor), None)
+    if original is not None:
+        source = original.definition.generated_components
+        if type(source) is FullCreatureSource:
+            return source.undead
     context=None if state.source.battlefield is None else state.source.battlefield.faith_context
     return None if context is None else context.undead_status(actor)

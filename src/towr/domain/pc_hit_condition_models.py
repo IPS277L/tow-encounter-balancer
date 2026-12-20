@@ -52,6 +52,8 @@ def _primary_hit_effects(effects):
     from towr.domain.ranged_weapon_attack_preparation_models import BLUNDERBUSS_NEARBY_STAGGER_RULE_ID
     from towr.domain.faith_summon_models import WHITE_WOLF_SOURCE
     from towr.domain.pc_frightening_models import FRIGHTENING_RULE_ID
+    from towr.domain.pc_necromancy_battlefield_models import FACE_OF_DEATH_RULE_ID
+    from towr.domain.pc_raise_dead_models import SKELETON_FEARSOME
     if type(effects) is not tuple or len(set(effects))!=len(effects):
         raise ValueError('primary hit effects require unique complete typed sources')
     primary=[]
@@ -64,7 +66,8 @@ def _primary_hit_effects(effects):
             replace(effect)
             if (effect.condition is not Condition.BROKEN or effect.rule_id not in
                     (DEMIGRYPH_FEARSOME_RULE_ID,GREAT_STAG_FEARSOME_RULE_ID,SKELETAL_STEED_FRIGHTENING_RULE_ID,
-                        WHITE_WOLF_SOURCE+':fearsome',FRIGHTENING_RULE_ID)):
+                        WHITE_WOLF_SOURCE+':fearsome',FRIGHTENING_RULE_ID,FACE_OF_DEATH_RULE_ID,SKELETON_FEARSOME)
+                    or effect.rule_id != FACE_OF_DEATH_RULE_ID and effect.broken_recovery_threshold != 1):
                 raise ValueError('after-Give-Ground Condition lost its actual creature ability')
             # This conditional reaction is validated against the actual
             # Stagger receipt; it is not an unconditional on-hit effect.
@@ -285,6 +288,7 @@ def retire_scarab_hit_conditions(sources, target):
 
 def active_hit_condition_sources(state, target_ids):
     from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
+    from towr.domain.pc_vitae_models import PcVitaeProof
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
     from towr.domain.pc_melee_result_models import pc_melee_proof_event
 
@@ -297,6 +301,8 @@ def active_hit_condition_sources(state, target_ids):
         elif (type(proof) is PcConditionRecoverProof and proof.target_id in target_ids
                 and proof.request.choice.condition is Condition.DRAINED and proof.result.resolution.removed):
             active = retire_scarab_hit_conditions(active,proof.target_id)
+        elif type(proof) is PcVitaeProof and proof.item.caster_id in target_ids:
+            active = retire_scarab_hit_conditions(active,proof.item.caster_id)
     return active
 
 

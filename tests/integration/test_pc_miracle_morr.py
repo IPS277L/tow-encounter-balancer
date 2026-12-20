@@ -48,7 +48,7 @@ def source():
         MiracleBodyFunction(True,(WeaponGrip.LEFT,WeaponGrip.RIGHT),True,True))
     offer=FaithMiracleOffer('gm:shallya-under-morr',context.gm_confirmation_id,DeityId.SHALLYA,
         MiracleTiming.OWN_TURN,MiracleCost.ACTION,(recovery,),('ally',))
-    context=replace(context,consciousness=(*context.consciousness,FaithConsciousnessFact('gm:ally-awake','ally',True)),
+    context=replace(context,shallya_merciful_actor_ids=(),consciousness=(*context.consciousness,FaithConsciousnessFact('gm:ally-awake','ally',True)),
         creatures=(*context.creatures,FaithCreatureFact('ally',False)),miracle_offers=(offer,))
     return replace(base,party=(base.party[0],patient),enemies=(enemy,),npc_allies=(ally,),
         player_side_activation_order=('ally','pc','patient'),enemy_target_priority=('patient','pc','ally'),

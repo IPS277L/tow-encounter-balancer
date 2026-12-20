@@ -238,7 +238,7 @@ class MoveQuietlyActionExecutionRequest:
             or movement.actor_conditions != self.actor_conditions
         ):
             raise ValueError("Move Quietly free movement has stale provenance")
-        if movement.crosses_difficult_terrain and (movement.vanguard is None or not movement.terrain_resolution_deferred):
+        if movement.crosses_difficult_terrain and not movement.terrain_resolution_deferred:
             raise ValueError("Move Quietly does not bypass Difficult Terrain")
 
     @property

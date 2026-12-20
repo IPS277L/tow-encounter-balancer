@@ -107,7 +107,7 @@ class MinionStaggerDefeatTests(unittest.TestCase):
 
     def test_absent_spec_keeps_the_ordinary_minion_stagger_choice(self):
         source=replace(request(),minion_stagger_defeat=None)
-        decisions=Mock()
+        decisions=Mock(spec_set=['choose_repeated_stagger'])
         decisions.choose_repeated_stagger.return_value=StaggerChoice.SUFFER_WOUND
         rng=ScriptedD10([1,10])
         result=resolve_kernel_attack(source,rng,decisions=decisions)

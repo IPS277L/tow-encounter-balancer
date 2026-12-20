@@ -44,9 +44,10 @@ class PistolJsonTests(unittest.TestCase):
                 self.assertEqual(raw['schema_version'], '1')
                 if pistol:
                     self.assertEqual(source.party[0].pc.initiative,3)
+                    self.assertEqual(source.party[0].pc.dexterity,4)
                     self.assertEqual(raw[key]['party'][0]['pc']['weapon'], 'pistol')
                     self.assertEqual(raw[key]['party'][0]['pc']['ranged'], {
-                        'ballistic_skill': 3, 'shooting': 4, 'dexterity': 4,
+                        'ballistic_skill': 3, 'shooting': 4,
                         'has_blackpowder_lore': True, 'has_blackpowder_kit': True,
                         'ammunition_supply_confirmed': True,
                         'reload_hand_policy': 'two_available_hands'})

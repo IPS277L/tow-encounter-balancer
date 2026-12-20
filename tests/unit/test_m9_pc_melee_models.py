@@ -32,27 +32,51 @@ class PcMeleeModelTests(unittest.TestCase):
         self.assertIs(source.party[0].fate_policy, PcFatePolicy.DECLINE_OPTIONAL_FATE)
 
     def test_required_source_and_optional_equipment_fields(self):
-        for cls in (PcMeleeDefinition, PcMeleeFacts, PcMeleeParticipant, PcMeleeScenario):
-            self.assertTrue(all((field.default is MISSING and field.default_factory is MISSING for field in fields(cls) if field.name not in ("npc_net_policies", "npc_ranged_policies", "shield", "ranged", "npc_close_shooting_protection_policies", "close_shooting_protection_skill", "short_range_opening", "blunderbuss_nearby", "aim_second_action_policy", "consumables", "wizard", "armour_worn", "daylight_confirmed", "talents", "talent_facts", "throwing", "brawn", "ballistic_skill", "combat_equipment", "mount", "battlefield", "armour", "rider_kind", "agilulf_code_confirmed", "fellowship", "leadership", "tools", "music_acoustics", "single_combat_pairs", "oath_context"))))
-        self.assertEqual(tuple((field.name for field in fields(PcMeleeScenario))), ('id', 'party', 'day_id', 'enemies', 'facts', 'pc_activation_order', 'enemy_activation_order', 'enemy_target_priority', 'max_rounds','npc_broken_exit_policy','npc_help_policies','npc_extra_attack_actor_ids','npc_grudge_policies','npc_blood_rage_actor_ids','npc_flagellant_policies','npc_warped_form_policies','npc_net_policies','npc_ranged_policies','npc_close_shooting_protection_policies','short_range_opening', 'blunderbuss_nearby','battlefield','music_acoustics','single_combat_pairs'))
-        for cls,names in ((PcMeleeDefinition,('throwing','brawn','ballistic_skill','fellowship','leadership')),
-                (PcMeleeParticipant,('combat_equipment','mount','armour','rider_kind','agilulf_code_confirmed','oath_context')),(PcMeleeScenario,('battlefield','music_acoustics'))):
-            for name in names:
-                self.assertIsNone(cls.__dataclass_fields__[name].default)
-                self.assertTrue(cls.__dataclass_fields__[name].kw_only)
-        self.assertIsNone(PcMeleeDefinition.__dataclass_fields__['ranged'].default)
-        self.assertTrue(PcMeleeDefinition.__dataclass_fields__['ranged'].kw_only)
-        self.assertIsNone(PcMeleeParticipant.__dataclass_fields__['shield'].default)
-        self.assertTrue(PcMeleeParticipant.__dataclass_fields__['shield'].kw_only)
-        self.assertEqual(PcMeleeScenario.__dataclass_fields__['npc_net_policies'].default, ())
-        self.assertTrue(PcMeleeScenario.__dataclass_fields__['npc_net_policies'].kw_only)
-        self.assertIsNone(PcMeleeScenario.__dataclass_fields__['npc_close_shooting_protection_policies'].default)
-        self.assertTrue(PcMeleeScenario.__dataclass_fields__['npc_close_shooting_protection_policies'].kw_only)
-        self.assertTrue(PcMeleeScenario.__dataclass_fields__['npc_extra_attack_actor_ids'].kw_only)
-        self.assertTrue(PcMeleeScenario.__dataclass_fields__['npc_grudge_policies'].kw_only)
-        self.assertTrue(PcMeleeScenario.__dataclass_fields__['npc_blood_rage_actor_ids'].kw_only)
-        self.assertTrue(PcMeleeScenario.__dataclass_fields__['npc_flagellant_policies'].kw_only)
-        self.assertTrue(PcMeleeScenario.__dataclass_fields__['npc_warped_form_policies'].kw_only)
+        cases = (
+            (PcMeleeDefinition,
+                ('id', 'weapon_skill', 'strength', 'toughness', 'agility', 'melee', 'defence',
+                 'athletics', 'endurance', 'weapon', 'armour_bonus'),
+                ('ranged', 'initiative', 'awareness', 'reason', 'recall', 'willpower', 'dexterity',
+                 'throwing', 'brawn', 'ballistic_skill', 'fellowship', 'leadership', 'charm', 'stealth', 'medical'),
+                ('tools',)),
+            (PcMeleeFacts,
+                ('zone_id', 'all_opponents_close', 'targets_aware', 'all_combatants_included', 'unmounted',
+                 'no_external_effects', 'no_terrain_modifiers', 'no_additional_abilities', 'no_ambush',
+                 'outnumbering_bonus_approved', 'can_leave_zone'),
+                ('daylight_confirmed',), ()),
+            (PcMeleeParticipant,
+                ('actor_id', 'pc', 'fate', 'policy', 'fate_policy', 'random_side_policy', 'heavy_wound_policy',
+                 'initial_weapon_hand', 'target_priority', 'defeat_decisions', 'near_miss_policy', 'glorious_policy',
+                 'help_policy', 'ally_recover_policy', 'backup_weapon_policy'),
+                ('shield', 'close_shooting_protection_skill', 'aim_second_action_policy', 'wizard', 'armour_worn',
+                 'talent_facts', 'oath_context', 'faith', 'familiar', 'voice', 'scrutiny', 'perception',
+                 'combat_equipment', 'mount', 'armour', 'rider_kind', 'agilulf_code_confirmed'),
+                ('consumables', 'talents', 'groups')),
+            (PcMeleeScenario,
+                ('id', 'party', 'day_id', 'enemies', 'facts', 'pc_activation_order', 'enemy_activation_order',
+                 'enemy_target_priority', 'max_rounds', 'npc_broken_exit_policy', 'npc_help_policies',
+                 'npc_extra_attack_actor_ids', 'npc_grudge_policies', 'npc_blood_rage_actor_ids',
+                 'npc_flagellant_policies', 'npc_warped_form_policies'),
+                ('npc_close_shooting_protection_policies', 'short_range_opening', 'blunderbuss_nearby', 'battlefield',
+                 'music_acoustics', 'surgery_risk', 'player_side_activation_order'),
+                ('npc_net_policies', 'npc_ranged_policies', 'single_combat_pairs', 'npc_allies', 'npc_defeat_decisions',
+                 'ongoing_spells')),
+        )
+        for cls, required, optional_none, optional_empty in cases:
+            with self.subTest(model=cls.__name__):
+                self.assertEqual(set(field.name for field in fields(cls)), set(required + optional_none + optional_empty))
+                self.assertEqual(tuple(field.name for field in fields(cls) if field.default is MISSING), required)
+                for name in required:
+                    field = cls.__dataclass_fields__[name]
+                    self.assertIs(field.default_factory, MISSING)
+                for names, default in ((optional_none, None), (optional_empty, ())):
+                    for name in names:
+                        field = cls.__dataclass_fields__[name]
+                        self.assertEqual(field.default, default)
+                        self.assertTrue(field.kw_only)
+        for name in ('npc_extra_attack_actor_ids', 'npc_grudge_policies', 'npc_blood_rage_actor_ids',
+                     'npc_flagellant_policies', 'npc_warped_form_policies'):
+            self.assertTrue(PcMeleeScenario.__dataclass_fields__[name].kw_only)
 
     def test_numeric_pc_guards_use_positive_characteristics_and_skill_thresholds(self):
         pc = make_pc_melee_scenario().party[0].pc

@@ -28,6 +28,9 @@ def _actor(state,*,ordinary=True):
             or state.magic_pending is not None or not state.live_party or not state.live_enemies):return None
     turn=state.round_state.active_turn
     if turn is not None:
+        from towr.domain.pc_bilocation_combat import active_bilocation_channel
+        if active_bilocation_channel(state) is not None:
+            return None
         if any(not slot.closed for slot in turn.action_slots) or ordinary and turn.action_slots:return None
         actor=turn.actor_id
     else:

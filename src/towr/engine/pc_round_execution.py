@@ -83,6 +83,9 @@ def resolve_pc_round_step(
         return finish_battle(PcMeleeOutcome.PARTY_DEFEATED)
     if not state.live_enemies:
         return finish_battle(PcMeleeOutcome.OBJECTIVE_ACHIEVED)
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:
+        return None  # The wizard's ordinary turn continues after the channel.
     from towr.domain.pc_pit_of_despair_models import pit_burial
     turn = state.round_state.active_turn
     buried = turn is not None and pit_burial(state,turn.actor_id) is not None

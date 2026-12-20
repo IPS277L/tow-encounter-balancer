@@ -4,6 +4,7 @@ from dataclasses import dataclass,replace
 from towr.domain.automatic_help_models import AutomaticHelpEffectKind
 from towr.domain.condition_models import Condition
 from towr.domain.pc_npc_catalog import validate_pc_book_npc_definition
+from towr.domain.pc_raise_dead_models import SKELETON_HORDE, raised_skeleton
 from towr.domain.test_models import Skill
 
 
@@ -13,7 +14,7 @@ HORDE_HELP_RULE_ID='RULE-PROFILE-GREENSKIN-001:horde'
 WAAAGH_HELP_RULE_ID='RULE-PROFILE-GREENSKIN-004:power-of-the-waaagh'
 CULTIST_HELP_RULE_ID='RULE-PROFILE-IMPERIAL-005:torches-and-pitchforks'
 _HELP_RULE_IDS=(PEASANT_HELP_RULE_ID,MILITIA_HELP_RULE_ID,HORDE_HELP_RULE_ID,WAAAGH_HELP_RULE_ID,
-    CULTIST_HELP_RULE_ID)
+    CULTIST_HELP_RULE_ID,SKELETON_HORDE)
 
 
 @dataclass(frozen=True,slots=True)
@@ -93,6 +94,8 @@ def pc_npc_help_beneficiary(state) -> str | None:
     turn=state.round_state.active_turn
     if turn is None:return None
     actor=turn.actor_id
+    if raised_skeleton(state,actor) is not None:
+        return _skeleton_help_beneficiary(state,actor)
     policy=next((p for p in state.source.npc_help_policies if p.helper_id==actor),None)
     if policy is None:return None
     helper=state.enemy(actor).state.injury
@@ -124,28 +127,64 @@ def pc_npc_help_beneficiary(state) -> str | None:
     return policy.beneficiary_id
 
 
+def _skeleton_help_beneficiary(state,actor):
+    from towr.domain.pc_battlefield_movement_models import _enemies, pc_battlefield_attack_available
+    from towr.domain.pc_help_models import help_side_order
+    from towr.domain.pc_melee_result_models import pc_attack_skill,pc_selected_npc_attack_profile
+    from towr.domain.pc_raise_dead_models import skeleton_order_targets
+    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+
+    targets = _enemies(state,actor)
+    if (not targets or any(pc_battlefield_attack_available(state,actor,target) for target in targets)
+            or any(pc_actor_injury(state,actor).conditions.has(condition)
+                for condition in (Condition.DEAFENED, Condition.DEFENCELESS, Condition.BROKEN))):
+        return None
+    order=help_side_order(state,actor)
+    if actor not in order:
+        return None
+    clock=state.round_state
+    eligible={row.entity_id for row in clock.participants}-set(
+        (*clock.completed_turn_entity_ids,*clock.excluded_turn_entity_ids))
+    for ally in order[order.index(actor)+1:]:
+        if (ally not in eligible or battlefield_range(state.battlefield,actor,ally) is not RangedWeaponRange.CLOSE
+                or any(pc_actor_injury(state,ally).conditions.has(condition)
+                    for condition in (Condition.DRAINED,Condition.BROKEN,Condition.DEFENCELESS))):
+            continue
+        skill=pc_attack_skill(state,ally) if ally in state.source.pc_activation_order else pc_selected_npc_attack_profile(state,ally).skill
+        if (skill in (Skill.BRAWN,Skill.MELEE,Skill.SHOOTING,Skill.THROWING)
+                and any(pc_battlefield_attack_available(state,ally,target)
+                    for target in skeleton_order_targets(state,ally,targets))):
+            return ally
+    return None
+
+
 def build_pc_npc_help_action(state):
     from towr.domain.automatic_help_models import AutomaticHelpActionRequest
-    from towr.domain.pc_melee_result_models import pc_melee_action_id, pc_selected_npc_attack_profile
+    from towr.domain.pc_melee_result_models import pc_attack_skill,pc_melee_action_id,pc_selected_npc_attack_profile
     beneficiary=pc_npc_help_beneficiary(state)
     if beneficiary is None:
         raise ValueError('the named NPC Help policy has no eligible future attacker')
     actor=state.round_state.active_turn.actor_id
+    horde=raised_skeleton(state,actor) is not None
+    skill=(pc_attack_skill(state,beneficiary) if beneficiary in state.source.pc_activation_order
+        else pc_selected_npc_attack_profile(state,beneficiary).skill)
     return AutomaticHelpActionRequest(pc_melee_action_id(state,actor)+':npc-help:execute',state.round_state,
         actor,state.enemy(actor).state.injury.conditions,beneficiary,
-        pc_melee_action_id(state,beneficiary)+':attack',1,pc_selected_npc_attack_profile(state,beneficiary).skill,
-        pc_npc_automatic_help_rule(state.enemy(actor).definition),
-        pc_npc_automatic_help_effect(state.enemy(actor).definition))
+        pc_melee_action_id(state,beneficiary)+':attack',1,skill,
+        SKELETON_HORDE if horde else pc_npc_automatic_help_rule(state.enemy(actor).definition),
+        AutomaticHelpEffectKind.BONUS_DIE_BEYOND_CAP if horde else pc_npc_automatic_help_effect(state.enemy(actor).definition))
 
 
-def build_pc_npc_attack_help(state,actor,test):
-    if not state.source.npc_help_policies:return test,()
-    from towr.domain.pc_melee_result_models import PcNpcHelpProof, pc_selected_npc_attack_profile
+def build_pc_npc_attack_help(state,actor,test,*,skill=None):
+    if not state.source.npc_help_policies and not state.reinforcements:return test,()
+    from towr.domain.pc_melee_result_models import PcNpcHelpProof,pc_attack_skill,pc_selected_npc_attack_profile
     from towr.domain.automatic_help_models import (AutomaticHelpBonusApplicationRequest,
         AutomaticHelpBonusApplicationResult,_expected_automatic_help_application)
-    skill = pc_selected_npc_attack_profile(state,actor).skill
-    if skill not in (Skill.MELEE,Skill.SHOOTING):
-        return test,()
+    if skill is None:
+        skill = (pc_attack_skill(state,actor) if actor in state.source.pc_activation_order
+            else pc_selected_npc_attack_profile(state,actor).skill)
     applications=[]
     for proof in state.history:
         if type(proof) is not PcNpcHelpProof:continue
@@ -160,7 +199,8 @@ def build_pc_npc_attack_help(state,actor,test):
             (execution.source_request.rule_id,bonus.rule_id))
         applications.append(application)
         test=updated
-    if state.enemy(actor).state.injury.conditions.has(Condition.DRAINED):
+    from towr.domain.pc_actor_models import pc_actor_injury
+    if applications and pc_actor_injury(state,actor).conditions.has(Condition.DRAINED):
         test=replace(test,dice_modifiers=tuple(m for m in test.dice_modifiers if m.amount<=0))
     return test,tuple(applications)
 
@@ -168,8 +208,7 @@ def build_pc_npc_attack_help(state,actor,test):
 def pc_npc_attack_help_applications(state,attack,*,actor_id=None):
     turn=state.round_state.active_turn
     actor=actor_id if actor_id is not None else None if turn is None else turn.actor_id
-    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
-    if actor not in pc_npc_actor_ids(state) or not state.source.npc_help_policies:return ()
+    if actor is None or not state.source.npc_help_policies and not state.reinforcements:return ()
     from towr.domain.pc_mount_attack_models import pc_uses_mount_attack
     if pc_uses_mount_attack(state,actor):return ()
     from towr.domain.pc_net_models import is_net_impact

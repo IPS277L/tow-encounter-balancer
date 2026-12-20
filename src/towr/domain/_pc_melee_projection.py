@@ -71,6 +71,10 @@ def project_pc_frame_step(state,proof):
     def finish(**updates):
         from towr.domain.pc_ongoing_lifetime_models import refresh_petty_spell_conditions
         refresh_petty_spell_conditions(state,updates)
+        if 'battlefield' in updates and state.reinforcements:
+            from towr.domain.pc_reinforcement_models import refresh_pc_reinforcement_positions
+            updates.setdefault('reinforcements',state.reinforcements)
+            refresh_pc_reinforcement_positions(updates)
         return replace(state,**updates)
 
     def delegate(projector,*args):
@@ -127,6 +131,105 @@ def _project_pc_step_updates(state,proof):
 def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
     spec=state.source.battlefield
+    from towr.domain.pc_necromancy_battlefield_models import PcDwellersBurial, expected_dwellers_burial
+    from towr.domain.pc_raise_dead_models import (
+        PcSkeletonOrderProof, PcSkeletonExpiryProof, expected_skeleton_order, expected_skeleton_expiry,
+        project_skeleton_expiry,
+    )
+    from towr.domain.turn_models import CombatTurnStartResult, CombatActionSlotResult, CombatRoundAdvanceResult
+    from towr.domain.pc_spectral_steed_models import PcSpectralEnd, expected_spectral_end, project_spectral_end
+    if type(proof) is PcSpectralEnd:
+        return materialize(**project_spectral_end(state,proof))
+    if expected_spectral_end(state) is not None:
+        raise ValueError('settle the actual Spectral Steed expiry before the next phase')
+    if type(proof) is PcDwellersBurial:
+        _same(proof, expected_dwellers_burial(state), 'burial requires the actual corpse, death and active spell')
+        return materialize(history=(*state.history,proof))
+    if type(proof) is PcSkeletonOrderProof:
+        _same(proof, expected_skeleton_order(state), 'skeleton orders retain their exact caster turn and body')
+        return materialize(history=(*state.history,proof))
+    if type(proof) is PcSkeletonExpiryProof:
+        _same(proof, expected_skeleton_expiry(state), 'skeleton expiry retains the actual spell and remains')
+        return materialize(history=(*state.history,proof), **project_skeleton_expiry(state,proof))
+    from towr.domain.pc_ongoing_lifetime_models import PcSpellRoundAdvanceProof
+    if type(proof) in (CombatTurnStartResult, CombatActionSlotResult, CombatRoundAdvanceResult,
+            PcSpellRoundAdvanceProof, PcTurnEndProof, PcIncapacitatedTurnEndProof):
+        if expected_skeleton_expiry(state) is not None:
+            raise ValueError('settle expired skeletons before continuing the clock')
+        if expected_skeleton_order(state) is not None:
+            raise ValueError('settle the free order before continuing the caster turn')
+        if expected_dwellers_burial(state) is not None:
+            raise ValueError('the Dwellers must bury the confirmed corpse before the clock continues')
+    from towr.domain.pc_bilocation_combat import project_bilocation_step
+    bilocation = project_bilocation_step(state, proof)
+    if bilocation is not None:
+        return materialize(history=(*state.history, proof), **bilocation)
+    from towr.domain.pc_raise_dead_models import (
+        PcInitialSkeletonAppearance, expected_initial_skeleton_appearance, project_initial_skeleton,
+    )
+    appearance = expected_initial_skeleton_appearance(state)
+    if type(proof) is PcInitialSkeletonAppearance:
+        _same(proof,appearance,'initial skeleton retains its actual previous spell and remains')
+        return materialize(history=(*state.history,proof), **project_initial_skeleton(state,proof))
+    if appearance is not None:
+        raise ValueError('settle initial raised bodies before continuing')
+    from towr.domain.pc_spectral_steed_models import (
+        PcSpectralArrival,expected_initial_spectral_arrival,project_initial_spectral_arrival,
+    )
+    if type(proof) is PcSpectralArrival:
+        return materialize(**project_initial_spectral_arrival(state,proof))
+    if expected_initial_spectral_arrival(state) is not None:
+        raise ValueError('settle initial Spectral Steed arrivals before continuing')
+    from towr.domain.pc_apparition_models import (
+        PcInitialApparitionAppearance, expected_initial_apparition, project_initial_apparition,
+    )
+    if type(proof) is PcInitialApparitionAppearance:
+        return materialize(history=(*state.history,proof),**project_initial_apparition(state,proof))
+    if expected_initial_apparition(state) is not None:
+        raise ValueError('settle initial apparition before continuing')
+    from towr.domain.pc_pit_of_despair_models import PcInitialPitBurial, expected_initial_pit_burial
+    initial_burial = expected_initial_pit_burial(state)
+    if type(proof) is PcInitialPitBurial:
+        _same(proof, initial_burial, 'initial Pit must retain its actual confirmed burial')
+        return materialize(history=(*state.history, proof))
+    if initial_burial is not None:
+        raise ValueError('settle initial Pit burials before continuing')
+    from towr.domain.pc_curse_of_years_models import PcInitialAgeing, expected_initial_ageing, project_initial_ageing
+    if type(proof) is PcInitialAgeing:
+        return materialize(history=(*state.history,proof), **project_initial_ageing(state,proof))
+    if expected_initial_ageing(state) is not None:
+        raise ValueError('settle initial ageing before continuing')
+    from towr.domain.pc_seance_models import PcInitialVoiceLoss, expected_initial_voice_loss
+    voice_loss = expected_initial_voice_loss(state)
+    if type(proof) is PcInitialVoiceLoss:
+        _same(proof, voice_loss, 'initial stolen voice requires its confirmed source')
+        return materialize(history=(*state.history,proof))
+    if voice_loss is not None:
+        raise ValueError('settle initial stolen voices before continuing')
+    from towr.domain.pc_initial_material_models import (
+        INITIAL_MATERIAL_PROOFS, expected_initial_material_effect, project_initial_material_effect,
+    )
+    if type(proof) in INITIAL_MATERIAL_PROOFS:
+        return materialize(history=(*state.history,proof), **project_initial_material_effect(state,proof))
+    if expected_initial_material_effect(state) is not None:
+        raise ValueError('settle initial material effects before continuing')
+    from towr.domain.pc_daemon_rift_models import PcDaemonDeparture, expected_daemon_departure, project_daemon_departure
+    departure = expected_daemon_departure(state)
+    if type(proof) is PcDaemonDeparture:
+        _same(proof, departure, 'Daemon departure must retain its actual cause and manifestation')
+        return materialize(history=(*state.history, proof), **project_daemon_departure(state, proof))
+    if departure is not None:
+        raise ValueError('settle the actual Daemon departure before continuing')
+    from towr.domain.pc_fascinating_rift_models import (
+        PcFascinatingRiftClose, expected_fascinating_rift_close, project_fascinating_rift_close,
+    )
+    if type(proof) is PcFascinatingRiftClose:
+        _same(proof, expected_fascinating_rift_close(state), 'Rift closure requires actual entry or emergence')
+        return materialize(history=(*state.history, proof), **project_fascinating_rift_close(state, proof))
+    if type(proof) in (CombatTurnStartResult, CombatActionSlotResult, CombatRoundAdvanceResult,
+            PcSpellRoundAdvanceProof, PcTurnEndProof, PcIncapacitatedTurnEndProof, PcBattlefieldMoveProof, PcAttackProof):
+        if expected_fascinating_rift_close(state) is not None:
+            raise ValueError('settle the actual Fascinating Rift closure before continuing the clock')
     from towr.domain.pc_pit_of_despair_models import (
         PcPitDeadline, PcPitRelease, expected_pit_deadline, pit_burial, pit_turn_declaration, project_pit_release,
     )
@@ -141,12 +244,16 @@ def _project_pc_step(state,proof,materialize,delegate):
         turn = state.round_state.active_turn
         if any(slot.declaration == PIT_ESCAPE for slot in turn.action_slots):
             raise ValueError('escape from the Pit consumes the Monstrosity turn')
-    if spec is not None and (spec.petty_spells or spec.combustible_objects or spec.fire_zones
+    if spec is not None and (spec.improvised_spells or spec.combustible_objects or spec.fire_zones
             or spec.weather_hazards or spec.water_needs or spec.earth_spirit_orders):
         from towr.domain.pc_petty_hazard_models import validate_petty_hazard_order
         validate_petty_hazard_order(state,proof)
     if spec is not None and spec.earth_spirit_orders:
-        from towr.domain.pc_earth_spirit_models import expected_free_earth_spirit_order
+        from towr.domain.pc_earth_spirit_models import (
+            PcEarthSpiritOrderProof, expected_free_earth_spirit_order, project_earth_spirit_order,
+        )
+        if type(proof) is PcEarthSpiritOrderProof and proof.execution is None:
+            return materialize(history=(*state.history,proof),**project_earth_spirit_order(state,proof))
         if type(proof) in (CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof):
             if expected_free_earth_spirit_order(state) is not None:
                 raise ValueError('settle the actual free Earth Spirit order before voluntary continuation')
@@ -250,6 +357,40 @@ def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.pc_magic_minion_models import project_magic_minion_ack
     magic_ack=project_magic_minion_ack(state,proof)
     if magic_ack is not None:return materialize(history=(*state.history,proof),**magic_ack)
+    from towr.domain.pc_screaming_skull_models import (
+        PcSkullAttackProof, PcSkullBreakProof, project_skull_attack, project_skull_strike,
+        selected_skull_order, selected_skull_strike,
+    )
+    from towr.domain.pc_vitae_models import PcVitaeProof, project_vitae, selected_vitae
+    if type(proof) is PcSkullAttackProof:
+        return materialize(history=(*state.history,proof),**project_skull_attack(state,proof))
+    if type(proof) in (CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) or pc_proof_executes_action(proof):
+        if selected_skull_order(state) is not None:
+            raise ValueError('settle the actual skull order before continuing its caster’s turn')
+    from towr.domain.pc_spatial_illusion_models import (
+        PcCrystalColumnCrossing,PcShimmeringBeastProof,expected_column_crossing,project_beast_action,selected_beast_action,
+    )
+    if type(proof) is PcCrystalColumnCrossing:
+        _same(proof,expected_column_crossing(state),'Crystal Column crossing changed its actual spell or movement')
+        return materialize(history=(*state.history,proof))
+    if type(proof) is PcShimmeringBeastProof and proof.receipt is None:
+        return materialize(history=(*state.history,proof),**project_beast_action(state,proof))
+    from towr.domain.pc_social_illusion_models import (
+        PcSocialIllusionInspectionProof, prepare_social_illusion_inspection, project_social_illusion_inspection,
+    )
+    if type(proof) is PcSocialIllusionInspectionProof:
+        return materialize(history=(*state.history,proof),**project_social_illusion_inspection(state,proof))
+    from towr.domain.pc_apparition_models import (
+        PcApparitionDiscovery, PcApparitionReassurance, prepare_apparition_discovery, project_apparition_check,
+    )
+    if type(proof) is PcApparitionDiscovery:
+        return materialize(history=(*state.history,proof),**project_apparition_check(state,proof))
+    if spec is not None and spec.apparitions and type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof):
+        if prepare_apparition_discovery(state) is not None:
+            raise ValueError('settle the affected actor’s apparition check before closing its turn')
+    if type(proof) in (CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof):
+        if prepare_social_illusion_inspection(state) is not None:
+            raise ValueError('settle the actual social Illusion inspection before its action slot')
     projected=project_pc_priority_step(state,proof,materialize,delegate)
     if projected is not None:
         return projected
@@ -386,6 +527,29 @@ def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.pc_earth_spirit_models import PcEarthSpiritOrderProof, project_earth_spirit_order
     if type(proof) is PcEarthSpiritOrderProof:
         return materialize(history=(*state.history,proof),**project_earth_spirit_order(state,proof))
+    from towr.domain.pc_spectral_steed_models import PcSpectralMountProof, project_spectral_mount, spectral_mount_available
+    if type(proof) is PcSpectralMountProof:
+        return materialize(history=(*state.history,proof),**project_spectral_mount(state,proof))
+    if type(proof) is PcVitaeProof:
+        return materialize(history=(*state.history,proof),**project_vitae(state,proof))
+    if type(proof) is PcSkullBreakProof:
+        return materialize(history=(*state.history,proof),**project_skull_strike(state,proof))
+    turn = state.round_state.active_turn
+    if pc_proof_executes_action(proof) and turn is not None and turn.action_slots:
+        if (selected_vitae(state) is not None or selected_skull_strike(state) is not None
+                or spectral_mount_available(state) is not None):
+            raise ValueError('execute the reserved necromantic item action before another action')
+    if type(proof) is PcShimmeringBeastProof:
+        return materialize(history=(*state.history,proof),**project_beast_action(state,proof))
+    if type(proof) is PcApparitionReassurance:
+        return materialize(history=(*state.history,proof),**project_apparition_check(state,proof))
+    if spec is not None and (spec.crystal_columns or spec.shimmering_beast_actions):
+        from towr.domain.pc_melee_result_models import pc_proof_executes_action
+        if type(proof) in (CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) or pc_proof_executes_action(proof):
+            if expected_column_crossing(state) is not None or selected_beast_action(state,paid=False) is not None:
+                raise ValueError('settle the actual spatial illusion before voluntary continuation')
+            if type(proof) is PcAttackProof and selected_beast_action(state,paid=True) is not None:
+                raise ValueError('Attack must consume its declared target illusion')
     if type(proof) is PcDistractEnded:
         return materialize(history=(*state.history,proof),**project_distract_end(state,proof))
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,project_pc_scrutiny
@@ -485,7 +649,11 @@ def _project_pc_step(state,proof,materialize,delegate):
                 and combat.active_turn.action_slots[0].declaration.kind is CombatActionKind.ATTACK):
             # A lethal result can remove this target from live priority before
             # the attacker's turn is closed; retain the actual action target.
-            pc_actor = (proof.request.target_id if type(proof) in (PcDemigryphStrikeProof,PcImmediateStrikeProof) else
+            receipt = combat.active_turn.action_slots[0].execution
+            from towr.domain.pc_spatial_illusion_models import BEAST_RULE_ID
+            from towr.domain.pc_necromancy_item_models import SKULL_RULE_ID
+            pc_actor = (None if receipt.executor_rule_id in (BEAST_RULE_ID, SKULL_RULE_ID) else
+                proof.request.target_id if type(proof) in (PcDemigryphStrikeProof,PcImmediateStrikeProof) else
                 next(p.request.target_id for p in reversed(state.history)
                     if type(p) in pc_kernel_attack_types() and p.request.actor_id==actor))
         else:

@@ -13,10 +13,22 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_sunlight_blindness_models import PcZoneIllumination
+    from towr.domain.pc_arcane_spill_models import PcArcaneSpill
+    from towr.domain.pc_feared_foe_models import PcFearedFoe
+    from towr.domain.pc_miscast_environment_models import PcFoodStock, PcUnnaturalWeather
+    from towr.domain.pc_daemon_rift_models import PcDaemonRift
+    from towr.domain.pc_fascinating_rift_models import PcFascinatingRift
+    from towr.domain.pc_spell_recast_models import PcMiscastRecastTarget
+    from towr.domain.pc_miscast_object_models import PcMiscastSmallObject
+    from towr.domain.pc_spatial_miscast_models import PcMiscastHazard
+    from towr.domain.undead_creature_models import UndeadCreature
+    from towr.domain.pc_bilocation_models import PcBilocation
     from towr.domain.pc_arcane_observation_models import PcArcaneObservation, PcSpite
     from towr.domain.pc_action_help_models import PcActionHelp
     from towr.domain.pc_arcane_observation_help_models import PcArcaneObservationHelp
     from towr.domain.pc_casting_help_models import PcCastingHelp
+    from towr.domain.pc_casting_choice_models import PcMixingWinds, PcCastingAbandonment
     from towr.domain.pc_control_help_models import PcControlHelp
     from towr.domain.pc_medical_help_models import PcMedicalHelp
     from towr.domain.pc_reload_help_models import PcReloadHelp
@@ -29,15 +41,29 @@ if TYPE_CHECKING:
     from towr.domain.pc_perception_help_models import PcPerceptionHelp
     from towr.domain.pc_spite_bargain_help_models import PcSpiteBargainHelp
     from towr.domain.pc_medical_tactics import PcSurgeryAttempt
-    from towr.domain.pc_improvised_spell_models import PcPettySpell
+    from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
     from towr.domain.pc_formal_spell_scene_models import PcCombustibleObject, PcFireZone, PcRuntimeDispelAccess, PcWindShelter
     from towr.domain.pc_ignite_missiles_models import PcIgniteMissilesBatch
     from towr.domain.pc_smash_models import PcSmashObject
     from towr.domain.pc_rust_models import PcRustObject
+    from towr.domain.pc_initial_material_models import PcInitialBurningActor
     from towr.domain.pc_elemental_weather_models import (
         PcEnvironmentZone, PcEnvironmentBoundary, PcWeatherHazard, PcSpringSite, PcWaterNeed,
     )
     from towr.domain.pc_earth_spirit_models import PcEarthSpiritOrder
+    from towr.domain.pc_spatial_illusion_models import PcCrystalColumn, PcShimmeringBeast, PcShimmeringBeastAction
+    from towr.domain.pc_apparition_models import PcApparition, PcApparitionHelp
+    from towr.domain.pc_pit_of_despair_models import PcInitialPitFact
+    from towr.domain.pc_throw_voice_models import PcThrowVoice
+    from towr.domain.pc_necromancy_corpse_models import PcNecromancyCorpse
+    from towr.domain.pc_curse_of_years_models import PcAgeFact, PcInitialAgeingFact
+    from towr.domain.pc_seance_models import PcSeance, PcInitialStolenVoice
+    from towr.domain.pc_spectral_steed_models import PcSpectralSteed
+    from towr.domain.pc_necromancy_item_models import PcBloodVial, PcThinkingSkull, PcSkullOrder, PcSkullStrike
+    from towr.domain.pc_raise_dead_models import RaiseDeadCorruption, RaiseDeadOrder
+    from towr.domain.pc_social_illusion_models import (
+        PcFriendlyFace, PcFoolsGold, PcGlamour, PcSocialIllusionCheck, PcSocialIllusionInspection,
+    )
     from towr.domain.pc_aftermath_models import PcAftermathOpportunity
     from towr.domain.pc_social_expectation_models import PcSocialEncounter
     from towr.domain.pc_social_identity_models import PcQuickChangePreparation
@@ -131,6 +157,7 @@ class PcBattlefieldSpec:
     zone_features: tuple[PcZoneFeatures,...] = field(default=(),kw_only=True)
     visibility: tuple[PcVisibilityFact,...] = field(default=(),kw_only=True)
     darkness: bool = field(default=False,kw_only=True)
+    illumination: tuple[PcZoneIllumination, ...] = field(default=(), kw_only=True)
     enemy_zone_blocking: bool = field(default=False,kw_only=True)
     dismounted_mount_policy: DismountedMountPolicy = field(default=DismountedMountPolicy.WAIT_AND_RECOVER,kw_only=True)
     dismounted_mounts_are_combatants: bool = field(default=False,kw_only=True)
@@ -149,9 +176,10 @@ class PcBattlefieldSpec:
     aftermath: tuple[PcAftermathOpportunity, ...] = field(default=(), kw_only=True)
     spites: tuple[PcSpite, ...] = field(default=(), kw_only=True)
     arcane_observations: tuple[PcArcaneObservation, ...] = field(default=(), kw_only=True)
-    petty_spells: tuple[PcPettySpell, ...] = field(default=(), kw_only=True)
+    improvised_spells: tuple[PcImprovisedSpell, ...] = field(default=(), kw_only=True)
     wind_shelters: tuple[PcWindShelter, ...] = field(default=(), kw_only=True)
     combustible_objects: tuple[PcCombustibleObject, ...] = field(default=(), kw_only=True)
+    initial_burning_actors: tuple[PcInitialBurningActor, ...] = field(default=(), kw_only=True)
     fire_zones: tuple[PcFireZone, ...] = field(default=(), kw_only=True)
     ignite_missiles: tuple[PcIgniteMissilesBatch, ...] = field(default=(), kw_only=True)
     smash_objects: tuple[PcSmashObject, ...] = field(default=(), kw_only=True)
@@ -159,12 +187,49 @@ class PcBattlefieldSpec:
     environment_zones: tuple[PcEnvironmentZone, ...] = field(default=(), kw_only=True)
     environment_boundaries: tuple[PcEnvironmentBoundary, ...] = field(default=(), kw_only=True)
     weather_hazards: tuple[PcWeatherHazard, ...] = field(default=(), kw_only=True)
+    miscast_hazard: PcMiscastHazard | None = field(default=None, kw_only=True)
+    miscast_small_objects: tuple[PcMiscastSmallObject, ...] = field(default=(), kw_only=True)
+    arcane_spills: tuple[PcArcaneSpill, ...] = field(default=(), kw_only=True)
+    feared_foes: tuple[PcFearedFoe, ...] = field(default=(), kw_only=True)
+    food_stocks: tuple[PcFoodStock, ...] = field(default=(), kw_only=True)
+    unnatural_weather: tuple[PcUnnaturalWeather, ...] = field(default=(), kw_only=True)
+    daemon_rifts: tuple[PcDaemonRift, ...] = field(default=(), kw_only=True)
+    fascinating_rifts: tuple[PcFascinatingRift, ...] = field(default=(), kw_only=True)
+    miscast_recast_targets: tuple[PcMiscastRecastTarget, ...] = field(default=(), kw_only=True)
     earth_spirit_orders: tuple[PcEarthSpiritOrder, ...] = field(default=(), kw_only=True)
+    crystal_columns: tuple[PcCrystalColumn, ...] = field(default=(), kw_only=True)
+    bilocations: tuple[PcBilocation, ...] = field(default=(), kw_only=True)
+    undead_creatures: tuple[UndeadCreature, ...] = field(default=(), kw_only=True)
+    apparitions: tuple[PcApparition, ...] = field(default=(), kw_only=True)
+    apparition_help: tuple[PcApparitionHelp, ...] = field(default=(), kw_only=True)
+    throw_voices: tuple[PcThrowVoice, ...] = field(default=(), kw_only=True)
+    necromancy_corpses: tuple[PcNecromancyCorpse, ...] = field(default=(), kw_only=True)
+    raise_dead_orders: tuple[RaiseDeadOrder, ...] = field(default=(), kw_only=True)
+    raise_dead_corruption: tuple[RaiseDeadCorruption, ...] = field(default=(), kw_only=True)
+    age_facts: tuple[PcAgeFact, ...] = field(default=(), kw_only=True)
+    initial_ageing: tuple[PcInitialAgeingFact, ...] = field(default=(), kw_only=True)
+    initial_stolen_voices: tuple[PcInitialStolenVoice, ...] = field(default=(), kw_only=True)
+    seances: tuple[PcSeance, ...] = field(default=(), kw_only=True)
+    spectral_steeds: tuple[PcSpectralSteed, ...] = field(default=(), kw_only=True)
+    blood_vials: tuple[PcBloodVial, ...] = field(default=(), kw_only=True)
+    thinking_skulls: tuple[PcThinkingSkull, ...] = field(default=(), kw_only=True)
+    skull_orders: tuple[PcSkullOrder, ...] = field(default=(), kw_only=True)
+    skull_strikes: tuple[PcSkullStrike, ...] = field(default=(), kw_only=True)
+    friendly_faces: tuple[PcFriendlyFace, ...] = field(default=(), kw_only=True)
+    fools_gold: tuple[PcFoolsGold, ...] = field(default=(), kw_only=True)
+    glamours: tuple[PcGlamour, ...] = field(default=(), kw_only=True)
+    social_illusion_checks: tuple[PcSocialIllusionCheck, ...] = field(default=(), kw_only=True)
+    social_illusion_inspections: tuple[PcSocialIllusionInspection, ...] = field(default=(), kw_only=True)
+    shimmering_beasts: tuple[PcShimmeringBeast, ...] = field(default=(), kw_only=True)
+    shimmering_beast_actions: tuple[PcShimmeringBeastAction, ...] = field(default=(), kw_only=True)
     spring_sites: tuple[PcSpringSite, ...] = field(default=(), kw_only=True)
     water_needs: tuple[PcWaterNeed, ...] = field(default=(), kw_only=True)
+    initial_pit_burials: tuple[PcInitialPitFact, ...] = field(default=(), kw_only=True)
     pit_death_after_rounds: int | None = field(default=None,kw_only=True)
     runtime_dispel_access: tuple[PcRuntimeDispelAccess, ...] = field(default=(), kw_only=True)
     casting_help: tuple[PcCastingHelp, ...] = field(default=(), kw_only=True)
+    mixing_winds: tuple[PcMixingWinds, ...] = field(default=(), kw_only=True)
+    casting_abandonments: tuple[PcCastingAbandonment, ...] = field(default=(), kw_only=True)
     medical_help: tuple[PcMedicalHelp, ...] = field(default=(), kw_only=True)
     reload_help: tuple[PcReloadHelp, ...] = field(default=(), kw_only=True)
     aim_help: tuple[PcAimHelp, ...] = field(default=(), kw_only=True)
@@ -183,6 +248,8 @@ class PcBattlefieldSpec:
     def __post_init__(self) -> None:
         from towr.domain.pc_casting_help_models import validate_casting_help_scene
         validate_casting_help_scene(self.casting_help)
+        from towr.domain.pc_casting_choice_models import validate_casting_choices
+        validate_casting_choices(self)
         from towr.domain.pc_medical_help_models import validate_medical_help_scene
         from towr.domain.pc_reload_help_models import validate_reload_help_scene
         from towr.domain.pc_aim_help_models import validate_aim_help_scene
@@ -261,6 +328,8 @@ class PcBattlefieldSpec:
         if len(keys) != len(self.chariot_crossings) or len({row.id for row in self.chariot_crossings}) != len(keys):
             raise ValueError('one declared chariot crossing per driver and round')
         offset = _INITIAL_ZONE_OFFSETS[self.initial_range]
+        from towr.domain.pc_sunlight_blindness_models import validate_zone_illumination
+        validate_zone_illumination(self.illumination, offset + 3)
         from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_scene
         validate_formal_spell_scene(self.wind_shelters,self.combustible_objects,self.fire_zones,
             self.runtime_dispel_access,offset+3)
@@ -268,11 +337,73 @@ class PcBattlefieldSpec:
         validate_battle_object_spells(self.ignite_missiles,self.smash_objects,offset+3)
         from towr.domain.pc_rust_models import validate_rust_objects
         validate_rust_objects(self.rust_objects,offset+3)
+        from towr.domain.pc_initial_material_models import validate_initial_burning_actors
+        validate_initial_burning_actors(self.initial_burning_actors)
         from towr.domain.pc_elemental_weather_models import validate_elemental_weather
         validate_elemental_weather(self,offset+3)
         from towr.domain.pc_earth_spirit_models import validate_earth_spirit_orders
         validate_earth_spirit_orders(self,offset+3)
-        from towr.domain.pc_pit_of_despair_models import validate_pit_deadline
+        from towr.domain.pc_spatial_illusion_models import validate_spatial_illusions
+        validate_spatial_illusions(self,offset+3)
+        from towr.domain.pc_bilocation_models import PcBilocation
+        if type(self.bilocations) is not tuple or any(type(row) is not PcBilocation for row in self.bilocations):
+            raise TypeError('Bilocation requires exact immutable scene declarations')
+        for row in self.bilocations:
+            replace(row)
+        if len({row.caster_id for row in self.bilocations}) != len(self.bilocations):
+            raise ValueError('one Bilocation declaration per caster')
+        from towr.domain.undead_creature_models import UndeadCreature
+        if type(self.undead_creatures) is not tuple or any(type(row) is not UndeadCreature for row in self.undead_creatures):
+            raise TypeError('undeath requires exact immutable creature declarations')
+        for row in self.undead_creatures:
+            replace(row)
+        if len({row.actor_id for row in self.undead_creatures}) != len(self.undead_creatures):
+            raise ValueError('one undead creature declaration per actor')
+        from towr.domain.pc_apparition_models import validate_apparition_scene
+        from towr.domain.pc_throw_voice_models import validate_throw_voices
+        validate_apparition_scene(self)
+        validate_throw_voices(self,offset+3)
+        from towr.domain.pc_necromancy_corpse_models import validate_necromancy_corpses
+        validate_necromancy_corpses(self,offset+3)
+        from towr.domain.pc_raise_dead_models import validate_raise_dead_scene
+        validate_raise_dead_scene(self)
+        from towr.domain.pc_necromancy_item_models import validate_necromancy_items
+        validate_necromancy_items(self)
+        from towr.domain.pc_seance_models import validate_late_necromancy_scene
+        validate_late_necromancy_scene(self)
+        from towr.domain.pc_spectral_steed_models import validate_spectral_scene
+        validate_spectral_scene(self,offset+3)
+        from towr.domain.pc_spatial_miscast_models import PcMiscastHazard
+        if self.miscast_hazard is not None:
+            if type(self.miscast_hazard) is not PcMiscastHazard:
+                raise TypeError('Miscast Hazard requires its complete typed scene source')
+            replace(self.miscast_hazard)
+        from towr.domain.pc_miscast_object_models import PcMiscastSmallObject
+        if type(self.miscast_small_objects) is not tuple or any(
+                type(row) is not PcMiscastSmallObject for row in self.miscast_small_objects):
+            raise TypeError('Miscast small objects require a finite immutable source')
+        if len({row.id for row in self.miscast_small_objects}) != len(self.miscast_small_objects):
+            raise ValueError('Miscast small object IDs must be unique')
+        for row in self.miscast_small_objects:
+            replace(row)
+            if not -3 <= row.zone <= offset + 3:
+                raise ValueError('Miscast small objects require actual ground Zones')
+        from towr.domain.pc_daemon_rift_models import validate_daemon_rift_scene
+        validate_daemon_rift_scene(self, offset + 3)
+        from towr.domain.pc_fascinating_rift_models import validate_fascinating_rift_scene
+        validate_fascinating_rift_scene(self, offset + 3)
+        from towr.domain.pc_spell_recast_models import validate_spell_recast_scene
+        validate_spell_recast_scene(self, offset + 3)
+        from towr.domain.pc_arcane_spill_models import validate_arcane_spill_scene
+        validate_arcane_spill_scene(self, offset + 3)
+        from towr.domain.pc_feared_foe_models import validate_feared_foe_sources
+        validate_feared_foe_sources(self.feared_foes)
+        from towr.domain.pc_miscast_environment_models import validate_miscast_environment
+        validate_miscast_environment(self,offset+3)
+        from towr.domain.pc_social_illusion_models import validate_social_illusion_scene
+        validate_social_illusion_scene(self,offset+3)
+        from towr.domain.pc_pit_of_despair_models import validate_initial_pit_scene, validate_pit_deadline
+        validate_initial_pit_scene(self.initial_pit_burials)
         validate_pit_deadline(self.pit_death_after_rounds)
         from towr.domain.pc_arcane_observation_models import validate_arcane_scene
         validate_arcane_scene(self, offset + 3)

@@ -518,6 +518,9 @@ def pc_weapon_pickup_member(state,actor_id,item_id,*,injury=None):
 
 
 def expected_pc_weapon_swap(state):
+    from towr.domain.pc_apparition_models import apparition_restricts_preparation
+    if apparition_restricts_preparation(state):
+        return None
     from towr.domain.pc_pit_of_despair_models import pit_restricts_preparation
     turn = state.round_state.active_turn
     if turn is not None and pit_restricts_preparation(state,turn.actor_id):

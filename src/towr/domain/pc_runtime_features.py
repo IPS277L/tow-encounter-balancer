@@ -46,7 +46,8 @@ class PcRuntimeFeatures:
             raise ValueError('runtime features belong to a fresh initial encounter')
         source = template.source
         context=None if source.battlefield is None else source.battlefield.faith_context
-        if context is not None and any(offer.reinforcements for offer in context.miracle_offers):
+        if (source.battlefield is not None and source.battlefield.daemon_rifts
+                or context is not None and any(offer.reinforcements for offer in context.miracle_offers)):
             # A later paid arrival can bring its own independent mechanisms.
             # Retain conservative checks; this does not add future actors or
             # admit their sources, prices, abilities or actions in advance.
@@ -65,7 +66,10 @@ class PcRuntimeFeatures:
         if (any(member.magic is not None for member in template.party)
                 or template.npc_magic or source.ongoing_spells
                 or source.battlefield is not None and (source.battlefield.fire_zones
-                    or source.battlefield.weather_hazards or source.battlefield.water_needs)):
+                    or source.battlefield.weather_hazards or source.battlefield.water_needs
+                    or source.battlefield.initial_burning_actors
+                    or any(row.initially_burning for row in source.battlefield.combustible_objects)
+                    or source.battlefield.miscast_hazard)):
             enabled.add(PcMechanism.MAGIC)
         if any(talent.id is TalentId.BATTLEFIELD_MUSICIAN for talent in talents):
             enabled.add(PcMechanism.MUSIC)

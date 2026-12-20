@@ -5,16 +5,17 @@ import unittest
 
 from tests.support.pc_book_npc_scenarios import book_pc_scenario
 from tests.support.pc_melee_scripted import ScriptedD10
+from tests.unit.test_m28_pc_beast_orc_modifiers import pure_active,book_battlefield_preparation
 from towr.domain.attack_models import DamageProfile,ResilienceProfile
 from towr.domain.pc_melee_models import PcMeleeWeapon
-from towr.domain.pc_melee_result_models import PcAttackProof,PcMeleeStep
+from towr.domain.pc_melee_result_models import PcAttackProof,PcMeleeStep,build_pc_melee_attack
 from towr.domain.pc_npc_catalog import (
     PcBookNpcProfile,create_pc_book_npc,get_pc_book_npc_entry,validate_pc_book_npc_definition,
 )
 from towr.domain.ranged_weapon_profiles import RangedWeaponHands
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.test_models import InlineProfile,Skill
-from towr.engine.pc_melee_runner import apply_pc_melee_step,run_pc_melee_scenario
+from towr.engine.pc_melee_runner import run_pc_melee_scenario
 
 
 CASES=(
@@ -111,18 +112,22 @@ class PcCreatureTests(unittest.TestCase):
         for profile,keyword,actor,page,attack_id,threshold,pdice,pthreshold,armour in CASES:
             with self.subTest(profile=profile):
                 source=scene(keyword)
-                source=replace(source,facts=replace(source.facts,can_leave_zone=True))
-                result=execute(source,[10]*3+[1]*pdice+[10]*3+[1]*3)
-                attacks=tuple(step for step in result.steps if type(step.proof) is PcAttackProof)
-                self.assertTrue(attacks[0].proof.request.kernel_request.can_target_leave_zone)
-                incoming=attacks[1]
-                self.assertEqual(incoming.proof.request.kernel_request.can_target_leave_zone,
+                spatial = book_battlefield_preparation(source)
+                # Canonical book sources remain outside native battlefield execution.
+                # Their real kernel preparation can still prove the distinct restrictions.
+                outgoing,_=build_pc_melee_attack(pure_active(spatial,'pc1',battlefield_preparation=True))
+                incoming,_=build_pc_melee_attack(pure_active(spatial,actor,battlefield_preparation=True))
+                self.assertTrue(outgoing.kernel_request.can_target_leave_zone)
+                self.assertEqual(incoming.kernel_request.can_target_leave_zone,
                     profile is not PcBookNpcProfile.GIANT_WOLF)
                 if profile is PcBookNpcProfile.GIANT_WOLF:
-                    forged=replace(incoming.proof,request=replace(incoming.proof.request,
-                        kernel_request=replace(incoming.proof.request.kernel_request,can_target_leave_zone=True)))
+                    result=execute(source,[10]*3+[1]*pdice+[10]*3+[1]*3)
+                    incoming_step=next(step for step in result.steps if type(step.proof) is PcAttackProof
+                        and step.proof.request.actor_id==actor)
+                    forged=replace(incoming_step.proof,request=replace(incoming_step.proof.request,
+                        kernel_request=replace(incoming_step.proof.request.kernel_request,can_target_leave_zone=True)))
                     with self.assertRaises(ValueError):
-                        apply_pc_melee_step(PcMeleeStep(incoming.source,forged))
+                        PcMeleeStep(incoming_step.source,forged)
 
     def test_boar_natural_armour_receives_normal_pc_axe_bonus(self):
         source=scene('boars')

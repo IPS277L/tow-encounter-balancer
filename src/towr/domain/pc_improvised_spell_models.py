@@ -1,5 +1,5 @@
-"""Approved Petty spells on the existing Casting clock and damage owner."""
-from dataclasses import dataclass
+"""Declared Improvised Spells on the shared Casting clock, PG VIII161."""
+from dataclasses import dataclass, field
 from enum import Enum
 
 from towr.domain.condition_models import Condition
@@ -9,6 +9,35 @@ from towr.domain.resolution_models import HazardExposureRequest
 from towr.domain.test_models import Skill
 
 PETTY_SPELL_RULE_ID = 'RULE-SPELL-001:petty'
+
+
+class ImprovisedTier(str, Enum):
+    PETTY = 'petty'
+    CARDINAL = 'cardinal'
+    ADVANCED = 'advanced'
+    MASTER = 'master'
+
+
+class ImprovisedArea(str, Enum):
+    CLOSE_TO_TARGET = 'close_to_target'
+    ZONE = 'zone'
+
+
+@dataclass(frozen=True, slots=True)
+class ImprovisedTierRules:
+    wizard_level: int
+    casting_value: int
+    single_damage: int
+    area_damage: int | None = None
+    area: ImprovisedArea | None = None
+
+
+_TIER_RULES = {
+    ImprovisedTier.PETTY: ImprovisedTierRules(1, 2, 4),
+    ImprovisedTier.CARDINAL: ImprovisedTierRules(2, 4, 5, 3, ImprovisedArea.CLOSE_TO_TARGET),
+    ImprovisedTier.ADVANCED: ImprovisedTierRules(3, 8, 6, 4, ImprovisedArea.ZONE),
+    ImprovisedTier.MASTER: ImprovisedTierRules(4, 12, 8, 6, ImprovisedArea.ZONE),
+}
 
 
 class PettyEffect(str, Enum):
@@ -32,6 +61,22 @@ class PettyAreaTargets(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class ImprovisedCondition:
+    condition: Condition
+    serious: bool = False
+
+    def __post_init__(self):
+        if type(self.condition) is not Condition:
+            raise TypeError('an improvised Condition must use its actual type')
+        if type(self.serious) is not bool:
+            raise TypeError('an improvised Condition requires a minor or serious classification')
+
+    @property
+    def casting_value(self):
+        return 2 if self.serious else 1
+
+
+@dataclass(frozen=True, slots=True)
 class PettyHazard:
     avoidance_skill: Skill
     rating: int
@@ -42,16 +87,16 @@ class PettyHazard:
 
     def __post_init__(self):
         if type(self.avoidance_skill) is not Skill or self.avoidance_skill not in (Skill.ATHLETICS, Skill.ENDURANCE):
-            raise ValueError('Petty Hazard currently supports Athletics or Endurance avoidance')
+            raise ValueError('magical Hazard currently supports Athletics or Endurance avoidance')
         if type(self.failure_conditions) is not tuple:
-            raise TypeError('Petty Hazard requires immutable failure Conditions')
+            raise TypeError('magical Hazard requires immutable failure Conditions')
         if (type(self.triggers) is not tuple or any(type(trigger) is not PettyHazardTrigger for trigger in self.triggers)
                 or len(set(self.triggers)) != len(self.triggers)):
-            raise ValueError('Petty Hazard requires distinct typed exposure triggers')
+            raise ValueError('magical Hazard requires distinct typed exposure triggers')
         if self.profile_defeat_disposition is not None and (
                 type(self.profile_defeat_disposition) is not NpcDefeatDisposition
                 or self.profile_defeat_disposition not in (NpcDefeatDisposition.KILLED,NpcDefeatDisposition.KNOCKED_OUT)):
-            raise TypeError('Petty Hazard defeat requires a confirmed fatal or nonfatal GM outcome')
+            raise TypeError('magical Hazard defeat requires a confirmed fatal or nonfatal GM outcome')
         if self.triggers and (self.inflicts_wound or Condition.STAGGERED in self.failure_conditions):
             if self.profile_defeat_disposition is None:
                 raise ValueError('a lasting injurious Hazard requires its explicit profile defeat outcome')
@@ -70,13 +115,13 @@ class PettyDuration:
 
     def __post_init__(self):
         if type(self.additional_cv) is not int or self.additional_cv < 0:
-            raise ValueError('Petty duration requires a GM-approved nonnegative CV increase')
+            raise ValueError('spell duration requires a GM-approved nonnegative CV increase')
         if self.caster_turns is not None and (type(self.caster_turns) is not int or self.caster_turns < 1):
-            raise ValueError('Petty duration requires a positive number of future caster turns or Battle')
+            raise ValueError('spell duration requires a positive number of future caster turns or Battle')
         if (type(self.accessible_actor_ids) is not tuple
                 or any(type(actor) is not str or not actor.strip() for actor in self.accessible_actor_ids)
                 or len(set(self.accessible_actor_ids)) != len(self.accessible_actor_ids)):
-            raise ValueError('Petty dispelling access requires distinct actual actors')
+            raise ValueError('spell dispelling access requires distinct actual actors')
 
     @property
     def spell_duration(self):
@@ -84,7 +129,7 @@ class PettyDuration:
 
 
 @dataclass(frozen=True, slots=True)
-class PcPettySpell:
+class PcImprovisedSpell:
     id: str
     actor_id: str
     gm_confirmation_id: str
@@ -103,29 +148,59 @@ class PcPettySpell:
     area_targets: PettyAreaTargets | None = None
     profile_defeat_disposition: NpcDefeatDisposition | None = None
     fire: bool = False
+    tier: ImprovisedTier = field(default=ImprovisedTier.PETTY, kw_only=True)
+    area: ImprovisedArea | None = field(default=None, kw_only=True)
+    master_base_cv: int | None = field(default=None, kw_only=True)
+    additional_conditions: tuple[ImprovisedCondition, ...] = field(default=(), kw_only=True)
+    extra_wound_die: bool = field(default=False, kw_only=True)
+    additional_wounds: int = field(default=0, kw_only=True)
 
     def __post_init__(self):
         from towr.domain.pc_magic_source_models import MAGIC_LORE_IDS
         if any(type(value) is not str or not value.strip() for value in
                 (self.id, self.actor_id, self.gm_confirmation_id, self.target_id, self.description)):
-            raise ValueError('a Petty spell requires its exact GM-approved effect, caster and subject')
+            raise ValueError('an Improvised Spell requires its exact GM-approved effect, caster and subject')
         if type(self.lore_id) is not str or self.lore_id not in MAGIC_LORE_IDS:
-            raise ValueError('a Petty spell requires its actual supported Magic Lore')
+            raise ValueError('an Improvised Spell requires its actual supported Magic Lore')
         if type(self.effect) is not PettyEffect or any(type(value) is not bool for value in (
-                self.extraordinary, self.arcane_paraphernalia, self.serious_condition, self.fire)):
-            raise TypeError('a Petty spell requires its typed effect and difficulty facts')
+                self.extraordinary, self.arcane_paraphernalia, self.serious_condition, self.fire,
+                self.extra_wound_die)):
+            raise TypeError('an Improvised Spell requires its typed effect and difficulty facts')
+        if type(self.tier) is not ImprovisedTier:
+            raise TypeError('an Improvised Spell requires its actual tier')
+        if self.area is not None and (type(self.area) is not ImprovisedArea or self.area is not self.rules.area):
+            raise ValueError('the selected area must match the Improvised Spell tier')
+        if self.master_base_cv is not None and (self.tier is not ImprovisedTier.MASTER
+                or type(self.master_base_cv) is not int or self.master_base_cv < self.rules.casting_value):
+            raise ValueError('only Master may have a GM-declared base CV of 12 or more')
         if self.fire and self.effect is not PettyEffect.DAMAGE:
-            raise ValueError('Petty fire classification requires direct numeric Damage')
+            raise ValueError('spell fire classification requires direct numeric Damage')
         if type(self.range) is not SpellRange or self.range not in (
                 SpellRange.CLOSE, SpellRange.SHORT, SpellRange.MEDIUM, SpellRange.LONG):
-            raise ValueError('a Petty spell requires its actual bounded Range')
+            raise ValueError('an Improvised Spell requires its actual bounded Range')
         if self.range is SpellRange.SHORT and self.effect is not PettyEffect.NARRATIVE:
-            raise ValueError('a harmful Petty spell uses Close, Medium or Long Range')
+            raise ValueError('a harmful Improvised Spell uses Close, Medium or Long Range')
         if self.effect is PettyEffect.CONDITION:
             if type(self.condition) is not Condition or self.condition is Condition.STAGGERED:
-                raise ValueError('a Petty condition requires its actual Condition and dedicated Stagger path')
+                raise ValueError('an improvised Condition requires its actual Condition and dedicated Stagger path')
         elif self.condition is not None or self.serious_condition:
             raise ValueError('only a condition effect can declare Condition difficulty')
+        if type(self.additional_conditions) is not tuple or any(
+                type(item) is not ImprovisedCondition for item in self.additional_conditions):
+            raise TypeError('additional Conditions require typed effects')
+        conditions = tuple(item.condition for item in self.conditions)
+        if (len(set(conditions)) != len(conditions)
+                or self.additional_conditions and (self.effect not in (PettyEffect.CONDITION, PettyEffect.DAMAGE)
+                    or self.tier is ImprovisedTier.PETTY)
+                or self.tier is ImprovisedTier.CARDINAL and len(conditions) > 1):
+            raise ValueError('the Improvised Spell tier must allow each distinct Condition')
+        if type(self.additional_wounds) is not int or self.additional_wounds < 0:
+            raise ValueError('additional Wounds must be a nonnegative integer')
+        if (self.extra_wound_die or self.additional_wounds) and (
+                self.effect is not PettyEffect.DAMAGE or conditions
+                or self.extra_wound_die and self.tier is not ImprovisedTier.ADVANCED
+                or self.additional_wounds and self.tier is not ImprovisedTier.MASTER):
+            raise ValueError('additional Wound effects require the appropriate tier and a Damage spell')
         if self.effect is PettyEffect.HAZARD:
             if type(self.hazard) is not PettyHazard:
                 raise ValueError('a Hazard spell requires its exact GM-approved exposure')
@@ -135,32 +210,50 @@ class PcPettySpell:
                 or len(set(self.extra_zones)) != len(self.extra_zones)):
             raise ValueError('spell area requires distinct actual additional Zones')
         if self.duration is not None:
-            if type(self.duration) is not PettyDuration or self.effect not in (
-                    PettyEffect.HAZARD,PettyEffect.CONDITION,PettyEffect.NARRATIVE):
-                raise ValueError('extended Petty duration requires a Hazard, persistent Condition or narrative effect')
+            if type(self.duration) is not PettyDuration or not (
+                    conditions or self.effect in (PettyEffect.HAZARD, PettyEffect.NARRATIVE)):
+                raise ValueError('extended duration requires a Hazard, persistent Condition or narrative effect')
+            if Condition.STAGGERED in conditions:
+                raise ValueError('Stagger resolves immediately through the ordinary impact rules')
         if self.hazard is not None and bool(self.hazard.triggers) != (self.duration is not None):
-            raise ValueError('a lasting Petty Hazard requires its explicit triggers')
+            raise ValueError('a lasting magical Hazard requires its explicit triggers')
+        if self.area is ImprovisedArea.CLOSE_TO_TARGET and self.standing_hazard:
+            raise ValueError('a lasting Hazard requires a fixed Zone area')
         if self.area_targets is not None and (type(self.area_targets) is not PettyAreaTargets
                 or not self.area_effect or self.effect is PettyEffect.NARRATIVE):
-            raise ValueError('Petty area targets require a harmful area spell and an exact selection')
-        direct_area_harm = bool(self.extra_zones) and self.effect in (PettyEffect.DAMAGE, PettyEffect.STAGGER)
+            raise ValueError('spell area targets require a harmful area spell and an exact selection')
+        direct_area_harm = self.area_effect and (
+            self.effect in (PettyEffect.DAMAGE, PettyEffect.STAGGER) or Condition.STAGGERED in conditions)
         if direct_area_harm and self.profile_defeat_disposition not in (
                 NpcDefeatDisposition.KILLED, NpcDefeatDisposition.KNOCKED_OUT):
-            raise ValueError('direct Petty area harm requires a GM-approved profile defeat outcome')
+            raise ValueError('direct spell area harm requires a GM-approved profile defeat outcome')
         if self.profile_defeat_disposition is not None and (not direct_area_harm
                 or type(self.profile_defeat_disposition) is not NpcDefeatDisposition):
-            raise TypeError('Petty area harm requires its exact typed profile defeat outcome')
-        if (self.extra_zones and self.hazard is not None and self.hazard.profile_defeat_disposition is None
+            raise TypeError('spell area harm requires its exact typed profile defeat outcome')
+        if (self.area_effect and self.hazard is not None and self.hazard.profile_defeat_disposition is None
                 and (self.hazard.inflicts_wound or Condition.STAGGERED in self.hazard.failure_conditions)):
-            raise ValueError('Petty area Hazard harm requires a GM-approved profile defeat outcome')
+            raise ValueError('spell area Hazard harm requires a GM-approved profile defeat outcome')
+
+    @property
+    def rules(self):
+        return _TIER_RULES[self.tier]
+
+    @property
+    def conditions(self):
+        primary = () if self.condition is None else (ImprovisedCondition(self.condition, self.serious_condition),)
+        return (*primary, *self.additional_conditions)
+
+    @property
+    def damage_base(self):
+        return self.rules.area_damage if self.area is not None else self.rules.single_damage
 
     @property
     def casting_definition(self):
-        cv = 2 + {SpellRange.MEDIUM: 1, SpellRange.LONG: 2}.get(self.range, 0)
+        cv = (self.master_base_cv or self.rules.casting_value) + {
+            SpellRange.MEDIUM: 1, SpellRange.LONG: 2}.get(self.range, 0)
         if self.effect is PettyEffect.STAGGER:
             cv += 1
-        if self.effect is PettyEffect.CONDITION:
-            cv += 2 if self.serious_condition else 1
+        cv += sum(effect.casting_value for effect in self.conditions)
         if self.effect is PettyEffect.HAZARD:
             cv += 2
         cv += 3 * len(self.extra_zones)
@@ -168,13 +261,13 @@ class PcPettySpell:
             cv += self.duration.additional_cv
         if self.extraordinary:
             cv *= 2
-        return FormalSpellDefinition(PETTY_SPELL_RULE_ID + ':' + self.id, self.lore_id, cv,
+        return FormalSpellDefinition('RULE-SPELL-001:' + self.tier.value + ':' + self.id, self.lore_id, cv,
             SpellTargetKind.ZONE if self.area_effect else SpellTargetKind.CREATURE,
             self.range, SpellDuration.INSTANT if self.duration is None else self.duration.spell_duration)
 
     @property
     def area_effect(self):
-        return bool(self.extra_zones) or self.standing_hazard
+        return self.area is not None or bool(self.extra_zones) or self.standing_hazard
 
     @property
     def standing_hazard(self):
@@ -208,25 +301,41 @@ def petty_spell_area(state, spell):
 
 def petty_area_occupants(state, spell, zones):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_side
+    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.pc_bilocation_combat import bilocation_body_owners, physical_spell_targets
+    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     caster_side = pc_actor_side(state, spell.actor_id)
     positions = {row.entity_id: row.zone_id for row in state.battlefield.spatial.placements}
-    return tuple(actor for actor in pc_active_actor_ids(state)
-        if positions.get(actor) in zones and spell.affects_side(caster_side, pc_actor_side(state, actor)))
+    actors = pc_active_actor_ids(state)
+    if spell.effect in (PettyEffect.DAMAGE, PettyEffect.STAGGER, PettyEffect.HAZARD, PettyEffect.CONDITION):
+        owners = bilocation_body_owners(state)
+        actors = physical_spell_targets(state,actors)
+    else:
+        owners = {}
+    if spell.area is ImprovisedArea.CLOSE_TO_TARGET:
+        actors = tuple(actor for actor in actors if positions.get(actor) in zones[1:]
+            or battlefield_range(state.battlefield, spell.target_id, actor) is RangedWeaponRange.CLOSE)
+    else:
+        actors = tuple(actor for actor in actors if positions.get(actor) in zones)
+    return tuple(actor for actor in actors
+        if spell.affects_side(caster_side, pc_actor_side(state, owners.get(actor,actor))))
 
 
-def actor_petty_spells(state, actor):
+def actor_improvised_spells(state, actor):
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.touched_by_winds_models import touched_magic_lore
     battlefield = state.source.battlefield
-    if battlefield is None or not battlefield.petty_spells:
+    if battlefield is None or not battlefield.improvised_spells:
         return ()
     lore = touched_magic_lore(actor_acquired_talents(state, actor))
     from towr.domain.pc_magic_actor_models import actor_wizard
     wizard = actor_wizard(state, actor)
     learned_lores = () if wizard is None else wizard.lores
     equipped = wizard is not None and wizard.arcane_paraphernalia
-    return tuple(row for row in battlefield.petty_spells if row.actor_id == actor
-        and (row.lore_id == lore or row.lore_id in learned_lores) and (row.arcane_paraphernalia or equipped))
+    return tuple(row for row in battlefield.improvised_spells if row.actor_id == actor
+        and (row.tier is ImprovisedTier.PETTY and row.lore_id == lore
+            or wizard is not None and wizard.wizard_level >= row.rules.wizard_level and row.lore_id in learned_lores)
+        and (row.arcane_paraphernalia or equipped))
 
 
 def casting_spells(state, actor, *, preparable=False):
@@ -235,7 +344,12 @@ def casting_spells(state, actor, *, preparable=False):
     wizard = actor_wizard(state, actor)
     formal = grimoire_available_spells(state, actor, preparable=preparable) if (
         wizard is not None and wizard.arcane_paraphernalia) else ()
-    return (*formal, *actor_petty_spells(state, actor))
+    from towr.domain.pc_magic_source_models import PcSpellId
+    if PcSpellId.BILOCATION in formal:
+        from towr.domain.pc_bilocation_combat import bilocation_available
+        if not bilocation_available(state, actor):
+            formal = tuple(spell for spell in formal if spell is not PcSpellId.BILOCATION)
+    return (*formal, *actor_improvised_spells(state, actor))
 
 
 def selected_petty_lore(state, actor):
@@ -244,7 +358,7 @@ def selected_petty_lore(state, actor):
     from towr.domain.pc_magic_actor_models import actor_magic_hand, actor_magic_state, actor_wizard
     from towr.domain.pc_magic_models import spell_choice
     from towr.domain.condition_models import Condition
-    spells = actor_petty_spells(state,actor)
+    spells = actor_improvised_spells(state,actor)
     if not spells or actor_wizard(state,actor) is not None or actor_magic_hand(state,actor) is None:
         return None
     if actor_bound_to_chivalric_combat(state,actor) or any(pc_actor_injury(state,actor).conditions.has(condition)

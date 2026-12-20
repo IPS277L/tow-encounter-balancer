@@ -24,6 +24,8 @@ from towr.engine.pc_pending_resolution import resolve_pending_pc_step
 
 def scene():
     base=patient_scene(enemy_count=1)
+    context=replace(base.battlefield.faith_context,shallya_merciful_actor_ids=())
+    base=replace(base,battlefield=replace(base.battlefield,faith_context=context))
     priest=description(PrayerId.MARTYR).party[0]
     return replace(base,party=(replace(priest,target_priority=base.party[0].target_priority,
         defeat_decisions=base.party[0].defeat_decisions),base.party[1]))
@@ -51,7 +53,8 @@ def profile_incoming(*,champion=False,disposition=None):
     source=replace(base,party=(replace(base.party[0],combat_equipment=()),),
         npc_allies=(creature.participant('ally',side=base.npc_allies[0].state.side),),
         enemy_target_priority=('pc','ally'),battlefield=replace(base.battlefield,faith_context=replace(
-            base.battlefield.faith_context,martyr_defeat_disposition=disposition)))
+            base.battlefield.faith_context,martyr_defeat_disposition=disposition,
+            shallya_merciful_actor_ids=())))
     state=prepare_pc_melee_state(source)
     action=execute_pc_prayer_action(build_pc_prayer_action(state,'ally',PrayerId.MARTYR,('pc',)))
     state=PcMeleeStep(state,PcPrayerEffectProof(action,prepare_pc_martyr(state,action))).state
@@ -149,7 +152,7 @@ class PcMartyrNativeTests(TestCase):
         pc=replace(base.party[0],combat_equipment=(),target_priority=('minion1','minion2'),
             defeat_decisions=tuple(replace(base.party[0].defeat_decisions[0],target_id=actor)
                 for actor in ('minion1','minion2')))
-        context=replace(base.battlefield.faith_context,
+        context=replace(base.battlefield.faith_context,shallya_merciful_actor_ids=(),
             consciousness=(FaithConsciousnessFact('gm:priest-awake','minion1',True),),
             creatures=(FaithCreatureFact('minion1',False),FaithCreatureFact('minion2',False)),
             martyr_defeat_disposition=NpcDefeatDisposition.KNOCKED_OUT)
@@ -222,7 +225,8 @@ class PcMartyrNativeTests(TestCase):
                 source=replace(base,party=(replace(base.party[0],combat_equipment=()),),
                     npc_allies=(creature.participant('ally',side=base.npc_allies[0].state.side),),
                     enemy_target_priority=('pc','ally'),battlefield=replace(base.battlefield,faith_context=replace(
-                        base.battlefield.faith_context,martyr_defeat_disposition=disposition)))
+                        base.battlefield.faith_context,martyr_defeat_disposition=disposition,
+            shallya_merciful_actor_ids=())))
                 state=prepare_pc_melee_state(source)
                 action=execute_pc_prayer_action(build_pc_prayer_action(state,'ally',PrayerId.MARTYR,('pc',)))
                 state=PcMeleeStep(state,PcPrayerEffectProof(action,prepare_pc_martyr(state,action))).state

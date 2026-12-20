@@ -48,14 +48,46 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
     scenario=state.source
     actor=combat.active_turn.actor_id
     action_id=pc_melee_action_id(state,actor)
+    from towr.domain.pc_bilocation_combat import (
+        active_bilocation_channel, expected_channel_grimoire, expected_channel_medical_preparation,
+        expected_channel_movement,
+    )
+    if active_bilocation_channel(state) is not None:
+        return (expected_channel_movement(state) or expected_channel_grimoire(state)
+            or expected_channel_medical_preparation(state)
+            or _reserve_standard_action(state,actor,action_id))
     from towr.domain.pc_pit_of_despair_models import pit_burial, pit_turn_declaration
     pit_action = pit_turn_declaration(state,actor)
     if pit_action is not None:
         return _reserve_standard_action(state,actor,action_id)
     if pit_burial(state,actor) is not None:
         return ActionPreparationOutcome.END_TURN
+    from towr.domain.pc_fascinating_rift_models import active_fascinating_rift, expected_rift_free_move, expected_rift_run
+    if (rift := active_fascinating_rift(state, actor)) is not None:
+        movement = expected_rift_free_move(state, rift)
+        if movement is not None:
+            return movement
+        if expected_rift_run(state, rift) is not None:
+            return _reserve_standard_action(state, actor, action_id)
+    from towr.domain.pc_apparition_models import apparition_fleeing, selected_apparition_help
+    if apparition_fleeing(state,actor):
+        from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
+        if pc_broken_turn_blocked(state):
+            return ActionPreparationOutcome.END_TURN
+        return _reserve_standard_action(state,actor,action_id)
+    if selected_apparition_help(state) is not None:
+        return _reserve_standard_action(state,actor,action_id)
     from towr.domain.pc_beast_command_models import pc_beast_command
     if pc_beast_command(state,actor) is not None:
+        return _reserve_standard_action(state,actor,action_id)
+    from towr.domain.pc_screaming_skull_models import selected_skull_strike
+    from towr.domain.pc_vitae_models import selected_vitae
+    from towr.domain.pc_spectral_steed_models import spectral_mount_available
+    if (selected_vitae(state) is not None or selected_skull_strike(state) is not None
+            or spectral_mount_available(state) is not None):
+        return _reserve_standard_action(state,actor,action_id)
+    from towr.domain.pc_spatial_illusion_models import selected_beast_action
+    if selected_beast_action(state,paid=True) is not None:
         return _reserve_standard_action(state,actor,action_id)
     from towr.domain.pc_earth_spirit_models import selected_earth_spirit_order
     if selected_earth_spirit_order(state,paid=True) is not None:
@@ -102,11 +134,13 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
         if positioning is not None:
             return positioning
         return _reserve_standard_action(state,actor,action_id)
-    from towr.domain.pc_grimoire_models import grimoire_cast_selected,grimoire_pickup_selected,expected_grimoire_preparation
+    from towr.domain.pc_grimoire_models import (
+        grimoire_cast_selected,grimoire_pickup_selected,expected_grimoire_preparation,grimoire_uses_selected_lore,
+    )
     grimoire_casting=grimoire_cast_selected(state,actor)
     if grimoire_pickup_selected(state,actor):
         return _reserve_standard_action(state,actor,action_id)
-    if grimoire_casting:
+    if grimoire_casting and grimoire_uses_selected_lore(state,actor):
         preparation=expected_grimoire_preparation(state,actor)
         if preparation is not None:return preparation
     cleanup=None if grimoire_casting else plan_musician_equipment(state,actor,None)

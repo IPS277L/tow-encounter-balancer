@@ -119,11 +119,17 @@ def _journal(state):
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
     from towr.domain.pc_npc_ranged_source_models import pc_npc_ranged_profile
     bank, seen, consumed = {}, set(), set()
+    from towr.domain.pc_bilocation_combat import PcBilocationEnd, PcBilocationRevealProof, aim_body_keys
+    focused,update_focus = aim_body_keys(state)
     pending = None
+    pending_key = None
     replacement = None
     from towr.domain.pc_stand_and_shoot_models import spent_stand_and_shoot_aim
     for proof in state.history:
         if pending is not None:
+            if update_focus is not None and type(proof) in (PcBilocationRevealProof,PcBilocationEnd):
+                update_focus(proof)
+                continue
             if type(proof) is not PcNpcAimConsumptionProof or proof != pending:
                 raise ValueError('NPC next action must consume or lose Aim exactly once')
             validate_pc_melee_source_types(proof, pending)
@@ -131,18 +137,21 @@ def _journal(state):
             if aim.request_id in consumed:
                 raise ValueError('NPC Aim source has already been consumed')
             consumed.add(aim.request_id)
-            bank[aim.bonus.actor_id] = replacement
+            bank[pending_key] = replacement
             pending, replacement = None, None
             continue
         if type(proof) is PcNpcAimConsumptionProof:
             raise ValueError('NPC Aim consumption has no actual next action')
+        if update_focus is not None:
+            update_focus(proof)
         spent = spent_stand_and_shoot_aim(proof)
         if spent is not None and spent.bonus.actor_id not in state.source.pc_activation_order:
             actor = spent.bonus.actor_id
-            if bank.get(actor) != spent or spent.request_id in consumed:
+            key = focused.get(actor,actor)
+            if bank.get(key) != spent or spent.request_id in consumed:
                 raise ValueError('Stand and Shoot must spend its current NPC Aim once')
             consumed.add(spent.request_id)
-            bank[actor] = None
+            bank[key] = None
             continue
         receipt = _action(proof)
         if receipt is None:
@@ -153,7 +162,8 @@ def _journal(state):
                 raise ValueError('NPC Aim proof belongs to a player actor')
             continue
         actor = receipt.actor_id
-        previous = bank.get(actor)
+        key = focused.get(actor,actor)
+        previous = bank.get(key)
         fresh = proof.result if type(proof) is PcNpcAimProof else None
         if fresh is not None:
             if type(proof.request) is not AimActionExecutionRequest or type(fresh) is not AimActionExecutionResult:
@@ -170,10 +180,12 @@ def _journal(state):
             seen.add(fresh.request_id)
         if previous is not None:
             pending = _consumption(previous, proof, receipt)
+            pending_key = key
             replacement = fresh
         elif fresh is not None:
-            bank[actor] = fresh
-    return bank, pending
+            bank[key] = fresh
+    return {actor:bank.get(focused.get(actor,actor))
+        for actor in (*bank,*focused)}, pending
 
 
 def current_npc_aim(state: PcMeleeState, actor: str) -> AimActionExecutionResult | None:
@@ -260,6 +272,9 @@ def npc_aim_awareness_test(state, actor, target, *, assisted=True):
     test = TestRequest(aim_test_id(state,actor,target,use.primary_item_id), profile, modifiers, qualities)
     if assisted:
         test = apply_aim_help(state,actor,test,drained=drained)
+    from towr.domain.miscast_effect_models import MiscastArcaneSightTestContext
+    from towr.domain.pc_arcane_sight_models import pc_arcane_sight_test
+    test = pc_arcane_sight_test(state,actor,test,MiscastArcaneSightTestContext.AFFECTED_NORMAL_AWARENESS)
     return filter_honour_test(test)
 
 
@@ -274,7 +289,8 @@ def build_npc_aim(state: PcMeleeState) -> AimActionExecutionRequest:
             or len(turn.action_slots) > 1 and rapid is None):
         raise ValueError('NPC Aim requires its own ordinary turn and standard slot')
     actor = turn.actor_id
-    if rapid is None and not npc_needs_aim(state, actor):
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if rapid is None and active_bilocation_channel(state) is None and not npc_needs_aim(state, actor):
         raise ValueError('no mandatory NPC Aim is selected for the current legal target')
     if not npc_can_aim(state, actor):
         raise ValueError('NPC Aim requires its actual usable ranged implement and Awareness source')

@@ -128,6 +128,9 @@ def medical_actions(state,actor):
     from towr.domain.pc_medical_models import medical_effective_body,medical_surgery_progress
     from towr.domain.weapon_inventory_models import WeaponItemLocation
     from towr.domain.talent_actor_models import actor_has_talent
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    channel = active_bilocation_channel(state)
+    self_only = channel is not None and channel.focus.turn_actor_id == actor
     facts=medical_facts(state,actor)
     if facts is None:return ()
     if not facts.anatomy_lore and facts.makeshift_modifier is None:return ()
@@ -138,16 +141,16 @@ def medical_actions(state,actor):
     usable=usable_hands(body) if type(own) is CharacterInjuryState else (1,2)
     kit=available_medical_kit(state,actor)
     pickup=False
-    if kit is None:
+    if kit is None and not self_only:
         from towr.domain.pc_tool_models import actor_tools,actor_tool_zone
         from towr.domain.tool_inventory_models import ToolKind
         kit=next((item for item in actor_tools(state,actor).items
             if item.kind is ToolKind.PHYSICKERS_KIT and item.location is WeaponItemLocation.DROPPED
                 and item.dropped_zone_id==actor_tool_zone(state,actor)),None)
         pickup=kit is not None
-    if not usable or kit is None and facts.makeshift_modifier is None:return ()
+    if not usable or facts.makeshift_modifier is None and (kit is None or not facts.anatomy_lore):return ()
     has_talent=actor_has_talent(state,actor,TalentId.COMBAT_SURGEON)
-    surgery_available = (has_talent and kit is not None and not pickup and len(usable)>=2
+    surgery_available = (not self_only and has_talent and kit is not None and not pickup and len(usable)>=2
         and facts.surgery_supplies and state.source.surgery_risk is not None)
     if surgery_available:
         trapped = {binding.weapon_id for binding in state.briarroot_bindings if binding.attacker_id == actor}
@@ -156,6 +159,8 @@ def medical_actions(state,actor):
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     targets=(*state.source.pc_activation_order,*pc_npc_actor_ids(state),
         *(row.snapshot.state.actor_id for row in state.companions))
+    if self_only:
+        targets=(actor,)
     choices=[]
     for target in targets:
         injury=pc_actor_injury(state,target)
@@ -169,7 +174,7 @@ def medical_actions(state,actor):
                 suppressed=tuple(e for e in effects if e.duration is WoundEffectDuration.UNTIL_HEALED) if has_talent else ()
                 critical=any(type(e) is WoundConditionEffect and e.condition is Condition.CRITICALLY_INJURED for e in removable)
                 utility=(100 if critical else 0)+20*len(removable)+10*len(suppressed)
-                if utility:
+                if utility or self_only:
                     choices.append(MedicalActionChoice(MedicalActionKind.TREATMENT,target,wound.sequence,1,
                         pickup or medical_hand_use(state,actor) is None,utility,
                         None if kit is None else kit.id,pickup))
@@ -198,6 +203,9 @@ def current_medical_choice(state):
     if intent is not None:return intent.choice
     if turn.action_slots:return None
     actor=turn.actor_id
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    if active_bilocation_channel(state) is not None:
+        return max(medical_actions(state,actor),key=lambda choice:choice.utility,default=None)
     surgery = announced_surgery_choice(state, actor)
     if surgery is not None:
         return surgery

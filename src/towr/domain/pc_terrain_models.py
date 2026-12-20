@@ -235,8 +235,14 @@ def expected_pc_terrain_traversal(state):
     turn=state.round_state.active_turn
     if turn is None or state.pending or state.pending_wound is not None or state.magic_pending is not None:return None
     actor=turn.actor_id
+    from towr.domain.pc_bilocation_combat import PcBilocationChannelEnd
+    from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+    from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof, water_route_original_producer
     for index in range(len(state.history)-1,-1,-1):
         move=state.history[index]
+        if (type(move) is PcBilocationChannelEnd and move.focus is not None
+                and move.focus.turn_actor_id==actor):
+            break
         parts=_movement_parts(move)
         if parts is None:continue
         owner,clock,before,after,path=parts
@@ -251,15 +257,16 @@ def expected_pc_terrain_traversal(state):
         if type(move) is PcPortalDismountMovementProof:moved=True
         elif type(move) is PcPortalMovementProof:
             moved=moved or move.result.sides!=move.result.request.view.sides
-        from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
         if type(move) is PcPortalManoeuvreProof:
             moved=moved or any(segment.sides!=segment.request.view.sides for segment in move.segments)
+        route_owner = (water_route_original_producer(state,move.producer_index)
+            if type(move) is PcWaterRouteContinuationProof else move)
         flying=any(battlefield_is_midair(before,zone,zone=True) for zone in (
             before.spatial.placement_for(actor).zone_id,*path))
         from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldCarefulProof
         crossed=difficult_terrain_crossed(state,actor,before,path,moved=moved,flying=flying,
             move_carefully=type(move) is PcBattlefieldCarefulProof
-                or type(move) is PcPortalManoeuvreProof and move.terrain_is_careful)
+                or type(route_owner) is PcPortalManoeuvreProof and route_owner.terrain_is_careful)
         if not crossed:return None
         if after!=state.battlefield or clock!=state.round_state:
             raise ValueError('terrain must resolve immediately after its actual movement prefix')

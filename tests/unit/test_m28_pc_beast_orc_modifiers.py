@@ -3,6 +3,9 @@ from copy import deepcopy
 from dataclasses import replace
 from enum import Enum
 import unittest
+from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+from towr.domain.pc_battlefield_models import PcBattlefieldSpec
+from towr.domain.pc_melee_models import PcMeleePolicy
 
 from tests.support.pc_book_npc_scenarios import book_pc_scenario
 from tests.support.pc_melee_fixtures import make_pc_melee_scenario
@@ -10,7 +13,7 @@ from tests.support.pc_melee_scripted import ScriptedD10
 from towr.domain.attack_models import DamageModifier
 from towr.domain.condition_models import Condition,ConditionState
 from towr.domain.pc_melee_result_models import (PcAttackProof,PcMeleeStep,PcMeleeOutcome,
-    initial_pc_melee_state,build_pc_melee_attack)
+    initial_pc_melee_state,prepare_pc_melee_state,build_pc_melee_attack)
 from towr.domain.pc_npc_ability_models import (GOR_PRIMAL_RAGE_RULE_ID,GOR_DUAL_AXES_RULE_ID,
     pc_npc_attack_modifiers,pc_npc_damage_modifiers,pc_npc_allows_give_ground)
 from towr.domain.pc_npc_catalog import PcBookNpcProfile,get_pc_book_npc_entry
@@ -46,14 +49,21 @@ def npc_attacks(result,actor):
         and step.proof.request.actor_id==actor)
 
 
-def pure_active(source,actor):
+def pure_active(source,actor,*,battlefield_preparation=False):
     """Authored request-preparation boundary, not a native encounter prefix."""
-    state = initial_pc_melee_state(source)
+    state = prepare_pc_melee_state(source) if battlefield_preparation else initial_pc_melee_state(source)
     clock = state.round_state
     if actor not in source.pc_activation_order:
         clock = replace(clock,completed_turn_entity_ids=source.pc_activation_order)
     clock = start_combat_turn(CombatTurnStartRequest('pure:start',clock,actor)).state
     return replace(state,round_state=clock)
+
+
+def book_battlefield_preparation(source):
+    """Real routes for book-profile kernel preparation; native admission stays separate."""
+    return replace(source,facts=replace(source.facts,can_leave_zone=True),
+        party=tuple(replace(member,policy=PcMeleePolicy.AUTOMATIC_COMBAT) for member in source.party),
+        battlefield=PcBattlefieldSpec(RangedWeaponRange.CLOSE,RangedWeaponRange.LONG))
 
 
 class BeastOrcModifierTests(unittest.TestCase):
@@ -119,10 +129,10 @@ class BeastOrcModifierTests(unittest.TestCase):
     def test_pure_warhound_and_wolf_forbid_give_ground_only_as_actual_npc_attacker(self):
         for kwargs,actor in (({'warhounds':1},'warhound1'),({'wolves':1},'wolf1')):
             source = scene(**kwargs)
-            source = replace(source,facts=replace(source.facts,can_leave_zone=True))
-            incoming = build_pc_melee_attack(pure_active(source,actor))[0].kernel_request
+            source = book_battlefield_preparation(source)
+            incoming = build_pc_melee_attack(pure_active(source,actor,battlefield_preparation=True))[0].kernel_request
             self.assertFalse(incoming.can_target_leave_zone)
-            outgoing = build_pc_melee_attack(pure_active(source,'pc1'))[0].kernel_request
+            outgoing = build_pc_melee_attack(pure_active(source,'pc1',battlefield_preparation=True))[0].kernel_request
             self.assertTrue(outgoing.can_target_leave_zone)
             if actor=='warhound1':
                 self.assertEqual((incoming.attack.attacker_test.profile.dice,incoming.attack.attacker_test.profile.threshold),(3,3))

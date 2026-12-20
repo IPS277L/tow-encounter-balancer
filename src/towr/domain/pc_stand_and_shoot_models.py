@@ -123,7 +123,7 @@ def stand_and_shoot_stop(state, charge, route, *, reaches_close):
         if pc_battlefield_attack_available(view, shooter, charger, weapon=use.kind):
             distance = battlefield_range(battlefield, shooter, charger)
             visibility = scene_attack_visibility(view, shooter, charger, Skill.SHOOTING)
-            if visibility.visible:
+            if visibility.visible or visibility.known_column_shot:
                 penalty = not ranks.index(low) <= ranks.index(distance) <= ranks.index(high)
                 legal.append((penalty, position, close))
     if not legal:
@@ -196,8 +196,9 @@ def build_stand_and_shoot(state):
         return None
     from towr.domain.pc_oath_models import oath_allows_attack
     from towr.domain.pc_scene_feature_models import scene_attack_visibility
+    visibility = scene_attack_visibility(state, actor, target, Skill.SHOOTING)
     if (not oath_allows_attack(state, actor, Skill.SHOOTING, weapon_use=source[2])
-            or not scene_attack_visibility(state, actor, target, Skill.SHOOTING).visible):
+            or not (visibility.visible or visibility.known_column_shot)):
         return None
     grant = StandAndShootGrant(charge, index, *source)
     from towr.domain.pc_melee_result_models import prepare_pc_weapon_kernel

@@ -30,7 +30,7 @@ class CarefulAimGenerationTests(unittest.TestCase):
             npc=search.sample(FirstChoices())
             self.assertEqual(npc.talent_facts,TalentOwnerFacts(reason=reason))
             self.assertEqual(npc.talents,(paid_talent(TalentId.CAREFUL_AIM),) if reason>=4 else ())
-            self.assertFalse(hasattr(npc,'reason'))
+            self.assertEqual(npc.reason,reason)
             self.assertEqual(npc.participant('npc').definition.talent_facts,npc.talent_facts)
             self.assertTrue(search.contains(npc))
 
@@ -104,7 +104,7 @@ class CarefulAimGenerationTests(unittest.TestCase):
         self.assertEqual(parsed.request.party[0].talent_facts.reason,6)
         raw['search_space']=None
         automatic=parse_dynamic_encounter_request(json.dumps(raw))
-        self.assertEqual(automatic.request.space.reason,(5,6,7))
+        self.assertEqual(automatic.request.space.reason,(3,4,5))
         raw=document()
         raw['search_space'].pop('reason',None)
         self.assertEqual(parse_dynamic_encounter_request(json.dumps(raw)).request.space.reason,(3,4,5))

@@ -69,6 +69,8 @@ def pending_riposte(state):
             pc_give_ground_context(state, attacker, defender).can_leave)
         request = build_pc_prayer_stagger_request(state, attacker, kernel.id + ':riposte',
             can_leave_zone=can_leave, require_choice=True)
+        from towr.domain.pc_bilocation_combat import current_bilocation_target
+        request = replace(request,bilocation_target=current_bilocation_target(state,attacker))
         from towr.domain.pc_undead_minion_models import pc_undead_minion_source
         undead = pc_undead_minion_source(state, attacker) is not None
         return index, owned, request, undead
@@ -184,7 +186,7 @@ def riposte_profile_decision(impact):
         return None
     from towr.domain.pc_summon_defeat_models import summon_attack_pair, _outcome
     if summon_attack_pair(state, actor, target):
-        return MinionDefeatDecision(actor, target, _outcome(state), True)
+        return MinionDefeatDecision(actor, target, _outcome(state, actor, target), True)
     if actor in state.source.pc_activation_order:
         return state.source.participant(actor).defeat_decision(target)
     return next((row for row in state.source.npc_defeat_decisions

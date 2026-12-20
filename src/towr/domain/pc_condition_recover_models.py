@@ -79,11 +79,11 @@ def _terrain_hazard_application(proof):
 
 def active_transient_conditions(state, actor):
     from towr.domain.pc_investigation_models import PcInvestigationProof, clue_restarted_attention
-    from towr.domain.pc_melee_result_models import pc_melee_proof_event
+    from towr.domain.pc_vitae_models import PcVitaeProof
+    from towr.domain.pc_bilocation_combat import bilocation_body_history
 
     active = set()
-    for entry in state.history:
-        proof = pc_melee_proof_event(entry)
+    for _,proof in bilocation_body_history(state,actor):
         application = transient_condition_application(proof)
         if application is not None and application[0] == actor:
             _, added, removed = application
@@ -91,6 +91,8 @@ def active_transient_conditions(state, actor):
             active.update(added & _TRANSIENT_SKILLS.keys())
         elif type(proof) is PcConditionRecoverProof and proof.target_id == actor and proof.result.resolution.removed:
             active.discard(proof.request.choice.condition)
+        elif type(proof) is PcVitaeProof and proof.item.caster_id == actor:
+            active.difference_update((Condition.DRAINED, Condition.BURDENED))
         elif type(proof) is PcInvestigationProof and clue_restarted_attention(state,proof,actor):
             active.discard(Condition.DRAINED)
     return frozenset(active)
@@ -203,8 +205,9 @@ def selected_transient_recover(state):
     actor = turn.actor_id
     own = pc_actor_injury(state,actor)
     target_ids = [actor]
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
     # The passive mount and summoned wolf recover on their own behalf.
-    if pc_companion(state,actor) is None and pc_summon(state,actor) is None:
+    if active_bilocation_channel(state) is None and pc_companion(state,actor) is None and pc_summon(state,actor) is None:
         roster = {row.entity_id for row in state.round_state.participants} - set(state.round_state.excluded_turn_entity_ids)
         target_ids.extend(ally for ally in pc_active_actor_ids(state,turn.side)
             if ally != actor and ally in roster and (state.battlefield is None
@@ -233,8 +236,9 @@ def selected_transient_recover(state):
 
 def _build_transient_recover(state, turn):
     from towr.domain.pc_hold_line_models import selected_pc_hold_line
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
     selected = selected_transient_recover(state)
-    if selected is None or selected_pc_hold_line(state):
+    if selected is None or (active_bilocation_channel(state) is None and selected_pc_hold_line(state)):
         return None
     from towr.domain.pc_action_help_models import apply_condition_recover_help
     from towr.domain.pc_actor_models import pc_actor_injury

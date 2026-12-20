@@ -155,6 +155,7 @@ class GeneratedRangedProcessTests(unittest.TestCase):
         raw=ranged_request()
         raw['party'][0]['characteristics'].update(strength=1,toughness=20)
         raw['max_rounds']=4
+        raw['scene']['range']='short'
         command=parse_dynamic_encounter_request(json.dumps(raw))
         melee=GeneratedNpc(2,1,8,2,3,3,initial_generated_weapons(GeneratedWeapon.STAFF),light_loadout(light=False, shield=False),defence=3)
         from towr.domain.weapon_inventory_models import WeaponItemSource,WeaponItemLocation

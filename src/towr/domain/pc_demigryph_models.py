@@ -177,6 +177,10 @@ def _mount(state, actor):
         return None
     source = (state.source.participant(actor) if actor in state.source.pc_activation_order
         else state.enemy(actor).definition.generated_components)
+    from towr.domain.pc_spectral_steed_models import spectral_rider
+    spectral = spectral_rider(state,actor)
+    if spectral is not None:
+        source = spectral.source
     if source is None or source.mount is not CombatMount.DEMIGRYPH or source.rider_kind is not RiderKind.HUMAN:
         raise ValueError('Demigryph rider benefits require their complete actual Human source')
     return entry

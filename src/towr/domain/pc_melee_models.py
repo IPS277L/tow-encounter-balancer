@@ -940,6 +940,11 @@ class PcMeleeScenario:
         ally_ids=tuple(ally.state.actor_id for ally in allies)
         player_ids=(*pc_ids,*ally_ids)
         all_ids = (*player_ids, *enemy_ids)
+        from towr.domain.pc_bilocation_models import validate_bilocation_scene
+        validate_bilocation_scene(self.battlefield, self.facts.zone_id, all_ids, self.max_rounds)
+        from towr.domain.pc_necromancy_models import validate_undead_creatures
+        validate_undead_creatures(self.battlefield, all_ids,
+            ((row.state.actor_id, row.definition.generated_components) for row in (*allies, *enemies)))
         if self.music_acoustics is not None and self.music_acoustics.blocked_zone_pairs:
             if self.battlefield is None:
                 raise ValueError('acoustic barriers need actual distinct battlefield Zones')
@@ -950,25 +955,68 @@ class PcMeleeScenario:
                 raise ValueError('acoustic barrier references an absent battlefield Zone')
         from towr.domain.pc_scene_feature_models import validate_scene_visibility_actors
         validate_scene_visibility_actors(self.battlefield,all_ids)
+        from towr.domain.pc_daemon_rift_models import validate_daemon_rift_actors
+        validate_daemon_rift_actors(self.battlefield, all_ids)
+        from towr.domain.pc_fascinating_rift_models import validate_fascinating_rift_actors
+        validate_fascinating_rift_actors(self.battlefield, all_ids, self.max_rounds)
+        from towr.domain.pc_spell_recast_models import validate_spell_recast_rounds
+        validate_spell_recast_rounds(self.battlefield, self.max_rounds)
         from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_actors
         validate_formal_spell_actors(self.battlefield,all_ids)
+        from towr.domain.pc_pit_of_despair_models import validate_initial_pit_actors
+        validate_initial_pit_actors(self.battlefield, all_ids)
         from towr.domain.pc_earth_spirit_models import validate_earth_spirit_actors, validate_earth_spirit_profiles
         validate_earth_spirit_actors(self.battlefield,all_ids,self.max_rounds)
-        validate_earth_spirit_profiles(self)
+        from towr.domain.pc_spatial_illusion_models import validate_beast_observers,validate_spatial_illusion_actors
+        validate_spatial_illusion_actors(self.battlefield,all_ids,self.max_rounds)
+        profiles = {**{row.actor_id:row.pc for row in party},
+            **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}}
+        validate_beast_observers(self.battlefield,profiles)
+        from towr.domain.pc_social_illusion_models import validate_social_illusion_actors
+        validate_social_illusion_actors(self.battlefield,all_ids,self.max_rounds,profiles)
+        from towr.domain.pc_apparition_models import validate_apparition_actors
+        from towr.domain.pc_throw_voice_models import validate_throw_voice_actors
+        validate_apparition_actors(self.battlefield,dict.fromkeys(player_ids,True)|dict.fromkeys(enemy_ids,False),
+            self.max_rounds,profiles)
+        validate_throw_voice_actors(self.battlefield,all_ids)
+        from towr.domain.pc_feared_foe_models import validate_feared_foe_actors
+        validate_feared_foe_actors(self.battlefield,all_ids)
+        from towr.domain.pc_miscast_environment_models import validate_miscast_environment_actors
+        validate_miscast_environment_actors(self.battlefield,all_ids)
+        from towr.domain.pc_necromancy_corpse_models import validate_necromancy_corpse_actors
+        validate_necromancy_corpse_actors(self.battlefield,all_ids)
+        from towr.domain.pc_necromancy_item_models import validate_necromancy_item_actors
+        validate_necromancy_item_actors(self.battlefield,all_ids,self.max_rounds)
+        from towr.domain.pc_seance_models import validate_late_necromancy_actors
+        validate_late_necromancy_actors(self.battlefield, all_ids)
+        from towr.domain.pc_seance_models import validate_initial_necromancy_sources
+        validate_initial_necromancy_sources(self)
         if self.battlefield is not None and self.battlefield.surgery_attempts:
             from towr.domain.pc_medical_tactics import validate_surgery_actors
             validate_surgery_actors(self.battlefield.surgery_attempts, all_ids, player_ids, self.max_rounds, self.surgery_risk)
-        if self.battlefield is not None and (self.battlefield.arcane_observations or self.battlefield.petty_spells):
+        if self.battlefield is not None and (self.battlefield.arcane_observations or self.battlefield.improvised_spells):
             from towr.domain.pc_arcane_observation_models import validate_arcane_actors
             validate_arcane_actors(self.battlefield, all_ids, self.max_rounds,
                 {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
                     for row in (*allies, *enemies)}},
                 {row.state.actor_id: row.definition for row in (*allies, *enemies)},player_ids)
+        if self.battlefield is not None and self.battlefield.arcane_spills:
+            from towr.domain.pc_arcane_spill_models import studied_magic_lores, validate_arcane_spill_casters
+            validate_arcane_spill_casters(self.battlefield, all_ids,
+                {**{row.actor_id: studied_magic_lores(row.wizard,row.talent_facts) for row in party},
+                    **{row.state.actor_id: studied_magic_lores(getattr(row.definition.generated_components,'wizard',None),
+                        row.definition.talent_facts) for row in (*allies,*enemies)}})
         if self.battlefield is not None and self.battlefield.casting_help:
             from towr.domain.pc_casting_help_models import validate_casting_help_actors
             validate_casting_help_actors(self.battlefield, all_ids, player_ids,
                 {**{row.actor_id: row.pc for row in party}, **{row.state.actor_id: row.definition.generated_components
                     for row in (*allies, *enemies)}}, self.max_rounds)
+        if self.battlefield is not None and (self.battlefield.mixing_winds or self.battlefield.casting_abandonments):
+            from towr.domain.pc_casting_choice_models import validate_casting_choice_actors
+            validate_casting_choice_actors(self.battlefield, all_ids, self.max_rounds,
+                {**{row.actor_id: row for row in party}, **{row.state.actor_id: row.definition.generated_components
+                    for row in (*allies, *enemies)}},
+                {row.state.actor_id: row.definition for row in (*allies, *enemies)})
         if self.battlefield is not None and self.battlefield.reload_help:
             from towr.domain.pc_reload_help_models import validate_reload_help_actors
             validate_reload_help_actors(self.battlefield.reload_help, all_ids, player_ids,
@@ -1162,18 +1210,21 @@ class PcMeleeScenario:
         validate_pc_falling_scene(self)
         from towr.domain.pc_weapon_area_models import validate_weapon_area_scene
         validate_weapon_area_scene(self)
+        from towr.domain.pc_ongoing_spell_models import validate_initial_ongoing_spells
+        validate_initial_ongoing_spells(self)
+        validate_earth_spirit_profiles(self)
         from towr.domain.pc_formal_spell_scene_models import validate_formal_fire_profiles
         validate_formal_fire_profiles(self)
         from towr.domain.pc_rust_models import validate_rust_sources
         validate_rust_sources(self)
+        from towr.domain.pc_initial_material_models import validate_initial_material_sources
+        validate_initial_material_sources(self)
         from towr.domain.pc_pit_of_despair_models import validate_pit_profiles
         validate_pit_profiles(self)
-        from towr.domain.pc_cowardly_flight_models import validate_curse_profiles
-        validate_curse_profiles(self.party, self.npc_allies, self.enemies)
+        from towr.domain.pc_cowardly_flight_models import validate_formal_willpower_profiles
+        validate_formal_willpower_profiles(self.party, self.npc_allies, self.enemies)
         from towr.domain.pc_armour_models import validate_agilulf_defeat_policies
         validate_agilulf_defeat_policies(self)
-        from towr.domain.pc_ongoing_spell_models import validate_initial_ongoing_spells
-        validate_initial_ongoing_spells(self)
         from towr.domain.pc_perception_models import validate_perception_scenario_sources
         validate_perception_scenario_sources(self)
         if any(member.fate.temporary_credits for member in self.party):
@@ -1280,6 +1331,8 @@ def validate_pc_melee_scenario_source(scenario: PcMeleeScenario) -> None:
     for name in ("party", "enemies", "npc_allies", "pc_activation_order", "enemy_activation_order", "enemy_target_priority"):
         _canonical_tuple(getattr(scenario, name), name)
     replace(scenario)
+    from towr.domain.pc_bilocation_models import validate_bound_initial_bodies
+    validate_bound_initial_bodies(scenario)
 
 
 def validate_pc_melee_scenario_admission(scenario: PcMeleeScenario) -> None:
@@ -1290,9 +1343,14 @@ def validate_pc_melee_scenario_admission(scenario: PcMeleeScenario) -> None:
 
 def validate_pc_melee_scenario_execution_scope(scenario: PcMeleeScenario) -> None:
     """Require effect coverage after a boundary readmitted the complete source."""
+    from towr.domain.pc_bilocation_models import validate_bound_initial_bodies
+    validate_bound_initial_bodies(scenario)
     if scenario.battlefield is not None and any(
             enemy.definition.id.startswith('pc-book-npc:') for enemy in scenario.enemies):
         raise ValueError('ordinary battlefield execution still requires connected canonical NPC movement/equipment owners')
+    if scenario.battlefield is not None and scenario.battlefield.fascinating_rifts:
+        from towr.domain.pc_fascinating_rift_models import validate_fascinating_rift_profiles
+        validate_fascinating_rift_profiles(scenario.battlefield, scenario.party, scenario.npc_sources)
     if scenario.battlefield is not None and scenario.battlefield.distract_opportunities:
         from towr.domain.pc_distraction_models import validate_distract_profiles
         definitions = {npc.state.actor_id:npc.definition for npc in scenario.npc_sources}

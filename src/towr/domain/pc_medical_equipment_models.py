@@ -171,6 +171,7 @@ def project_medical_equipment(state,proof):
 
 
 def build_medical_tool_recover(state):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     intent=_intent(state);choice=intent.choice;actor=intent.actor_id
     if not choice.pickup_tool:raise ValueError('medical tool Recover needs an actual dropped-kit commitment')
     from towr.domain.pc_musician_equipment_models import plan_musician_equipment
@@ -189,7 +190,7 @@ def build_medical_tool_recover(state):
         return RecoverConditionTarget(actor,body.injury.conditions,None) if injury.conditions.has(condition) and not ongoing else None
     identifier=pc_melee_action_id(state,actor)
     magic=body.magic if actor in state.source.pc_activation_order and body.magic is not None else WizardMagicState()
-    selected=RecoverStandardChoice(magic,staggered_target=target(Condition.STAGGERED),prone_target=target(Condition.PRONE),
+    selected=RecoverStandardChoice(magic,staggered_target=target(Condition.STAGGERED),prone_target=dwellers_prone_target(state, target(Condition.PRONE)),
         object_interaction=RecoverObjectInteractionFollowUp(identifier+':pickup-tool',actor,choice.kit_id,True))
     return RecoverActionExecutionRequest(identifier,state.round_state,actor,body.injury.conditions,
         _enemy_in_zone(state,actor),len(state.round_state.active_turn.action_slots),RecoverMode.STANDARD,selected)

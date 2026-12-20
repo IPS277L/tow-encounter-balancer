@@ -7,6 +7,7 @@ from towr.domain.magic_models import (
     CastingTestResult,
     MiscastPoolIncreaseRequest,
     MiscastPoolIncreaseSourceKind,
+    MIXING_WINDS_RULE_ID,
 )
 from towr.rules.dice import RandomSource
 from towr.rules.miscast_pool_resolution import (
@@ -50,17 +51,19 @@ def _complete_casting_test(request: CastingTestRequest, test) -> CastingTestResu
         casting_lore_id=request.lore_id,
         latest_casting_roll_successes=latest_successes,
     )
-    miscast_dice = test.trace.final_values.count(9)
+    mixing = request.mixing_winds_dice
+    miscast_dice = test.trace.final_values.count(9) + mixing
+    increase_rule = MIXING_WINDS_RULE_ID if mixing else RULE_OF_NINE_RULE_ID
     follow_ups = (
         (
             MiscastPoolIncreaseRequest(
-                resolution_id=f"{request.id}:rule-of-nine",
+                resolution_id=(f"{request.id}:casting-pool" if mixing else f"{request.id}:rule-of-nine"),
                 target_id=request.caster_id,
                 amount=miscast_dice,
                 source_kind=MiscastPoolIncreaseSourceKind.TEST,
                 source_id=request.test.id,
                 trigger_rule_id=request.rule_id,
-                rule_id=RULE_OF_NINE_RULE_ID,
+                rule_id=increase_rule,
             ),
         )
         if miscast_dice
@@ -76,5 +79,6 @@ def _complete_casting_test(request: CastingTestRequest, test) -> CastingTestResu
         latest_roll_successes=latest_successes,
         miscast_dice_added=miscast_dice,
         follow_ups=follow_ups,
-        applied_rule_ids=(request.rule_id, RULE_OF_NINE_RULE_ID),
+        applied_rule_ids=(request.rule_id, RULE_OF_NINE_RULE_ID, *((MIXING_WINDS_RULE_ID,) if mixing else ())),
+        mixing_winds_dice=mixing,
     )

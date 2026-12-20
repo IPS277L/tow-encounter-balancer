@@ -18,6 +18,9 @@ from towr.domain.turn_models import CombatActionKind
 def pc_recover_removable(member, condition,*,state=None):
     if state is not None:
         from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
+        from towr.domain.pc_necromancy_battlefield_models import dwellers_prevent_standing
+        if condition is Condition.PRONE and dwellers_prevent_standing(state, member.actor_id):
+            return False
         if condition in pc_prayer_ongoing_conditions(state,member.actor_id):return False
     return (not member.injury.dead and member.injury.conditions.has(condition)
         and not has_ongoing_condition(member.injury,condition))

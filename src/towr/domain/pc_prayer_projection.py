@@ -116,6 +116,11 @@ def consume_pc_prayer_test(before,updates,test):
     from towr.domain.faith_morr_death_models import append_morr_mortality
     from towr.domain.faith_morr_test_models import MorrTestConsumption
     from towr.domain.injury_models import CharacterInjuryState,WoundRestrictionEffect,WoundRestriction
+    from towr.domain.pc_magic_models import consume_magic_modifiers
+    modifiers = updates.get('magic_modifiers',before.magic_modifiers)
+    remaining = consume_magic_modifiers(modifiers,test.test)
+    if remaining != modifiers:
+        updates['magic_modifiers'] = remaining
     actor=test.source.actor_id
     view=MorrPhysicalView(before,updates)
     original=pc_actor_injury(view,actor)

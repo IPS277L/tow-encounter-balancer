@@ -117,9 +117,21 @@ CASTING_WINDOW_PROOFS = (PcCastingTestProof, PcCastingCommitProof,
 
 def completed_casting_proofs(history):
     """Only released spell decisions, never an unfinished raw Casting Test."""
-    from towr.domain.pc_magic_models import PcCastingProof
-    return tuple(proof.casting if type(proof) is PcCastingCommitProof else proof
-                 for proof in history if type(proof) in (PcCastingProof, PcCastingCommitProof))
+    from towr.domain.pc_magic_models import PcCastingProof, PcMagicEffectProof, PcMagicInterruptionProof
+    from towr.domain.pc_spell_recast_models import PcRecastSpellRelease, PcSpellRecast
+
+    releases = []
+    for proof in history:
+        if type(proof) is PcCastingCommitProof:
+            releases.append(proof.casting)
+        elif type(proof) in (PcCastingProof, PcRecastSpellRelease):
+            releases.append(proof)
+        elif type(proof) is PcMagicInterruptionProof and proof.spell_id is not None:
+            releases.append(proof)
+        elif (type(proof) is PcMagicEffectProof and type(proof.result) is PcSpellRecast
+                and proof.result.release is not None):
+            releases.append(proof.result.release)
+    return tuple(releases)
 
 
 def validate_casting_window(state):

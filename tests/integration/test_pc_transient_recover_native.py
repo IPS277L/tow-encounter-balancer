@@ -139,8 +139,9 @@ class TransientRecoverTests(TestCase):
         self.assertTrue(pc_actor_injury(closing.state,actor).conditions.has(Condition.DRAINED))
 
     def test_recover_preserves_an_independent_grim_modifier(self):
-        from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
-        from towr.domain.pc_magic_models import PcMagicModifier
+        from towr.domain.injury_models import (
+            WoundEffectDuration, WoundEntryId, WoundRecord, WoundRestriction, WoundRestrictionEffect,
+        )
         from towr.domain.pc_morr_body_models import MorrPhysicalView
         from towr.domain.pc_condition_recover_models import build_condition_recover
         from towr.rules.test_resolution import resolve_test
@@ -153,8 +154,11 @@ class TransientRecoverTests(TestCase):
         exposed = first_step(source,PcIngestionProof,rng=Constant(10))
         step = first_step(source,PcConditionRecoverProof,before=exposed.state,rng=Constant(1))
         prior = step.source
-        other = PcMagicModifier('another:grim',member.actor_id,PcMagicTaskKind.AWARENESS_GRIM)
-        view = MorrPhysicalView(prior,{'magic_modifiers':(*prior.magic_modifiers,other)})
+        body = prior.participant(member.actor_id)
+        wound = WoundRecord(1,WoundEntryId.CRUSHED_RIB,10,(5,5),effect_resolved=True)
+        effect = WoundRestrictionEffect(1,WoundRestriction.NEXT_TEST_IS_GRIM,WoundEffectDuration.NEXT_TEST)
+        body = replace(body,injury=replace(body.injury,wounds=(wound,),active_wound_effects=(effect,)))
+        view = MorrPhysicalView(prior,{'party':(body,)})
         test = build_condition_recover(view).choice.test
         self.assertNotIn('RULE-HEALTH-008:blinded',{row.rule_id for row in test.quality_modifiers})
         self.assertIn(TestQuality.GRIM,{row.quality for row in test.quality_modifiers})
@@ -212,7 +216,7 @@ class TransientRecoverTests(TestCase):
             with self.subTest(timed=timed):
                 spell = replace(stone(),effect=PettyEffect.CONDITION,condition=Condition.BLINDED,
                     duration=PettyDuration(additional_cv=0) if timed else None)
-                source = battle(petty_spells=(spell,))
+                source = battle(improvised_spells=(spell,))
                 enemy = replace(magic_battle('staff').enemies[0].definition.generated_components,
                     initiative=3,awareness=5).participant('minion1')
                 source = replace(source,enemies=(enemy,))

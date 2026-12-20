@@ -68,6 +68,9 @@ def _cancelled(state,segment,producer_index):
     from towr.domain.condition_models import Condition
     from towr.domain.pc_miracle_patient_models import miracle_patient_present
     actor=segment.request.plan.actor_id
+    from towr.domain.pc_bilocation_combat import current_bilocation_target, frozen_bilocation_body_present
+    body=current_bilocation_target(segment.request.view,actor)
+    if body is not None and not frozen_bilocation_body_present(state,body):return True
     if not miracle_patient_present(state,actor):return True
     if state.battlefield.spatial.placement_for(actor).zone_id!=segment.battlefield.spatial.placement_for(actor).zone_id:
         return True  # A genuine Hazard retreat/displacement ends the old route.

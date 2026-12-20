@@ -132,7 +132,8 @@ class OathGenerationTests(unittest.TestCase):
 
     def test_sampling_and_mutation_use_whole_explicit_sources(self):
         declared=source()
-        space=fixed_space((declared,))
+        # A fighter may keep their Bretonnian origin after removing the oath.
+        space=replace(fixed_space((declared,)),allowed_origins=(TalentOrigin.BRETONNIAN_HUMAN,))
         samples=[space.sample(Random(seed)) for seed in range(16)]
         self.assertTrue(any(npc.oath_context is None for npc in samples))
         self.assertTrue(any(npc.oath_context is not None for npc in samples))
@@ -143,12 +144,26 @@ class OathGenerationTests(unittest.TestCase):
                 self.assertEqual(npc.oath_context,declared.context)
                 self.assertEqual(npc.talent_facts,declared.talent_facts)
         owned=next(npc for npc in samples if npc.oath_context is not None)
-        removed=space.mutate(owned,Random(3))
+        # Select the actual oath mutation, independent of the order of other
+        # legal component mutations in the search space.
+        class OathMutationChoice(Random):
+            def __init__(self, target):
+                super().__init__(0)
+                self.target = target
+
+            def choice(self, candidates):
+                return next(candidate for candidate in candidates if candidate.oath_context == self.target)
+
+        removed=space.mutate(owned,OathMutationChoice(None))
         self.assertIsNone(removed.oath_context)
         self.assertEqual(removed.talents,())
-        restored=space.mutate(removed,Random(3))
+        self.assertIs(removed.talent_facts.origin,TalentOrigin.BRETONNIAN_HUMAN)
+        self.assertTrue(space.contains(removed))
+        restored=space.mutate(removed,OathMutationChoice(declared.context))
         self.assertEqual(restored.oath_context,declared.context)
         self.assertEqual(restored.talents,declared.talents)
+        self.assertEqual(restored.talent_facts,declared.talent_facts)
+        self.assertTrue(space.contains(restored))
         self.assertFalse(replace(space,allowed_oath_sources=()).contains(owned))
 
     def test_declared_characteristics_remain_bound_to_the_allowed_source(self):

@@ -38,6 +38,11 @@ from towr.domain.pc_back_in_saddle_models import PcBackInSaddleMoveProof,PcBackI
 from towr.domain.pc_weighted_net_models import PcNetPickupProof,PcNetApproachProof,PcNetIncidentalPickupProof
 from towr.domain.pc_profile_critical_models import PcMountedProfileCriticalProof
 from towr.domain.pc_magic_minion_models import PcMagicMinionDefeatAck
+from towr.domain.pc_necromancy_battlefield_models import PcDwellersBurial
+from towr.domain.pc_bilocation_combat import (
+    BILOCATION_PROOFS, PcBilocationAppearance, PcBilocationFocus, PcBilocationRevealProof,
+    PcBilocationEnd, PcBilocationChannelStart, PcBilocationChannelEnd,
+)
 
 
 FaithOrdinaryProof=(PcBoundWeaponPreparationProof|PcBoundWeaponDestructionProof|PcBoundSpellCompletionProof
@@ -52,7 +57,9 @@ FaithOrdinaryProof=(PcBoundWeaponPreparationProof|PcBoundWeaponDestructionProof|
     |PcShieldReleaseProof|PcRangedReloadProof|PcNpcApproachProof|PcShieldDropProof|PcShieldApproachProof
     |PcBriarrootWeaponPickupProof|PcBriarrootWeaponApproachProof|PcBlunderbussTargetProof|PcBlunderbussProfileProof
     |PcBlunderbussEndProof|PcBlunderbussMinionDefeatProof|PcBackInSaddleMoveProof|PcBackInSaddleRecoverProof
-    |PcNetPickupProof|PcNetApproachProof|PcNetIncidentalPickupProof|PcMountedProfileCriticalProof|PcMagicMinionDefeatAck)
+    |PcNetPickupProof|PcNetApproachProof|PcNetIncidentalPickupProof|PcMountedProfileCriticalProof|PcMagicMinionDefeatAck
+    |PcBilocationAppearance|PcBilocationFocus|PcBilocationRevealProof|PcBilocationEnd
+    |PcBilocationChannelStart|PcBilocationChannelEnd|PcDwellersBurial)
 
 
 def faith_ordinary_proof_types():
@@ -68,13 +75,18 @@ def faith_ordinary_proof_types():
         PcShieldReleaseProof,PcRangedReloadProof,PcNpcApproachProof,PcShieldDropProof,PcShieldApproachProof,
         PcBriarrootWeaponPickupProof,PcBriarrootWeaponApproachProof,PcBlunderbussTargetProof,PcBlunderbussProfileProof,
         PcBlunderbussEndProof,PcBlunderbussMinionDefeatProof,PcBackInSaddleMoveProof,PcBackInSaddleRecoverProof,
-        PcNetPickupProof,PcNetApproachProof,PcNetIncidentalPickupProof,PcMountedProfileCriticalProof,PcMagicMinionDefeatAck)
+        PcNetPickupProof,PcNetApproachProof,PcNetIncidentalPickupProof,PcMountedProfileCriticalProof,PcMagicMinionDefeatAck,
+        *BILOCATION_PROOFS,PcDwellersBurial)
 
 
 def faith_ordinary_proof_id(proof:FaithOrdinaryProof,source)->str:
     """Use the real action/impact/item boundary, not a mutable row counter."""
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     kind=type(proof)
+    if kind is PcDwellersBurial:return proof.id
+    if kind in BILOCATION_PROOFS:
+        cast_id=proof.impact.target.effect.source_cast_id if kind is PcBilocationRevealProof else proof.cast_id
+        return f'{cast_id}:{kind.__name__}:{len(source.history)}'
     if kind is PcMountedProfileCriticalProof:return proof.request.id
     if kind is PcMagicMinionDefeatAck:return proof.id
     if kind is PcBoundWeaponPreparationProof:return proof.action_id+':bound-object-prepare'

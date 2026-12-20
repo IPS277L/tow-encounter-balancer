@@ -74,6 +74,9 @@ def npc_mount_resilience_source(state, actor_id, *, mounted=None):
     for value in state.mounts:
         replace(value)
     actual = next((value for value in state.mounts if value.actor_id == actor_id), None)
+    from towr.domain.pc_spectral_steed_models import spectral_rider
+    if spectral_rider(state,actor_id) is not None:
+        return None
     if source_mount is None:
         if actual is not None or mounted is not None:
             raise ValueError('NPC without a mount component cannot invent mounted state')
@@ -121,9 +124,14 @@ def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=
         raise ValueError('numeric NPC definitions cannot invent a physical Shield transition')
     from towr.domain.pc_npc_weapon_inventory import npc_has_working_shield
     from towr.domain.pc_rust_models import npc_rust_armour_witness
-    return npc_equipment_resilience(initial.definition, actor_id,
+    base = npc_equipment_resilience(initial.definition, actor_id,
         shield_held=npc_has_working_shield(state,actor_id) if shield_held is None else shield_held,
         mount_source=mount,creature_source=complete,**npc_rust_armour_witness(state,actor_id,initial.definition))
+    from towr.domain.pc_mount_models import pc_is_mounted
+    from towr.domain.pc_spectral_steed_models import spectral_rider
+    if spectral_rider(state,actor_id) is not None and (pc_is_mounted(state,actor_id) if mounted is None else mounted):
+        return replace(base,bonus=base.bonus+1,armoured=True)
+    return base
 
 
 def npc_current_resilience(state, actor_id, *, shield_held=None, mounted=None):

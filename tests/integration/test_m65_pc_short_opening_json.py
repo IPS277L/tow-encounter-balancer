@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.support.pc_bow_scenarios import bow_profile, make_pc_bow_scenario
+from tests.support.magic_weapon_battles import magic_battle
 from tests.support.pc_melee_fixtures import make_pc_melee_scenario, with_pc_melee_brute
 from tests.support.pc_ranged_scenarios import make_pc_ranged_scenario
 from tests.support.pc_shield_scenarios import shield_loadout
@@ -24,6 +25,7 @@ from towr.domain.pc_melee_models import (
 from towr.domain.pc_npc_catalog import PcBookNpcProfile, create_pc_book_npc
 from towr.domain.pc_npc_close_shooting_models import PcNpcCloseShootingProtectionPolicy
 from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
+from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.weapon_inventory_models import WEAPON_COUNT_BURDEN_RULE_ID,carrying_burden_rule_ids
 from towr.domain.test_models import Skill
 from towr.simulation.pc_melee_models import PcMeleeSimulationRequest
@@ -31,11 +33,24 @@ from towr.simulation.pc_melee_simulation import run_pc_melee_trial
 
 
 def request_document(*, balance=False, weapon=PcMeleeWeapon.SHORTBOW):
-    source = make_pc_bow_scenario(weapon=weapon, enemy_count=2, max_rounds=3)
+    if weapon is PcMeleeWeapon.DRAGON_BOW:
+        # Dragon fire requires complete generated NPC Endurance and a real
+        # battlefield. The legacy simple Short-opening contract has neither.
+        source = magic_battle('dragon_bow',distance='short',count=2,rounds=3)
+        first = source.enemies[0]
+        opponents = tuple(replace(enemy,definition=first.definition,
+            state=replace(enemy.state,definition_id=first.definition.id))
+            for enemy in (first.definition.generated_components.participant(actor)
+                for actor in source.enemy_activation_order))
+        source = replace(source,enemies=opponents)
+    else:
+        source = make_pc_bow_scenario(weapon=weapon, enemy_count=2, max_rounds=3)
     raw = document(balance=balance)
     raw['template' if balance else 'scenario'] = scenario_document(source)
     if balance:
         raw['generation']['facts'] = deepcopy(raw['template']['facts'])
+        if weapon is PcMeleeWeapon.DRAGON_BOW:
+            raw['generation']['groups'][0]['actor_ids'] = list(source.enemy_activation_order)
         raw['evaluation'].update(trials_per_candidate=1, max_total_trials=2)
     else:
         raw['simulation']['trials'] = 2
@@ -43,7 +58,7 @@ def request_document(*, balance=False, weapon=PcMeleeWeapon.SHORTBOW):
 
 
 class PcShortOpeningJsonTests(unittest.TestCase):
-    def test_three_bow_sources_have_only_actual_shooting_facts_and_roundtrip_both_families(self):
+    def test_bow_sources_have_only_actual_shooting_facts_and_roundtrip_both_families(self):
         for weapon in PC_BOW_WEAPONS:
             for balance in (False, True):
                 with self.subTest(weapon=weapon, balance=balance):
@@ -55,20 +70,28 @@ class PcShortOpeningJsonTests(unittest.TestCase):
                     self.assertEqual(scenario_document(source), raw[key])
                     member = source.party[0]
                     self.assertIs(member.initial_weapon_hand, PcTwoHandedGrip.BOTH)
-                    self.assertIsNone(member.pc.initiative)
-                    self.assertIsNone(member.pc.dexterity)
-                    self.assertEqual(raw[key]['party'][0]['pc']['ranged'], {
-                        'ballistic_skill':3, 'shooting':4, 'ammunition_supply_confirmed':True})
-                    self.assertEqual(raw[key]['short_range_opening'], {
-                        'party_clustered_confirmed':True, 'npc_approach_clear_confirmed':True})
+                    if weapon is PcMeleeWeapon.DRAGON_BOW:
+                        self.assertEqual(raw[key]['party'][0]['pc']['ranged'], {
+                            'ballistic_skill':4,'shooting':5,'ammunition_supply_confirmed':True})
+                        self.assertIs(source.battlefield.initial_range,RangedWeaponRange.SHORT)
+                        self.assertIsNone(source.short_range_opening)
+                        self.assertTrue(all(any(profile.skill is Skill.ENDURANCE for profile in enemy.definition.protection)
+                            for enemy in source.enemies))
+                    else:
+                        self.assertIsNone(member.pc.initiative)
+                        self.assertIsNone(member.pc.dexterity)
+                        self.assertEqual(raw[key]['party'][0]['pc']['ranged'], {
+                            'ballistic_skill':3, 'shooting':4, 'ammunition_supply_confirmed':True})
+                        self.assertEqual(raw[key]['short_range_opening'], {
+                            'party_clustered_confirmed':True, 'npc_approach_clear_confirmed':True})
 
     def test_bows_forbid_reload_firearm_and_bonus_facts_with_strict_scalar_types(self):
         class Number(int):
             pass
         class Alias(str, Enum):
             SHORTBOW = 'shortbow'
-        member = make_pc_bow_scenario().party[0]
         for weapon in PC_BOW_WEAPONS:
+            member = wire.parse_pc_melee_simulation_request(json.dumps(request_document(weapon=weapon))).request.scenario.party[0]
             for field, value in (('has_blackpowder_lore',True), ('has_blackpowder_kit',True),
                     ('dexterity',4),
                     ('reload_hand_policy','two_available_hands'), ('repeater_bonus_policy','never'),
@@ -80,6 +103,7 @@ class PcShortOpeningJsonTests(unittest.TestCase):
                     replace(member,pc=replace(member.pc,ranged=changed))
                 with self.assertRaises(PcMeleeSimulationInputError):
                     wire.parse_pc_melee_simulation_request(json.dumps(raw))
+        member = make_pc_bow_scenario().party[0]
         for weapon in ('shortbow', Alias.SHORTBOW):
             with self.assertRaises(TypeError):
                 replace(member.pc, weapon=weapon)
@@ -194,7 +218,7 @@ class PcShortOpeningJsonTests(unittest.TestCase):
                     run_pc_melee_trial(forged,0,rng_factory=rng)
                 rng.assert_not_called()
 
-    def test_three_bows_cross_actual_services_count_search_and_full_current_echoes(self):
+    def test_bows_cross_actual_services_count_search_and_full_current_echoes(self):
         for weapon in PC_BOW_WEAPONS:
             for balance in (False,True):
                 raw = request_document(balance=balance,weapon=weapon)
@@ -204,6 +228,7 @@ class PcShortOpeningJsonTests(unittest.TestCase):
                         for count in (1,2):
                             projected = project_pc_melee_candidate(command.request,(count,)).scenario
                             self.assertEqual(projected.short_range_opening,command.request.template.short_range_opening)
+                            self.assertEqual(projected.battlefield,command.request.template.battlefield)
                             self.assertEqual(projected.party[0].pc.ranged,command.request.template.party[0].pc.ranged)
                         result = execute_pc_melee_balance(command)
                         output = json.loads(wire.encode_pc_melee_balance_result(command,result))

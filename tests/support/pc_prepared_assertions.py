@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from tests.support.pc_melee_fixtures import make_pc_melee_scenario
 from tests.support.pc_melee_scripted import ScriptedD10, first_wound_script, heavy_prefix
-from towr.domain.pc_melee_result_models import PcMeleeState, validate_pc_melee_source_types
+from towr.domain.pc_melee_result_models import PcMeleeState, pc_melee_proof_event, validate_pc_melee_source_types
 from towr.domain._pc_runtime_frame import _PcRuntimeOwner, pc_forecast_frame
 from towr.engine.pc_melee_runner import run_pc_melee_scenario
 from towr.engine.pc_prepared import prepare_pc_melee_scenario, run_prepared_pc_melee
@@ -34,8 +34,9 @@ class PcPreparedAssertions:
         seen=[]
         def observe(before,proof,after):
             expected=reference.steps[len(seen)]
-            self.assertEqual(proof,expected.proof)
-            validate_pc_melee_source_types(proof,expected.proof)
+            event = pc_melee_proof_event(expected.proof)
+            self.assertEqual(proof,event)
+            validate_pc_melee_source_types(proof,event)
             for actual,canonical in ((before,expected.source),(after,expected.state)):
                 for field in fields(PcMeleeState):
                     left,right=getattr(actual,field.name),getattr(canonical,field.name)

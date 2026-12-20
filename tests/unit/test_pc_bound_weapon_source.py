@@ -117,7 +117,7 @@ class NativeBoundWeaponSourceTests(TestCase):
     def test_missing_or_forged_native_bank_is_rejected(self):
         state=current_state()
         permission=permission_for(state,'pc1')
-        with self.assertRaisesRegex(TypeError,'exact admitted encounter state'):
+        with self.assertRaisesRegex(TypeError,'exact public or owner-issued execution frame'):
             bind_pc_bound_weapon_permission(object(),permission)
         bad=deepcopy(state)
         object.__setattr__(bad.party[0],'weapon_inventory',None)

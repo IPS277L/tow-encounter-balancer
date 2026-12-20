@@ -103,26 +103,30 @@ class K1HiddenGiveGroundExecutionTests(unittest.TestCase):
     def test_movement_restrictions_fail_without_consuming_opportunity(self):
         state, request = context(later=True)
         movement = request.movement
-        for candidate in (
-            replace(movement, state=replace(movement.state, gave_ground_entity_ids=("hero",))),
-            replace(movement, mover_conditions=ConditionState((Condition.PRONE,))),
-            replace(movement, mover_conditions=ConditionState((Condition.DEFENCELESS,))),
-            replace(movement, crosses_obstacle=True),
-            replace(movement, crosses_difficult_terrain=True),
-            replace(movement, path_entity_ids=("scout",)),
-            replace(movement, destination_zone_id="zone:b"),
-            replace(movement, destination_zone_id="zone:d"),
-            replace(movement, destination_zone_id="missing"),
-            replace(movement, destination_zone_id="zone:c", away_from_entity_id="guard"),
+        for changes in (
+            {"state": replace(movement.state, gave_ground_entity_ids=("hero",))},
+            {"mover_conditions": ConditionState((Condition.PRONE,))},
+            {"mover_conditions": ConditionState((Condition.DEFENCELESS,))},
+            {"crosses_obstacle": True},
+            {"crosses_difficult_terrain": True},
+            {"path_entity_ids": ("scout",)},
+            {"destination_zone_id": "zone:b"},
+            {"destination_zone_id": "zone:d"},
+            {"destination_zone_id": "missing"},
+            {"destination_zone_id": "zone:c", "away_from_entity_id": "guard"},
         ):
-            with self.subTest(movement=candidate):
-                selected = replace(request, movement=candidate)
-                before = deepcopy((state, selected))
+            with self.subTest(changes=changes):
+                before = deepcopy((state, request))
+                selected = None
                 with patch.object(lifecycle, "apply_hidden_lifecycle_give_ground") as apply:
                     with self.assertRaises(ValueError):
+                        selected = replace(request, movement=replace(movement, **changes))
+                        before_selected = deepcopy(selected)
                         lifecycle.execute_hidden_lifecycle_give_ground(state, selected)
                 apply.assert_not_called()
-                self.assertEqual((state, selected), before)
+                self.assertEqual((state, request), before)
+                if selected is not None:
+                    self.assertEqual(selected, before_selected)
 
     def test_exceptions_including_broken_application_preserve_inputs(self):
         state, request = context(enemy=True)

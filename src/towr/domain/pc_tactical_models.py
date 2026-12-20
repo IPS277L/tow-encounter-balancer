@@ -85,6 +85,8 @@ def _binomial(dice: int, numerator: int) -> SuccessDistribution:
 
 
 def _distribution(request: TestRequest) -> SuccessDistribution:
+    if request.automatic_failure_rule_id is not None:
+        return (1.0,)
     parameters = _expected_initial_roll_parameters(request)
     dice, threshold = parameters[5:7]
     grim = any(item.quality is TestQuality.GRIM for item in request.quality_modifiers)
@@ -285,6 +287,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             request, _ = build_pc_test_help(state, actor, Skill.MELEE, request)
             from towr.domain.pc_night_dweller_models import night_dweller_forecast_test
             request = night_dweller_forecast_test(view,actor,enemy_id,Skill.MELEE,request,member.injury.conditions)
+            from towr.domain.pc_necromancy_models import vanhel_melee_test
+            request = vanhel_melee_test(view, actor, request)
             if wild:
                 request = pc_wild_test_variant(request,weapon,member.injury.conditions,
                     weapon_use=use,talents=state.source.participant(actor).talents)
@@ -375,6 +379,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     modifiers=[m for m in modifiers if m.amount <= 0]
                 attacker=TestRequest('tactics:incoming-shooting',attack.test_profile,
                     tuple(modifiers),qualities)
+                from towr.domain.pc_arcane_sight_models import arcane_sight_ranged_test
+                attacker = arcane_sight_ranged_test(forecast,enemy_id,attacker)
                 bonus=protection_bonus if enemy_id==incoming[0] else 0
                 skill,defender=pc_close_shooting_protection(forecast,target,enemy_id,
                     pc_melee_action_id(forecast,enemy_id)+':protection',conditions=target_conditions,
@@ -443,6 +449,9 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             attacker = TestRequest('tactics:incoming', attack.test_profile,
                 (*modifiers,*pc_ongoing_test_modifiers(forecast,enemy_id,attack.skill)[0],*body_dice),
                 (*((QualityModifier(WILD_ATTACK_RULE_ID,TestQuality.GLORIOUS),) if wild else ()),*body_quality))
+            if attack.skill is Skill.THROWING:
+                from towr.domain.pc_arcane_sight_models import arcane_sight_ranged_test
+                attacker = arcane_sight_ranged_test(forecast,enemy_id,attacker)
             if attack.skill is Skill.BRAWN and forecast.source.participant(target).policy is PcMeleePolicy.AUTOMATIC_COMBAT:
                 from towr.domain.pc_generated_ranged_advice import pc_brawn_protection
                 skill,_=pc_brawn_protection(forecast,target,pc_melee_action_id(forecast,enemy_id)+':protection')
@@ -563,13 +572,19 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             and pc_preferred_weapon_hand(state,actor) is None)
         from towr.domain.pc_mount_attack_models import pc_mount_primary_needed
         mount_needed=pc_mount_primary_needed(state,actor)
-        needs_recover = _pc_recover_needed(member,
-            unarmed_available=state.source.participant(actor).pc.brawn is not None) and not casting_with_unusable_weapon and not mount_needed
+        from towr.domain.pc_weapon_inventory import pc_weapon_swap_hand
         from towr.domain.weapon_inventory_models import WeaponItemLocation
+        alternative_available = (usable_weapon_hand(member) is None
+            and any(item.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED)
+                and item.id != member.weapon_inventory.active_item_id
+                and pc_weapon_swap_hand(state,actor,item.id) is not None
+                for item in member.weapon_inventory.items))
+        needs_recover = _pc_recover_needed(member,
+            unarmed_available=state.source.participant(actor).pc.brawn is not None or alternative_available
+            ) and not casting_with_unusable_weapon and not mount_needed
         active=member.weapon_inventory.active
         if (active is not None and active.location is WeaponItemLocation.CARRIED
                 and not any(member.injury.conditions.has(condition) for condition in (Condition.PRONE,Condition.STAGGERED))):
-            from towr.domain.pc_weapon_inventory import pc_weapon_swap_hand
             if pc_weapon_swap_hand(state,actor,active.id) is not None:
                 needs_recover=False  # Drawing a carried implement is not paid pickup.
         ranged_actor=state.source.participant(actor).pc.ranged is not None
@@ -907,8 +922,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 for successes,probability in enumerate(pc_test_distribution(state,actor,skill,help_test)))
             consider(CombatActionKind.HELP,ally_id,value,'help_allied_npc_attack',policy)
         wizard = state.source.participant(actor).wizard
-        from towr.domain.pc_improvised_spell_models import actor_petty_spells, casting_spells
-        if wizard is not None or actor_petty_spells(state,actor):
+        from towr.domain.pc_improvised_spell_models import actor_improvised_spells, casting_spells
+        if wizard is not None or actor_improvised_spells(state,actor):
             from towr.domain.pc_magic_models import magic_hand,casting_lore_choice
             from towr.domain.pc_casting_intent_models import prepare_casting_intent,casting_choice_value
             from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
@@ -917,6 +932,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             if (casting_spells(state,actor,preparable=True)
                     and magic_hand(state,actor) is not None and not actor_bound_to_chivalric_combat(state,actor)):
                 request = _pc_test(state,actor,pc_melee_action_id(state,actor)+':willpower',Skill.WILLPOWER,casting=True)
+                from towr.domain.pc_casting_choice_models import apply_mixing_winds
+                request = apply_mixing_winds(state,actor,request)
                 lore=casting_lore_choice(state,actor)
                 intent,request=prepare_casting_intent(state,actor,lore,request,preparable=True)
                 from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock

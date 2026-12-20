@@ -19,6 +19,7 @@ from towr.domain.pc_melee_result_models import (
     PcIncapacitatedTurnEndProof, PcMeleeOutcome, PcMeleeStep, PcRecoverProof,
     initial_pc_melee_state,
 )
+from towr.domain.weapon_inventory_models import weapon_unit_id
 from towr.engine.pc_melee_runner import apply_pc_melee_step, run_pc_melee_scenario
 
 
@@ -97,13 +98,15 @@ class PcVariableGripIntegrationTests(unittest.TestCase):
         return result
 
     def assert_same_physical_weapon(self, result, weapon):
-        self.assertEqual(result.source.party[0].combat_equipment[0].id, 'pole:owned')
+        source_item = result.source.party[0].combat_equipment[0]
+        self.assertEqual(source_item.id, 'pole:owned')
+        item_id = weapon_unit_id('pc', source_item.id, 0)
         for member in (initial_pc_melee_state(result.source).party[0],
                 *(step.state.party[0] for step in result.steps)):
             inventory = member.weapon_inventory
-            self.assertEqual(tuple((item.id, item.weapon) for item in inventory.items),
-                (('pole:owned', weapon),))
-            self.assertEqual(inventory.active_item_id, 'pole:owned')
+            self.assertEqual(tuple((item.id, item.source_item_id, item.weapon) for item in inventory.items),
+                ((item_id, source_item.id, weapon),))
+            self.assertEqual(inventory.active_item_id, item_id)
             self.assertFalse(member.using_backup_weapon)
 
     def test_literal_one_hand_and_two_hand_damage_for_both_weapons(self):
@@ -128,7 +131,7 @@ class PcVariableGripIntegrationTests(unittest.TestCase):
                 initial = initial_pc_melee_state(source).party[0]
                 self.assertIs(initial.weapon_hand, PcWeaponHand.LEFT)
                 self.assertIs(initial.shield.hand, PcWeaponHand.RIGHT)
-                self.assertEqual(initial.weapon_inventory.active.id, 'pole:owned')
+                self.assertEqual(initial.weapon_inventory.active.id, weapon_unit_id('pc', 'pole:owned', 0))
                 with self.assertRaises(ValueError):
                     scenario(weapon, PcTwoHandedGrip.BOTH, shield=True)
 
@@ -174,7 +177,8 @@ class PcVariableGripIntegrationTests(unittest.TestCase):
                     self.assertEqual(swap.state.party[0].body_facts, swap.source.party[0].body_facts)
                     self.assertEqual(swap.state.party[0].injury.wounds, swap.source.party[0].injury.wounds)
                     self.assertEqual(usable_hands(swap.state.party[0]), (healthy,))
-                    self.assertEqual(swap.state.party[0].weapon_inventory.active.id, 'pole:owned')
+                    self.assertEqual(swap.state.party[0].weapon_inventory.active.id,
+                        weapon_unit_id('pc', 'pole:owned', 0))
                     later = pc_attacks(result, after_round=1)
                     self.assertTrue(later)
                     self.assertTrue(all(step.source.party[0].weapon_hand is healthy for step in later))

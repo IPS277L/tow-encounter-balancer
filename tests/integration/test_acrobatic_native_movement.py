@@ -75,7 +75,8 @@ class AcrobaticNativeMovementTests(unittest.TestCase):
         from towr.domain.pc_battlefield_models import PcAirspaceSpec,battlefield_is_midair
         from towr.domain.pc_mount_models import CombatMount,RiderKind
         battle=source(pc_target=True)
-        row=replace(battle.party[0],mount=CombatMount.PEGASUS,rider_kind=RiderKind.HUMAN)
+        row=replace(battle.party[0],pc=replace(battle.party[0].pc,weapon_skill=2,melee=8),
+            mount=CombatMount.PEGASUS,rider_kind=RiderKind.HUMAN)
         battle=replace(battle,party=(row,),facts=replace(battle.facts,unmounted=False),
             battlefield=replace(battle.battlefield,airspace=PcAirspaceSpec()))
         result=execute(battle)

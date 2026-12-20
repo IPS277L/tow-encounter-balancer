@@ -94,7 +94,8 @@ class M2NpcRosterTests(unittest.TestCase):
             replace(first, state=replace(first.state, injury=CharacterInjuryState()))
 
     def test_brute_and_champion_use_distinct_injury_contracts(self):
-        for policy, limit in ((TargetInjuryPolicy.BRUTE, 3), (TargetInjuryPolicy.CHAMPION, None)):
+        for policy, limit in ((TargetInjuryPolicy.BRUTE, 3), (TargetInjuryPolicy.MONSTROSITY, 4),
+                (TargetInjuryPolicy.CHAMPION, None)):
             with self.subTest(policy=policy):
                 profile = replace(definition(), id="synthetic", injury_policy=policy, wound_limit=limit)
                 actor = participant(profile=profile)
@@ -105,7 +106,7 @@ class M2NpcRosterTests(unittest.TestCase):
                         replace(actor, state=replace(actor.state, injury=ProfileInjuryState(0, 3)))
 
     def test_unsupported_policies_profiles_and_invalid_limits_fail_explicitly(self):
-        for policy in (TargetInjuryPolicy.PLAYER, TargetInjuryPolicy.MONSTROSITY):
+        for policy in (TargetInjuryPolicy.PLAYER,):
             with self.subTest(policy=policy), self.assertRaisesRegex(ValueError, "supports"):
                 replace(definition(), injury_policy=policy)
         for limit in (0, 2):

@@ -117,7 +117,9 @@ class ProfileCriticalInjuryTests(TestCase):
         with self.assertRaises(ValueError):validate_pc_initial_ailments(original)
         actual=replace(original.enemies[0].definition.generated_components,endurance=5).participant('minion1')
         validate_pc_initial_ailments(replace(original,enemies=(actual,)))
-        # Athletics is another real printed/generated Skill, not Endurance.
+        # An ongoing fire uses Endurance too.
         context=replace(context,ailments=(FaithAilmentState('minion1',(
             replace(symptom,conditions=frozenset((Condition.ABLAZE,))),)),))
-        validate_pc_initial_ailments(replace(original,battlefield=replace(original.battlefield,faith_context=context)))
+        with self.assertRaises(ValueError):
+            validate_pc_initial_ailments(replace(original,battlefield=replace(original.battlefield,faith_context=context)))
+        validate_pc_initial_ailments(replace(original,enemies=(actual,),battlefield=replace(original.battlefield,faith_context=context)))

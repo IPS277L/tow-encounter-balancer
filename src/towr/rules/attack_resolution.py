@@ -192,6 +192,9 @@ def _validate_completed_test(request: TestRequest, result: TestResult | None) ->
         raise TypeError("attack completion requires a completed TestResult")
     if type(result.trace.request_id) is not str or result.trace.request_id != request.id:
         raise ValueError("completed Test belongs to another attack request")
+    if request.automatic_failure_rule_id is not None:
+        from towr.domain.talent_test_source import validate_completed_talent_test
+        validate_completed_talent_test(request,result)
     if type(result.successes) is not int:
         raise TypeError("completed Test successes must be an integer")
     if result.successes < 0:

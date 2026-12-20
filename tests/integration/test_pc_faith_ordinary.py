@@ -102,6 +102,66 @@ def protected_inventory(*,potion=False,shield=False,swap=False,reserve_action=Tr
 
 
 class FaithOrdinaryNativeTests(TestCase):
+    def test_formal_magic_receipts_keep_the_actual_faith_prefix(self):
+        from tests.integration.test_earth_spirit_spell import earth_battle, order
+        from tests.integration.test_spatial_illusion_spells import column_source, beast_source, ENEMY
+        from tests.integration.test_social_illusion_spells import GOLD_DECLARATION, command_for, scenario_for
+        from towr.domain.pc_earth_spirit_models import EarthSpiritOrderKind, PcEarthSpiritOrderProof
+        from towr.domain.pc_scene_feature_models import scene_zone_features
+        from towr.domain.pc_spatial_illusion_models import (
+            PcCrystalColumnCrossing, PcShimmeringBeastProof, live_columns, live_shimmering_beasts,
+        )
+        from towr.domain.pc_social_illusion_models import GOLD, PcSocialIllusionInspectionProof, fools_gold_appearance
+        from towr.domain.pc_faith_combat_models import PcFaithCombatProof, faith_combat_proof_id
+        from towr.domain.pc_melee_result_models import pc_melee_proof_event
+        from towr.engine.pc_melee_runner import run_pc_melee_scenario
+
+        gold = scenario_for(command_for(GOLD,count=1,initial_range='close',fools_gold=[GOLD_DECLARATION],
+            social_illusion_inspections=[dict(spell=GOLD.value,caster_id='pc',observer_id=ENEMY,
+                round_number=1,gm_confirmation_id='gm:inspect')]))
+        cases = (
+            (earth_battle(order(1,EarthSpiritOrderKind.COVER)), PcEarthSpiritOrderProof),
+            (replace(column_source(),max_rounds=2), PcCrystalColumnCrossing),
+            (beast_source('inspect'), PcShimmeringBeastProof),
+            (gold, PcSocialIllusionInspectionProof),
+        )
+        for source, proof_type in cases:
+            with self.subTest(proof=proof_type.__name__):
+                # The priest and wizard are actual distinct opponents. Faith
+                # cannot be added to the wizard merely to enable journalling.
+                npc = source.enemies[0].definition.generated_components
+                priest = replace(npc,talents=(*npc.talents,*faith_talents(1,deity=DeityId.TAAL)),
+                    talent_facts=replace(npc.talent_facts,origin=TalentOrigin.EMPIRE_HUMAN),
+                    faith=FaithBattleSource('gm:formal-priest',True,0),initiative=4,awareness=5)
+                context = FaithSceneContext('gm:formal-faith-scene',(
+                    FaithConsciousnessFact('gm:formal-awake',ENEMY,True),),())
+                source = replace(source,enemies=(priest.participant(ENEMY),),
+                    battlefield=replace(source.battlefield,faith_context=context))
+                battle = run_pc_melee_scenario(source,Constant(1))
+                step, = (row for row in battle.steps if type(pc_melee_proof_event(row.proof)) is proof_type)
+                receipt = step.proof
+                self.assertIs(type(receipt),PcFaithCombatProof)
+                self.assertEqual(receipt.after_step_count,len(step.source.history))
+                self.assertEqual(step.state.history[-1],receipt.proof)
+                self.assertEqual(faith_combat_proof_id(receipt.proof,step.source),
+                    faith_combat_proof_id(step.state.faith_combat_steps[-1].proof,step.source))
+                self.assertEqual(step.state.faith_actors,step.source.faith_actors)
+                owner, = step.state.faith_actors
+                self.assertEqual(owner.actor_id,ENEMY)
+                self.assertEqual(owner.observance.source.faith,priest.faith)
+                if proof_type is PcEarthSpiritOrderProof:
+                    self.assertTrue(scene_zone_features(step.state,receipt.proof.zone_id).cover)
+                elif proof_type is PcCrystalColumnCrossing:
+                    self.assertTrue(live_columns(step.source))
+                    self.assertFalse(live_columns(step.state))
+                elif proof_type is PcShimmeringBeastProof:
+                    beast, = live_shimmering_beasts(step.state)
+                    self.assertIn(ENEMY,beast.recognized_by)
+                else:
+                    self.assertTrue(receipt.proof.recognized)
+                    self.assertEqual(fools_gold_appearance(step.source,'coins',ENEMY),'gold')
+                    self.assertEqual(fools_gold_appearance(step.state,'coins',ENEMY),'brass')
+
     def test_protected_automatic_weapon_swap_preserves_real_items_hands_and_paid_action(self):
         from towr.domain.pc_weapon_inventory import expected_pc_weapon_swap
         from towr.domain.faith_morr_inventory_preparation_models import MorrInventoryPreparation

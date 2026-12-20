@@ -262,6 +262,7 @@ def _pc_actor_activation_order(state, side, retained_ids=None) -> tuple[str, ...
     summons = pc_summon_bank(state)
     from towr.domain.pc_npc_source_registry import _reinforcements
     reinforcements = _reinforcements(state)
+    from towr.domain.pc_daemon_rift_models import PcDaemonArrival
     ordered = []
     visited = set()
 
@@ -290,10 +291,10 @@ def _pc_actor_activation_order(state, side, retained_ids=None) -> tuple[str, ...
             children.append((key,row.source.actor_id))
         for row in reinforcements:
             if row.source.summoner_id==actor and row.snapshot.state.side is current_side:
-                children.append(((len(row.source.proof.source.history),row.source.index),row.source.actor_id))
+                children.append(((row.source.history_index,row.source.index),row.source.actor_id))
         return tuple(child for _,child in sorted(children,key=lambda item:item[0]))
 
-    def visit(actor,current_side):
+    def visit(actor,current_side,descend):
         if actor in visited:
             raise ValueError('an actual actor cannot occupy two activation positions')
         visited.add(actor)
@@ -304,9 +305,11 @@ def _pc_actor_activation_order(state, side, retained_ids=None) -> tuple[str, ...
         elif pc_actor_side(state, actor) is current_side:
             injury = pc_actor_injury(state, actor)
             from towr.domain.pc_beast_command_models import pc_beast_departed_actor_ids
+            from towr.domain.pc_fascinating_rift_models import rift_departed_actor_ids
             from towr.domain.pc_profile_critical_models import pc_critical_kept_alive
             alive = ((not injury_is_defeated(injury) or pc_critical_kept_alive(state,actor)) and actor not in state.exited_npc_ids
                 and actor not in pc_beast_departed_actor_ids(state)
+                and actor not in rift_departed_actor_ids(state)
                 and (arrival is None or not arrival.departed))
             if alive:
                 ordered.append(actor)
@@ -315,17 +318,21 @@ def _pc_actor_activation_order(state, side, retained_ids=None) -> tuple[str, ...
             if (row.rider_id == actor and row.snapshot.state.side is current_side
                     and (_detached_alive(state, row) if retained_ids is None
                         else row.snapshot.state.actor_id in retained_ids)):
-                visit(row.snapshot.state.actor_id,current_side)
+                descend(row.snapshot.state.actor_id,current_side,descend)
         for child in arrived_children(actor,current_side):
-            visit(child,current_side)
+            descend(child,current_side,descend)
 
     for current_side in CombatSide:
         if side is not None and current_side is not side:
             continue
         order=(state.source.player_activation_order if current_side is CombatSide.PLAYERS_AND_ALLIES
             else state.source.enemy_activation_order)
+        for row in reinforcements:
+            if (type(row.source.arrival) is PcDaemonArrival and row.snapshot.state.side is current_side
+                    and row.source.actor_id not in visited):
+                visit(row.source.actor_id, current_side,visit)
         for actor in order:
-            visit(actor,current_side)
+            visit(actor,current_side,visit)
     if any(row.source.actor_id not in visited for row in reinforcements
             if side is None or row.snapshot.state.side is side):
         raise ValueError('a reinforcement lacks its actual invoker activation position')

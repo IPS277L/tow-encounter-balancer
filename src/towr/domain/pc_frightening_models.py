@@ -48,6 +48,8 @@ def pc_actor_fearsome(state,actor_id):
         return summon.source.abilities.fearsome_rule_id is not None
     if _active_mount(state,actor_id) in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG):return True
     if actor_id in state.source.pc_activation_order:return False
+    from towr.domain.pc_raise_dead_models import raised_skeleton
+    if raised_skeleton(state,actor_id) is not None:return True
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
     creature=pc_npc_creature_source(state,actor_id)

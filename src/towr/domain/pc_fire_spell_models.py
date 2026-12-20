@@ -2,7 +2,7 @@
 from towr.domain.attack_models import ConditionOnGiveGroundOrWoundSpec
 from towr.domain.condition_models import Condition, EffectClassification, EffectImmunity
 from towr.domain.pc_magic_source_models import PcSpellId
-from towr.domain.pc_improvised_spell_models import PcPettySpell
+from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
 from towr.domain.weapon_catalog import WeaponGroup, WeaponKind, weapon_profile
 from towr.domain.weapon_inventory_models import WeaponItemLocation
 
@@ -31,7 +31,7 @@ def exposed_fire_rating(state,actor,conditions):
 
 
 def spell_damage_after_fire_ward(state,spell,actor,damage):
-    if spell in (PcSpellId.FIREBALL,PcSpellId.FIRE_BREATH) or type(spell) is PcPettySpell and spell.fire:
+    if spell in (PcSpellId.FIREBALL,PcSpellId.FIRE_BREATH,PcSpellId.SCREAMING_SKULL) or type(spell) is PcImprovisedSpell and spell.fire:
         return max(0,damage-fire_ward_potency(state,actor))
     return damage
 
@@ -52,21 +52,23 @@ def _flaming_items(inventory):
         and item.kind is not WeaponKind.UNARMED and weapon_profile(item.kind).group is WeaponGroup.MELEE)
 
 
-def flaming_sword_plan(state,caster,targets):
+def flaming_sword_plan(state,caster,targets,*,recast=False):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_inventory, pc_actor_side
-    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.pc_bilocation_combat import shared_spell_target_placements
     from towr.domain.pc_formal_buff_models import active_formal_effects
     from towr.domain.pc_magic_models import SpellChoice
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 
     best = SpellChoice()
-    for actor in pc_active_actor_ids(state,pc_actor_side(state,caster)):
-        if state.battlefield is not None and battlefield_range(state.battlefield,caster,actor) not in (
-                RangedWeaponRange.CLOSE,RangedWeaponRange.SHORT):
+
+    side = None if recast else pc_actor_side(state, caster)
+    for actor in pc_active_actor_ids(state, side):
+        if not shared_spell_target_placements(state,caster,actor,
+                (RangedWeaponRange.CLOSE,RangedWeaponRange.SHORT)):
             continue
         for item in _flaming_items(pc_actor_inventory(state,actor)):
             if (targets is not None and item.id not in targets
-                    or active_formal_effects(state,PcSpellId.FLAMING_SWORD,item.id)):
+                    or not recast and active_formal_effects(state,PcSpellId.FLAMING_SWORD,item.id)):
                 continue
             utility = .9 if item.location is WeaponItemLocation.HELD else .2
             if utility > best.value:
@@ -74,7 +76,7 @@ def flaming_sword_plan(state,caster,targets):
     return best
 
 
-def fiery_aegis_plan(state,caster,potency,targets):
+def fiery_aegis_plan(state,caster,potency,targets,*,recast=False):
     from towr.domain.injury_models import injury_is_defeated
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_injury, pc_actor_side
     from towr.domain.pc_battlefield_models import battlefield_range
@@ -93,23 +95,29 @@ def fiery_aegis_plan(state,caster,potency,targets):
     best = SpellChoice()
     scene = state.source.battlefield
     fire_zones = frozenset(ground_zone_id(state,row.zone) for row in scene.fire_zones) if scene else frozenset()
-    subjects = ((actor,anchor) for anchor in pc_active_actor_ids(state,side)
-        for actor in water_physical_subjects(state,anchor))
+    from towr.domain.pc_bilocation_combat import physical_spell_targets, bilocation_targets_by_placement, bilocation_body_view
+    bodies = bilocation_targets_by_placement(state)
+    subjects = ((placement,placement if subject == anchor else anchor) for anchor in pc_active_actor_ids(state,None if recast else side)
+        for subject in water_physical_subjects(state,anchor)
+        for placement in physical_spell_targets(state,(subject,)))
     for actor, anchor in subjects:
         if (targets is not None and actor not in targets or state.battlefield is not None
                 and battlefield_range(state.battlefield,caster,anchor) is not RangedWeaponRange.CLOSE):
             continue
-        injury = pc_actor_injury(state,actor)
+        body = bodies.get(actor)
+        recipient = actor if body is None else body.effect.caster_id
+        view = state if body is None else bilocation_body_view(state,body)
+        injury = pc_actor_injury(view,recipient)
         if injury_is_defeated(injury):
             continue
-        current = fire_ward_potency(state,actor)
-        effective = spell_effect_potency(state,actor,pc_spell_definition(spell),potency)
-        if effective <= current:
+        current = fire_ward_potency(view,recipient)
+        effective = spell_effect_potency(view,recipient,pc_spell_definition(spell),potency)
+        if effective <= current and not recast:
             continue
         exposed = injury.conditions.ordinary_fire_rating or (fire_zones
             and state.battlefield.spatial.placement_for(anchor).zone_id in fire_zones)
         utility = (.75 if exposed and not current else .12) + (.2 * (effective-current) if threat else 0)
-        if utility > best.value:
+        if utility > best.value or recast and best.spell is None:
             best = SpellChoice(spell,(actor,),utility)
     return best
 

@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import replace
 import json
+from random import Random
 import unittest
 from unittest.mock import Mock,patch
 
@@ -114,15 +115,9 @@ class PcBrewguardJsonTests(unittest.TestCase):
     def test_native_consequences_reach_trials_and_summary_without_effect_action_costs(self):
         raw=brewguard_document()
         command=wire.parse_pc_melee_simulation_request(json.dumps(raw))
-        native=[]
-
-        def observe(source,rng):
-            result=run_pc_melee_scenario(source,rng)
-            native.append(result)
-            return result
-
-        with patch('towr.simulation.pc_melee_simulation.run_pc_melee_scenario',side_effect=observe):
-            result=run_pc_melee_simulation(command.request)
+        native=tuple(run_pc_melee_scenario(command.request.scenario,Random(command.request.seed_for(index)))
+            for index in range(command.request.trials))
+        result=run_pc_melee_simulation(command.request)
         summary=summarize_pc_melee_simulation(result)
         self.assertEqual((len(native),len(result.records),summary.trials),(2,2,2))
         self.assertTrue(any(step.state.enemy('brewguard1').state.injury.conditions.has(Condition.DISTRACTED)

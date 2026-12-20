@@ -248,7 +248,9 @@ def charge_movement_clock_matches(phase: ChargeMovementResult, current: CombatRo
         return False
     original=phase.round_state
     added=set(current.excluded_turn_entity_ids)-set(original.excluded_turn_entity_ids)
-    return (set(original.excluded_turn_entity_ids)<=set(current.excluded_turn_entity_ids)
+    return (original.round_number == current.round_number
+        and not added.intersection(original.completed_turn_entity_ids)
+        and set(original.excluded_turn_entity_ids)<=set(current.excluded_turn_entity_ids)
         and phase.actor_id not in added and phase.target_id not in added
         and replace(original,excluded_turn_entity_ids=current.excluded_turn_entity_ids)==current)
 

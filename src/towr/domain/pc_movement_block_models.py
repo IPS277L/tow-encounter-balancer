@@ -23,6 +23,11 @@ def pc_enemy_path_blockers(state,actor,path,*,battlefield=None):
             raise ValueError('enemy path blockers cannot invent route geometry')
         previous=zone
     enemies=pc_opponent_ids(state, actor)
+    from towr.domain.pc_bilocation_combat import bilocation_body_owners
+    opposing = set(enemies)
+    placed = {row.entity_id for row in current.spatial.placements}
+    enemies = (*enemies, *(body for body,owner in bilocation_body_owners(state).items()
+        if owner in opposing and body in placed))
     intermediates=set(path[:-1])
     return tuple(enemy for enemy in enemies
         if battlefield_range(current,actor,enemy) is RangedWeaponRange.CLOSE

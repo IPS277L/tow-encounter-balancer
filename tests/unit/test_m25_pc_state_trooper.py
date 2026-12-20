@@ -153,7 +153,7 @@ class PcStateTrooperTests(unittest.TestCase):
     def test_forged_source_is_rejected_before_any_random_roll(self):
         source=deepcopy(single_source())
         object.__setattr__(source.enemies[0].definition.protection[0],'skill',Skill.ATHLETICS)
-        with patch('towr.engine.pc_melee_runner.resolve_test') as resolve:
+        with patch('towr.engine.pc_action_execution.resolve_test') as resolve:
             with self.assertRaises((TypeError,ValueError)):
                 run_pc_melee_scenario(source,ScriptedD10(()))
             resolve.assert_not_called()

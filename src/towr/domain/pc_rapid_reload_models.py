@@ -46,12 +46,16 @@ def actor_moved_this_turn(state: PcMeleeState, actor: str) -> bool:
     from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
     from towr.domain.pc_water_hazard_models import _movement_segments
     from towr.domain.pc_turn_start_models import pc_turn_start_evidence
+    from towr.domain.pc_bilocation_combat import bilocation_body_history
     turn = state.round_state.active_turn
     if turn is None or turn.actor_id != actor:
         raise ValueError('current-turn movement requires the actual active actor')
     movement_types = (PcBattlefieldMoveProof, PcNpcApproachProof, PcShieldApproachProof,
         PcNetApproachProof, PcBriarrootWeaponApproachProof, PcGiveGroundProof, PcBrokenMoveProof)
-    for proof in reversed(state.history):
+    start_index = next((index for index in range(len(state.history)-1,-1,-1)
+        if pc_turn_start_evidence(state.history[index]) is not None),0)
+    history = tuple(bilocation_body_history(state,actor,start=start_index))
+    for _,proof in reversed(history):
         start=pc_turn_start_evidence(proof)
         if start is not None:
             if start.turn.actor_id != actor or start.state.round_number != state.round_state.round_number:

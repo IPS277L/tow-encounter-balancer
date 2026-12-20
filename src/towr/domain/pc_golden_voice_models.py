@@ -58,6 +58,9 @@ def selected_pc_golden_voice(state, actor=None, cost=None):
     from towr.domain.pc_broken_battlefield_models import pc_broken_run_selected, pc_broken_turn_blocked
     if pc_broken_turn_blocked(state) or pc_broken_run_selected(state) or not _available_body(state, actor):
         return None
+    from towr.domain.pc_seance_models import has_spoken_voice
+    if not has_spoken_voice(state, actor):
+        return None
     voice = _voice_owner(state, actor)
     if voice is None or not voice.voice_available_confirmed:
         return None

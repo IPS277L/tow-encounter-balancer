@@ -66,6 +66,7 @@ def _command_selects_standard_recover(state,actor):
 
 
 def build_companion_recover(state):
+    from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     actor = _active_companion(state)
     if actor is None or not (companion_recover_needed(state,actor) or _command_selects_standard_recover(state,actor)):
         raise ValueError('no actual companion standard Recover is selected')
@@ -78,7 +79,7 @@ def build_companion_recover(state):
     return RecoverActionExecutionRequest(pc_melee_action_id(state, actor) + ':companion:recover',
         state.round_state, actor, conditions, close_enemy, 1, RecoverMode.STANDARD,
         RecoverStandardChoice(WizardMagicState(), staggered_target=target(Condition.STAGGERED),
-            prone_target=target(Condition.PRONE)))
+            prone_target=dwellers_prone_target(state, target(Condition.PRONE))))
 
 
 @dataclass(frozen=True, slots=True)

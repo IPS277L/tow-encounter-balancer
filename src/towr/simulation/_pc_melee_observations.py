@@ -11,7 +11,7 @@ from towr.domain.pc_melee_result_models import PcAttackProof,PcHelpProof,PcRecov
 from towr.domain.pc_aim_models import PcAimProof
 from towr.domain.pc_npc_aim_models import PcNpcAimProof
 from towr.domain.pc_potion_models import PcPotionRecoverProof
-from towr.domain.pc_magic_models import PcCastingProof,PcMiscastRollProof,PcNpcMagicRecoverProof
+from towr.domain.pc_magic_models import PcCastingProof,PcMiscastRollProof,PcNpcMagicRecoverProof,PcMagicInterruptionProof
 from towr.domain.pc_countercasting_models import PcCastingTestProof,PcCastingCommitProof
 from towr.domain.pc_flagellant_models import PcNpcRecoverProof
 from towr.domain.pc_npc_champion_models import PcNpcChampionRecoverProof
@@ -79,7 +79,7 @@ def observe_pc_journal_step(totals, ranged_actors, step):
         totals.potion[proof.actor_id,proof.item_id]+=1
     if kind in (PcCastingProof,PcCastingTestProof):
         totals.casting_starts[proof.actor_id]+=1
-    if kind in (PcCastingProof,PcCastingCommitProof):
+    if kind in (PcCastingProof,PcCastingCommitProof,PcMagicInterruptionProof):
         casting=proof.casting if kind is PcCastingCommitProof else proof
         if casting.spell_id is not None:
             totals.casting_completions[casting.actor_id]+=1

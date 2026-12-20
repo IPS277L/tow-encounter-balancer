@@ -40,7 +40,7 @@ class PcOngoingTestEffectsTests(TestCase):
         test=pc_prayer_test_request(state,'pc','actual:endurance',Skill.ENDURANCE).test
         self.assertFalse(any('ailment:' in row.rule_id for row in test.dice_modifiers))
 
-    def test_source_can_preview_initial_symptoms_but_ordinary_runner_cannot_skip_retention(self):
+    def test_initial_symptoms_are_retained_by_ordinary_runner(self):
         from towr.domain.pc_melee_result_models import initial_pc_melee_state
         scene=description(PrayerId.BITTER_CARTHASIS)
         member=replace(scene.party[0],talents=(),faith=None,talent_facts=None)
@@ -48,5 +48,4 @@ class PcOngoingTestEffectsTests(TestCase):
         scene=replace(scene,party=(member,),battlefield=replace(scene.battlefield,
             faith_context=replace(scene.battlefield.faith_context,ailments=(FaithAilmentState('pc',(disease,)),))))
         self.assertTrue(prepare_pc_melee_state(scene).participant('pc').injury.conditions.has(Condition.DRAINED))
-        with self.assertRaisesRegex(ValueError,'ordinary battle admission remains closed'):
-            initial_pc_melee_state(scene)
+        self.assertTrue(initial_pc_melee_state(scene).participant('pc').injury.conditions.has(Condition.DRAINED))

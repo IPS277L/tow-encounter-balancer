@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from towr.domain.condition_models import Condition
 from towr.domain.pc_arcane_observation_models import (
     ArcaneObservationKind, PcArcaneObservation, arcane_observation_skill, instinctive_spite_observation,
+    spoken_bargain_reason,
 )
 from towr.domain.talent_catalog import TalentId
 from towr.domain.test_models import DiceModifier, QualityModifier, QualityModifierSource, Skill, TestQuality, TestRequest, TestResult
@@ -211,16 +212,10 @@ def investigation_test(state, opportunity):
         else:
             identifier = f'{state.source.id}:{opportunity.id}:observe'
         test = _social_test(state, opportunity.actor_id, identifier, skill, None,
-            sight_required=False, assisted=bargain or paid_awareness)
+            sight_required=False, assisted=bargain or paid_awareness,
+            detects_magic=opportunity.kind in (ArcaneObservationKind.SPELL,ArcaneObservationKind.SPITE))
         from towr.domain.pc_medical_models import effective_medical_injury
         drained = effective_medical_injury(state, opportunity.actor_id).conditions.has(Condition.DRAINED)
-        if opportunity.kind is ArcaneObservationKind.SPELL:
-            from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
-            arcane_sight = {row.source_id for row in state.magic_modifiers
-                if row.target_id == opportunity.actor_id and row.kind is PcMagicTaskKind.AWARENESS_GRIM}
-            test = replace(test,quality_modifiers=tuple(
-                modifier if modifier.rule_id not in arcane_sight else replace(modifier,quality=TestQuality.GLORIOUS)
-                for modifier in test.quality_modifiers if modifier.rule_id not in arcane_sight or not drained))
         if (opportunity.bargain is not None and opportunity.bargain.difficulty
                 and (not drained or opportunity.bargain.difficulty < 0)):
             test = replace(test, dice_modifiers=(*test.dice_modifiers,
@@ -276,6 +271,7 @@ class PcInvestigationProof:
     glorious: FateGloriousSpendResult | None = None
     opposition: TestResult | None = None
     casting_request_id: str | None = None
+    spoken_reason: str | None = None
 
     @property
     def actor_id(self):
@@ -367,6 +363,8 @@ def project_investigation(state, proof):
     incidental = skill is None
     selected = select_casting_observation(state) if watching_cast else select_investigation(state,incidental=incidental)
     _same(proof.opportunity,selected,'investigation requires its actual opportunity')
+    words = spoken_bargain_reason(state,proof.opportunity) if type(proof.opportunity) is PcArcaneObservation else None
+    _same(proof.spoken_reason,words,'the bargain must retain the actual spoken reason')
     request_id = state.casting_window.start.request.id if watching_cast else None
     _same(proof.casting_request_id,request_id,'investigation changed the actual Casting Test source')
     test = investigation_test(state,proof.opportunity)

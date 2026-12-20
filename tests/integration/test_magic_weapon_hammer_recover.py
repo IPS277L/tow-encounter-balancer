@@ -44,7 +44,7 @@ class NpcHammerMiss(Threes):
 class MagicWeaponHammerRecoverTests(unittest.TestCase):
     def test_pc_paid_retrieval_restores_same_unit_and_marker_only_after_real_success(self):
         source = pc_after_horse_charge_source('grotarggs_hammer', count=2, rounds=3)
-        rng = ScriptedD10([3] * 8 + [10] * 12 + [3] * 30)
+        rng = ScriptedD10([3] * 8 + [10] * 12 + [3] * 54)
         result = run_native(self, source, rng)
         rng.assert_exhausted()
         recover, = (step for step in result.steps if type(step.proof) is PcHammerRetrievalProof)
@@ -73,7 +73,8 @@ class MagicWeaponHammerRecoverTests(unittest.TestCase):
         self.assertTrue(recover.source.participant(actor).injury.conditions.has(Condition.STAGGERED))
         self.assertTrue(recover.state.participant(actor).injury.conditions.has(Condition.STAGGERED))
         self.assertFalse(hasattr(proof.result.resolution, 'condition_changes'))
-        self.assertEqual(result.executed_actions, 8)
+        self.assertTrue(proof.result.slot.executed)
+        self.assertEqual(result.executed_actions, 12)
         with self.assertRaises((ValueError, TypeError)):
             apply_pc_melee_step(recover.state, proof)
         with self.assertRaises((ValueError, TypeError)):
@@ -85,8 +86,8 @@ class MagicWeaponHammerRecoverTests(unittest.TestCase):
 
     def test_failed_pc_recover_spends_action_and_keeps_the_actual_hammer_embedded(self):
         source = pc_after_horse_charge_source('grotarggs_hammer', count=2, rounds=3)
-        # Same real battle; only the extraction Test at index37 fails.
-        rng = ScriptedD10([3] * 8 + [10] * 12 + [3] * 16 + [10] + [3] * 13)
+        # Same real battle; only the extraction Test at roll 37 fails.
+        rng = ScriptedD10([3] * 8 + [10] * 12 + [3] * 16 + [10] + [3] * 29)
         result = run_native(self, source, rng)
         rng.assert_exhausted()
         recover, = (step for step in result.steps if type(step.proof) is PcHammerRetrievalProof)
@@ -100,7 +101,7 @@ class MagicWeaponHammerRecoverTests(unittest.TestCase):
         self.assertIs(recover.state.participant(proof.actor_id).weapon_inventory.item(proof.weapon_id).location,
             WeaponItemLocation.STUCK)
         self.assertIsNotNone(proof.item.ground)
-        self.assertEqual(result.executed_actions, 8)
+        self.assertEqual(result.executed_actions, 12)
 
     def test_generated_npc_uses_own_brawn_and_same_recover_without_any_pc_fate(self):
         source = npc_hammer_source()

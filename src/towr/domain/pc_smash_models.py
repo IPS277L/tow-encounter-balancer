@@ -48,6 +48,7 @@ class PcSmashObject:
     owner_id: str | None = field(default=None, kw_only=True)
     weapon_source_id: str | None = field(default=None, kw_only=True)
     unit_index: int = field(default=0, kw_only=True)
+    initial_potency: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip()
@@ -75,6 +76,10 @@ class PcSmashObject:
                 or self.thresholds[0].minimum_potency >= self.thresholds[1].minimum_potency):
             raise ValueError('Smash thresholds must increase from disable to destroy')
 
+        if self.initial_potency is not None and (type(self.initial_potency) is not int
+                or self.initial_potency < 1 or _damage(self,self.initial_potency) is None):
+            raise ValueError('initial Smash requires its actual effective Potency and declared damage threshold')
+
     @property
     def weapon_id(self):
         return None if self.owner_id is None else weapon_unit_id(self.owner_id, self.weapon_source_id, self.unit_index)
@@ -96,10 +101,19 @@ def _damage(target, potency):
     return next((row.damage for row in reversed(target.thresholds) if potency >= row.minimum_potency), None)
 
 
+@dataclass(frozen=True, slots=True)
+class PcInitialSmash:
+    result: PcSmashEffect
+
+    @property
+    def id(self):
+        return self.result.target.id + ':initial-smash'
+
+
 def _prior_damage(state):
     from towr.domain.pc_magic_models import PcMagicEffectProof
-    return {row.task.target_id: row.result.damage for row in state.history
-        if type(row) is PcMagicEffectProof and type(row.result) is PcSmashEffect}
+    return {row.result.target.id: row.result.damage for row in state.history
+        if type(row) in (PcMagicEffectProof, PcInitialSmash) and type(row.result) is PcSmashEffect}
 
 
 def blocked_scene_objects(state):
@@ -117,14 +131,22 @@ def smash_scene_object_disabled(state, object_id):
         or bool(state.source.battlefield.smash_objects) and object_id in _prior_damage(state))
 
 
+def _reachable_holder_placements(state, target):
+    from towr.domain.pc_actor_models import pc_active_actor_ids
+    from towr.domain.pc_bilocation_combat import shared_spell_target_placements
+    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+
+    if target.owner_id not in pc_active_actor_ids(state):
+        return ()
+    return shared_spell_target_placements(state,target.caster_id,target.owner_id,(RangedWeaponRange.CLOSE,))
+
+
 def _reachable(state, target):
     if state.battlefield is None:
         return False
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_inventory
-    from towr.domain.pc_rust_models import rust_rows, rust_damage, RustDamage
-    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.pc_rust_models import rust_damage, RustDamage
     from towr.domain.pc_formal_spell_scene_models import ground_zone_id
-    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 
     if target.caster_id not in pc_active_actor_ids(state):
         return False
@@ -132,8 +154,7 @@ def _reachable(state, target):
         spatial = state.battlefield.spatial
         return (rust_damage(state).get(target.id) is not RustDamage.DESTROYED
             and spatial.placement_for(target.caster_id).zone_id == ground_zone_id(state, target.zone))
-    if (target.owner_id not in pc_active_actor_ids(state)
-            or battlefield_range(state.battlefield,target.caster_id,target.owner_id) is not RangedWeaponRange.CLOSE):
+    if not _reachable_holder_placements(state,target):
         return False
     inventory = pc_actor_inventory(state,target.owner_id)
     if inventory is None or not any(item.id == target.weapon_id
@@ -193,7 +214,8 @@ def resolve_smash_effect(state,task):
 def smash_effect_updates(state,effect):
     if effect.target.weapon_id is None:
         return {}
-    return disable_held_or_carried_weapon(state,effect.target.owner_id,effect.target.weapon_id)
+    from towr.domain._pc_projection_common import _inventory_conditions
+    return _inventory_conditions(state, disable_held_or_carried_weapon(state,effect.target.owner_id,effect.target.weapon_id))
 
 
 def disable_held_or_carried_weapon(state,owner,weapon_id):
@@ -241,25 +263,96 @@ class PcSmashOpposition:
 
 
 def next_smash_opposition(state):
-    from towr.domain.pc_actor_models import pc_actor_injury, pc_actor_inventory
-    from towr.domain.pc_falling_models import prepare_physical_test
     from towr.domain.pc_magic_source_models import PcSpellId
-    from towr.domain.pc_pit_of_despair_models import pit_burial
 
     window = state.casting_window
     if (window is None or window.opposition is not None or window.start.intent is None
             or window.start.intent.spell_id is not PcSpellId.SMASH):
         return None
     target_id, = window.start.intent.target_priority
+    return smash_holder_test(state, target_id, window.start.request.id)
+
+
+def smash_holder_test(state, target_id, source_id):
+    target, view, body = _smash_holder(state,target_id)
+    if view is None:
+        return None
+    from towr.domain.pc_falling_models import prepare_physical_test
+    request = prepare_physical_test(view,target.owner_id,source_id+':smash-athletics',Skill.ATHLETICS)
+    return target, request
+
+
+def _smash_holder(state,target_id):
+    from towr.domain.pc_actor_models import pc_actor_injury, pc_actor_inventory
+    from towr.domain.pc_bilocation_combat import bilocation_targets_by_placement, bilocation_body_view
+    from towr.domain.pc_pit_of_despair_models import pit_burial
+
     target = next(row for row in state.source.battlefield.smash_objects if row.id == target_id)
     owner = target.owner_id
     if (owner is None or owner == target.caster_id or not _reachable(state,target)
-            or pit_burial(state,owner) is not None
-            or pc_actor_injury(state,owner).conditions.has(Condition.DEFENCELESS)
             or pc_actor_inventory(state,owner).item(target.weapon_id).location is not WeaponItemLocation.HELD):
+        return target,None,None
+    bodies = bilocation_targets_by_placement(state)
+    for placement in _reachable_holder_placements(state,target):
+        body = bodies.get(placement)
+        view = state if body is None else bilocation_body_view(state,body)
+        if pit_burial(view,owner) is None and not pc_actor_injury(view,owner).conditions.has(Condition.DEFENCELESS):
+            return target,view,body
+    return target,None,None
+
+
+def expected_smash_bilocation_focus(state):
+    """Settle an actual held item's opposition at its reachable physical body."""
+    from towr.domain.pc_bilocation_combat import focus_for_bilocation_target
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.pc_magic_source_models import PcSpellId
+
+    if state.pending or state.pending_wound is not None:
         return None
-    request = prepare_physical_test(state,owner,window.start.request.id+':smash-athletics',Skill.ATHLETICS)
-    return target, request
+    pending = state.magic_pending
+    window = state.casting_window
+    if pending is not None:
+        if not pending.tasks or pending.tasks[0].kind is not PcMagicTaskKind.RECAST_SMASH_RESISTANCE:
+            return None
+        target_id = pending.tasks[0].target_id
+    elif (window is not None and window.opposition is None and window.start.intent is not None
+            and window.start.intent.spell_id is PcSpellId.SMASH):
+        from towr.domain.pc_countercasting_models import next_pc_countercasting_request, expected_countercasting_miscast
+        from towr.domain.pc_investigation_models import select_casting_observation
+        if (select_casting_observation(state) is not None or next_pc_countercasting_request(state) is not None
+                or expected_countercasting_miscast(state) is not None):
+            return None
+        target_id, = window.start.intent.target_priority
+    else:
+        return None
+    _,_,body = _smash_holder(state,target_id)
+    return focus_for_bilocation_target(state,body)
+
+
+def recast_smash_holder_test(state, task):
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    if state.magic_pending.active_release_id is None or task.kind is not PcMagicTaskKind.RECAST_SMASH_RESISTANCE:
+        return None
+    return smash_holder_test(state, task.target_id, task.id)
+
+
+def project_recast_smash(state, proof):
+    from towr.domain.pc_distraction_models import project_distract_test
+    from towr.domain.pc_opposed_test_models import pc_opposed_tie_break
+    from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+
+    target, test = recast_smash_holder_test(state, proof.task)
+    if type(proof.result) is not TestResult or proof.result.honour_bound is not None:
+        raise TypeError('a held weapon keeps its actual Athletics opposition to repeated Smash')
+    updates = {}
+    project_distract_test(state, updates, target.owner_id, Skill.ATHLETICS, test, proof.result,
+        proof.fate_decline, proof.glorious, allow_honour=False)
+    score = proof.result.effective_successes
+    if score == 0 or score == 1 and (
+            pc_opposed_tie_break(state, target.caster_id, target.owner_id).winner is OpposedSide.INITIATOR):
+        # Record the same material result as ordinary Smash after the Test.
+        return updates, replace(proof.task, id=proof.task.id + ':after-opposition', kind=PcMagicTaskKind.SMASH_OBJECT)
+    return updates, None
 
 
 def complete_smash_opposition(state,test,decline=None,glorious=None):
