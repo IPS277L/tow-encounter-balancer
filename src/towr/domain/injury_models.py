@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from towr.domain.talisman_protection_models import TalismanProtectionRoll, PROTECTION_RULE_ID, validate_talisman_protection
+
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -982,6 +984,7 @@ class ProfileWoundResult:
     negated_by_rule_id: str | None = field(default=None, kw_only=True)
     wounds_negated: int = field(default=0, kw_only=True)
     familiar_destruction: FamiliarDestructionResult | None = field(default=None,kw_only=True)
+    talisman_protection: TalismanProtectionRoll | None = field(default=None,kw_only=True)
 
 
 def _validate_profile_wound_source(request):
@@ -1001,20 +1004,26 @@ def _validate_profile_wound_source(request):
         raise ValueError('a defeated NPC cannot suffer another Wound')
 
 
-def _expected_profile_wound_result(request, negated_by_rule_id=None, familiar_destruction=None):
+def _expected_profile_wound_result(request, negated_by_rule_id=None, familiar_destruction=None, talisman_protection=None):
     """One chosen cancellation or Familiar replacement precedes HP clamping."""
     _validate_profile_wound_source(request)
     if negated_by_rule_id is not None and (type(negated_by_rule_id) is not str
             or negated_by_rule_id not in {option.rule_id for option in request.negation_options}):
         raise ValueError('profile Wound negation must select an actually offered Rule ID')
     requested = request.base_wounds + sum(item.count for item in request.additional_wounds)
+    prevented = 0
+    if talisman_protection is not None:
+        validate_talisman_protection(talisman_protection, request.id, request.target_id, requested)
+        prevented = talisman_protection.prevented
     negated = int(negated_by_rule_id is not None)
     if familiar_destruction is not None:
         from towr.domain.familiar_wound_interception_models import validate_familiar_wound_interception
         validate_familiar_wound_interception(request,familiar_destruction)
         if negated_by_rule_id is not None:
             raise ValueError('an already selected Wound negation precedes Familiar sacrifice')
-    remaining = requested - negated - int(familiar_destruction is not None)
+    remaining = requested - prevented - negated - int(familiar_destruction is not None)
+    if remaining < 0:
+        raise ValueError('Wound cancellation exceeds the actual incoming Wounds')
     if remaining:
         wounds = min(request.state.wound_limit, request.state.wounds + remaining)
         injury = ProfileInjuryState(wounds, request.state.wound_limit,
@@ -1029,9 +1038,10 @@ def _expected_profile_wound_result(request, negated_by_rule_id=None, familiar_de
         (*tuple(item.rule_id for item in request.additional_wounds),
             *((request.decapitation_cause.rule_id,) if request.decapitation_cause is not None else ()),
             *((negated_by_rule_id,) if negated_by_rule_id is not None else ()),
-            *(('RULE-TALENT-002:familiar-combatant',) if familiar_destruction is not None else ())),
+            *(('RULE-TALENT-002:familiar-combatant',) if familiar_destruction is not None else ()),
+            *((PROTECTION_RULE_ID,) if talisman_protection is not None else ())),
         negated_by_rule_id=negated_by_rule_id, wounds_negated=negated,
-        familiar_destruction=familiar_destruction)
+        familiar_destruction=familiar_destruction, talisman_protection=talisman_protection)
 
 
 def validate_profile_wound_result_provenance(request, result):
@@ -1051,7 +1061,7 @@ def validate_profile_wound_result_provenance(request, result):
     if (type(change.npc_type) is not ProfileNpcType or type(change.previous_wounds) is not int
             or type(change.current_wounds) is not int or type(change.defeated) is not bool):
         raise TypeError('profile Wound state change requires exact counters and policy')
-    expected = _expected_profile_wound_result(request, result.negated_by_rule_id,result.familiar_destruction)
+    expected = _expected_profile_wound_result(request, result.negated_by_rule_id,result.familiar_destruction,result.talisman_protection)
     if result != expected:
         raise ValueError('profile Wound result differs from its actual source and early negation')
 

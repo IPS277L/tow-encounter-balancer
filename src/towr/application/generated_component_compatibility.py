@@ -66,7 +66,7 @@ def compatible_preparation_sources(magic,medical,oath,faith=None,familiar=None,v
         if perception is not None and facts.initiative is not None:
             from towr.domain.talent_models import validate_acquired_talents
             validate_acquired_talents(perception.talents,facts)
-        tools=tuple(tool for source in (medical,familiar) if source is not None for tool in source.tools)
+        tools=tuple(tool for source in (magic,medical,familiar) if source is not None for tool in source.tools)
         by_id={}
         for tool in tools:
             if tool.id in by_id and tool!=by_id[tool.id]:return False
@@ -143,7 +143,7 @@ def common_rating_names(weapons,talents=()):
 
 def ordinary_component_names():
     return ('weapon_skill','strength','toughness','agility','melee','athletics','defence',
-        'armour','secondary_armour','helmet','shield','barding','abilities','mount','brawn','endurance')
+        'armour','secondary_armour','helmet','shield','barding','abilities','mount','brawn','endurance','talisman','enchanted_items','consumables')
 
 
 def secondary_armour_choices(space, body, weapon=None):
@@ -286,6 +286,7 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
             and (npc.ranged is not None or npc.ballistic_skill in space.ballistic_skill))
         and (npc.ranged is None or all((npc.dexterity if name=='dexterity' else getattr(npc.ranged,name)) in getattr(space,name)
             for name in ranged_rating_names(npc.weapons)))
+        and (npc.ballistic_skill is None or npc.ballistic_skill in space.ballistic_skill)
         and (npc.initiative is None or npc.initiative in space.initiative)
         and (npc.awareness is None or npc.awareness in space.awareness)
         and (npc.reason is None or npc.reason in space.reason)
@@ -327,8 +328,9 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
         and all(item.kind is ToolKind.MUSICIANS_GEAR
             and item.hands_required in space.musician_instrument_hands
             or any(item in source.tools for source in space.allowed_medical_sources)
-            or any(item in source.tools and matches_familiar_source(npc,source)
-                for source in space.allowed_familiar_sources)
+            or any(item in source.tools and matches_magic_source(npc,source) for source in space.allowed_magic_sources)
+            or any((item in source.tools or source.wizard is not None and item in source.wizard.tools)
+                and matches_familiar_source(npc,source) for source in space.allowed_familiar_sources)
             or item in space.allowed_grooming_kits for item in npc.tools)
         and (npc.medical is None and not any(item.kind.value=='physickers_kit' for item in npc.tools)
             or any(matches_medical_source(npc,source) for source in space.allowed_medical_sources))

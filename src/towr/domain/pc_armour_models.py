@@ -126,7 +126,8 @@ def external_armour_conditions(state,actor):
             from towr.domain.pc_npc_source_registry import pc_npc_creature_source
             from towr.domain.faith_creature_source_models import FullCreatureSource
             source=pc_npc_creature_source(state,actor)
-            strength=source.characteristics.strength if type(source) is FullCreatureSource else source.strength
+            from towr.domain.pc_npc_potion_models import npc_potion_bonus
+            strength=(source.characteristics.strength if type(source) is FullCreatureSource else source.strength)+npc_potion_bonus(state,actor,'strength')
     return frozenset((Condition.BURDENED,)) if armour_burden_sources(equipment,strength) else frozenset()
 
 
@@ -138,11 +139,12 @@ def pc_effective_armour_ratings(source,pc):
 def pc_after_armour_enhancement(state,actor,member):
     """Re-evaluate only the weight source; keep wounds, Nets and magic causes."""
     source=state.source.participant(actor)
-    if source.armour is None:
+    equipment=actor_armour(state,actor)
+    if equipment is None:
         return member
     strength=source.pc.strength+int('strength' in member.enhancements)
     conditions=member.injury.conditions
-    if armour_burden_sources(source.armour,strength):
+    if armour_burden_sources(equipment,strength):
         conditions=conditions.with_condition(Condition.BURDENED)
     elif external_armour_conditions(state,actor):
         from towr.domain.pc_heavy_wound_models import has_ongoing_condition

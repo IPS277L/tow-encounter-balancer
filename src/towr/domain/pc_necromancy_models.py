@@ -171,6 +171,9 @@ def necromancy_plan(state, caster, spell, potency, priority, maximum_targets, *,
         if body not in positions:
             continue
         actor = owners.get(body, body)
+        from towr.domain.pc_platter_models import platter_prevents_violence
+        if destructive and platter_prevents_violence(state,caster,body):
+            continue
         if injury_is_defeated(pc_actor_injury(state, actor)):
             continue
         if state.battlefield is not None:

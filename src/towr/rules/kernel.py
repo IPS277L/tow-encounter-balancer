@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from towr.domain.talisman_protection_models import (
+    RecordedTalismanProtection, roll_talisman_protection,
+)
+
 from dataclasses import replace
 from typing import Protocol
 
@@ -234,15 +238,23 @@ def _apply_pre_stagger_secondary(
     )
 
 
-class _RecordedProfileImpactChoices:
+class _RecordedProfileImpactChoices(RecordedTalismanProtection):
     """Re-admit stored choices; never make a new tactical decision."""
-    def __init__(self,result):self.result=result
 
     def intercept_familiar_wound(self,*,request):
         from towr.domain.familiar_wound_interception_models import validate_familiar_wound_interception
         receipt=self.result.familiar_destruction
         if receipt is not None:validate_familiar_wound_interception(request,receipt)
         return receipt
+
+    def defer_character_wound(self, *, request):
+        deferred = self.result.deferred_character_wound
+        if deferred is not None and deferred.source_request != request:
+            raise ValueError('recorded deferred Wound changed source')
+        return deferred is not None
+
+    def choose_wound_negation(self, **_):
+        return None if self.result.character_wound is None else self.result.character_wound.negated_by_rule_id
 
     def choose_profile_wound_negation(self,**_):
         if self.result.profile_wound is None:raise ValueError('profile impact lost its actual Wound result')
@@ -439,6 +451,7 @@ def _resolve_stagger_impact(
         ),
         minion_stagger_defeat=impact.minion_stagger_defeat,
         bilocation_reveal=impact.bilocation_reveal,
+        talisman_protection=impact.talisman_protection,
     )
 
 
@@ -542,10 +555,16 @@ def _resolve_wound(
     rng: RandomSource,
     decisions: ResolutionDecisionProvider | None,
 ) -> ResolutionResult:
+    protection = None
+    if isinstance(state, CharacterInjuryState) or request.bilocation_target is not None:
+        protection = roll_talisman_protection(request.id + ':wound', request.target_id, 1, rng, decisions)
+        if protection is not None and protection.prevented:
+            return ResolutionResult(request.id, attack, None, state, None, None, None, None, None, (),
+                talisman_protection=protection)
     if request.bilocation_target is not None:
         reveal = BilocationImpactReveal(request.id, request.bilocation_target, BilocationHarm.WOUND)
         return ResolutionResult(request.id, attack, None, state, None, None, None, None, None, (),
-            bilocation_reveal=reveal)
+            bilocation_reveal=reveal, talisman_protection=protection)
     follow_ups: list[FollowUpRequest] = []
     if request.target_policy in {
         TargetInjuryPolicy.PLAYER,
@@ -575,7 +594,8 @@ def _resolve_wound(
         )
         if type(pending) is FamiliarDestructionResult:
             return ResolutionResult(request.id,attack,None,state,None,None,None,None,None,(),
-                familiar_destruction=pending,applied_secondary_rule_ids=(FAMILIAR_COMBATANT_RULE_ID,))
+                familiar_destruction=pending,applied_secondary_rule_ids=(FAMILIAR_COMBATANT_RULE_ID,),
+                talisman_protection=protection)
         if isinstance(pending, DeferredCharacterWound):
             return ResolutionResult(
                 request_id=request.id,
@@ -589,6 +609,7 @@ def _resolve_wound(
                 monstrosity_impact=None,
                 follow_ups=(pending,),
                 deferred_character_wound=pending,
+                talisman_protection=protection,
                 deferred_wound_conditions=tuple(
                     effect for effect in request.attack.secondary_effects
                     if isinstance(effect, ConditionOnGiveGroundOrWoundSpec)
@@ -615,6 +636,7 @@ def _resolve_wound(
             monstrosity_impact=None,
             follow_ups=tuple(follow_ups),
             pending_character_wound=pending,
+            talisman_protection=protection,
             deferred_wound_conditions=tuple(
                 effect
                 for effect in request.attack.secondary_effects
@@ -628,7 +650,7 @@ def _resolve_wound(
         )
 
     assert isinstance(state, ProfileInjuryState)
-    wound = resolve_profile_wound(profile_wound_request_for_impact(request,state),decisions=decisions)
+    wound = resolve_profile_wound(profile_wound_request_for_impact(request,state),rng,decisions=decisions)
     if wound.negated_by_rule_id is not None:
         follow_ups.append(ConsumeWoundNegationRequest(request.id, wound.negated_by_rule_id))
     if wound.wounds_inflicted > 0:

@@ -318,6 +318,11 @@ def _world_choice(state,actor,prayer):
 
 
 def _combat_choice(state,actor,prayer,allies,foes):
+    from towr.domain.pc_platter_models import platter_violent_targets
+    if prayer in (P.BLAZING_SUN,P.DROWNED_MANS_FACE,P.LAST_RITES):
+        foes=platter_violent_targets(state,actor,foes)
+    if prayer is P.BLAZING_SUN:
+        allies=platter_violent_targets(state,actor,allies)
     if prayer in (P.WINTERS_BITE,P.HAMMER_OF_SIGMAR,P.SWORD_OF_JUSTICE):return _weapon(state,actor,prayer,foes)
     if prayer is P.HOWL_OF_THE_WOLF:
         from towr.domain.pc_battlefield_models import battlefield_is_midair

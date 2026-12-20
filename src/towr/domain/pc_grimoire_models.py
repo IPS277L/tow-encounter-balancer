@@ -22,15 +22,25 @@ if TYPE_CHECKING:
     from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
 
 
+def _book_item(state, actor, source_id):
+    from towr.domain.pc_tool_models import actor_tools
+    item = actor_tools(state, actor).item(tool_item_id(actor, source_id))
+    if item.kind is not ToolKind.GRIMOIRE:
+        raise ValueError('Wizard book must retain its actual Grimoire tool')
+    return item
+
+
 def grimoire_item(state,actor):
     from towr.domain.pc_magic_actor_models import actor_wizard
     wizard=actor_wizard(state,actor)
-    if wizard is None or wizard.grimoire is None:return None
-    from towr.domain.pc_tool_models import actor_tools
-    item=actor_tools(state,actor).item(tool_item_id(actor,wizard.grimoire.tool_source_id))
-    if item.kind is not ToolKind.GRIMOIRE:
-        raise ValueError('Wizard grimoire must retain its actual Grimoire tool')
-    return item
+    return None if wizard is None or wizard.grimoire is None else _book_item(state,actor,wizard.grimoire.tool_source_id)
+
+
+def ashur_item(state, actor):
+    from towr.domain.pc_arcane_casting_models import actor_arcane_items
+    items = actor_arcane_items(state, actor)
+    return (None if items is None or items.book_of_ashur is None or not items.book_literacy_confirmed
+            else _book_item(state, actor, items.book_of_ashur))
 
 
 def _familiar(state,actor):
@@ -54,18 +64,44 @@ def _can_retrieve(familiar,item):
         and familiar.facts.holding_grimoire_id==item.source_item_id)
 
 
-def grimoire_readable(state,actor)->bool:
-    from towr.domain.pc_magic_actor_models import actor_wizard
-    wizard=actor_wizard(state,actor)
-    if wizard is None or wizard.grimoire is None or not wizard.grimoire.literacy_confirmed:return False
-    item=grimoire_item(state,actor)
+def _book_readable(state, actor, item):
+    if item is None:return False
     if item.location is WeaponItemLocation.HELD:
         from towr.domain.pc_hand_use_models import pc_actor_usable_hands
         return all(hand in pc_actor_usable_hands(state,actor) for hand in item.occupied_hands)
     if item.location is not WeaponItemLocation.FAMILIAR_HELD:return False
     familiar=_familiar(state,actor)
     return bool(_bookrest(familiar) and item.familiar_holder_id==familiar.facts.id
-        and familiar.facts.holding_grimoire_id==wizard.grimoire.tool_source_id)
+        and familiar.facts.holding_grimoire_id==item.source_item_id)
+
+
+def _book_available(state, actor, item, *, preparable=False):
+    if _book_readable(state, actor, item):return True
+    if item is None or not preparable:return False
+    from towr.domain.pc_hand_use_models import pc_actor_usable_hands
+    from towr.domain.pc_actor_models import pc_actor_inventory
+    familiar=_familiar(state,actor) if item.location is WeaponItemLocation.FAMILIAR_HELD else None
+    from towr.domain.pc_tool_models import actor_tool_zone
+    local_ground=(item.location is WeaponItemLocation.DROPPED and item.dropped_zone_id==actor_tool_zone(state,actor))
+    if local_ground or item.location in (WeaponItemLocation.CARRIED,WeaponItemLocation.HELD) or (
+            item.location is WeaponItemLocation.FAMILIAR_HELD and _can_retrieve(familiar,item)):
+        inventory=pc_actor_inventory(state,actor)
+        trapped={row.weapon_id for row in state.briarroot_bindings if row.attacker_id==actor}
+        return any(not any(weapon.id in trapped and weapon.location is WeaponItemLocation.HELD
+                and weapon.grip in (hand,WeaponGrip.BOTH) for weapon in inventory.items)
+            for hand in pc_actor_usable_hands(state,actor))
+    return False
+
+
+def grimoire_readable(state,actor)->bool:
+    from towr.domain.pc_magic_actor_models import actor_wizard
+    wizard=actor_wizard(state,actor)
+    return bool(wizard is not None and wizard.grimoire is not None and wizard.grimoire.literacy_confirmed
+                and _book_readable(state,actor,grimoire_item(state,actor)))
+
+
+def ashur_readable(state, actor, *, preparable=False):
+    return _book_available(state,actor,ashur_item(state,actor),preparable=preparable)
 
 
 def grimoire_available_spells(state,actor,*,preparable=False):
@@ -74,21 +110,7 @@ def grimoire_available_spells(state,actor,*,preparable=False):
     if wizard is None:return ()
     result=wizard.memorised_spells
     if wizard.grimoire is None or not wizard.grimoire.literacy_confirmed:return result
-    ready=grimoire_readable(state,actor)
-    if not ready and preparable:
-        from towr.domain.pc_hand_use_models import pc_actor_usable_hands
-        from towr.domain.pc_actor_models import pc_actor_inventory
-        item=grimoire_item(state,actor)
-        familiar=_familiar(state,actor) if item.location is WeaponItemLocation.FAMILIAR_HELD else None
-        from towr.domain.pc_tool_models import actor_tool_zone
-        local_ground=(item.location is WeaponItemLocation.DROPPED and item.dropped_zone_id==actor_tool_zone(state,actor))
-        if local_ground or item.location in (WeaponItemLocation.CARRIED,WeaponItemLocation.HELD) or (
-                item.location is WeaponItemLocation.FAMILIAR_HELD and _can_retrieve(familiar,item)):
-            inventory=pc_actor_inventory(state,actor)
-            trapped={row.weapon_id for row in state.briarroot_bindings if row.attacker_id==actor}
-            ready=any(not any(weapon.id in trapped and weapon.location is WeaponItemLocation.HELD
-                    and weapon.grip in (hand,WeaponGrip.BOTH) for weapon in inventory.items)
-                for hand in pc_actor_usable_hands(state,actor))
+    ready=_book_available(state,actor,grimoire_item(state,actor),preparable=preparable)
     return tuple(dict.fromkeys((*result,*wizard.grimoire.spells))) if ready else result
 
 
@@ -106,12 +128,17 @@ def casting_used_hands(state,actor,intent):
     hands=() if hand is None else (WeaponGrip(hand.value),)
     wizard=actor_wizard(state,actor)
     from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
-    if (intent is None or wizard is None or wizard.grimoire is None
-            or type(intent.spell_id) is PcImprovisedSpell
-            or intent.spell_id in wizard.memorised_spells):return hands
-    if intent.spell_id not in wizard.grimoire.spells or not grimoire_readable(state,actor):
-        raise ValueError('committed grimoire reading needs its actual readable physical source')
-    item=grimoire_item(state,actor)
+    if intent is None or wizard is None:return hands
+    if intent.use_ashur:
+        item=ashur_item(state,actor)
+        if not _book_readable(state,actor,item):
+            raise ValueError('committed Book of Ashur needs its actual readable physical source')
+    else:
+        if (wizard.grimoire is None or type(intent.spell_id) is PcImprovisedSpell
+                or intent.spell_id in wizard.memorised_spells):return hands
+        if intent.spell_id not in wizard.grimoire.spells or not grimoire_readable(state,actor):
+            raise ValueError('committed grimoire reading needs its actual readable physical source')
+        item=grimoire_item(state,actor)
     if item.location is WeaponItemLocation.HELD:
         hands=tuple(dict.fromkeys((*hands,*item.occupied_hands)))
     return hands
@@ -122,11 +149,15 @@ def grimoire_cast_selected(state,actor=None)->bool:
     turn=state.round_state.active_turn
     actor=actor or (None if turn is None else turn.actor_id)
     if actor is None:return False
+    from towr.domain.pc_taal_ring_models import selected_taal_ring_cast
+    if turn is not None and actor==turn.actor_id and selected_taal_ring_cast(state) is not None:return False
     from towr.domain.pc_bilocation_combat import active_bilocation_channel
     if active_bilocation_channel(state) is not None:return False
+    from towr.domain.pc_crystal_ball_models import selected_crystal_ball_study
+    if selected_crystal_ball_study(state) is not None:return False
     from towr.domain.pc_magic_actor_models import actor_wizard,npc_magic_tactic
     wizard=actor_wizard(state,actor)
-    if wizard is None or wizard.grimoire is None:return False
+    if wizard is None or wizard.grimoire is None and ashur_item(state,actor) is None:return False
     from towr.domain.turn_models import CombatActionKind
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_models import PcMeleePolicy
@@ -148,27 +179,46 @@ def grimoire_cast_selected(state,actor=None)->bool:
     return npc_magic_tactic(state,actor) is CombatActionKind.IMPROVISE
 
 
-def grimoire_uses_selected_lore(state,actor):
-    """Preparing a book only serves a Casting Test in a Lore it contains."""
-    from towr.domain.pc_magic_actor_models import actor_wizard
+def selected_casting_book(state,actor):
+    """Select the actual book needed by the pre-roll casting tactic."""
+    from towr.domain.pc_magic_actor_models import actor_wizard, actor_willpower_test
     from towr.domain.pc_magic_models import casting_lore_choice
     from towr.domain.pc_magic_source_models import pc_spell_definition
     from towr.domain.pc_improvised_spell_models import casting_spells
     wizard=actor_wizard(state,actor)
-    if wizard is None or wizard.grimoire is None:return False
-    available=casting_spells(state,actor,preparable=True)
-    book_spells=tuple(spell for spell in wizard.grimoire.spells
-        if spell not in wizard.memorised_spells and spell in available)
-    if not book_spells:return False
+    if wizard is None:return None
+    ordinary=grimoire_item(state,actor)
+    ashur=ashur_item(state,actor)
+    if ashur is None:
+        if wizard.grimoire is None:return None
+        available=casting_spells(state,actor,preparable=True)
+        book_spells=tuple(spell for spell in wizard.grimoire.spells
+            if spell not in wizard.memorised_spells and spell in available)
+        if not book_spells:return None
+        lore=casting_lore_choice(state,actor)
+        return ordinary if any(pc_spell_definition(spell).lore_id==lore for spell in book_spells) else None
+    from towr.domain.pc_casting_intent_models import prepare_casting_intent
+    from towr.domain.pc_melee_result_models import pc_melee_action_id
+    if not casting_spells(state,actor,preparable=True):return None
     lore=casting_lore_choice(state,actor)
-    return any(pc_spell_definition(spell).lore_id==lore for spell in book_spells)
+    test=actor_willpower_test(state,actor,pc_melee_action_id(state,actor)+':willpower',casting=True)
+    intent,_=prepare_casting_intent(state,actor,lore,test,preparable=True)
+    if intent is None:return None
+    if intent.use_ashur:return ashur
+    if wizard.grimoire is not None and intent.spell_id in wizard.grimoire.spells and intent.spell_id not in wizard.memorised_spells:
+        return ordinary
+    return None
+
+
+def grimoire_uses_selected_lore(state,actor):
+    return selected_casting_book(state,actor) is not None
 
 
 def grimoire_pickup_selected(state,actor=None)->bool:
     turn=state.round_state.active_turn
     actor=actor or (None if turn is None else turn.actor_id)
     if actor is None:return False
-    item=grimoire_item(state,actor)
+    item=selected_casting_book(state,actor)
     return bool(item is not None and item.location is WeaponItemLocation.DROPPED
         and grimoire_cast_selected(state,actor)
         and expected_grimoire_preparation(state,actor,pickup=True) is not None)
@@ -213,17 +263,22 @@ def expected_grimoire_preparation(state,actor=None,*,pickup=False,allow_handoff=
     actor=actor or (None if turn is None else turn.actor_id)
     if actor is None or turn is None or turn.actor_id!=actor:return None
     wizard=actor_wizard(state,actor)
-    if wizard is None or wizard.grimoire is None or not wizard.grimoire.literacy_confirmed:return None
-    if set(wizard.grimoire.spells)<=set(wizard.memorised_spells):return None
-    item=grimoire_item(state,actor)
+    if wizard is None:return None
+    if ashur_item(state,actor) is None:
+        if wizard.grimoire is None or not wizard.grimoire.literacy_confirmed:return None
+        if set(wizard.grimoire.spells)<=set(wizard.memorised_spells):return None
+        item=grimoire_item(state,actor)
+    else:
+        item=selected_casting_book(state,actor)
+    if item is None:return None
     if item.location is WeaponItemLocation.UNAVAILABLE:return None
     if not pickup and item.location is WeaponItemLocation.DROPPED:return None
     familiar=_familiar(state,actor)
     want_familiar=allow_handoff and _bookrest(familiar,transfer=True)
     if item.location is WeaponItemLocation.FAMILIAR_HELD:
-        if grimoire_readable(state,actor):return None
+        if _book_readable(state,actor,item):return None
         if not allow_handoff or not _can_retrieve(familiar,item):return None
-    elif item.location is WeaponItemLocation.HELD and not want_familiar and grimoire_readable(state,actor):
+    elif item.location is WeaponItemLocation.HELD and not want_familiar and _book_readable(state,actor,item):
         return None
     equipment=plan_musician_equipment(state,actor,item.id,pickup=pickup)
     before=_participant(_body(state,actor));usable,_=_usable(state,_body(state,actor))

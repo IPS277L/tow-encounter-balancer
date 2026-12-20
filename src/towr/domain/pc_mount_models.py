@@ -44,6 +44,10 @@ class CombatMount(str, Enum):
     GREAT_STAG = 'great_stag'
 
 
+class CarpetMount(str, Enum):
+    FLYING_CARPET = 'flying_carpet'
+
+
 class RiderKind(str, Enum):
     HUMAN = 'human'
     ELF = 'elf'
@@ -88,13 +92,23 @@ def _identifier(value, label):
 @dataclass(frozen=True, slots=True)
 class PcMountedState:
     actor_id: str
-    mount: CombatMount
+    mount: CombatMount | CarpetMount
     mounted: bool
+    carpet_zone_id: str | None = field(default=None,kw_only=True)
+    carpet_body_id: str | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         _identifier(self.actor_id, 'mounted actor')
-        if type(self.mount) is not CombatMount:
+        if type(self.mount) not in (CombatMount,CarpetMount):
             raise TypeError('mount requires its exact supported typed component')
+        if self.mount is CarpetMount.FLYING_CARPET and not self.mounted:
+            _identifier(self.carpet_zone_id,'detached Flying Carpet Zone')
+        elif self.carpet_zone_id is not None:
+            raise ValueError('only the detached carpet retains its separate Zone')
+        if self.carpet_body_id is not None:
+            if self.mount is not CarpetMount.FLYING_CARPET:
+                raise ValueError('only the Flying Carpet retains a declared physical body')
+            _identifier(self.carpet_body_id,'Flying Carpet physical body')
         if type(self.mounted) is not bool:
             raise TypeError('mounted requires an exact bool')
 
@@ -155,12 +169,21 @@ class PcDismountProof:
             raise ValueError('forced dismount requires actual Prone after injury resolution')
 
 
+def actor_source_mount(source):
+    mount = getattr(source,'mount',None)
+    validate_mount_rider(mount,getattr(source,'rider_kind',None))
+    if getattr(getattr(source,'enchanted_items',None),'flying_carpet',False):
+        if mount is not None:
+            raise ValueError('Flying Carpet requires its own separate rider without another mount')
+        return CarpetMount.FLYING_CARPET
+    return mount
+
+
 def initial_pc_mounts(source: PcMeleeScenario) -> tuple[PcMountedState, ...]:
     """Only explicit source components create mounts; names never select rules."""
     mounted = []
     for member in source.party:
-        mount = getattr(member, 'mount', None)
-        validate_mount_rider(mount, getattr(member, 'rider_kind', None))
+        mount = actor_source_mount(member)
         if mount is not None:
             mounted.append(PcMountedState(member.actor_id, mount, True))
     for enemy in source.npc_sources:
@@ -173,16 +196,15 @@ def initial_pc_mounts(source: PcMeleeScenario) -> tuple[PcMountedState, ...]:
     return tuple(mounted)
 
 
-def initial_npc_mount_for_source(snapshot)->PcMountedState|None:
+def initial_npc_mount_for_source(snapshot, *, creature_source=None)->PcMountedState|None:
     """One actual generated mount; natural full creatures are not riders."""
     from towr.domain.pc_actor_models import _readmit_actor_snapshot
     from towr.domain.npc_roster_models import NpcParticipantSnapshot
     if type(snapshot) is not NpcParticipantSnapshot:
         raise TypeError('NPC mount initialization requires its exact actual source snapshot')
     _readmit_actor_snapshot(snapshot)
-    components=snapshot.definition.generated_components
-    mount=getattr(components,'mount',None)
-    validate_mount_rider(mount,getattr(components,'rider_kind',None))
+    components=snapshot.definition.generated_components if creature_source is None else creature_source
+    mount=actor_source_mount(components)
     return None if mount is None else PcMountedState(snapshot.state.actor_id,mount,True)
 
 
@@ -205,8 +227,7 @@ def _active_mount(state, actor):
     if pc_summon(state,actor) is not None:return None
     member = _mounted_entry(state, actor)
     source = _rider_source(state, actor)
-    mount = getattr(source, 'mount', None)
-    validate_mount_rider(mount, getattr(source, 'rider_kind', None))
+    mount = actor_source_mount(source)
     if member is None:
         if mount is not None:
             raise ValueError('mounted source must retain its actual mount state')
@@ -218,6 +239,9 @@ def _active_mount(state, actor):
         mount = spectral.source.mount
     if member.mount is not mount:
         raise ValueError('mount state differs from the rider source component')
+    if member.mount is CarpetMount.FLYING_CARPET:
+        from towr.domain.pc_carpet_models import carpet_body_has_access
+        if not carpet_body_has_access(state,member):return None
     body = next((row for row in state.companions if row.rider_id == actor), None)
     if body is not None:
         injury = body.snapshot.state.injury
@@ -234,7 +258,7 @@ def pc_is_mounted(state: PcMeleeState, actor: str) -> bool:
 def mount_resilience_bonus(state: PcMeleeState, actor: str) -> int:
     """PG97: this bonus counts as armoured, but is not physically worn armour."""
     mount = _active_mount(state, actor)
-    if mount is None:
+    if mount is None or mount is CarpetMount.FLYING_CARPET:
         return 0
     from towr.domain.pc_spectral_steed_models import spectral_rider
     if spectral_rider(state, actor) is not None:
@@ -265,7 +289,7 @@ def mounted_armour_test_exemptions(state: PcMeleeState, actor: str, skill: Skill
     demigryph = mount is CombatMount.DEMIGRYPH
     return dict(ignore_heavy=bretonnian or demigryph,
         ignore_full_plate=demigryph, ignore_barding=bretonnian,
-        mounted=mount is not None)
+        mounted=mount is not None and mount is not CarpetMount.FLYING_CARPET)
 
 
 def mounted_test_modifiers(state: PcMeleeState, actor: str, skill: Skill,
@@ -284,6 +308,8 @@ def mounted_test_modifiers(state: PcMeleeState, actor: str, skill: Skill,
 def mounted_can_fly(state: PcMeleeState, actor: str) -> bool:
     """Actual current Fly capability, distinct from permission for a move."""
     mount = _active_mount(state, actor)
+    if mount is CarpetMount.FLYING_CARPET:
+        return True
     from towr.domain.pc_spectral_steed_models import spectral_can_fly, spectral_rider
     spectral = spectral_rider(state,actor) if mount is not None else None
     if spectral is not None:
@@ -306,7 +332,7 @@ def actor_can_fly(state, actor):
         if actor in pc_npc_actor_ids(state):
             source=pc_npc_creature_source(state,actor)
             if type(source) is FullCreatureSource:
-                return source.can_fly and not injury_is_defeated(state.enemy(actor).state.injury)
+                return (source.can_fly or mounted_can_fly(state,actor)) and not injury_is_defeated(state.enemy(actor).state.injury)
         return mounted_can_fly(state, actor)
     mount = next(mount for mount in state.mounts if mount.actor_id == row.rider_id)
     from towr.domain.pc_spectral_steed_models import spectral_can_fly, spectral_rider
@@ -354,7 +380,7 @@ def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
     if type(using_mount_attack) is not bool:
         raise TypeError('mounted effects retain their actual rider or mount Attack source')
     mount = _active_mount(state, actor)
-    if mount is None:
+    if mount is None or mount is CarpetMount.FLYING_CARPET:
         return ()
     after_ground = ()
     if mounted_give_ground_broken(state, actor, attack_skill) and not (
@@ -402,6 +428,13 @@ def _injury(state, actor):
         else state.enemy(actor).state.injury)
 
 
+def detached_mount(state, member):
+    if member.mount is CarpetMount.FLYING_CARPET:
+        zone=state.battlefield.spatial.placement_for(member.actor_id).zone_id
+        return replace(member,mounted=False,carpet_zone_id=zone)
+    return replace(member,mounted=False)
+
+
 def expected_pc_dismount(state: PcMeleeState) -> PcDismountProof | None:
     # Near Miss and queued injury consequences must settle first. A pending
     # spell, however, must not let an already-Prone rider retain Horse bonuses.
@@ -414,17 +447,24 @@ def expected_pc_dismount(state: PcMeleeState) -> PcDismountProof | None:
         member = next((member for member in state.mounts if member.actor_id == drag.target_id), None)
         if member is None or not member.mounted:
             raise ValueError('actual Brawn drag requires its still-mounted target')
+        if member.mount is CarpetMount.FLYING_CARPET:
+            from towr.domain.pc_carpet_models import carpet_body_has_access
+            if not carpet_body_has_access(state,member):
+                raise ValueError('actual Brawn drag must target the body riding the Flying Carpet')
         index = len(state.history)
         return _spectral_dismount(state, PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
-            index, member, replace(member, mounted=False), _injury(state, member.actor_id), brawn_drag=drag))
+            index, member, detached_mount(state,member), _injury(state, member.actor_id), brawn_drag=drag))
     if state.pending:
         return None
     for member in state.mounts:
         injury = _injury(state, member.actor_id)
+        if member.mount is CarpetMount.FLYING_CARPET:
+            from towr.domain.pc_carpet_models import carpet_body_has_access
+            if not carpet_body_has_access(state,member):continue
         if member.mounted and injury.conditions.has(Condition.PRONE):
             index = len(state.history)
             return _spectral_dismount(state, PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
-                index, member, replace(member, mounted=False), injury))
+                index, member, detached_mount(state,member), injury))
         body = next((row for row in state.companions if row.rider_id == member.actor_id), None)
         if member.mounted and body is not None:
             own = body.snapshot.state.injury
@@ -457,12 +497,19 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
         replace(member)
     bank = initial_pc_mounts(state.source)
     for index, proof in enumerate(state.history):
+        from towr.domain.pc_carpet_models import carpet_mounts_after_bilocation
+        bank=carpet_mounts_after_bilocation(state,bank,proof,index=index)
+        from towr.domain.pc_fascinating_rift_models import PcFascinatingRiftClose
+        if type(proof) is PcFascinatingRiftClose and proof.carpet_mount is not None:
+            bank=tuple(proof.carpet_mount if row.actor_id==proof.entrant_id else row for row in bank)
+            continue
         transport = miscast_transport_from_proof(proof)
-        if transport is not None and transport.companion is not None:
+        if transport is not None and (transport.companion is not None or transport.carpet_mount is not None):
             mounted = next(row for row in bank if row.actor_id == transport.actor_id)
             if not mounted.mounted:
                 raise ValueError('Random Transport cannot leave behind an already detached mount')
-            bank = tuple(replace(row,mounted=False) if row is mounted else row for row in bank)
+            bank = tuple((transport.carpet_mount if transport.carpet_mount is not None else replace(row,mounted=False))
+                if row is mounted else row for row in bank)
             continue
         if (arrival := spectral_arrival_from_proof(proof)) is not None:
             bank = (*bank,arrival.mount)
@@ -479,10 +526,28 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
             if not _same(proof.source.history,state.history[:index]) or not _same(proof,replace(proof)):
                 raise ValueError('arriving mount lost its actual paid source prefix')
             arrivals=tuple(mount for arrival in proof.reinforcements
-                if (mount:=initial_npc_mount_for_source(arrival.initial_snapshot)) is not None)
+                if (mount:=initial_npc_mount_for_source(arrival.initial_snapshot,creature_source=arrival.spec.npc)) is not None)
             if {row.actor_id for row in bank}&{row.actor_id for row in arrivals}:
                 raise ValueError('arriving mount cannot duplicate an actual existing rider')
             bank=(*bank,*arrivals)
+            continue
+        from towr.domain.pc_daemon_rift_models import daemon_arrival_from_proof
+        from towr.domain.pc_raise_dead_models import raised_skeleton_arrival
+        arrival=daemon_arrival_from_proof(proof) or raised_skeleton_arrival(proof)
+        if arrival is not None:
+            mount=initial_npc_mount_for_source(arrival.initial_snapshot,creature_source=arrival.npc)
+            if mount is not None:
+                if any(row.actor_id==mount.actor_id for row in bank):
+                    raise ValueError('arriving mount cannot duplicate an actual existing rider')
+                bank=(*bank,mount)
+            continue
+        from towr.domain.pc_carpet_models import PcCarpetMoveProof
+        if type(proof) is PcCarpetMoveProof:
+            replace(proof)
+            previous=next((row for row in bank if row.actor_id==proof.actor_id),None)
+            if index!=proof.history_index or previous!=proof.previous_mount:
+                raise ValueError('Flying Carpet movement changed its actual mounted source')
+            bank=tuple(proof.mount if row.actor_id==proof.actor_id else row for row in bank)
             continue
         from towr.domain.pc_portal_dismount_models import PcPortalDismountMovementProof
         if type(proof) is PcPortalDismountMovementProof:

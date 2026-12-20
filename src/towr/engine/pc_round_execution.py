@@ -119,10 +119,14 @@ def resolve_pc_round_step(
     from towr.domain.pc_miracle_life_models import returned_body_allows_actions
     if not combat.active_turn.action_slots and not returned_body_allows_actions(state,actor):
         return resolve_pc_turn_end(state,rng,decisions)
+    from towr.domain.pc_npc_potion_models import selected_npc_potion
     if (actor not in state.source.pc_activation_order and not combat.active_turn.action_slots
-            and pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):
+            and pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS) and selected_npc_potion(state) is None):
         return resolve_pc_turn_end(state,rng,decisions)
     from towr.domain.pc_golden_voice_models import build_pc_golden_voice
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale=expected_whisper_speech_exhale(state,'golden_free')
+    if exhale is not None:return exhale
     voice=build_pc_golden_voice(state,incidental=True)
     if voice is not None:return voice
     from towr.domain.pc_companion_turn_models import companion_uses_recovery_turn

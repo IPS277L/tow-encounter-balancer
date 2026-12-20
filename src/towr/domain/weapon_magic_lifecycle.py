@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from towr.domain.attack_models import AttackOutcome
 from towr.domain.injury_models import ProfileWoundRequest, ProfileWoundResult
 from towr.domain.test_models import (
+    rolled_test_successes, test_applied_rule_ids,
     DiceModifier, InitialTestRoll, RerollTrace, RollTrace, TestQuality,
     TestRequest, TestResult, _expected_initial_roll_parameters,
 )
@@ -289,12 +290,11 @@ def _validate_retrieval_test(request, result):
         if reroll.original != final[reroll.index] or not 1 <= reroll.replacement <= 10:
             raise ValueError('Hammer Test reroll changed its source or d10 value')
         final[reroll.index] = reroll.replacement
-    successes = sum(value <= parameters[6] for value in final)
+    successes = rolled_test_successes(request, tuple(final), parameters[6])
     delta = sum(mod.amount for mod in request.success_modifiers)
-    rules = tuple(mod.rule_id for mods in (request.dice_modifiers, request.quality_modifiers,
-        request.success_modifiers, request.reroll_locks) for mod in mods)
+    rules = test_applied_rule_ids(request)
     expected = RollTrace(request.id, *parameters, quality, trace.initial_values,
-        trace.rerolls, tuple(final), successes, delta, max(0, successes + delta), rules)
+        trace.rerolls, tuple(final), successes, delta, max(0, successes + delta), rules, luckstone=request.luckstone)
     if trace != expected:
         raise ValueError('Hammer Test trace is not canonical for its actual bound request')
 

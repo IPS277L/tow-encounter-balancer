@@ -46,6 +46,7 @@ class PcAftermathOpportunity:
     chaos: DailyChaosExposure | None = None
     raise_dead_failure_condition: Condition | None = field(default=None, kw_only=True)
     vitae_failure_condition: Condition | None = field(default=None, kw_only=True)
+    wyrdstone_failure_condition: Condition | None = field(default=None, kw_only=True)
 
     @property
     def patient_source(self) -> MiraclePatientSource | None:
@@ -64,14 +65,15 @@ class PcAftermathOpportunity:
             replace(self.target_source)
         if any(type(value) is not bool for value in (self.catch_your_breath, self.treatment_supplies)):
             raise TypeError('aftermath requires exact respite and supplies facts')
-        necromancy = tuple(condition for condition in (self.raise_dead_failure_condition, self.vitae_failure_condition)
+        necromancy = tuple(condition for condition in (self.raise_dead_failure_condition, self.vitae_failure_condition, self.wyrdstone_failure_condition)
             if condition is not None)
         if not (self.catch_your_breath or self.chaos or self.downtime or necromancy):
             raise ValueError('aftermath must declare a respite, end of day or Downtime')
         conditions = necromancy if self.chaos is None else (*necromancy, self.chaos.failure_condition)
-        if necromancy and (self.target_id is None or any(type(condition) is not Condition
-                for condition in conditions) or len(set(conditions)) != 1):
-            raise ValueError('Necromancy requires a named caster and one common GM failure condition')
+        if (self.raise_dead_failure_condition is not None or self.vitae_failure_condition is not None) and self.target_id is None:
+            raise ValueError('Necromancy requires its named original caster')
+        if necromancy and (any(type(condition) is not Condition for condition in conditions) or len(set(conditions)) != 1):
+            raise ValueError('Actual corruption sources require one common GM failure condition')
         if not self.catch_your_breath and (self.treatment_supplies or self.accelerate_wound is not None):
             raise ValueError('treatment and accelerated healing require an actual respite')
         if self.accelerate_wound is not None and not (
@@ -116,7 +118,8 @@ def validate_aftermath_actors(spec, actors, profiles, definitions, talents_by_ac
             and vial.corruption_degree is not None)
         if row.vitae_failure_condition is not None and not vitae_degrees:
             raise ValueError('end-of-day Invigorating Vitae Corruption needs a declared vial exposure')
-        needs_roll = (row.chaos is not None and not row.chaos.automatic_failure
+        needs_roll = (row.wyrdstone_failure_condition is not None
+            or row.chaos is not None and not row.chaos.automatic_failure
             or row.raise_dead_failure_condition is not None and exposure.degree is not ChaosExposureDegree.SOUL_SEARING
             or any(degree is not ChaosExposureDegree.SOUL_SEARING for degree in vitae_degrees))
         if row.target_source is not None:
@@ -188,13 +191,17 @@ def pc_aftermath_targets(state, outcome):
             if actor in used:
                 raise ValueError('aftermath cannot resolve the same actor twice')
             actual_fact = fact
-            failure_condition = fact.raise_dead_failure_condition or fact.vitae_failure_condition
+            failure_condition = fact.raise_dead_failure_condition or fact.vitae_failure_condition or fact.wyrdstone_failure_condition
+            if failure_condition is None and fact.chaos is not None:
+                failure_condition = fact.chaos.failure_condition
             if failure_condition is not None:
                 from towr.domain.pc_raise_dead_models import raise_dead_exposures
                 from towr.domain.pc_vitae_models import vitae_exposures
                 exposures = raise_dead_exposures(state, actor) if fact.raise_dead_failure_condition is not None else ()
                 if fact.vitae_failure_condition is not None:
                     exposures += vitae_exposures(state, actor)
+                from towr.domain.pc_arcane_casting_models import wyrdstone_exposures
+                exposures += wyrdstone_exposures(state,actor)
                 if exposures:
                     chaos = (DailyChaosExposure(exposures, failure_condition) if fact.chaos is None
                         else replace(fact.chaos, exposures=(*fact.chaos.exposures, *exposures)))
@@ -320,6 +327,8 @@ def build_pc_aftermath(state, fact: PcAftermathOpportunity, actor: str,
                 test = replace(test, dice_modifiers=(*test.dice_modifiers,
                     DiceModifier(DISTRACTED_TEST_RULE_ID, -1)))
             test = prepare_chaos_exposure_test(test, chaos, talents, drained=conditions.has(Condition.DRAINED))
+            from towr.domain.pc_luckstone_models import prepare_luckstone_test
+            test = prepare_luckstone_test(view,actor,test)
             roll = resolve_roll(view, actor, test) if resolve_roll is not None else recorded_roll
             if (type(roll) is not PcAftermathRoll or roll.test != test or type(roll.result) is not TestResult
                     or roll.result.honour_bound is not None):

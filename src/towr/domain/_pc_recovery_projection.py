@@ -129,8 +129,7 @@ def project_pc_recovery_step(state,proof,finish,pc_actor,member):
             party=tuple(canonical.after if member.actor_id == canonical.actor_id else member for member in state.party))
     if isinstance(proof,PcRecoverProof):
         _ready(state)
-        from towr.domain.pc_bilocation_combat import active_bilocation_channel
-        if active_bilocation_channel(state) is None and selected_pc_potion(state) is not None:
+        if selected_pc_potion(state) is not None:
             raise ValueError('potion Recover must retain its full use and supply proof')
         if pc_melee_selected_action(state) is not CombatActionKind.RECOVER:
             raise ValueError('Recover must be the selected PC action')

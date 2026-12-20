@@ -99,6 +99,30 @@ def _distribution(request: TestRequest) -> SuccessDistribution:
     elif glorious and not grim:
         numerator -= sum(value > threshold for value in locked)*threshold
     raw = _binomial(dice, numerator)
+    if request.luckstone is not None:
+        # A final lucky 10 spoils every rolled success. When no lucky die
+        # shows 10, each die retains its ordinary final-face distribution.
+        lucky = request.luckstone.count
+        final_ten = 10
+        if grim and not glorious:
+            final_ten += sum(value not in locked for value in range(1, threshold+1))
+            if threshold == 10 and 10 not in locked:
+                final_ten -= 10
+        elif glorious and not grim:
+            final_ten += sum(value not in locked for value in range(threshold+1, 11))
+            if threshold < 10 and 10 not in locked:
+                final_ten -= 10
+        good = numerator - (final_ten if threshold == 10 else 0)
+        safe_failure = 100 - final_ten - good
+        ordinary = _binomial(dice-lucky, numerator)
+        safe_lucky = tuple(comb(lucky, index) * (good/100)**index
+            * (safe_failure/100)**(lucky-index) for index in range(lucky+1))
+        combined = [0.0] * (dice+1)
+        combined[0] = 1 - ((100-final_ten)/100)**lucky
+        for ordinary_successes, probability in enumerate(ordinary):
+            for lucky_successes, safe_probability in enumerate(safe_lucky):
+                combined[ordinary_successes+lucky_successes] += probability*safe_probability
+        raw = tuple(combined)
     delta = sum(item.amount for item in request.success_modifiers)
     if not delta:
         return raw
@@ -194,7 +218,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
     from towr.domain.pc_shield_models import pc_shield_resilience
     from towr.domain.injury_models import WoundRestriction
     from towr.domain.pc_heavy_wound_models import restriction_sources
-    from towr.domain.pc_potion_models import pc_effective_definition, potion_options
+    from towr.domain.pc_potion_models import (pc_effective_definition, potion_options, enhance_pc_definition,
+        pc_potion_horizon, pc_potion_skill_gain)
     from towr.domain.potion_models import ConsumableKind
     from towr.domain.pc_mount_models import pc_is_mounted
     from towr.domain.pc_battlefield_movement_models import (
@@ -256,7 +281,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             return attacks[key]
         pc, member = pc_effective_definition(view, actor), view.participant(actor)
         if enhancement is not None:
-            pc = replace(pc, **{enhancement: getattr(pc, enhancement)+1})
+            pc = enhance_pc_definition(pc, enhancement)
             from towr.domain.pc_armour_models import pc_effective_armour_ratings
             pc=pc_effective_armour_ratings(state.source.participant(actor),pc)
         weapon = pc_active_weapon(view, actor)
@@ -377,7 +402,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 qualities=tuple(dict.fromkeys((*qualities,*body_quality)))
                 if enemy.state.injury.conditions.has(Condition.DRAINED):
                     modifiers=[m for m in modifiers if m.amount <= 0]
-                attacker=TestRequest('tactics:incoming-shooting',attack.test_profile,
+                from towr.domain.pc_npc_potion_models import npc_enhanced_profile,npc_potion_bonus
+                attacker=TestRequest('tactics:incoming-shooting',npc_enhanced_profile(forecast,enemy_id,attack.skill,attack.test_profile),
                     tuple(modifiers),qualities)
                 from towr.domain.pc_arcane_sight_models import arcane_sight_ranged_test
                 attacker = arcane_sight_ranged_test(forecast,enemy_id,attacker)
@@ -405,7 +431,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 if use is None:
                     impact=DamageImpactSpec(attack.damage,resilience,ignores_armour=attack.ignores_armour)
                 else:
-                    prepared=weapon_damage_preparation(use,enemy.definition.generated_components.strength,resilience,
+                    prepared=weapon_damage_preparation(use,enemy.definition.generated_components.strength+npc_potion_bonus(forecast,enemy_id,'strength'),resilience,
                         actor_mounted=pc_is_mounted(forecast,enemy_id),
                         enchanted_item_ids=pc_prayer_enchanted_item_ids(forecast,use))
                     impact=DamageImpactSpec(prepared.damage,resilience,ignores_armour=prepared.ignores_armour,
@@ -446,7 +472,8 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
             from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
             body_dice,body_quality=npc_champion_test_modifiers(forecast,enemy_id,attack.skill,attack=True)
-            attacker = TestRequest('tactics:incoming', attack.test_profile,
+            from towr.domain.pc_npc_potion_models import npc_enhanced_profile,npc_potion_bonus
+            attacker = TestRequest('tactics:incoming', npc_enhanced_profile(forecast,enemy_id,attack.skill,attack.test_profile),
                 (*modifiers,*pc_ongoing_test_modifiers(forecast,enemy_id,attack.skill)[0],*body_dice),
                 (*((QualityModifier(WILD_ATTACK_RULE_ID,TestQuality.GLORIOUS),) if wild else ()),*body_quality))
             if attack.skill is Skill.THROWING:
@@ -463,7 +490,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 incoming_attack_skill=attack.skill,focus_actor_id=enemy_id)
             if enhancement is not None:
                 pc = pc_effective_definition(forecast, target)
-                pc = replace(pc, **{enhancement: getattr(pc, enhancement)+1})
+                pc = enhance_pc_definition(pc, enhancement)
                 from towr.domain.pc_armour_models import pc_effective_armour_ratings
                 pc=pc_effective_armour_ratings(forecast.source.participant(target),pc)
                 profile = {Skill.MELEE: pc.melee_profile, Skill.DEFENCE: pc.defence_profile,
@@ -484,7 +511,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             if hammerhand is not None:
                 resilience=pc_shield_resilience(forecast,target)
                 impact=hammerhand_impact(hammerhand,enemy_id,npc_use,
-                    enemy.definition.generated_components.strength,resilience)
+                    enemy.definition.generated_components.strength+npc_potion_bonus(forecast,enemy_id,'strength'),resilience)
                 from towr.domain.pc_rust_models import rust_weapon_impact
                 from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
                 from towr.domain.attack_models import effective_damage_modifiers
@@ -519,7 +546,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             else:
                 from towr.domain.weapon_effect_preparation import weapon_damage_preparation
                 from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
-                prepared=weapon_damage_preparation(npc_use,enemy.definition.generated_components.strength,resilience,
+                prepared=weapon_damage_preparation(npc_use,enemy.definition.generated_components.strength+npc_potion_bonus(forecast,enemy_id,'strength'),resilience,
                     actor_mounted=pc_is_mounted(forecast,enemy_id),
                     enchanted_item_ids=pc_prayer_enchanted_item_ids(forecast,npc_use))
                 impact=DamageImpactSpec(prepared.damage,resilience,ignores_armour=prepared.ignores_armour,
@@ -672,9 +699,10 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     value += 1.0
                 reason = 'heal_actual_wound'
             else:
-                horizon = min(3, state.source.max_rounds-state.round_state.round_number)
+                horizon = pc_potion_horizon(state)
                 value = horizon*(max(0.0, best_attack(actor, enhancement=item.characteristic)[0]-best_attack(actor)[0])
-                    +min(1.0, max(0.0, incoming_risk(actor)-incoming_risk(actor, enhancement=item.characteristic))))
+                    +min(1.0, max(0.0, incoming_risk(actor)-incoming_risk(actor, enhancement=item.characteristic)))
+                    +pc_potion_skill_gain(state, actor, item.characteristic))
                 if needs_recover and value > 0:
                     value += 1.0
                 reason = 'enhance_for_remaining_turns'
@@ -1008,7 +1036,7 @@ def _calculate_pc_tactic(state, actor_id):
     if current and not turn.action_slots:
         from towr.domain.pc_ongoing_spell_models import choose_ongoing_dispel
         dispel=choose_ongoing_dispel(state,actor)
-        if dispel is not None and dispel.utility>choice.utility+1e-12:
+        if dispel is not None and (dispel.scroll_requested or dispel.utility>choice.utility+1e-12):
             return PcTacticalChoice(actor,CombatActionKind.IMPROVISE,None,None,dispel.utility,
                 'dispel_actual_protection',dispel_instance_id=dispel.instance_id)
     return choice

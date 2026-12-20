@@ -83,9 +83,10 @@ function inputField(parent,title,path,value,choices=null,onChange=null){
 }
 function playerStatInput(parent,member,index,section,key){
  const values=member[section]||{},terms=section==='characteristics'?characteristicTerms:skillTerms,supported=section==='characteristics'?['weapon_skill','strength','toughness','agility','initiative','reason']:['melee','defence','endurance','athletics','brawn','awareness','recall','dexterity','willpower','stealth'];
- if(playerMusicRelevant(member)||playerHasTalent(member,'hold_the_line')||Object.hasOwn(values,section==='characteristics'?'fellowship':'leadership'))supported.push(section==='characteristics'?'fellowship':'leadership');
+ if(playerMusicRelevant(member)||member.equipment?.enchanted_items?.silver_horn||playerHasTalent(member,'hold_the_line')||Object.hasOwn(values,section==='characteristics'?'fellowship':'leadership'))supported.push(section==='characteristics'?'fellowship':'leadership');
  if(section==='skills'&&(member.scrutiny||Object.hasOwn(values,'charm')))supported.push('charm');
  if(section==='characteristics'&&member.scrutiny&&!supported.includes('fellowship'))supported.push('fellowship');
+ if(section==='characteristics'&&(member.consumables||[]).some(item=>item.characteristic===key))supported.push(key);
  const rangedStat=(section==='characteristics'?['ballistic_skill']:['shooting','throwing','brawn']).includes(key);
  const ranged=playerRangedRequirements(member);
  if(ranged)supported.push(...(section==='characteristics'?['ballistic_skill']:['shooting',...(ranged.exacting?['dexterity']:[])]));
@@ -116,6 +117,10 @@ function renderNpcAllies(parent,data){
    }person.append(grid);
   }
   person.append(node('h4','Снаряжение и таланты (Equipment and Talents)'));const tags=[];for(const item of npc.weapons||[])tags.push([generatedWeaponNames[item.weapon]||item.weapon,(item.location==='held'?'В руках (Held)':'При себе (Carried)')+' · '+(item.hand||'')]);for(const kind of [...(npc.armour?.body||[]),npc.armour?.helmet,npc.armour?.shield,npc.armour?.barding?'barding':null].filter(Boolean))tags.push([armourNames[kind]||kind,armourHints[kind]||kind]);for(const item of npc.tools||[])tags.push([item.kind==='physickers_kit'?'Набор лекаря (Physicker’s Kit)':'Инструменты музыканта (Musician’s Gear)',item.location+' · '+item.hands_required+' рук']);for(const talent of npc.talents||[])tags.push([talentLabel(talent.id),talentHint(talent.id)]);person.append(resultItemTags(tags,'Предметы и таланты не заданы'));
+  renderTalisman(person,[...path,'talisman'],npc.talisman);
+  renderEnchantedDrinks(person,[...path,'enchanted_items'],npc.enchanted_items);
+  renderItemSourceJson(person,'Зелья (Potions)',[...path,'consumables'],npc.consumables||[]);
+  if(npc.magic)renderArcaneItems(person,[...path,'magic'],npc.magic,[...path,'tools']);
   renderMedicalPreparation(person,[...path,'medical'],npc.medical||null,value=>editRequest([...path,'medical'],value));
   const details=node('details');details.append(node('summary','Полный источник NPC (JSON)'));const editor=node('textarea');editor.value=pretty(npc);editor.rows=9;editor.style.width='100%';editor.setAttribute('aria-label','Полный источник союзного NPC');editor.disabled=busy;const apply=node('button','Применить JSON');apply.type='button';apply.disabled=busy;apply.onclick=async()=>{try{const snapshot=canonical(read().npc_allies[index].npc),parsed=await validateCharacterText('npc',editor.value);if(canonical(read().npc_allies[index].npc)!==snapshot)throw Error('Карточка изменилась; откройте редактор заново.');editRequest(path,parsed);}catch(error){message(error.message,'error');}};details.append(editor,apply);person.append(details);section.append(person);
  }
@@ -168,6 +173,8 @@ function renderRequestVisual(data){
   const add=actionButton('add','Добавить акустическую преграду');add.onclick=()=>editRequest(['scene','music_acoustics','blocked_zone_pairs'],[...(read().scene.music_acoustics.blocked_zone_pairs||[]),['zone:0','zone:1']]);acoustics.append(add);
  }
  acoustics.append(node('p','Явное решение ведущего (GM) о слышимости по сцене; указанные пары Зон (Zones) исключаются. Средняя дистанция (Medium Range) ограничивает вдохновение, а слышимость сигналов задаётся отдельно от дальности.','visual-note'));sceneGrid.append(acoustics);
+ const platterLabel=node('label','Блюдо мира (Platter of Peace)'),platterEditor=node('textarea');platterEditor.rows=3;platterEditor.value=pretty(data.scene?.platter_of_peace||null);platterEditor.dataset.path='scene/platter_of_peace';platterEditor.setAttribute('aria-label','Блюдо мира (Platter of Peace)');
+ platterEditor.onchange=()=>{try{const value=JSON.parse(platterEditor.value),current={...read().scene};if(value===null)delete current.platter_of_peace;else current.platter_of_peace=value;editRequest(['scene'],current);}catch(error){message(error.message,'error');}};platterLabel.append(platterEditor);sceneGrid.append(platterLabel);
  renderSurgeryRiskPolicy(sceneGrid,data.scene||{});
  scene.append(sceneGrid);scene.append(node('p','Начало новой сессии: персонажи здоровы, Судьба (Fate) и талант Удачливый (Lucky) доступны полностью. Решения и расход ресурсов рассчитываются в каждом бою.','visual-note'));root.append(scene);
  const advanced=node('details',undefined,'visual-card');advanced.open=!!data.search_space;advanced.append(node('summary','Ограничения генерации NPC — необязательно'));
@@ -176,12 +183,12 @@ function renderRequestVisual(data){
  if(!data.search_space){advanced.append(node('p','Генератор сам задаёт диапазоны характеристик и навыков вокруг партии. Составы проверяются по вашим целям боя.','visual-note'));root.append(advanced);return;}
  const space=card('Возможные параметры противников');space.append(node('p','Разрешённые значения через запятую. Генератор выбирает из них новые сочетания.','visual-note'));
  const grid=node('div',undefined,'visual-fields');
- const musicAllowed=(data.search_space?.allowed_talents||[]).includes('battlefield_musician'),holdLineAllowed=(data.search_space?.allowed_talents||[]).includes('hold_the_line');
+ const hornAllowed=(data.search_space?.enchanted_items||[]).some(row=>row.silver_horn),musicAllowed=(data.search_space?.allowed_talents||[]).includes('battlefield_musician'),holdLineAllowed=(data.search_space?.allowed_talents||[]).includes('hold_the_line');
  const medicalAllowed=!!data.search_space?.allowed_medical_sources?.length;
  const retreatTalents=data.search_space?.allowed_talents||[];
  const valourAllowed=retreatTalents.includes('valour_of_ages'),longbeardAllowed=retreatTalents.includes('longbeard'),vouchAllowed=retreatTalents.includes('vouch_for_them');
  const standAndShootAllowed=retreatTalents.includes('stand_and_shoot');
- const rangeDefaults={...(data.search_space?.allowed_magic_sources?.length||valourAllowed||longbeardAllowed?{reason:[3,4,5],willpower:[3,4,5]}:{}),...(medicalAllowed?{reason:[3,4,5],recall:[3,4,5],initiative:[2,3,4],dexterity:[3,4,5]}:{}),...((musicAllowed||holdLineAllowed)?{fellowship:[2,3,4],leadership:[3,4,5]}:{}),...(retreatTalents.some(id=>id==='careful_aim'||id==='resolute')?{reason:[3,4,5]}:{}),...((data.search_space?.allowed_talents||[]).includes('exceptional_hearing')?{initiative:[2,3,4]}:{})};
+ const rangeDefaults={...(data.search_space?.allowed_magic_sources?.length||valourAllowed||longbeardAllowed?{reason:[3,4,5],willpower:[3,4,5]}:{}),...(medicalAllowed?{reason:[3,4,5],recall:[3,4,5],initiative:[2,3,4],dexterity:[3,4,5]}:{}),...((musicAllowed||holdLineAllowed||hornAllowed)?{fellowship:[2,3,4],leadership:[3,4,5]}:{}),...(retreatTalents.some(id=>id==='careful_aim'||id==='resolute')?{reason:[3,4,5]}:{}),...((data.search_space?.allowed_talents||[]).includes('exceptional_hearing')?{initiative:[2,3,4]}:{})};
  if(retreatTalents.includes('lightning_reflexes'))rangeDefaults.initiative??=[3,4,5];
  if(vouchAllowed)rangeDefaults.fellowship??=[2,3,4];
  if(retreatTalents.some(id=>id==='polymath'||id==='thirst_for_knowledge'))rangeDefaults.reason??=[3,4,5];
@@ -206,6 +213,20 @@ function renderRequestVisual(data){
    input.addEventListener('change',()=>{const current=read().search_space,values=[...(current[key]||choiceDefaults[key]||[])];current[key]=input.checked?[...values,value]:values.filter(v=>v!==value);if(['armour','secondary_armour'].includes(key)&&!['armour','secondary_armour'].some(axis=>(current[axis]||[]).includes('armour_of_agilulf')))current.agilulf_code_confirmed=null;if(key==='weapon'&&!current.weapon.includes('ogre_pistol'))current.ogre_fit_confirmed=null;editRequest(['search_space'],current);});label.prepend(input);group.append(label);
   }choices.append(group);
  }
+ const talismans=node('div');talismans.append(node('h4','Талисманы (Talismans)'));
+ const talismanOptions=[null,...Object.keys(talismanNames).filter(kind=>kind!=='none'&&kind!=='luckstone').map(kind=>({kind,initial_lucky_dice:0})),...[0,1,2,3].map(initial_lucky_dice=>({kind:'luckstone',initial_lucky_dice})),...(data.search_space?.talisman||[]).filter(source=>source?.uses?.length)];
+ const sameTalisman=(first,second)=>first?.kind===second?.kind&&(first?.initial_lucky_dice??0)===(second?.initial_lucky_dice??0)&&canonical(first?.uses||[])===canonical(second?.uses||[]);
+ for(const [index,source] of talismanOptions.entries()){
+  const label=node('label',talismanLabel(source),'toggle-field'),input=node('input');input.type='checkbox';input.checked=(data.search_space?.talisman||[null]).some(item=>sameTalisman(item,source));input.dataset.path='search_space/talisman/'+(source?.kind||'none')+(source?.kind==='luckstone'?'/' + source.initial_lucky_dice:'')+(source?.uses?.length?'/declared/'+index:'');
+  if(source?.uses?.length)label.title=source.uses.map(use=>use.test_id+' · '+use.count+'d · '+use.timing).join('\n');
+  input.onchange=()=>{const current=read().search_space.talisman||[null],values=current.filter(item=>!sameTalisman(item,source));if(input.checked)values.push(source);editRequest(['search_space','talisman'],values);};label.prepend(input);talismans.append(label);
+ }
+ choices.append(talismans);
+ const enchanted=node('details');enchanted.append(node('summary','Разрешённые зачарованные предметы (Enchanted Items)'));
+ renderItemSourceJson(enchanted,'Варианты запасов зелий (Potions)',['search_space','consumables'],data.search_space?.consumables||[[]]);
+ renderItemSourceJson(enchanted,'Варианты зачарованных предметов (Enchanted Items)',['search_space','enchanted_items'],data.search_space?.enchanted_items||[{}]);
+ if(hornAllowed)renderItemSourceJson(enchanted,'Разрешённые знания (Lores)',['search_space','allowed_lore_sets'],data.search_space?.allowed_lore_sets||[]);
+ choices.append(enchanted);
  if(['armour','secondary_armour'].some(key=>(data.search_space?.[key]||[]).includes('armour_of_agilulf')))inputField(choices,'GM подтвердил рыцарский кодекс для Доспеха Агилульфа (Armour of Agilulf)',['search_space','agilulf_code_confirmed'],data.search_space.agilulf_code_confirmed===true,null,value=>editRequest(['search_space','agilulf_code_confirmed'],value?true:null));
  if((data.search_space?.weapon||[]).includes('ogre_pistol'))inputField(choices,'GM подтвердил пригодность Огрского пистолета (Ogre Pistol)',['search_space','ogre_fit_confirmed'],data.search_space.ogre_fit_confirmed===true,null,value=>editRequest(['search_space','ogre_fit_confirmed'],value?true:null));
  if((data.search_space?.weapon||[]).includes('scarab_knife')){const label=node('label','Начальные заряды Ножа скарабея (Scarab Knife)'),input=node('input');input.type='text';input.dataset.path='search_space/scarab_initial_charges';input.value=(data.search_space.scarab_initial_charges||[0]).join(', ');input.onchange=()=>{try{const values=input.value.trim().split(/[,;\s]+/).map(integer);if(values.some(v=>v<0)||new Set(values).size!==values.length)throw Error('Заряды должны быть различными неотрицательными целыми числами.');editRequest(['search_space','scarab_initial_charges'],values);}catch(error){message(error.message,'error');}};label.append(input);choices.append(label);}
@@ -339,6 +360,18 @@ function renderResultVisual(result,root=byId('result-visual')){
    for(const kind of [protection?.helmet,protection?.shield,protection?.barding?'barding':null])if(kind)armourTags.push([armourNames[kind]||kind,armourHints[kind]||kind]);
    const toolTags=(npc.tools||[]).map(item=>[item.instrument_name||'Инструменты музыканта (Musician’s Gear)',item.hands_required+' рук · '+(heldLocations[item.location]||item.location)]);
    const groups=[['Оружие (Weapons)',weaponTags,'Оружие не задано'],['Инструменты (Trade Tools)',toolTags,'Инструменты не заданы'],['Броня (Armour)',armourTags,'Броня не надета'],['Расходники (Consumables)',[],'Генератор пока не выдаёт расходники'],['Таланты (Talents)',(npc.talents||[]).map(t=>[talentLabel(t.id),talentHint(t.id)+(['honour_bound','blessings_of_the_lady'].includes(t.id)&&npc.oath_context?' '+oathContextHint(npc.oath_context):'')]),'Таланты не выбраны']];
+   if(arcaneItemTags(npc.magic?.arcane_items).length)groups.push(['Магические приспособления (Arcane Items)',arcaneItemTags(npc.magic.arcane_items),'']);
+   if(npc.consumables?.length)groups.push(['Зелья (Potions)',npc.consumables.map(item=>[(consumableNames[item.kind]||item.kind)+' ×'+item.quantity,item.characteristic?enhancementNames[item.characteristic]:item.id]),'']);
+   const enchantedTags=[],enchanted=npc.enchanted_items;
+   if(enchanted?.tankard)enchantedTags.push(['Кружка клана (Clanner’s Tankard)','Кружка']);
+   if(enchanted?.whisper_uses?.length)enchantedTags.push(['Шёпот утопленника (Drowned Man’s Whisper)','Дозы: '+enchanted.whisper_uses.length]);
+   if(enchanted?.flying_carpet)enchantedTags.push(['Летающий ковёр (Flying Carpet)','Полёт']);
+   if(enchanted?.gauntlet)enchantedTags.push(['Перчатка дуэли (Gauntlet of the Duel)','Вызов']);
+   if(enchanted?.hail_arrows?.length)enchantedTags.push(['Стрела рокового града (Hail of Doom Arrow)','Запас: '+enchanted.hail_arrows.length]);
+   if(enchanted?.ring_of_taal)enchantedTags.push(['Кольцо Таала (Ring of Taal)','Дубовый щит (Oaken Shield)']);
+   if(enchanted?.silver_horn)enchantedTags.push(['Серебряный рог (Silver Horn)','Лидерство (Leadership)']);
+   if(enchantedTags.length)groups.push(['Зачарованные предметы (Enchanted Items)',enchantedTags,'']);
+   if(npc.talisman)groups.push(['Талисман (Talisman)',[[talismanLabel(npc.talisman),talismanNames[npc.talisman.kind]]],'Без талисмана']);
    if(npc.mount)groups.push(['Ездовое животное (Mount)',[[combatMountNames[npc.mount]||npc.mount,'Собственный источник эффектов маунта; броня всадника и Конская броня (Barding) учитываются отдельно. При спешивании маунт покидает поле.']],'Пешком']);
    if((npc.abilities||[]).length)groups.push(['Способности (Abilities)',npc.abilities.map(a=>[a==='drained_on_hit'?'Истощение при попадании (Drained)':a,a==='drained_on_hit'?'При попадании цель получает Истощение (Drained). Отдельно разрешённая способность, не книжный талант.':a]),'Способности не заданы']);
    for(const [title,items,emptyHint] of groups){const values=node('dd');values.append(resultItemTags(items,emptyHint));loadout.append(node('dt',title),values);}creature.append(loadout);box.append(creature);

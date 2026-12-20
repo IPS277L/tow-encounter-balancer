@@ -133,11 +133,16 @@ def expected_petty_hazard_exposure(state):
     live = frozenset(pc_active_actor_ids(state))
     exposed = {proof.id for proof in state.history if type(proof) is PcPettyHazardExposure}
 
+    from towr.domain.pc_platter_models import platter_prevents_body_harm
     def miscast_exposure(zone, actor, event, body=None):
+        if platter_prevents_body_harm(state,zone.caster_id,actor,body=body):
+            return None
         task = miscast_hazard_task(state, zone, actor, event, body=body)
         return None if task.id in exposed else PcPettyHazardExposure(None, None, task)
 
     def exposure(cast,spell,actor,event,*,body=None):
+        if platter_prevents_body_harm(state,cast.actor_id,actor,body=body):
+            return None
         if actor not in live or not spell.affects_side(pc_actor_side(state,cast.actor_id),pc_actor_side(state,actor)):
             return None
         subject = actor if body is None else body.body_id
@@ -194,6 +199,8 @@ def expected_petty_hazard_exposure(state):
                     return due
 
     def fire_exposure(cast,hazard,actor,event,*,body=None):
+        if platter_prevents_body_harm(state,cast.actor_id,actor,body=body):
+            return None
         if actor not in live:
             return None
         task=combustible_hazard_task(cast,hazard,actor,event,body=body)

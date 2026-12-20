@@ -234,7 +234,11 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
         actor = combat.active_turn.actor_id
         _same((proof.actor_id,proof.source,proof.previous_injury),
             (actor,state.pending[0],state.enemy(actor).state.injury),'miss Feel No Pain changed its actual actor/source')
-        _same(proof.wound,expected_flagellant_miss_wound(request),
+        from towr.domain.pc_talisman_models import actor_has_talisman
+        from towr.domain.talisman_models import TalismanKind
+        if actor_has_talisman(state,actor,TalismanKind.PROTECTION)!=(proof.wound.talisman_protection is not None):
+            raise ValueError('Feel No Pain requires its actual Talisman before Wound')
+        _same(proof.wound,expected_flagellant_miss_wound(request,proof.wound.talisman_protection),
             'miss Feel No Pain detached from its complete profile Wound/ACK')
         from towr.domain.pc_actor_models import pc_actor_npc_update
         return finish(**pc_actor_npc_update(state,actor,injury=proof.wound.state),pending=state.pending[1:])

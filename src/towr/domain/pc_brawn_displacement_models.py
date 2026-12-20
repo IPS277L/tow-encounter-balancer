@@ -51,8 +51,8 @@ def _shove_battlefield(state, actor, target):
     after = replace(before, close_pairs=tuple(pair for pair in before.close_pairs if target not in pair))
     if battlefield_range(after, actor, target) is not RangedWeaponRange.SHORT:
         raise ValueError('a same-Zone shove must retain a genuine Short destination')
-    from towr.domain.pc_briarroot_models import briarroot_movement_keeps_close
-    if not briarroot_movement_keeps_close(state, target, after):
+    from towr.domain.pc_battlefield_movement_models import movement_keeps_briarroot_close
+    if not movement_keeps_briarroot_close(state, target, after):
         return None
     return after
 
@@ -103,8 +103,8 @@ def _ready_later_shooter(state, actor, target, after):
             # target with this weapon; a distant ready gun is not a free shot.
             from towr.domain.weapon_range_models import WeaponRangeContext, assess_weapon_attack_range
             band = battlefield_range(after, ally, target)
-            strength = (state.source.participant(ally).pc.strength if ally in state.source.pc_activation_order
-                else state.enemy(ally).definition.generated_components.strength)
+            from towr.domain.pc_morr_body_models import morr_strength
+            strength = morr_strength(state,ally)
             try:
                 prepared = assess_weapon_attack_range(use.kind, WeaponRangeContext(band, strength,
                     has_enemy_in_close_range=False,

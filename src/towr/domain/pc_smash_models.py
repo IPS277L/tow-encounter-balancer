@@ -157,8 +157,9 @@ def _reachable(state, target):
     if not _reachable_holder_placements(state,target):
         return False
     inventory = pc_actor_inventory(state,target.owner_id)
+    from towr.domain.pc_arcane_casting_models import is_staff_of_power
     if inventory is None or not any(item.id == target.weapon_id
-        and item.kind not in MAGIC_WEAPON_KINDS and item.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED)
+        and item.kind not in MAGIC_WEAPON_KINDS and not is_staff_of_power(state,item) and item.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED)
         for item in inventory.items):
         return False
     return not weapon_temporarily_magical(state,target.weapon_id)
@@ -194,7 +195,10 @@ def smash_plan(state, actor, potency, targets):
         return SpellChoice()
     previous = _prior_damage(state)
     destroyed = blocked_scene_objects(state)
+    from towr.domain.pc_platter_models import platter_prevents_violence
     for target in state.source.battlefield.smash_objects:
+        if platter_prevents_violence(state,actor,target.owner_id):
+            continue
         if (target.caster_id == actor and (targets is None or target.id in targets)
                 and target.id not in destroyed
                 and _damage(target,potency) not in (None,previous.get(target.id))

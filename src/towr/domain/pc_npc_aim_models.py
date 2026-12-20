@@ -73,7 +73,13 @@ def _action(proof):
         PcBattlefieldChargeProof, PcBattlefieldRunProof,
     )
     from towr.domain.pc_weighted_net_models import PcNetReleaseProof, PcNetPickupProof
-    if type(proof) is PcNpcAimProof:
+    from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
+    from towr.domain.pc_enchanted_drinks_models import PcWhisperRecoverProof
+    from towr.domain.pc_gauntlet_models import PcGauntletPickupProof
+    from towr.domain.pc_silver_horn_models import PcSilverHornActionProof
+    if type(proof) is PcSilverHornActionProof:
+        return proof.action_receipt
+    if type(proof) in (PcNpcAimProof,PcNpcPotionRecoverProof,PcWhisperRecoverProof,PcGauntletPickupProof):
         return proof.result.slot.execution
     if type(proof) is PcAttackProof:
         return proof.execution.state.active_turn.action_slots[proof.execution.slot_index - 1].execution
@@ -269,13 +275,17 @@ def npc_aim_awareness_test(state, actor, target, *, assisted=True):
     use = actor_aim_weapon_use(state,actor)
     if use is None:
         raise ValueError('NPC Aim Awareness requires the actual ranged weapon')
-    test = TestRequest(aim_test_id(state,actor,target,use.primary_item_id), profile, modifiers, qualities)
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    test = TestRequest(aim_test_id(state,actor,target,use.primary_item_id), npc_enhanced_profile(state,actor,Skill.AWARENESS,profile), modifiers, qualities)
     if assisted:
         test = apply_aim_help(state,actor,test,drained=drained)
     from towr.domain.miscast_effect_models import MiscastArcaneSightTestContext
     from towr.domain.pc_arcane_sight_models import pc_arcane_sight_test
     test = pc_arcane_sight_test(state,actor,test,MiscastArcaneSightTestContext.AFFECTED_NORMAL_AWARENESS)
-    return filter_honour_test(test)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_gauntlet_models import gauntlet_interference_test
+    test=gauntlet_interference_test(state,actor,(target,),test)
+    return prepare_luckstone_test(state,actor,filter_honour_test(test))
 
 
 def build_npc_aim(state: PcMeleeState) -> AimActionExecutionRequest:

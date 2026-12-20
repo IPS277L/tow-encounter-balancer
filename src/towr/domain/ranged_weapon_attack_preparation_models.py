@@ -238,6 +238,11 @@ def _profile_prepared_attack(
         damage_modifiers=tuple(damage_modifiers),
     )
 
+    # The Hail arrow replaces the bow's usual Damage, retaining range and Aim.
+    from towr.domain.pc_hail_arrow_models import is_hail_impact
+    if is_hail_impact(impact):
+        prepared_impact = impact
+
     secondary_effects = list(attack.secondary_effects)
     if profile.staggers_nearby_targets_on_hit:
         secondary_effects.append(

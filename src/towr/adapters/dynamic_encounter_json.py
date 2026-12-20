@@ -41,6 +41,8 @@ from towr.domain.talent_catalog import TalentOrigin, TalentId, TalentStatusTier
 from towr.domain.talent_models import TalentOwnerFacts
 from towr.domain.talent_actor_models import PC_EXECUTABLE_TALENTS
 from towr.adapters._talent_json import parse_acquired_talents, parse_talent_owner_facts
+from towr.adapters._talisman_json import parse_talisman, talisman_document
+from towr.adapters._enchanted_item_json import parse_enchanted_items, enchanted_items_document, parse_consumables, consumables_document
 from towr.adapters._tool_json import parse_tool_item_sources, tool_item_source_document
 from towr.domain.minion_defeat_models import NpcDefeatDisposition
 from towr.domain.pc_melee_models import (PcMeleeFacts,PcMeleeWeapon,PcRangedProfile,PC_THROWING_WEAPONS,
@@ -191,11 +193,6 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
             ids = [item.id for item in (*equipment.weapons, *equipment.armour, *consumables, *tools)]
             if len(set(ids)) != len(ids):
                 raise DynamicEncounterInputError(Code.INVALID_INPUT, 'Inventory instance IDs must be unique.', path=path)
-            if any(item.kind is ConsumableKind.ENHANCEMENT and item.characteristic not in
-                    ('weapon_skill','strength','toughness','agility') for item in consumables):
-                raise DynamicEncounterInputError(Code.INVALID_INPUT,
-                    'Усиление (Enhancement Potion) пока поддерживает WS, Strength, Toughness и Agility.',
-                    path=path + '/consumables')
             talents = parse_acquired_talents(raw['talents'],path=path+'/talents',error_type=DynamicEncounterInputError)
             talent_facts = _party_talent_facts(raw,path)
             unsupported = [entry.id.value for entry in talents if entry.id not in PC_EXECUTABLE_TALENTS]
@@ -251,7 +248,7 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 wizard = parse_wizard_profile(magic,path=path+'/magic',error_type=DynamicEncounterInputError)
             character = build_value(DynamicEncounterInputError, f'/party/{index}', EncounterCharacter,
                 throwing=throwing if throwing_inventory else None,
-                ballistic_skill=supplied_bs if throwing_inventory else None,
+                ballistic_skill=supplied_bs if throwing_inventory or any(item.characteristic=='ballistic_skill' for item in consumables) else None,
                 brawn=skills.pop('brawn',None),
                 tools=tools,
                 actor_id=raw['actor_id'], **characteristics, **skills,
@@ -271,6 +268,9 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 ranged=ranged,
                 medical=parse_medical_preparation(raw.get('medical'),path=path+'/medical',error_type=DynamicEncounterInputError),
                 consumables=consumables, wizard=wizard,
+                enchanted_items=parse_enchanted_items(gear.get('enchanted_items'),path=path+'/equipment/enchanted_items',error_type=DynamicEncounterInputError),
+                talisman=parse_talisman(gear.get('talisman'),path=path+'/equipment/talisman',
+                    error_type=DynamicEncounterInputError),
                 armour_worn=armour_is_worn(loadout['armour']))
             party.append(character.participant(document['request_id'] + ':session', disposition))
         battlefield=build_value(DynamicEncounterInputError,'/scene',PcBattlefieldSpec,
@@ -290,6 +290,12 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 tuple(None if v is None else BodyArmour(v) for v in values) if name in ('armour','secondary_armour') else
                 tuple(None if v is None else HelmetKind(v) for v in values) if name == 'helmet' else
                 tuple(None if v is None else ShieldKind(v) for v in values) if name == 'shield' else
+                tuple(parse_talisman(v,path=f'/search_space/talisman/{i}',error_type=DynamicEncounterInputError)
+                    for i,v in enumerate(values)) if name == 'talisman' else
+                tuple(parse_enchanted_items(v,path=f'/search_space/enchanted_items/{i}',error_type=DynamicEncounterInputError)
+                    for i,v in enumerate(values)) if name == 'enchanted_items' else
+                tuple(parse_consumables(v,path=f'/search_space/consumables/{i}',error_type=DynamicEncounterInputError)
+                    for i,v in enumerate(values)) if name == 'consumables' else
                 tuple(RiderKind(v) for v in values) if name == 'rider_kind' else
                 tuple(tuple(GeneratedAbility(a) for a in group) for group in values) if name == 'abilities' else
                 tuple(TalentId(v) for v in values) if name == 'allowed_talents' else
@@ -402,6 +408,9 @@ def encode_dynamic_encounter_result(command, result):
     validate_dynamic_encounter_result(result)
     document = dict(schema_version='1', kind='dynamic_encounter_search_result', request_id=command.request_id,
         source_request=json.loads(command.source_json), resolved_search_space=dict(asdict(command.request.space),
+            talisman=[talisman_document(source) for source in command.request.space.talisman],
+            enchanted_items=[enchanted_items_document(source) for source in command.request.space.enchanted_items],
+            consumables=[consumables_document(source) for source in command.request.space.consumables],
             allowed_magic_sources=generated_magic_sources_document(command.request.space.allowed_magic_sources),
             allowed_faith_sources=generated_faith_sources_document(command.request.space.allowed_faith_sources),
             allowed_familiar_sources=generated_familiar_sources_document(command.request.space.allowed_familiar_sources),

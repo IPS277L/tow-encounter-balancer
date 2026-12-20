@@ -814,7 +814,7 @@ def validate_npc_shields(state):
     from towr.domain.pc_melee_result_models import PcAttackProof,PcHandDropProof,PcBodyConsequenceProof,PcWoundCompletionProof
     from towr.domain.pc_npc_champion_models import NpcChampionShieldDrop
     from towr.domain.pc_npc_ranged_models import PcNpcRangedReloadProof
-    from towr.domain.pc_mount_models import PcDismountProof
+    from towr.domain.pc_mount_models import PcDismountProof,CombatMount
     from towr.domain.pc_armour_bane_models import armour_bane_applications
     mount_sources={enemy.state.actor_id:(None if enemy.definition.generated_components is None
         or enemy.definition.generated_components.mount is None else PcMountedState(
@@ -887,7 +887,8 @@ def validate_npc_shields(state):
                 bank[actor]=proof.npc_shield
         if type(proof) in (PcAttackProof,PcImmediateStrikeProof):
             preceding_attacks.add(proof.request.id)
-        if type(proof) is PcDismountProof and proof.actor_id in mount_sources:
+        if (type(proof) is PcDismountProof and proof.actor_id in mount_sources
+                and type(proof.previous.mount) is CombatMount):
             _same(proof.previous,mount_sources[proof.actor_id],
                 'NPC Shield mount history differs from its actual source prefix')
             mount_sources[proof.actor_id]=proof.state

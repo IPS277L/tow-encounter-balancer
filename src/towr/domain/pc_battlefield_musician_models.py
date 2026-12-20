@@ -44,7 +44,8 @@ class PcMusicianRecoverProof:
 def musician_description(state, actor):
     if actor in state.source.pc_activation_order:
         source = state.source.participant(actor)
-        return source.pc, source.talent_facts
+        from towr.domain.pc_potion_models import pc_effective_definition
+        return pc_effective_definition(state, actor), source.talent_facts
     from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
     source=next((row.definition for row in pc_npc_source_snapshots(state)
         if row.state.actor_id==actor),None)
@@ -151,7 +152,9 @@ def musician_leadership_test(state, actor, identifier):
     if conditions.has(Condition.DRAINED):
         modifiers = tuple(modifier for modifier in modifiers if modifier.amount <= 0)
         qualities = tuple(modifier for modifier in qualities if modifier.quality is not TestQuality.GLORIOUS)
-    return filter_honour_test(TestRequest(identifier, description.leadership_profile, modifiers, qualities))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    return prepare_luckstone_test(state,actor,filter_honour_test(TestRequest(identifier, npc_enhanced_profile(state,actor,Skill.LEADERSHIP,description.leadership_profile), modifiers, qualities)))
 
 
 def musician_listener_risk(state, musician, ally):
@@ -181,7 +184,8 @@ def musician_listener_risk(state, musician, ally):
                 continue
             attack = _pc_test(state, enemy_id, 'tactics:music:attack', use.skill, weapon_use=use,attack=True,focus_actor_id=ally)
             skill = use.skill
-            damage = state.source.participant(enemy_id).pc.strength
+            from towr.domain.pc_potion_models import pc_effective_definition
+            damage = pc_effective_definition(state, enemy_id).strength
         else:
             enemy = pc_actor_npc_snapshot(state, enemy_id)
             from towr.domain.pc_melee_result_models import pc_selected_npc_attack_profile
@@ -192,7 +196,8 @@ def musician_listener_risk(state, musician, ally):
             from towr.domain.pc_npc_ability_models import pc_npc_attack_modifiers
             from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
             body_dice,body_quality=npc_champion_test_modifiers(state,enemy_id,skill,attack=True)
-            attack = TestRequest('tactics:music:attack', profile.test_profile,
+            from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+            attack = TestRequest('tactics:music:attack', npc_enhanced_profile(state,enemy_id,skill,profile.test_profile),
                 (*pc_npc_attack_modifiers(enemy.definition, enemy.state.injury.conditions,
                     target_conditions=injury.conditions, attacker_wounds=injury_wound_count(enemy.state.injury)),*body_dice),
                 body_quality)

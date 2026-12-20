@@ -43,6 +43,7 @@ class UnopposedReason(str, Enum):
     UNAWARE = "unaware"
     DEFENCELESS = "defenceless"
     BURIED = "buried"
+    HAIL_ARROW = "hail_arrow"
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +80,7 @@ class ProtectionPreparationRequest:
     halfling_stealth_permission: HalflingStealthProtectionPermission | None = field(default=None, kw_only=True)
     snake_charmer: SnakeCharmerProtection | None = field(default=None, kw_only=True)
     buried: bool = field(default=False, kw_only=True)
+    unopposed_rule_id: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _non_empty(self.id, "protection preparation id")
@@ -154,6 +156,15 @@ class ProtectionPreparationResult:
 def _expected_protection(request: ProtectionPreparationRequest) -> tuple[
     AttackRequest, tuple[Skill, ...], tuple[UnopposedReason, ...], tuple[str, ...],
 ]:
+    if request.unopposed_rule_id is not None:
+        from towr.domain.pc_hail_arrow_models import HAIL_ARROW_RULE_ID, is_hail_impact
+        if (request.unopposed_rule_id != HAIL_ARROW_RULE_ID or request.attack_skill is not Skill.SHOOTING
+                or not is_hail_impact(request.attack.impact_spec) or request.attack.defender_test is not None
+                or request.selected_skill is not None or request.options or request.snake_charmer is not None
+                or request.halfling_stealth_permission is not None):
+            raise ValueError('Hail of Doom requires its exact unopposed Shooting source')
+        return request.attack, (), (UnopposedReason.HAIL_ARROW,), (
+            request.rule_id, PROTECTION_ELIGIBILITY_RULE_ID, HAIL_ARROW_RULE_ID)
     permission = request.halfling_stealth_permission
     if permission is not None:
         if type(permission) is not HalflingStealthProtectionPermission:

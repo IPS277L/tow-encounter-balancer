@@ -103,7 +103,9 @@ def resolve_pending_pc_step(
             return PcAttackerStaggerProof(pending)
         else:
             actor = state.round_state.active_turn.actor_id
-            return PcFlagellantMissWoundProof(actor, pending, replacement.state, resolve_profile_wound(replacement))
+            from towr.domain.pc_talisman_protection import pc_talisman_protection_decisions
+            return PcFlagellantMissWoundProof(actor, pending, replacement.state, resolve_profile_wound(replacement,rng,
+                decisions=pc_talisman_protection_decisions(state,decisions)))
     elif type(pending) is MinionStaggerDefeatCause:
         return PcMinionStaggerDefeatProof(pending)
     elif isinstance(pending, ProfileStateChangeRequest):

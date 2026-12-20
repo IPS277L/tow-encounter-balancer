@@ -11,6 +11,7 @@ from jsonschema import ValidationError
 from tests.unit.test_generated_faith_sources import space
 from tests.unit.test_c26_magic_sources import magic_source
 from tests.unit.test_generated_familiar_sources import source,book_source
+from towr.adapters._enchanted_item_json import enchanted_items_document
 from towr.adapters._familiar_json import familiar_source_document
 from towr.adapters._generated_familiar_json import (
     generated_familiar_sources_document,parse_generated_familiar_sources,
@@ -56,6 +57,7 @@ def document():
     ally=permitted.sample(Random(1),required_familiar=familiar).participant('ally',side=CombatSide.PLAYERS_AND_ALLIES)
     raw['npc_allies']=npc_allies_document((ally,))
     raw['search_space']=_plain(asdict(permitted))
+    raw['search_space']['enchanted_items']=[enchanted_items_document(row) for row in permitted.enchanted_items]
     raw['search_space']['allowed_familiar_sources']=generated_familiar_sources_document((familiar,))
     raw['npc_count']=dict(minimum=2,maximum=2)
     raw['targets']['started_rounds']=dict(numerator=1,denominator=1)

@@ -139,8 +139,11 @@ def pc_active_npc_ranged_profile(state,actor):
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
     source=pc_npc_creature_source(state,actor)
-    return pc_npc_ranged_profile(enemy.definition,None if item is None else item.kind,
+    profile=pc_npc_ranged_profile(enemy.definition,None if item is None else item.kind,
         creature_source=source if type(source) is FullCreatureSource else None)
+    from towr.domain.pc_npc_potion_models import npc_potion_bonus
+    bonus=npc_potion_bonus(state,actor,'strength')
+    return replace(profile,strength=profile.strength+bonus) if bonus else profile
 
 
 def npc_ranged_is_loaded(weapon: RangedWeaponReloadState) -> bool:
@@ -195,6 +198,8 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
     from towr.domain.pc_melee_result_models import PcAttackProof, validate_pc_melee_source_types
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
     from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant, stand_and_shoot_spent_weapon
+    from towr.domain.pc_magic_weapon_models import magic_resource_history_step, scarab_sunset_rounds
+    sunset_rounds = scarab_sunset_rounds(state.source.battlefield)
     for original in initial:
         enemy=state.enemy(original.state.actor_id)
         actual, expected = enemy.state.weapon_inventory, original.state.weapon_inventory
@@ -209,8 +214,7 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
             raise ValueError('NPC inventory changed its finite source membership')
         actor = original.state.actor_id
         for proof in state.history:
-            from towr.domain.pc_magic_weapon_models import magic_resource_history_step
-            expected=magic_resource_history_step(expected,proof,actor)
+            expected=magic_resource_history_step(expected,proof,actor,sunset_rounds=sunset_rounds)
             if type(proof) is PcAttackProof and proof.npc_ranged_shot is not None:
                 shot = proof.npc_ranged_shot.execution
                 if shot.source_request.attack.actor_id != actor:
@@ -487,8 +491,10 @@ def npc_ranged_reload_test(state: PcMeleeState,actor_id: str,test_id: str,*,assi
         modifiers=tuple(m for m in modifiers if m.amount<=0)
         qualities=tuple(q for q in qualities if q.quality is not TestQuality.GLORIOUS)
     from towr.domain.pc_oath_models import filter_honour_test
-    test = TestRequest(test_id,profile.dexterity_profile,modifiers,qualities)
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    test = TestRequest(test_id,npc_enhanced_profile(state,actor_id,Skill.DEXTERITY,profile.dexterity_profile),modifiers,qualities)
     if assisted:
         from towr.domain.pc_reload_help_models import apply_reload_help
         test = apply_reload_help(state,actor_id,test,drained=drained)
-    return filter_honour_test(test)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor_id,filter_honour_test(test))

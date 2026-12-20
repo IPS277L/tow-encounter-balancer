@@ -166,6 +166,8 @@ def prepare_skull_attack(state, selected):
     identifier = pc_melee_action_id(state, actor) + ':screaming-skull'
     quality = (QualityModifier(SKULL_RULE_ID + ':known-shot', TestQuality.GRIM),) if sight.known_column_shot else ()
     attack = TestRequest(identifier + ':attack', InlineProfile(3, 3), sight.modifiers, quality)
+    from towr.domain.pc_platter_models import platter_attack_test
+    attack = platter_attack_test(state,actor,target,attack)
     skill = protection = None
     if not pc_actor_injury(state, target).conditions.has(Condition.DEFENCELESS):
         if target in state.source.pc_activation_order:

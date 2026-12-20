@@ -17,9 +17,10 @@ def _creature_source(state,actor):
     return pc_npc_creature_source(state,actor)
 
 
-def _source_strength(source):
+def _source_strength(source, state, actor):
     from towr.domain.faith_creature_source_models import FullCreatureSource
-    return source.characteristics.strength if type(source) is FullCreatureSource else source.strength
+    from towr.domain.pc_npc_potion_models import npc_potion_bonus
+    return (source.characteristics.strength if type(source) is FullCreatureSource else source.strength)+npc_potion_bonus(state,actor,'strength')
 
 
 def _has_unarmed(source):
@@ -208,7 +209,7 @@ def _npc_attack_weapon_use(state,actor,target):
             talents=enemy.definition.talents).modifiers
         from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
         prepared=None if resilience is None else weapon_damage_preparation(use,
-            _source_strength(source),resilience,
+            _source_strength(source,state,actor),resilience,
             actor_mounted=pc_is_mounted(state,actor),
             enchanted_item_ids=pc_prayer_enchanted_item_ids(state,use))
         damage=()
@@ -368,7 +369,8 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
             mods = (*mods, DiceModifier(AIM_FOLLOW_UP_RULE_ID, aim_bonus))
         elif not ignore_aim:
             mods = (*mods, *npc_aim_attack_modifiers(view, actor, target))
-    attacker=TestRequest('tactics:npc-inventory',profile.test_profile,mods)
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    attacker=TestRequest('tactics:npc-inventory',npc_enhanced_profile(view,actor,profile.skill,profile.test_profile),mods)
     if profile.skill is Skill.MELEE:
         from towr.domain.pc_necromancy_models import vanhel_melee_test
         attacker=vanhel_melee_test(view,actor,attacker)
@@ -408,11 +410,11 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
         from towr.domain.attack_models import DamageImpactSpec
         impact=DamageImpactSpec(profile.damage,resilience,ignores_armour=profile.ignores_armour)
     elif hammerhand is not None:
-        impact=hammerhand_impact(hammerhand,actor,use,_source_strength(source),resilience)
+        impact=hammerhand_impact(hammerhand,actor,use,_source_strength(source,view,actor),resilience)
     else:
         from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
         from towr.domain.attack_models import DamageImpactSpec
-        damage=weapon_damage_preparation(use,_source_strength(source),resilience,
+        damage=weapon_damage_preparation(use,_source_strength(source,view,actor),resilience,
             actor_mounted=pc_is_mounted(view,actor),
             enchanted_item_ids=pc_prayer_enchanted_item_ids(view,use))
         impact=DamageImpactSpec(damage.damage,resilience,ignores_armour=damage.ignores_armour,

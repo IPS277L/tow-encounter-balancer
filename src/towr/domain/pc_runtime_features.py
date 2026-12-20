@@ -65,6 +65,7 @@ class PcRuntimeFeatures:
 
         if (any(member.magic is not None for member in template.party)
                 or template.npc_magic or source.ongoing_spells
+                or any(row.enchanted_items.hail_arrows for row in descriptions)
                 or source.battlefield is not None and (source.battlefield.fire_zones
                     or source.battlefield.weather_hazards or source.battlefield.water_needs
                     or source.battlefield.initial_burning_actors

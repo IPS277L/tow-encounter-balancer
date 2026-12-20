@@ -131,6 +131,7 @@ class BlazingSunRequest:
     source:PaidPrayerEffectSource
     affected_conditions:tuple[tuple[str,ConditionState],...]
     excluded_dead_actor_ids:tuple[str,...]=field(default=(),kw_only=True)
+    excluded_peace_actor_ids:tuple[str,...]=field(default=(),kw_only=True)
 
     def __post_init__(self):
         _paid(self.source,PrayerId.BLAZING_SUN)
@@ -147,8 +148,14 @@ class BlazingSunRequest:
         if (type(excluded) is not tuple or any(type(value) is not str or not value.strip() for value in excluded)
                 or len(set(excluded))!=len(excluded) or not set(excluded)<=creatures&placed or actor in excluded):
             raise ValueError('Blazing Sun dead exclusions require distinct actual participants other than its living owner')
+        peace=self.excluded_peace_actor_ids
+        if (type(peace) is not tuple or len(set(peace))!=len(peace) or actor in peace
+                or set(peace)&set(excluded) or not set(peace)<=creatures&placed
+                or any(type(value) is not str or not value.strip() for value in peace)):
+            raise ValueError('Blazing Sun peace exclusions require actual distinct protected creatures')
         expected=tuple(row.entity_id for row in field.spatial.placements
-            if row.entity_id in creatures and row.entity_id not in excluded and row.entity_id!=actor and row.zone_id==zone)
+            if row.entity_id in creatures and row.entity_id not in (*excluded,*peace)
+            and row.entity_id!=actor and row.zone_id==zone)
         if type(self.affected_conditions) is not tuple:
             raise TypeError('Blazing Sun retains all actual immutable affected Condition sources')
         for pair in self.affected_conditions:

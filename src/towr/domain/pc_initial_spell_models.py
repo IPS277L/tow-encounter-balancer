@@ -64,6 +64,7 @@ class PcInitialSpellSeed:
     target_zone_ids: tuple[str, ...] = field(default=(), kw_only=True)
     target_item_ids: tuple[str, ...] = field(default=(), kw_only=True)
     recipient_bodies: tuple[PcInitialSpellBody, ...] = field(default=(), kw_only=True)
+    ring_cast: bool = field(default=False,kw_only=True)
 
     def __post_init__(self):
         for identifier in (self.instance_id, self.caster_id, self.gm_confirmation_id):
@@ -83,6 +84,8 @@ class PcInitialSpellSeed:
             self.weapon_source_item_id, self.ammunition_batch_id, self.target_zone_ids,
             self.target_item_ids,self.remaining_days)
         validate_initial_spell_bodies(self.spell_id,self.recipient_ids,self.recipient_bodies)
+        if type(self.ring_cast) is not bool or self.ring_cast and self.spell_id is not PcSpellId.OAKEN_SHIELD:
+            raise ValueError('initial Ring of Taal source belongs to Oaken Shield')
         if self.spell == PcSpellId.FRIENDLY_FACE.value and self.accessible_actor_ids:
             raise ValueError('initial Friendly Face requires actual recognition before Dispelling')
         if self.bound_object is not None:
@@ -154,7 +157,7 @@ class PcInitialSpellSeed:
             remaining_turns=self.remaining_turns, remaining_days=self.remaining_days,
             item_recipient_id=self.recipient_ids[0] if item_spell else None,
             weapon_source_item_id=self.weapon_source_item_id, ammunition_batch_id=self.ammunition_batch_id,
-            recipient_bodies=self.recipient_bodies)
+            recipient_bodies=self.recipient_bodies,ring_cast=self.ring_cast)
 
     @classmethod
     def from_initial(cls, row: PcInitialOngoingSpell):
@@ -172,7 +175,7 @@ class PcInitialSpellSeed:
                 and not environment else None,
             weapon_source_item_id=row.weapon_source_item_id, ammunition_batch_id=row.ammunition_batch_id,
             target_zone_ids=row.environment_zone_ids,target_item_ids=row.target_item_ids,
-            recipient_bodies=row.recipient_bodies)
+            recipient_bodies=row.recipient_bodies,ring_cast=row.ring_cast)
 
 
 def initial_spell_item_requirements(spell, scene, recipient, weapon_source_item_id, ammunition_batch_id):

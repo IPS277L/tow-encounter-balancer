@@ -288,7 +288,8 @@ def pit_plan(state,actor,potency,committed_zone,*,recast=False):
         if (committed_zone is not None and zone != committed_zone or battlefield_is_midair(field,zone,zone=True)
                 or _zone_distance(spatial.graph,origin,zone) > 2):
             continue
-        targets = tuple(row.entity_id for row in spatial.placements_in(zone) if row.entity_id in active)
+        from towr.domain.pc_platter_models import platter_violent_targets
+        targets = platter_violent_targets(state,actor,tuple(row.entity_id for row in spatial.placements_in(zone) if row.entity_id in active))
         value = sum((1 if pc_actor_side(state,owners.get(target,target)) is not side else -1) *
             (1.25+.35*potency) for target in targets if target not in trapped
             and spell_effect_potency(state,owners.get(target,target),definition,potency) > 0)
@@ -381,7 +382,13 @@ def selected_pit_action(state,actor):
 def _dig_test(state,actor,identifier) -> TestRequest:
     from towr.domain.pc_falling_models import prepare_physical_test
     from towr.domain.pc_oath_models import filter_honour_test
-    return filter_honour_test(prepare_physical_test(state,actor,identifier,Skill.BRAWN))
+    from towr.domain.pc_talisman_models import actor_talisman
+    from towr.domain.talisman_models import passkey_obstacle_quality
+    from towr.domain.pc_actor_models import pc_actor_injury
+    test = prepare_physical_test(state,actor,identifier,Skill.BRAWN)
+    qualities = passkey_obstacle_quality(actor_talisman(state,actor),
+        drained=pc_actor_injury(state,actor).conditions.has(Condition.DRAINED))
+    return filter_honour_test(replace(test,quality_modifiers=(*test.quality_modifiers,*qualities)))
 
 
 def pit_release_source(state):

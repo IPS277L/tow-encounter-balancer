@@ -21,6 +21,8 @@ def other_aim_action_receipt(proof):
         from towr.domain.pc_melee_result_models import pc_proof_executes_action
         if pc_proof_executes_action(proof):
             return proof.updates['round_state'].active_turn.action_slots[-1].execution
+    from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
+    if type(proof) is PcCrystalBallProof:return proof.receipt
     from towr.domain.pc_spatial_illusion_models import PcShimmeringBeastProof
     from towr.domain.pc_screaming_skull_models import PcSkullBreakProof
     from towr.domain.pc_vitae_models import PcVitaeProof
@@ -57,7 +59,8 @@ def other_aim_action_receipt(proof):
 
 def actor_awareness_profile(state, actor):
     if actor in state.source.pc_activation_order:
-        owner = state.source.participant(actor).pc
+        from towr.domain.pc_potion_models import pc_effective_definition
+        owner = pc_effective_definition(state, actor)
     elif actor in state.source.npc_activation_order:
         owner = state.source.enemy(actor).definition.generated_components
     else:

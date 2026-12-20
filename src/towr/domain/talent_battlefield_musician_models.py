@@ -12,6 +12,7 @@ from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_models import AcquiredTalent, TalentLoreFact
 from towr.domain.test_models import (
+    rolled_test_successes, test_applied_rule_ids,
     DiceModifier, InitialTestRoll, QualityModifier, RerollLock, RerollTrace,
     RollTrace, SuccessModifier, TestProfile, TestQuality, TestRequest, TestResult,
     _expected_initial_roll_parameters,
@@ -256,12 +257,11 @@ def _completed_test(request, result):
         final[reroll.index] = reroll.replacement
     for rule_id in trace.applied_rule_ids:
         _identifier(rule_id)
-    successes = sum(value <= parameters[6] for value in final)
+    successes = rolled_test_successes(request, tuple(final), parameters[6])
     delta = sum(item.amount for item in request.success_modifiers)
-    rules = tuple(item.rule_id for name in ('dice_modifiers', 'quality_modifiers',
-        'success_modifiers', 'reroll_locks') for item in getattr(request, name))
+    rules = test_applied_rule_ids(request)
     expected = RollTrace(request.id, *parameters, quality, trace.initial_values,
-        trace.rerolls, tuple(final), successes, delta, max(0, successes + delta), rules)
+        trace.rerolls, tuple(final), successes, delta, max(0, successes + delta), rules, luckstone=request.luckstone)
     if trace != expected:
         raise ValueError('musician final Test differs from its complete actual source')
 

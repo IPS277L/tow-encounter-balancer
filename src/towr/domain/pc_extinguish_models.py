@@ -94,7 +94,8 @@ def _extinguish_test(state,actor,test_id,skill,*,environmental=False):
                 if modifier.rule_id==ITHILMAR_ENVIRONMENT_RULE_ID)
             if not state.participant(actor).injury.conditions.has(Condition.DRAINED):
                 request=replace(request,dice_modifiers=(*request.dice_modifiers,*extra))
-        return request
+        from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        return prepare_luckstone_test(state,actor,request)
     enemy=state.enemy(actor)
     profile=next((option.test_profile for option in enemy.definition.protection if option.skill is skill),None)
     if profile is None:
@@ -126,7 +127,9 @@ def _extinguish_test(state,actor,test_id,skill,*,environmental=False):
     conditions=enemy.state.injury.conditions
     if conditions.has(Condition.DRAINED):
         modifiers=tuple(modifier for modifier in modifiers if modifier.amount<=0)
-    return TestRequest(test_id,profile,modifiers,quality)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    return prepare_luckstone_test(state,actor,TestRequest(test_id,npc_enhanced_profile(state,actor,skill,profile),modifiers,quality))
 
 
 def build_pc_extinguish(state: PcMeleeState) -> RecoverActionExecutionRequest:

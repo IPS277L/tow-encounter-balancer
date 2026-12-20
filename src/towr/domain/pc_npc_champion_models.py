@@ -268,7 +268,9 @@ def npc_champion_test(state,actor,test_id,skill):
     from towr.domain.pc_hatred_models import pc_hatred_distraction_modifiers
     dice=(*dice,*pc_hatred_distraction_modifiers(state,actor))
     if state.enemy(actor).state.injury.conditions.has(Condition.DRAINED): dice=tuple(m for m in dice if m.amount<=0)
-    return filter_honour_test(TestRequest(test_id,selected,dice,(*mq,*qualities)))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    return prepare_luckstone_test(state,actor,filter_honour_test(TestRequest(test_id,npc_enhanced_profile(state,actor,skill,selected),dice,(*mq,*qualities))))
 
 
 def npc_champion_after_test(state,actor,injury=None):
@@ -405,8 +407,8 @@ def npc_champion_recover_request(state):
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     close=state.source.facts.all_opponents_close if state.battlefield is None else any(
         battlefield_range(state.battlefield,actor,enemy) is RangedWeaponRange.CLOSE for enemy in pc_opponent_ids(state,actor))
-    from towr.domain.pc_magic_actor_models import source_actor_magic_capable,actor_magic_state
-    magic=(actor_magic_state(state,actor) if source_actor_magic_capable(state.source,actor) else WizardMagicState())
+    from towr.domain.pc_magic_actor_models import actor_magic_capable,actor_magic_state
+    magic=(actor_magic_state(state,actor) if actor_magic_capable(state,actor) else WizardMagicState())
     from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target
     from towr.domain.pc_broken_battlefield_models import recover_enemy_zone_source
     enemy_in_zone,valour = recover_enemy_zone_source(state,actor,body.injury.conditions,close)
@@ -583,9 +585,9 @@ def _project_npc_champion_step(state,proof,materialize):
         injury=critical_for_action(replace(body,injury=injury),CombatActionKind.RECOVER,
             removes_prone=body.injury.conditions.has(Condition.PRONE) and not injury.conditions.has(Condition.PRONE))
         same((proof.request,proof.result,proof.previous_injury,proof.injury),(request,result,body.injury,injury))
-        from towr.domain.pc_magic_actor_models import source_actor_magic_capable,actor_magic_update
+        from towr.domain.pc_magic_actor_models import actor_magic_capable,actor_magic_update
         magic_updates=(actor_magic_update(state,actor,result.resolution.magic_state)
-            if source_actor_magic_capable(state.source,actor) else {})
+            if actor_magic_capable(state,actor) else {})
         return finish(replace(body,injury=injury),round_state=result.round_state,**magic_updates)
     return _project_npc_champion_turn_end(state,proof,body,finish,same)
 

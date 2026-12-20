@@ -792,7 +792,7 @@ def _validate_countered_casting_post_result(result):
         if type(decision.follow_ups) is not tuple or len(decision.follow_ups) != 1:
             raise ValueError('countered CAST requires one actual spell follow-up')
         spell = decision.follow_ups[0]
-        selected = CastingSpellSelection(spell.spell_rule_id, spell.lore_id, spell.casting_value)
+        selected = CastingSpellSelection(spell.spell_rule_id, spell.lore_id, spell.casting_value, potency_bonus=spell.potency_bonus)
     expected = resolve_casting_decision(CastingDecisionRequest(decision.request_id,
         result.execution.actor_id, state, result.wizard_level, decision.choice,
         selected, decision.applied_rule_ids[0]))

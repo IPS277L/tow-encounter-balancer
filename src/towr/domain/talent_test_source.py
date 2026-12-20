@@ -1,6 +1,7 @@
 """Canonical recorded Test validation for post-Test Talent consumers."""
 from dataclasses import replace
 from towr.domain.test_models import (
+    rolled_test_successes, test_applied_rule_ids,
     DiceModifier, InlineProfile, QualityModifier, RerollLock, SuccessModifier,
     TestProfile, RollTrace, RerollTrace, TestQuality, TestRequest, TestResult,
     _expected_initial_roll_parameters,
@@ -68,12 +69,11 @@ def validate_completed_talent_test(request, result):
                 or not 1 <= reroll.replacement <= 10 or reroll.original != final[reroll.index]):
             raise ValueError('Talent Test trace changed an actual rerolled die')
         final[reroll.index] = reroll.replacement
-    successes = sum(value <= parameters[6] for value in final)
+    successes = rolled_test_successes(request, tuple(final), parameters[6])
     delta = sum(modifier.amount for modifier in request.success_modifiers)
-    rules = tuple(modifier.rule_id for values in (request.dice_modifiers, request.quality_modifiers,
-        request.success_modifiers, request.reroll_locks) for modifier in values)
+    rules = test_applied_rule_ids(request)
     expected = RollTrace(request.id, *parameters[:6], parameters[6], parameters[7], quality,
-        trace.initial_values, trace.rerolls, tuple(final), successes, delta, max(0, successes+delta), rules)
+        trace.initial_values, trace.rerolls, tuple(final), successes, delta, max(0, successes+delta), rules, luckstone=request.luckstone)
     if trace != expected or type(trace.request_id) is not str:
         raise ValueError('Talent Test trace is not canonical for its complete final Test source')
 

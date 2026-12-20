@@ -11,6 +11,7 @@ from tests.integration.test_scrutiny_native import scrutiny_source
 from tests.support.talent_sources import paid_talent, free_talent
 from tests.unit.test_generated_npc_talent_generation import space
 from tests.unit.test_hatred_source import hatred_source
+from towr.adapters._enchanted_item_json import enchanted_items_document
 from towr.adapters._hatred_json import groups_document, hatred_sources_document
 from towr.adapters._pc_melee_scenario_json import _plain, scenario_document
 from towr.adapters._scrutiny_json import scrutiny_document, generated_scrutiny_sources_document
@@ -48,6 +49,7 @@ def document():
         allowed_scrutiny_sources=(source,), allowed_hatred_sources=(hatred_source(),),
         allowed_group_sources=(GROUP,), initiative=(4,), fellowship=(4,))
     raw['search_space'] = _plain(asdict(permitted))
+    raw['search_space']['enchanted_items']=[enchanted_items_document(row) for row in permitted.enchanted_items]
     raw['search_space']['allowed_scrutiny_sources'] = generated_scrutiny_sources_document((source,))
     raw['search_space']['allowed_hatred_sources'] = hatred_sources_document(permitted.allowed_hatred_sources)
     for seed in range(64):

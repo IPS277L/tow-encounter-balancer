@@ -100,7 +100,8 @@ def _test(state, actor, test_id):
         if conditions.has(Condition.BLINDED):
             quality = (*quality, QualityModifier('RULE-HEALTH-008:blinded', TestQuality.GRIM))
         test = replace(test, dice_modifiers=modifiers, quality_modifiers=quality)
-    return prepare_hammer_retrieval_test(test)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,prepare_hammer_retrieval_test(test))
 
 
 def build_pc_hammer_retrieval(state):

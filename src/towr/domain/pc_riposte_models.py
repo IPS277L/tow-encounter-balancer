@@ -97,7 +97,7 @@ class PcRiposteProof:
         canonical_faith_stagger_impact(self.request, self.result)
         if expected[3] and self.result.stagger.selected_choice is not StaggerChoice.SUFFER_WOUND:
             raise ValueError('Undead Minion cannot choose Give Ground or fall Prone')
-        validate_pc_martyr_interception(self.source, self.result)
+        validate_pc_martyr_interception(self.source, self.result,self.request.target_id)
 
     @property
     def id(self):

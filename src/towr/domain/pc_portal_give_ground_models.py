@@ -453,7 +453,7 @@ def _outcome(request, segment, fallback):
     from towr.domain.faith_stagger_impact_models import canonical_faith_stagger_impact
     RefusedGiveGroundPrice(request.pending.impact, request.pending.selected_stagger, actual, fallback)
     from towr.domain.pc_martyr_models import validate_pc_martyr_interception
-    validate_pc_martyr_interception(request.source,fallback)
+    validate_pc_martyr_interception(request.source,fallback,actual.target_id)
     if (fallback.stagger is None or fallback.stagger.selected_choice is StaggerChoice.GIVE_GROUND
             or fallback.minion_stagger_defeat is not None):
         raise ValueError('replacement price cannot be another retreat or a new Minion application')

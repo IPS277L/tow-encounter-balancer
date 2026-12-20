@@ -192,6 +192,10 @@ def _project_physical_consequences(state,proof,materialize,delegate):
     landing=expected_companion_landing(state)
     if landing is not None or type(proof) is PcCompanionLandingProof:
         return materialize(history=(*state.history,proof),**project_companion_landing(state,proof))
+    from towr.domain.pc_carpet_models import PcCarpetMoveProof,expected_pc_carpet_move,project_pc_carpet_move
+    carpet=expected_pc_carpet_move(state)
+    if carpet is not None or type(proof) is PcCarpetMoveProof:
+        return materialize(history=(*state.history,proof),**project_pc_carpet_move(state,proof))
     from towr.domain.pc_back_in_saddle_models import (PcBackInSaddleMoveProof, expected_back_in_saddle_move,
         project_back_in_saddle_move, PcBackInSaddleRecoverProof, expected_back_in_saddle_recover, project_back_in_saddle_recover)
     paid_remount = expected_back_in_saddle_recover(state)

@@ -74,6 +74,14 @@ def npc_mount_resilience_source(state, actor_id, *, mounted=None):
     for value in state.mounts:
         replace(value)
     actual = next((value for value in state.mounts if value.actor_id == actor_id), None)
+    from towr.domain.pc_mount_models import CarpetMount
+    if actual is not None and actual.mount is CarpetMount.FLYING_CARPET:
+        # The enchantment has a physical riding relation, but contributes no armour.
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        source=pc_npc_creature_source(state,actor_id)
+        if not source.enchanted_items.flying_carpet or source_mount is not None:
+            raise ValueError('Flying Carpet requires its actual distinct enchanted source')
+        return None
     from towr.domain.pc_spectral_steed_models import spectral_rider
     if spectral_rider(state,actor_id) is not None:
         return None
@@ -127,6 +135,10 @@ def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=
     base = npc_equipment_resilience(initial.definition, actor_id,
         shield_held=npc_has_working_shield(state,actor_id) if shield_held is None else shield_held,
         mount_source=mount,creature_source=complete,**npc_rust_armour_witness(state,actor_id,initial.definition))
+    from towr.domain.pc_npc_potion_models import npc_potion_bonus
+    bonus = npc_potion_bonus(state, actor_id, 'toughness')
+    if bonus:
+        base = replace(base,toughness=base.toughness+bonus)
     from towr.domain.pc_mount_models import pc_is_mounted
     from towr.domain.pc_spectral_steed_models import spectral_rider
     if spectral_rider(state,actor_id) is not None and (pc_is_mounted(state,actor_id) if mounted is None else mounted):

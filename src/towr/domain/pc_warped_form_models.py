@@ -154,9 +154,10 @@ def expected_pc_warped_form_activation(state):
         conditions=before.conditions.with_condition(Condition.STAGGERED))
     from towr.domain.pc_actor_models import pc_active_actor_ids
     live = set(pc_active_actor_ids(state))
+    from towr.domain.pc_platter_models import platter_violent_targets
     return PcWarpedFormActivationProof(activation_id, turn.actor_id, before, after,
-        (*tuple(actor for actor in policy.close_actor_ids if actor in live),
-            *_close_companion_targets(state, turn.actor_id)))
+        platter_violent_targets(state,turn.actor_id,(*tuple(actor for actor in policy.close_actor_ids if actor in live),
+            *_close_companion_targets(state, turn.actor_id))))
 
 
 def next_warped_form_target(state):
@@ -266,6 +267,10 @@ def canonical_warped_form_impact(request, recorded, *, state=None):
             return value
     dice = Dice()
     class RecordedDecisions(WarpedFormDecisions):
+        def talisman_protection(self, **kwargs):
+            from towr.domain.talisman_protection_models import RecordedTalismanProtection
+            return RecordedTalismanProtection(recorded).talisman_protection(**kwargs)
+
         def intercept_familiar_wound(self,*,request):
             from towr.domain.familiar_wound_interception_models import validate_familiar_wound_interception
             receipt=recorded.familiar_destruction
@@ -285,5 +290,5 @@ def canonical_warped_form_impact(request, recorded, *, state=None):
         raise ValueError('wave changed its actual recorded impact or mandatory suffer-Wound tactic')
     if state is not None:
         from towr.domain.pc_martyr_models import validate_pc_martyr_interception
-        validate_pc_martyr_interception(state,result)
+        validate_pc_martyr_interception(state,result,request.target_id)
     return result

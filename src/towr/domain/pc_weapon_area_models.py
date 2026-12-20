@@ -92,7 +92,8 @@ def weapon_area_snapshot(state, request, execution, use):
     hit = execution.resolution.attack.outcome is AttackOutcome.HIT
     centre = request.target_id if hit else request.actor_id
     from towr.domain.pc_bilocation_combat import bilocation_targets_by_placement
-    targets = weapon_area_target_ids(state,use.kind,centre,hit=hit)
+    from towr.domain.pc_platter_models import platter_violent_targets
+    targets = platter_violent_targets(state,request.actor_id,weapon_area_target_ids(state,use.kind,centre,hit=hit))
     bodies = bilocation_targets_by_placement(state)
     return PcWeaponAreaSnapshot(request.id, request.actor_id, request.target_id,
         use.kind, hit, state.battlefield,targets,tuple((target,bodies[target]) for target in targets if target in bodies))
@@ -356,7 +357,10 @@ def _next_ablaze_exposure(state):
         if any(type(proof) is PcWeaponHazardProof and proof.request.event_id == event for proof in state.history):
             continue
         view = state if body is None else bilocation_body_view(state,body)
-        rating = exposed_fire_rating(view,victim,conditions)
+        from towr.domain.pc_platter_models import platter_fire_rating
+        rating = platter_fire_rating(state,victim,conditions,body=body)
+        if rating is None:
+            rating = exposed_fire_rating(view,victim,conditions)
         if rating:
             return victim,event,rating,body
     return None,None,None,None
@@ -401,6 +405,10 @@ def weapon_hazard_completion(state):
 def _canonical_hazard(request, test, result):
     if type(result) is not HazardResolutionResult:
         raise TypeError('weapon Hazard needs its actual typed result')
+    from towr.domain.talisman_protection_models import protection_receipt, canonical_protected_hazard
+    if protection_receipt(result) is not None:
+        canonical_protected_hazard(weapon_hazard_resolution_request(request,test),result)
+        return
     if request.bilocation_target is not None or result.bilocation_reveal is not None:
         from towr.domain.pc_martyr_models import _NoNewDice
         from towr.rules.hazard_resolution import resolve_hazard
@@ -517,7 +525,7 @@ def project_weapon_area_step(state, proof):
         _test_result(request.avoidance_test, proof.test)
     _canonical_hazard(request, proof.test, proof.result)
     from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
-    validate_pc_martyr_hazard_interception(state,proof.result)
+    validate_pc_martyr_hazard_interception(state,proof.result,request.actor_id)
     injury = proof.result.state
     if proof.result.profile_wound is not None and proof.result.profile_wound.wounds_inflicted > 0:
         kernel = weapon_hazard_attack_wound_source(state,proof)

@@ -14,6 +14,9 @@ def execute_pc_distract(state, rng, decisions):
     offer = selected_pc_distract(state)
     if offer is None:
         return None
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale = expected_whisper_speech_exhale(state,'distract')
+    if exhale is not None:return exhale
     from towr.domain.distraction_models import GroupDistractOpportunity
     if type(offer) is GroupDistractOpportunity:
         from towr.domain.pc_group_distraction_models import (

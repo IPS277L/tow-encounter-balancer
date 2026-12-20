@@ -321,14 +321,16 @@ def pc_honour_outcome_id(state, actor, test_id):
 def attack_has_area_followups(attack):
     from towr.domain.weapon_impact_preparation import is_oil_impact, is_blast_impact
     from towr.domain.attack_models import NearbyTargetsStaggerSpec
-    return (is_oil_impact(attack.impact_spec) or is_blast_impact(attack.impact_spec)
+    from towr.domain.pc_hail_arrow_models import is_hail_impact
+    return (is_hail_impact(attack.impact_spec) or is_oil_impact(attack.impact_spec) or is_blast_impact(attack.impact_spec)
         or any(type(effect) is NearbyTargetsStaggerSpec for effect in attack.secondary_effects))
 
 
 def choose_pc_honour_outcome(state, actor, request, result, *, area_attack=False):
     """Bounded tactic: fund a failed real Test, never reroll or edit its dice."""
     from towr.domain.honour_bound_models import HONOUR_BOUND_GLORIOUS_RULE_ID
-    if (not pc_can_honour_unmitigated(state, actor) or result.successes
+    if (request.automatic_failure_rule_id is not None
+            or not pc_can_honour_unmitigated(state, actor) or result.successes
             or area_attack
             or any(value.rule_id == HONOUR_BOUND_GLORIOUS_RULE_ID for value in request.quality_modifiers)):
         return result
@@ -451,13 +453,17 @@ _EVIDENCE_PATHS = frozenset(('request', 'source_request', 'kernel_request', 'res
 def oath_step_evidence(proof):
     from towr.domain.pc_interceptor_movement_models import PcInterceptorTerrainProof
     if type(proof) is PcInterceptorTerrainProof:return (proof.fate.result.source.test,proof.result)
+    from towr.domain.pc_silver_horn_models import PcSilverHornActionProof,PcSilverHornTerrainProof
+    if type(proof) in (PcSilverHornActionProof,PcSilverHornTerrainProof):
+        return (proof.fate.result.source.test,proof.result)
     """Only actual Test/Wound result paths, never arbitrary source-state graphs."""
     from towr.domain.pc_chariot_models import PcChariotControlProof
     from towr.domain.pc_distraction_models import PcDistractProof,PcDistractRecovery
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
     from towr.domain.pc_social_identity_models import PcQuickChangeProof
     from towr.domain.pc_investigation_models import PcInvestigationProof
-    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof):
+    from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
+    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof,PcCrystalBallProof):
         return tuple(item for _,request,result in proof.tests for item in (request,result))
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,scrutiny_test_participants
     if type(proof) is PcScrutinyProof:
@@ -520,7 +526,8 @@ def native_test_actor(state, proof, test_id):
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
     from towr.domain.pc_social_identity_models import PcQuickChangeProof
     from towr.domain.pc_investigation_models import PcInvestigationProof
-    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof):
+    from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
+    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof,PcCrystalBallProof):
         return next((actor for actor,request,_ in proof.tests if request.id==test_id),None)
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,scrutiny_test_participants
     if type(proof) is PcScrutinyProof:

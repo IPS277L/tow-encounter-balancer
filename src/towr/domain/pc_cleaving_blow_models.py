@@ -177,6 +177,8 @@ def cleaving_wound_triggers(state):
             evidence=pc_martyr_wound_evidence(state,result.deferred_character_wound)
             if evidence is None:return
             actual,profile_request=evidence
+            from towr.domain.talisman_protection_models import TalismanProtectionRoll
+            if type(actual) is TalismanProtectionRoll:return
             if profile_request is not None:
                 target=profile_request.target_id
                 wound_id,count=actual.request_id,actual.wounds_inflicted
@@ -255,7 +257,9 @@ def cleaving_target_ids(state,trigger):
                 raise ValueError('Cleaving Blow requires actual owner-centred Close geometry')
             return True
         return battlefield_range(state.battlefield,trigger.actor_id,actor) is RangedWeaponRange.CLOSE
-    return tuple(actor for actor in order if actor in live and actor != trigger.wounded_target_id and close(actor))
+    from towr.domain.pc_platter_models import platter_violent_targets
+    return platter_violent_targets(state,trigger.actor_id,tuple(actor for actor in order
+        if actor in live and actor != trigger.wounded_target_id and close(actor)))
 
 
 def expected_cleaving_start(state):

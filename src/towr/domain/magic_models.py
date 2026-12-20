@@ -6,6 +6,9 @@ from enum import Enum
 from towr.domain.test_models import OpposedTestResult, TestRequest, TestResult
 
 MIXING_WINDS_RULE_ID = "RULE-MAGIC-004:mixing-the-winds"
+BOOK_OF_ASHUR_RULE_ID = "RULE-MAGIC-ITEM-006:book-of-ashur"
+WYRDSTONE_RULE_ID = "RULE-MAGIC-ITEM-006:wyrdstone"
+STAFF_OF_POWER_RULE_ID = "RULE-MAGIC-ITEM-006:staff-of-power"
 
 
 class NpcWizardCastingOppositionOutcome(str, Enum):
@@ -96,6 +99,9 @@ class WizardMagicState:
     casting_successes: int = 0
     casting_lore_id: str | None = None
     latest_casting_roll_successes: int = 0
+    ring_casting_active: bool = field(default=False,kw_only=True)
+    ring_casting_successes: int = field(default=0,kw_only=True)
+    ring_latest_successes: int = field(default=0,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_negative_int(self.miscast_dice, "miscast_dice")
@@ -113,6 +119,12 @@ class WizardMagicState:
             raise ValueError(
                 "Casting successes require an active casting_lore_id"
             )
+        if type(self.ring_casting_active) is not bool:
+            raise TypeError('Ring Casting requires an exact active flag')
+        _validate_non_negative_int(self.ring_casting_successes,'ring_casting_successes')
+        _validate_non_negative_int(self.ring_latest_successes,'ring_latest_successes')
+        if not self.ring_casting_active and (self.ring_casting_successes or self.ring_latest_successes):
+            raise ValueError('Ring progress requires active Ring Casting')
         # C26A: opposition reduces the current Exacting contribution, not the
         # raw last Casting roll used for Potency (PG74/110/157). Consequently
         # the raw latest roll can exceed the net accumulated CV progress.
@@ -154,6 +166,23 @@ class CastingTestRequest:
                 or self.test.profile.base_dice + sum(mod.amount for mod in self.test.dice_modifiers
                     if not mod.bypasses_pool_cap) > self.test.profile.maximum_dice):
             raise ValueError("Mixing the Winds requires actual bonus dice within the ordinary pool cap")
+        ashur = tuple(lock for lock in self.test.reroll_locks if lock.rule_id == BOOK_OF_ASHUR_RULE_ID)
+        if ashur and (len(ashur) != 1 or ashur[0].value != 10):
+            raise ValueError('Book of Ashur retains its actual locked ten')
+        wyrdstone = tuple(modifier for modifier in self.test.success_modifiers if modifier.rule_id == WYRDSTONE_RULE_ID)
+        if wyrdstone and (len(wyrdstone) != 1 or wyrdstone[0].amount <= 0 or self.test.automatic_failure_rule_id):
+            raise ValueError('Wyrdstone requires a positive declared consumption on an actual Casting Test')
+
+
+    @property
+    def book_of_ashur(self) -> bool:
+        return any(lock.rule_id == BOOK_OF_ASHUR_RULE_ID and lock.value == 10
+                   for lock in self.test.reroll_locks)
+
+    @property
+    def wyrdstone_successes(self) -> int:
+        return next((modifier.amount for modifier in self.test.success_modifiers
+                     if modifier.rule_id == WYRDSTONE_RULE_ID), 0)
 
     @property
     def mixing_winds_dice(self) -> int:
@@ -197,6 +226,7 @@ class CastingTestResult:
     follow_ups: tuple[MiscastPoolIncreaseRequest, ...]
     applied_rule_ids: tuple[str, ...]
     mixing_winds_dice: int = field(default=0, kw_only=True)
+    wyrdstone_successes: int = field(default=0, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,11 +234,14 @@ class CastingSpellSelection:
     spell_rule_id: str
     lore_id: str
     casting_value: int
+    potency_bonus: int = field(default=0, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.spell_rule_id, "spell_rule_id")
         _validate_non_empty_string(self.lore_id, "lore_id")
         _validate_positive_int(self.casting_value, "casting_value")
+        if type(self.potency_bonus) is not int or self.potency_bonus not in (0, 1):
+            raise ValueError("Staff of Power requires its exact potency bonus")
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +253,7 @@ class SpellCastRequest:
     casting_value: int
     base_potency: int
     rule_id: str
+    potency_bonus: int = field(default=0, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.resolution_id, "resolution_id")
@@ -228,6 +262,8 @@ class SpellCastRequest:
         _validate_non_empty_string(self.lore_id, "lore_id")
         _validate_positive_int(self.casting_value, "casting_value")
         _validate_non_negative_int(self.base_potency, "base_potency")
+        if type(self.potency_bonus) is not int or self.potency_bonus not in (0, 1) or self.base_potency < self.potency_bonus:
+            raise ValueError("Staff of Power bonus must be part of the actual spell Potency")
         _validate_non_empty_string(self.rule_id, "rule_id")
 
 

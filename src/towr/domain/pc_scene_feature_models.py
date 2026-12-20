@@ -266,7 +266,12 @@ def difficult_terrain_crossed(state,actor,before,path,*,moved,move_carefully=Fal
     if flying and (not mounted_can_fly(state,actor) or not any(
             battlefield_is_midair(before,zone,zone=True) for zone in (origin,*path))):
         raise ValueError('terrain flight bypass requires the actual aerial movement')
-    if not moved or move_carefully or flying:return ()
+    from towr.domain.pc_talisman_models import actor_has_talisman
+    from towr.domain.talisman_models import TalismanKind
+    from towr.domain.pc_mount_models import pc_is_mounted
+    if not moved or move_carefully or flying or (actor_has_talisman(state, actor, TalismanKind.RUNIC_PASSKEY)
+            and not pc_is_mounted(state,actor)):
+        return ()
     from towr.domain.pc_prayer_terrain_models import pc_prayer_terrain_difficult
     return tuple(dict.fromkeys(zone for zone in (origin,*path)
         if not battlefield_is_midair(before,zone,zone=True)

@@ -163,7 +163,7 @@ def _validate_casting(source):
         raise TypeError('Casting requires its exact initial magic state')
     replace(request.state)
     if any(type(getattr(result, name)) is not int for name in
-            ('previous_casting_successes', 'latest_roll_successes', 'miscast_dice_added', 'mixing_winds_dice')):
+            ('previous_casting_successes', 'latest_roll_successes', 'miscast_dice_added', 'mixing_winds_dice', 'wyrdstone_successes')):
         raise TypeError('Casting result counters must remain exact integers')
     if type(result.follow_ups) is not tuple or type(result.applied_rule_ids) is not tuple:
         raise TypeError('Casting result sources must remain canonical tuples')

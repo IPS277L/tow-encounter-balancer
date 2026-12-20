@@ -30,7 +30,7 @@ def resolve_casting_decision(
 
     spell = request.selected_spell
     assert spell is not None
-    base_potency = request.state.latest_casting_roll_successes
+    base_potency = request.state.latest_casting_roll_successes + spell.potency_bonus
     cast_request = SpellCastRequest(
         resolution_id=f"{request.id}:cast",
         caster_id=request.caster_id,
@@ -38,7 +38,7 @@ def resolve_casting_decision(
         lore_id=spell.lore_id,
         casting_value=spell.casting_value,
         base_potency=base_potency,
-        rule_id=request.rule_id,
+        rule_id=request.rule_id, potency_bonus=spell.potency_bonus,
     )
     return CastingDecisionResult(
         request_id=request.id,

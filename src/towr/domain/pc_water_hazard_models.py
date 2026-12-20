@@ -63,6 +63,8 @@ def _end_phase_ready(state):
 
 
 def _movement_segments(proof):
+    from towr.domain.pc_silver_horn_models import PcSilverHornEffectProof
+    if type(proof) is PcSilverHornEffectProof:return () if proof.segment is None else (proof.segment,)
     from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
     if type(proof) is PcInterceptorMovementProof:return (proof.result,)
     from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
@@ -182,9 +184,10 @@ class PcWaterHazardRequest:
             raise TypeError('water Hazard retains its actual phase exposure identity')
         injury=pc_actor_injury(self.source,self.actor_id)
         from towr.domain.pc_raise_dead_models import raised_skeleton
+        from towr.domain.pc_enchanted_drinks_models import whisper_holds_breath
         suppressed=(self.surface and self.fact.scope is WaterHazardScope.IMMERSION or
             self.fact.kind is WaterHazardKind.PURE_DROWNING and (
-                raised_skeleton(self.source,self.actor_id) is not None or any(row.prevents_open_water_drowning
+                raised_skeleton(self.source,self.actor_id) is not None or whisper_holds_breath(self.source,self.actor_id) or any(row.prevents_open_water_drowning
                     for row in water_manann_protection(self.source,self.actor_id,self.fact.water_zone_id))))
         identifier=self.event_id+':exposure'
         exposure=HazardExposureRequest(identifier,identifier+':'+self.fact.avoidance_skill.value,
@@ -325,7 +328,7 @@ def project_pc_water_hazard(state,proof):
     updates=pc_prayer_test_resource_updates(state,receipt)
     _canonical_hazard(request,proof.test,proof.result)
     from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
-    validate_pc_martyr_hazard_interception(state,proof.result)
+    validate_pc_martyr_hazard_interception(state,proof.result,request.actor_id)
     if proof.npc_disposition is not water_hazard_disposition(request,proof.result):
         raise ValueError('water Hazard cannot invent a different NPC death/knockout or grant NPC Fate')
     injury=falling_condition_state(state,request.actor_id,proof.result)

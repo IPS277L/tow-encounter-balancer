@@ -52,10 +52,10 @@ class GeneratedFamiliarSource:
             talents=(self.wizard.talent,self.talent)
             if self.wizard.wizard.grimoire is not None:
                 from towr.domain.grimoire_models import validate_grimoire_tool
-                validate_grimoire_tool(self.wizard.wizard.grimoire,self.tools)
+                validate_grimoire_tool(self.wizard.wizard.grimoire,tuple(dict.fromkeys((*self.tools,*self.wizard.tools))))
         validate_familiar_battle_source(talents,facts,self.familiar)
         from towr.domain.pc_familiar_models import validate_initial_familiar_tools
-        validate_initial_familiar_tools(self.familiar,self.tools)
+        validate_initial_familiar_tools(self.familiar,tuple(dict.fromkeys((*self.tools,*(self.wizard.tools if self.wizard is not None else ())))))
 
 
 def matches_familiar_source(npc,source:GeneratedFamiliarSource)->bool:

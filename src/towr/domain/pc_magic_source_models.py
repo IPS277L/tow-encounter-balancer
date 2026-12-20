@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass,field,replace
 from enum import Enum
 from towr.domain.grimoire_models import GrimoireSource
+from towr.domain.arcane_item_models import ArcaneItems
 
 from towr.domain.magic_models import (
     FormalSpellDefinition, SpellDuration, SpellRange, SpellTargetKind,
@@ -89,6 +90,7 @@ class PcWizardProfile:
     memorised_spells: tuple[PcSpellId, ...]
     arcane_paraphernalia: bool
     grimoire: GrimoireSource|None = field(default=None,kw_only=True)
+    arcane_items: ArcaneItems = field(default_factory=ArcaneItems,kw_only=True)
 
     def __post_init__(self) -> None:
         origins = ('human', 'dwarf', 'halfling', 'high_elf', 'wood_elf', 'ogre')
@@ -111,6 +113,9 @@ class PcWizardProfile:
             raise ValueError('memorised spells must not repeat')
         if type(self.arcane_paraphernalia) is not bool:
             raise TypeError('Arcane Paraphernalia requires an explicit bool fact')
+        if type(self.arcane_items) is not ArcaneItems:
+            raise TypeError('Wizard Arcane Items require their exact typed source')
+        replace(self.arcane_items)
         if self.grimoire is not None:
             from towr.domain.grimoire_models import GrimoireSource
             from towr.domain.faith_prayer_test_models import _same

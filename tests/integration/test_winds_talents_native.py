@@ -290,6 +290,25 @@ class WindsTalentTests(TestCase):
         self.assertEqual(observation.opportunity.id,'clear')
         self.assertIsNone(observation.test)
 
+    def test_touch_observes_actual_staff_of_power_and_book_of_ashur(self):
+        from tests.integration.test_arcane_casting_items_native import source_with
+        from towr.domain.arcane_item_models import ArcaneItems
+        from towr.domain.weapon_inventory_models import WeaponItemLocation
+        from towr.domain.pc_arcane_observation_models import arcane_observation_skill
+        from towr.domain.pc_melee_result_models import prepare_pc_melee_state
+        source=source_with(ArcaneItems(staff_of_power='weapon'),book_location=WeaponItemLocation.CARRIED)
+        actor=source.party[0]
+        actor=replace(actor,talents=(*actor.talents,generated_touched_talent('illusion')))
+        source=replace(source,party=(actor,))
+        state=prepare_pc_melee_state(source)
+        for item,contact,illusion,expected in (
+                ('weapon',False,False,None),('weapon',False,True,False),
+                ('book',True,False,None),('book',False,False,False),('unknown',True,False,False)):
+            with self.subTest(item=item,contact=contact,illusion=illusion):
+                observation=PcArcaneObservation('touch',actor.actor_id,1,Kind.ITEM,item,'gm:contact',
+                    contact_confirmed=contact,item_illusion=illusion)
+                self.assertIs(arcane_observation_skill(state,observation),expected)
+
     def test_magic_awareness_uses_an_actual_ongoing_spell(self):
         from tests.integration.test_ongoing_dispelling_native import scene
         source = scene(include_dispeller=False)

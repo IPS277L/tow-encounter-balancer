@@ -7,8 +7,8 @@ from towr.domain.weapon_catalog import WeaponKind, weapon_printed_damage
 from towr.domain.weapon_inventory_models import WeaponGrip, WeaponItemLocation
 
 
-def generated_weapon_source_ids(count, tools) -> tuple[str, ...]:
-    occupied = {tool.id for tool in tools}
+def generated_weapon_source_ids(count, tools, *, reserved_ids=()) -> tuple[str, ...]:
+    occupied = {tool.id for tool in tools} | set(reserved_ids)
     ids = []
     number = 1
     while len(ids) < count:
@@ -32,7 +32,7 @@ def _carrier_choices(slots, requirements):
     return tuple(dict.fromkeys(choices))
 
 
-def initial_spell_equipment_choices(space, tools, requirements, *, required_rust_armour=frozenset()):
+def initial_spell_equipment_choices(space, tools, requirements, *, required_rust_armour=frozenset(), reserved_ids=()):
     """Find compatible slot restrictions for the actual available equipment."""
     pool = tuple(WeaponKind(kind.value) for kind in space.weapon)
     named = {}
@@ -47,7 +47,7 @@ def initial_spell_equipment_choices(space, tools, requirements, *, required_rust
         and tool.initial_grip in (WeaponGrip.RIGHT, WeaponGrip.BOTH) for tool in tools)
     choices = []
     for count in space.weapon_count:
-        ids = generated_weapon_source_ids(count, tools)
+        ids = generated_weapon_source_ids(count, tools, reserved_ids=reserved_ids)
         if not named.keys() <= set(ids):
             continue
         slots = tuple(tuple(kind for kind in pool if kind in named.get(identifier, pool)) for identifier in ids)
@@ -76,9 +76,9 @@ def initial_spell_equipment_choices(space, tools, requirements, *, required_rust
     return tuple(choices)
 
 
-def select_initial_spell_equipment(space, rng, tools, requirements, *, required_rust_armour=frozenset()):
+def select_initial_spell_equipment(space, rng, tools, requirements, *, required_rust_armour=frozenset(), reserved_ids=()):
     """Reserve named units, ammunition carriers and actual mundane armour pieces."""
-    choices = initial_spell_equipment_choices(space, tools, requirements, required_rust_armour=required_rust_armour)
+    choices = initial_spell_equipment_choices(space, tools, requirements, required_rust_armour=required_rust_armour,reserved_ids=reserved_ids)
     if not choices:
         raise ValueError('initial item spell needs a compatible permitted weapon loadout or armour combination for its generated recipient')
     ids, legal, body, layer, shield = rng.choice(choices)

@@ -13,7 +13,7 @@ def _parse_bound_weapon(raw):
         raise ValueError('bound_object requires the actual weapon binding object')
     return PcBoundWeaponSeed(raw['owner_actor_id'],raw['source_item_id'],raw['unit_index'],
         raw['gm_confirmation_id'],BoundSpellObjectDestructionMethod(raw['method']),
-        raw['required_successes'],raw['hands_required'])
+        raw['required_successes'],raw['hands_required'],raw.get('obstacle_confirmation_id'))
 
 
 def parse_initial_spell_seeds(raw,*,path,error_type):
@@ -30,7 +30,7 @@ def parse_initial_spell_seeds(raw,*,path,error_type):
                 target_item_ids=tuple(item.get('target_item_ids',())),
                 recipient_bodies=tuple(PcInitialSpellBody(row['actor_id'],InitialSpellBody(row['body']))
                     for row in item.get('recipient_bodies',())),
-                remaining_days=item.get('remaining_days')))
+                remaining_days=item.get('remaining_days'),ring_cast=item.get('ring_cast',False)))
         except (TypeError,ValueError,KeyError) as error:
             raise error_type(RangedInputErrorCode.INVALID_INPUT,str(error),path=f'{path}/{index}') from error
     return tuple(seeds)
@@ -53,6 +53,8 @@ def initial_ongoing_spells_document(rows):
         item=dict(instance_id=seed.instance_id,spell=seed.spell,caster_id=seed.caster_id,potency=seed.potency,
             recipient_ids=list(seed.recipient_ids),gm_confirmation_id=seed.gm_confirmation_id,
             accessible_actor_ids=list(seed.accessible_actor_ids))
+        if seed.ring_cast:
+            item['ring_cast']=True
         if seed.remaining_turns is not None:
             item['remaining_turns']=seed.remaining_turns
         if seed.remaining_days is not None:
@@ -75,5 +77,7 @@ def initial_ongoing_spells_document(rows):
                 source_item_id=bound.source_item_id,unit_index=bound.unit_index,
                 gm_confirmation_id=bound.gm_confirmation_id,method=bound.method.value,
                 required_successes=bound.required_successes,hands_required=bound.hands_required)
+            if bound.obstacle_confirmation_id is not None:
+                item['bound_object']['obstacle_confirmation_id']=bound.obstacle_confirmation_id
         result.append(item)
     return result

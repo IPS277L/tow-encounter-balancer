@@ -80,7 +80,8 @@ class DynamicPcRangedSourceTests(unittest.TestCase):
         document,scenario=native(request())
         self.assertEqual(parse_pc_melee_simulation_request(json.dumps(document)).request.scenario,scenario)
         source=document['scenario']['party'][0]
-        self.assertEqual(source['combat_equipment'][0],dict(id='weapon:1',weapon='repeater_pistol',location='held',hand='left',initially_loaded=True,quantity=1,initial_charges=0,gm_fit_confirmed=None))
+        self.assertEqual(source['combat_equipment'][0],dict(id='weapon:1',weapon='repeater_pistol',
+            location='held',hand='left',initially_loaded=True))
         self.assertEqual(source['pc']['ranged']['repeater_bonus_policy'],'automatic')
         invalid=deepcopy(document);invalid['scenario']['party'][0]['policy']='automatic_melee'
         with self.assertRaises(PcMeleeInputError):parse_pc_melee_simulation_request(json.dumps(invalid))

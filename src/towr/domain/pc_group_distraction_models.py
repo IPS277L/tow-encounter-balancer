@@ -80,6 +80,8 @@ def prepare_group_distract(state, offer):
     if offer.difficulty:
         test = replace(test,dice_modifiers=(*test.dice_modifiers,
             DiceModifier(DISTRACT_RULE_ID+':gm-difficulty',offer.difficulty)))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    test = prepare_luckstone_test(state,actor,test)
     return SkillImproviseActionExecutionRequest(identifier,state.round_state,actor,
         pc_actor_injury(state,actor).conditions,len(state.round_state.active_turn.action_slots),
         SkillImproviseApproach(distract_declaration(offer).improvise_approach_id,offer.skill),test)

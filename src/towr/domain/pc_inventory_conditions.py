@@ -35,7 +35,8 @@ def external_inventory_conditions(state,actor) -> frozenset[Condition]:
         components=pc_npc_creature_source(state,actor)
         if inventory is None or components is None:
             return frozenset()
-        strength=components.characteristics.strength if type(components) is FullCreatureSource else components.strength
+        from towr.domain.pc_npc_potion_models import npc_potion_bonus
+        strength=(components.characteristics.strength if type(components) is FullCreatureSource else components.strength)+npc_potion_bonus(state,actor,'strength')
     if type(inventory) is not WeaponInventoryState:
         raise TypeError('carrying requires the actual common inventory')
     from towr.domain.talent_actor_models import actor_acquired_talents
@@ -119,7 +120,8 @@ def reconcile_npc_inventory_burden(state,enemy,*,weighted_nets=None):
     from towr.domain.faith_creature_source_models import FullCreatureSource
     source=pc_npc_creature_source(state,enemy.state.actor_id)
     if source is None or enemy.state.weapon_inventory is None:return enemy
-    strength=source.characteristics.strength if type(source) is FullCreatureSource else source.strength
+    from towr.domain.pc_npc_potion_models import npc_potion_bonus
+    strength=(source.characteristics.strength if type(source) is FullCreatureSource else source.strength)+npc_potion_bonus(state,enemy.state.actor_id,'strength')
     before=state.enemy(enemy.state.actor_id).state.weapon_inventory
     after=enemy.state.weapon_inventory
     conditions=enemy.state.injury.conditions

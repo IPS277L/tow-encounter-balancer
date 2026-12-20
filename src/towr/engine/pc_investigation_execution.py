@@ -12,6 +12,9 @@ def execute_pc_investigation(state, rng, decisions, *, incidental):
     opportunity = select_investigation(state,incidental=incidental)
     if opportunity is None:
         return None
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale = expected_whisper_speech_exhale(state,'investigation_free' if incidental else 'investigation_paid')
+    if exhale is not None:return exhale
     if incidental:
         return PcInvestigationProof(opportunity)
     if not state.round_state.active_turn.action_slots:

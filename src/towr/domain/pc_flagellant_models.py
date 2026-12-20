@@ -125,14 +125,13 @@ def build_pc_flagellant_miss_wound(state):
     if actor not in state.source.npc_activation_order or pc_flagellant_first_stagger_spec(state, actor) is None:
         return None
     return ProfileWoundRequest(state.pending[0].attack_id+':feel-no-pain:wound', ProfileNpcType.BRUTE,
-        state.enemy(actor).state.injury)
+        state.enemy(actor).state.injury,target_id=actor)
 
 
-def expected_flagellant_miss_wound(request):
+def expected_flagellant_miss_wound(request,protection=None):
     """The complete single-Wound witness for this bounded replacement."""
-    return ProfileWoundResult(request.id,
-        replace(request.state,wounds=1,conditions=request.state.conditions.without_condition(Condition.STAGGERED)),
-        1,1,ProfileStateChangeRequest(ProfileNpcType.BRUTE,0,1,False),())
+    from towr.domain.injury_models import _expected_profile_wound_result
+    return _expected_profile_wound_result(request,talisman_protection=protection)
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +157,6 @@ class PcFlagellantMissWoundProof:
                 or before.conditions.has(Condition.STAGGERED)):
             raise ValueError('selected miss Feel No Pain requires a healthy unstaggered Flagellant')
         expected = expected_flagellant_miss_wound(ProfileWoundRequest(
-            self.source.attack_id+':feel-no-pain:wound',ProfileNpcType.BRUTE,before))
+            self.source.attack_id+':feel-no-pain:wound',ProfileNpcType.BRUTE,before,target_id=self.actor_id),self.wound.talisman_protection)
         if self.wound != expected:
             raise ValueError('miss Feel No Pain changed its single accepted profile Wound/ACK')

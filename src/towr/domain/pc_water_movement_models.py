@@ -57,7 +57,8 @@ def water_physical_subjects(state,actor):
     The actual existing body bank is distinct from a new movement grant.
     """
     mounted=next((row for row in state.mounts if row.actor_id==actor and row.mounted),None)
-    if mounted is None:return (actor,)
+    from towr.domain.pc_mount_models import CarpetMount
+    if mounted is None or mounted.mount is CarpetMount.FLYING_CARPET:return (actor,)
     from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_companion_models import mount_companion_actor_id
     body_id=mount_companion_actor_id(actor)

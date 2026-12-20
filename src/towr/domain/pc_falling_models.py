@@ -20,7 +20,7 @@ from towr.domain.minion_defeat_models import NpcDefeatDisposition
 from towr.domain.pc_battlefield_models import (
     PcBattlefieldState,battlefield_is_midair,battlefield_ground_below,with_actor_placement,
 )
-from towr.domain.pc_mount_models import PcDismountProof,CombatMount
+from towr.domain.pc_mount_models import PcDismountProof,CombatMount,CarpetMount
 from towr.domain.resolution_models import (
     HazardExposureRequest,HazardResolutionRequest,HazardResolutionResult,TargetInjuryPolicy,
     ConsumeWoundNegationRequest,
@@ -31,6 +31,7 @@ from towr.domain.wound_lifecycle_models import (
 )
 
 if TYPE_CHECKING:
+    from towr.domain.pc_bilocation_combat import PcBilocationAppearance
     from towr.domain.pc_spatial_miscast_models import PcMiscastTransport
     from towr.domain.pc_spectral_steed_models import PcSpectralEnd
     from towr.domain.pc_melee_result_models import PcFateDecline,PcMeleeState
@@ -103,7 +104,12 @@ def falling_profile_disposition(state,actor,result,*,request=None):
         return forced_hazard_profile_disposition(hazard,wound)
     if hazard is not None:
         raise ValueError('actual concrete Hazard profile defeat requires its own GM outcome')
-    return falling_npc_disposition(state.source,actor) if pc_companion(state,actor) is None else None
+    if pc_companion(state,actor) is not None:return None
+    from towr.domain.pc_reinforcement_models import pc_reinforcement
+    if pc_reinforcement(state,actor) is not None:
+        from towr.domain.pc_summon_defeat_models import _outcome
+        return _outcome(state,actor,actor)
+    return falling_npc_disposition(state.source,actor)
 
 
 def forced_hazard_profile_disposition(hazard,wound):
@@ -174,7 +180,7 @@ def validate_pc_falling_scene(source):
         return
     for enemy in source.npc_sources:
         components=enemy.definition.generated_components
-        if (components is not None and components.mount is CombatMount.PEGASUS
+        if (components is not None and (components.mount is CombatMount.PEGASUS or components.enchanted_items.flying_carpet)
                 and enemy.definition.injury_policy is not TargetInjuryPolicy.CHAMPION):
             falling_npc_disposition(source,enemy.state.actor_id)
 
@@ -206,7 +212,8 @@ def prepare_physical_test(state,actor,test_id,skill,*,environmental=False):
             if modifier.rule_id==ITHILMAR_ENVIRONMENT_RULE_ID)
         if state.participant(actor).injury.conditions.has(Condition.DRAINED):
             environmental_bonus=()
-        return replace(request,dice_modifiers=(*request.dice_modifiers,*environmental_bonus))
+        from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        return prepare_luckstone_test(state,actor,replace(request,dice_modifiers=(*request.dice_modifiers,*environmental_bonus)))
     from towr.domain.pc_actor_models import pc_companion
     if pc_companion(state,actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_test_request
@@ -260,7 +267,9 @@ def prepare_physical_test(state,actor,test_id,skill,*,environmental=False):
     modifiers=(*modifiers,*pc_hatred_distraction_modifiers(state,actor))
     if enemy.state.injury.conditions.has(Condition.DRAINED):
         modifiers=tuple(modifier for modifier in modifiers if modifier.amount<=0)
-    return TestRequest(test_id,profile,modifiers,qualities)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    return prepare_luckstone_test(state,actor,TestRequest(test_id,npc_enhanced_profile(state,actor,skill,profile),modifiers,qualities))
 
 
 @dataclass(frozen=True,slots=True)
@@ -268,7 +277,7 @@ class PcFallingRequest:
     id: str
     actor_id: str
     dismount_history_index: int|None
-    source_dismount: PcDismountProof|PcSpectralEnd|PcMiscastTransport|None
+    source_dismount: PcDismountProof|PcSpectralEnd|PcMiscastTransport|PcBilocationAppearance|None
     previous_battlefield: PcBattlefieldState
     battlefield: PcBattlefieldState
     exposure: HazardExposureRequest
@@ -293,9 +302,13 @@ class PcFallingRequest:
                 raise ValueError('falling requires its actual dismount history index')
             from towr.domain.pc_spectral_steed_models import PcSpectralEnd
             from towr.domain.pc_spatial_miscast_models import PcMiscastTransport
+            from towr.domain.pc_bilocation_combat import PcBilocationAppearance
             spectral = (type(self.source_dismount) in (PcSpectralEnd, PcMiscastTransport)
                 and self.source_dismount.falling_actor_id == self.actor_id)
-            if not spectral and (type(self.source_dismount) is not PcDismountProof
+            appearance=(type(self.source_dismount) is PcBilocationAppearance
+                and self.source_dismount.falling_body is not None
+                and self.source_dismount.falling_body==self.bilocation_target)
+            if not spectral and not appearance and (type(self.source_dismount) is not PcDismountProof
                     or self.source_dismount.actor_id!=self.actor_id):
                 raise ValueError('falling must retain this actor\'s actual forced incident')
         else:
@@ -437,6 +450,7 @@ def expected_pc_falling_request(state):
     from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
     from towr.domain.pc_spectral_steed_models import PcSpectralEnd
     from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
+    from towr.domain.pc_bilocation_combat import PcBilocationAppearance,current_bilocation_target
     from towr.domain.faith_portal_forced_models import PortalForcedPhase
     settled={proof.request.forced_movement.id for proof in state.history
         if type(proof) is PcFallingProof and proof.request.forced_movement is not None}
@@ -463,6 +477,11 @@ def expected_pc_falling_request(state):
             if actor is None:continue
         elif type(proof) is PcDismountProof:
             actor=proof.actor_id
+            if proof.state.mount is CarpetMount.FLYING_CARPET and not battlefield_is_midair(
+                    state.battlefield,proof.state.carpet_zone_id,zone=True):continue
+        elif type(proof) is PcBilocationAppearance and proof.falling_body is not None:
+            actor=proof.bodies.source.caster_id
+            if current_bilocation_target(state,actor)!=proof.falling_body:continue
         else:continue
         if not battlefield_is_midair(state.battlefield,actor):continue
         origin=state.battlefield.spatial.placement_for(actor).zone_id
@@ -493,6 +512,10 @@ def _canonical_hazard(request,test,result):
     from towr.domain.injury_models import CharacterWoundType
     from towr.rules.hazard_resolution import _apply_failure_conditions
     if type(result) is not HazardResolutionResult:raise TypeError('falling keeps its actual typed Hazard result')
+    from towr.domain.talisman_protection_models import protection_receipt, canonical_protected_hazard
+    if protection_receipt(result) is not None:
+        canonical_protected_hazard(falling_hazard_request(request,test),result)
+        return
     body = getattr(request,'bilocation_target',None)
     if result.bilocation_reveal is not None and body is None:
         raise ValueError('Hazard revelation requires its actual Bilocation body')
@@ -640,7 +663,7 @@ def project_pc_falling_step(state,proof):
         _test_result(request.avoidance_test,proof.test)
     _canonical_hazard(request,proof.test,proof.result)
     from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
-    validate_pc_martyr_hazard_interception(state,proof.result)
+    validate_pc_martyr_hazard_interception(state,proof.result,request.actor_id)
     phase_injury=falling_condition_state(state,actor,proof.result)
     if is_pc:
         updates['party']=tuple(replace(member,injury=phase_injury,

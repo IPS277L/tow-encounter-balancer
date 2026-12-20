@@ -129,6 +129,8 @@ def pc_blunderbuss_snapshot(state, attack):
         )
         targets = battlefield_nearby(state.battlefield,attack.request.target_id,
             physical_spell_targets(state,pc_active_actor_ids(state)))
+        from towr.domain.pc_platter_models import platter_violent_targets
+        targets = platter_violent_targets(state,attack.request.actor_id,targets)
         bodies = bilocation_targets_by_placement(state)
         source, = tuple(f for f in attack.execution.resolution.follow_ups if type(f) is NearbyTargetsStaggerRequest)
         identified = []

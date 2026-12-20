@@ -93,7 +93,8 @@ def hammerhand_cast_value(state, actor, potency) -> float:
         if components is None or components.brawn is None:
             return 0.0
         use=npc_attack_weapon_use(state,actor)
-        strength=components.strength
+        from towr.domain.pc_npc_potion_models import npc_potion_bonus
+        strength=components.strength+npc_potion_bonus(state,actor,'strength')
     if (type(use) is not WeaponUse or use.kind is not WeaponKind.UNARMED
             or use.skill is not Skill.BRAWN or use.item_ids):
         return 0.0

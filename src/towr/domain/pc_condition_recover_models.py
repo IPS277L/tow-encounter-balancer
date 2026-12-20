@@ -32,6 +32,9 @@ def transient_condition_application(proof):
     from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
 
+    from towr.domain.pc_glamourweave_models import PcGlamourweaveProof
+    if type(proof) is PcGlamourweaveProof:
+        return proof.attacker_id, frozenset((Condition.BLINDED,)), frozenset()
     if (type(proof) is PcMagicEffectProof and proof.task.kind is PcMagicTaskKind.SPELL_CONDITION
             and proof.task.spell_duration is None and proof.result is not None and not proof.result.blocked):
         return proof.task.target_id, frozenset((proof.result.condition,)), frozenset()

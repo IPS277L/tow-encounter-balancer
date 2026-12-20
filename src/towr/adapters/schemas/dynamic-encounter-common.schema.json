@@ -149,6 +149,8 @@
         "equipment": {
           "type": "object",
           "properties": {
+            "talisman": {"$ref": "urn:towr:pc-melee:common:1#/$defs/optional_talisman_source"},
+            "enchanted_items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enchanted_items"},
             "tools": {
               "type": "array",
               "items": {
@@ -752,6 +754,14 @@
     "search_space": {
       "type": "object",
       "properties": {
+        "enchanted_items": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enchanted_items"}},
+        "consumables": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "array", "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/consumable_item"}}},
+        "talisman": {
+          "type": "array",
+          "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/optional_talisman_source"},
+          "minItems": 1,
+          "uniqueItems": true
+        },
         "weapon_skill": {
           "type": "array",
           "items": {
@@ -1633,20 +1643,7 @@
               "replay": {
                 "properties": {
                   "scenario": {
-                    "properties": {
-                      "party": {
-                        "contains": {
-                          "properties": {
-                            "consumables": {
-                              "minItems": 1
-                            }
-                          },
-                          "required": [
-                            "consumables"
-                          ]
-                        }
-                      }
-                    }
+                    "$ref": "urn:towr:pc-melee:common:1#/$defs/scenarioHasPotions"
                   }
                 }
               }
@@ -1872,6 +1869,7 @@
         "skull_strikes": {"$ref": "urn:towr:pc-melee:common:1#/$defs/skull_strikes"},
         "raise_dead_orders": {"$ref": "urn:towr:pc-melee:common:1#/$defs/raise_dead_orders"},
         "raise_dead_corruption": {"$ref": "urn:towr:pc-melee:common:1#/$defs/raise_dead_corruption"},
+        "platter_of_peace": {"$ref": "urn:towr:pc-melee:common:1#/$defs/platter_of_peace"},
         "bilocations": {"$ref": "urn:towr:pc-melee:common:1#/$defs/bilocations"},
         "undead_creatures": {"$ref": "urn:towr:pc-melee:common:1#/$defs/undead_creatures"},
         "spring_sites": {"$ref": "urn:towr:pc-melee:common:1#/$defs/spring_sites"},
@@ -2285,73 +2283,12 @@
       ]
     },
     "consumable_item": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "urn:towr:pc-melee:common:1#/$defs/identifier"
-        },
-        "kind": {
-          "enum": [
-            "healing_potion",
-            "enhancement_potion"
-          ]
-        },
-        "quantity": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "characteristic": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "kind",
-        "quantity",
-        "characteristic"
-      ],
-      "additionalProperties": false,
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "enhancement_potion"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "characteristic": {
-                "enum": [
-                  "weapon_skill",
-                  "ballistic_skill",
-                  "strength",
-                  "toughness",
-                  "initiative",
-                  "agility",
-                  "reason",
-                  "fellowship"
-                ]
-              }
-            }
-          },
-          "else": {
-            "properties": {
-              "characteristic": {
-                "type": "null"
-              }
-            }
-          }
-        }
-      ]
+      "$ref": "urn:towr:pc-melee:common:1#/$defs/consumable_item"
     },
     "magic": {
       "type": "object",
       "properties": {
+        "arcane_items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/arcane_items"},
         "origin": {
           "enum": [
             "human",
@@ -2952,6 +2889,7 @@
       ],
       "additionalProperties": false,
       "properties": {
+        "tools": {"type": "array", "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/tool_item"}},
         "magic": {
           "$ref": "#/$defs/magic"
         },

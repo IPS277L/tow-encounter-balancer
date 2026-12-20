@@ -5,9 +5,11 @@ Fate window; Profile Wounds and direct Minion destruction retain explicit
 once-only acknowledgements before equipment/turn availability is settled.
 """
 from __future__ import annotations
+
+from towr.domain.talisman_protection_models import TalismanProtectionRoll, roll_talisman_protection, validate_talisman_protection
 from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
 
-from dataclasses import dataclass,replace
+from dataclasses import dataclass,field,replace
 from typing import TYPE_CHECKING
 
 from towr.domain.faith_catalog import PrayerId
@@ -296,12 +298,18 @@ def prepare_pc_last_rites(before,action):
 @dataclass(frozen=True,slots=True)
 class PcLastRitesWoundImpact:
     preparation:LastRitesWoundPreparation
-    result:CharacterWoundLifecycleRollResult|ProfileWoundResult|FamiliarDestructionResult
+    result:CharacterWoundLifecycleRollResult|ProfileWoundResult|FamiliarDestructionResult|None
+    talisman_protection: TalismanProtectionRoll|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         _canonical(self.preparation,LastRitesWoundPreparation)
         wound=self.preparation.wound
         if type(wound) is CharacterWoundRequest:
+            if self.talisman_protection is not None:
+                validate_talisman_protection(self.talisman_protection,wound.id,self.preparation.creature.actor_id,1)
+                if self.talisman_protection.prevented:
+                    if self.result is not None:raise ValueError('prevented Last Rites Wound cannot have effects')
+                    return
             if type(self.result) is FamiliarDestructionResult:
                 expected=CharacterWoundLifecycleRollRequest(wound.id+':lifecycle',self.preparation.creature.actor_id,wound)
                 from towr.domain.familiar_wound_interception_models import validate_familiar_wound_interception
@@ -312,7 +320,9 @@ class PcLastRitesWoundImpact:
                 self.preparation.creature.actor_id,wound)
             if not _same(self.result.source_request,expected):
                 raise ValueError('Last Rites replaced its actual pending Character Wound/Fate source')
-        else:validate_profile_wound_result_provenance(wound,self.result)
+        else:
+            if self.talisman_protection is not None:raise ValueError('profile protection belongs to its actual Wound result')
+            validate_profile_wound_result_provenance(wound,self.result)
 
     @property
     def source(self):return self.preparation.source
@@ -336,14 +346,20 @@ def execute_pc_last_rites_effect(before,action,rng:RandomSource,*,decisions:Woun
     prepared=prepare_pc_last_rites(before,action)
     if type(prepared) is not LastRitesWoundPreparation:
         return PcLastRitesPrayerEffect(prepared)
+    from towr.domain.pc_talisman_protection import pc_talisman_protection_decisions
+    decisions=pc_talisman_protection_decisions(before,decisions)
+    protection=None
     if type(prepared.wound) is CharacterWoundRequest:
+        protection=roll_talisman_protection(prepared.wound.id,prepared.creature.actor_id,1,rng,decisions)
+        if protection is not None and protection.prevented:
+            return PcLastRitesPrayerEffect(PcLastRitesWoundImpact(prepared,None,talisman_protection=protection))
         from towr.rules.wound_lifecycle_resolution import roll_character_wound_lifecycle
         result=roll_character_wound_lifecycle(CharacterWoundLifecycleRollRequest(
             prepared.wound.id+':lifecycle',prepared.creature.actor_id,prepared.wound),rng,decisions=decisions)
     else:
         from towr.rules.injury_resolution import resolve_profile_wound
-        result=resolve_profile_wound(prepared.wound,decisions=decisions)
-    return PcLastRitesPrayerEffect(PcLastRitesWoundImpact(prepared,result))
+        result=resolve_profile_wound(prepared.wound,rng,decisions=decisions)
+    return PcLastRitesPrayerEffect(PcLastRitesWoundImpact(prepared,result,talisman_protection=protection))
 
 
 def validate_pc_last_rites_effect(before,action,effect):
@@ -352,6 +368,13 @@ def validate_pc_last_rites_effect(before,action,effect):
     actual=effect.effect.preparation if type(effect.effect) is PcLastRitesWoundImpact else effect.effect
     if not _same(actual,expected):
         raise ValueError('Last Rites changed its actual paid corpse/body/policy or complete GM source')
+    if type(effect.effect) is PcLastRitesWoundImpact:
+        from towr.domain.pc_talisman_models import actor_has_talisman
+        from towr.domain.talisman_models import TalismanKind
+        impact=effect.effect
+        receipt=impact.talisman_protection or getattr(impact.result,'talisman_protection',None)
+        if actor_has_talisman(before,impact.preparation.creature.actor_id,TalismanKind.PROTECTION)!=(receipt is not None):
+            raise ValueError('Last Rites must retain actual item protection')
     if type(effect.effect) is PcLastRitesWoundImpact and type(effect.effect.result) is ProfileWoundResult:
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
         from towr.domain.pc_npc_wound_models import _first_wound
@@ -533,7 +556,7 @@ def apply_pc_last_rites_effect(before,proof,updates):
         updates.update(pending=(effect.state.defeat_cause,),pending_actor_id=target)
         return
     target=effect.preparation.creature.actor_id;result=effect.result
-    if type(result) is FamiliarDestructionResult:return
+    if result is None or type(result) is FamiliarDestructionResult:return
     if type(result) is CharacterWoundLifecycleRollResult:
         _put_injury(before,updates,target,result.wound_result.state)
         updates.update(pending=(),pending_wound=result,pending_actor_id=target)
@@ -545,7 +568,8 @@ def apply_pc_last_rites_effect(before,proof,updates):
             effect.preparation.wound,result,_profile_decision(before,proof,result)))
             if row.target_id==target else row for row in view.morr_protections)
         _put_injury(before,updates,target,result.state)
-        updates.update(pending=(result.state_change,),pending_actor_id=target)
+        if result.wounds_inflicted:
+            updates.update(pending=(result.state_change,),pending_actor_id=target)
 
 
 def apply_pc_last_rites_ack(before,proof,updates):

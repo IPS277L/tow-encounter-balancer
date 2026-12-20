@@ -185,7 +185,8 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
         body_dice,body_quality=npc_champion_test_modifiers(state,defender_id,option.skill,oppose_attack=True)
         modifiers.extend(body_dice)
-        test=TestRequest(test_id,option.test_profile,tuple(modifiers),tuple(dict.fromkeys(
+        from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+        test=TestRequest(test_id,npc_enhanced_profile(state,defender_id,option.skill,option.test_profile),tuple(modifiers),tuple(dict.fromkeys(
             (*pc_ongoing_test_modifiers(state,defender_id,option.skill)[1],*body_quality))))
         if injury.conditions.has(Condition.DRAINED):
             from dataclasses import replace
@@ -194,7 +195,8 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         test,_=build_pc_test_help(state,defender_id,option.skill,test)
         from towr.domain.pc_illusion_spell_models import illusion_skill_test
         test = illusion_skill_test(state,defender_id,option.skill,test)
-        tests.append((option,test))
+        from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        tests.append((option,prepare_luckstone_test(state,defender_id,test)))
     if not tests:
         raise ValueError('the target has no actual eligible Protection profile for this Attack Skill')
     if len(tests) == 1 or injury.conditions.has(Condition.DEFENCELESS):

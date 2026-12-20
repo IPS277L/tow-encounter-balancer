@@ -62,6 +62,53 @@ def first_perception(source,rng,*,before=None):
 
 
 class PerceptionNativeTests(PcPreparedAssertions,TestCase):
+    def test_selected_agilulf_grants_bretonnian_to_actual_lip_reading_on_both_sides(self):
+        from tests.integration.test_pc_morr_combat import Constant
+        from tests.support.magic_weapon_battles import native_document
+        from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
+        from towr.domain.armour_models import ArmourLoadout,BodyArmour,body_resilience_bonus
+        from towr.domain.perception_models import KnownLanguage
+        from towr.domain.pc_perception_models import attainable_perception
+        base = perception_battle()
+        languages = (KnownLanguage('reikspiel','gm:known-reikspiel'),)
+        def observer(target):
+            source = perception_source(target,kind=PerceptionKind.LIP_READING,
+                cost=PerceptionCost.IMPROVISE,opposed=False,test_required=False)
+            return replace(source,known_languages=languages,
+                opportunities=(replace(source.opportunities[0],language_id='bretonnian'),))
+        for selected in (BodyArmour.AGILULF,BodyArmour.LIGHT):
+            with self.subTest(selected=selected):
+                armour = ArmourLoadout((BodyArmour.LIGHT,BodyArmour.AGILULF),selected)
+                member = replace(base.party[0],pc=replace(base.party[0].pc,
+                    armour_bonus=body_resilience_bonus(armour)),armour=armour,
+                    armour_worn=True,agilulf_code_confirmed=True,perception=observer('minion1'))
+                npc_rows=[]
+                for row in (*base.npc_allies,*base.enemies):
+                    actor = row.state.actor_id
+                    target = 'minion1' if actor == 'ally' else 'pc1'
+                    creature = replace(row.definition.generated_components,armour=armour,
+                        agilulf_code_confirmed=True,perception=observer(target))
+                    npc_rows.append(creature.participant(actor,side=row.state.side))
+                source = replace(base,party=(member,),npc_allies=(npc_rows[0],),enemies=(npc_rows[1],))
+                source = parse_pc_melee_simulation_request(json.dumps(native_document(source))).request.scenario
+                initial = initial_pc_melee_state(source)
+                for actor in ('pc1','ally','minion1'):
+                    opportunity = attainable_perception(initial,actor,cost=PerceptionCost.IMPROVISE)
+                    self.assertEqual(opportunity is not None,selected is BodyArmour.AGILULF)
+                if selected is BodyArmour.AGILULF:
+                    result = run_pc_melee_scenario(source,Constant(1))
+                    proofs = tuple(pc_melee_proof_event(step.proof) for step in result.steps
+                        if type(pc_melee_proof_event(step.proof)) is PcPerceptionProof)
+                    self.assertEqual(tuple(proof.actor_id for proof in proofs),('pc1','ally','minion1'))
+                    for proof in proofs:
+                        self.assertTrue(proof.result.success)
+                        self.assertEqual(proof.request.agilulf_armour,armour)
+                        self.assertEqual(proof.request.known_languages,languages)
+                        self.assertEqual(proof.source.known_languages,languages)
+                        with self.assertRaises(ValueError):
+                            replace(proof.request,agilulf_armour=None)
+                    self.assert_same(source,lambda _:Constant(1))
+
     def test_all_sides_keep_actual_awareness_stealth_truth_paid_slots_once_and_cold(self):
         rng=ScriptedD10((1,1,1,8,8,8,8)*3)
         result=run_pc_melee_scenario(perception_battle(),rng)

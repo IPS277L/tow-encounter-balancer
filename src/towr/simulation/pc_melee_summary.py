@@ -26,8 +26,8 @@ def summarize_pc_melee_simulation(result: PcMeleeSimulationResult) -> PcMeleeSim
     if not isinstance(result, PcMeleeSimulationResult):
         raise TypeError('summarization requires a typed simulation result')
     replace(result)
-    inventory = tuple((member.actor_id, item.id)
-        for member in result.source_request.scenario.party for item in member.consumables)
+    from towr.simulation.pc_melee_models import scenario_potion_inventory
+    inventory = tuple((actor,item.id) for actor,item in scenario_potion_inventory(result.source_request.scenario))
     from towr.domain.pc_magic_actor_models import magic_count_actors
     wizards = magic_count_actors(result.source_request.scenario)
     return PcMeleeSimulationSummary(result.source_request, result.outcome_counts,

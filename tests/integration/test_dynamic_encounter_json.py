@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 from jsonschema import ValidationError
 
+from towr.adapters._enchanted_item_json import enchanted_items_document
 from towr.adapters.dynamic_encounter_json import (
     DynamicEncounterInputError, DynamicEncounterExecutionError,
     parse_dynamic_encounter_request, execute_dynamic_encounter,
@@ -136,7 +137,8 @@ class DynamicEncounterJsonTests(unittest.TestCase):
         stronger = parse_dynamic_encounter_request(json.dumps(raw))
         self.assertGreater(max(stronger.request.space.strength), max(auto.request.space.strength))
         report = json.loads(encode_dynamic_encounter_result(self.command, self.result))
-        self.assertEqual(report['resolved_search_space'],json.loads(json.dumps(asdict(self.command.request.space))))
+        self.assertEqual(report['resolved_search_space'],json.loads(json.dumps(dict(asdict(self.command.request.space),
+            enchanted_items=[enchanted_items_document(row) for row in self.command.request.space.enchanted_items]))))
 
     def test_automatic_space_executes_with_compiled_equipment_and_replay(self):
         raw = deepcopy(self.document)
@@ -225,7 +227,12 @@ class DynamicEncounterJsonTests(unittest.TestCase):
         validate_dynamic_encounter_document(raw)
         with self.assertRaises(DynamicEncounterInputError) as caught:
             parse_dynamic_encounter_request(json.dumps(raw))
-        self.assertEqual(caught.exception.path,'/party/0/consumables')
+        self.assertEqual(caught.exception.path,'/party/0')
+        self.assertIn('actual authored Characteristic',str(caught.exception))
+        member_source['characteristics']['ballistic_skill']=3
+        member=parse_dynamic_encounter_request(json.dumps(raw)).request.party[0]
+        self.assertEqual(member.pc.ballistic_skill,3)
+        self.assertEqual(member.consumables[0].characteristic,'ballistic_skill')
 
     def test_spare_weapon_keeps_generic_inventory_without_fixed_backup_policy(self):
         raw = deepcopy(self.document)

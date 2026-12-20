@@ -7,6 +7,7 @@ from towr.domain.minion_defeat_models import NpcDefeatDisposition
 from towr.domain.miscast_effect_models import MiscastRandomTransportRequest, MiscastRandomTransportResult, MiscastZoneHazardRequest
 from towr.domain.pc_battlefield_models import PcBattlefieldState, with_actor_placement
 from towr.domain.pc_companion_models import PcMountCompanionState
+from towr.domain.pc_mount_models import PcMountedState,CarpetMount
 from towr.domain.pc_improvised_spell_models import PettyHazard, PettyHazardTrigger
 from towr.domain.test_models import Skill
 
@@ -39,6 +40,7 @@ class PcMiscastHazardZone:
     zone_id: str
     rating: int
     source: PcMiscastHazard
+    caster_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +50,7 @@ class PcMiscastTransport:
     previous_battlefield: PcBattlefieldState
     battlefield: PcBattlefieldState
     companion: PcMountCompanionState | None = None
+    carpet_mount: PcMountedState | None = None
 
     @property
     def falling_actor_id(self):
@@ -72,7 +75,7 @@ def build_miscast_hazard_zone(state, task):
     effect = resolve_zone_hazard_effect(MiscastZoneHazardRequest(task.id,
         replace(roll.effect_request, target_id=task.target_id), roll.state))
     zone = state.battlefield.spatial.placement_for(task.target_id).zone_id
-    return PcMiscastHazardZone(task.id, zone, effect.zone_hazard.rating, source)
+    return PcMiscastHazardZone(task.id, zone, effect.zone_hazard.rating, source,state.magic_pending.caster_id)
 
 
 def active_miscast_hazard_zones(state):
@@ -121,17 +124,25 @@ def build_miscast_transport(state, task, rng):
     if type(outcome.selected_index) is not int or not 0 <= outcome.selected_index < len(destinations):
         raise ValueError('transport must select an actual Medium Zone')
     companion = None
+    carpet_mount = None
     field = before
     if pc_is_mounted(state, actor):
-        old = next(row for row in state.companions if row.rider_id == actor)
-        field = _retained_battlefield(before, actor, old.snapshot.state.actor_id, old.stored_spatial_usage)
-        companion = replace(old, retained_since_round=state.round_state.round_number)
+        mount=next(row for row in state.mounts if row.actor_id==actor)
+        if mount.mount is CarpetMount.FLYING_CARPET:
+            from towr.domain.pc_mount_models import detached_mount
+            carpet_mount=detached_mount(state,mount)
+        else:
+            old = next(row for row in state.companions if row.rider_id == actor)
+            field = _retained_battlefield(before, actor, old.snapshot.state.actor_id, old.stored_spatial_usage)
+            companion = replace(old, retained_since_round=state.round_state.round_number)
     after = with_actor_placement(field, actor, outcome.selected_destination_zone_id)
-    return PcMiscastTransport(actor, outcome, before, after, companion)
+    return PcMiscastTransport(actor, outcome, before, after, companion,carpet_mount)
 
 
 def project_miscast_transport(state, transport):
     updates = {'battlefield': transport.battlefield}
+    if transport.carpet_mount is not None:
+        updates['mounts']=tuple(transport.carpet_mount if row.actor_id==transport.actor_id else row for row in state.mounts)
     if transport.companion is not None:
         actor = transport.actor_id
         updates['mounts'] = tuple(replace(row, mounted=False) if row.actor_id == actor else row for row in state.mounts)
@@ -213,6 +224,8 @@ def miscast_hazard_appearance_tasks(state, zone):
         body = bodies.get(placement.entity_id)
         actor = placement.entity_id if body is None else body.effect.caster_id
         if actor in alive:
+            from towr.domain.pc_platter_models import platter_prevents_body_harm
             tasks.extend(miscast_hazard_task(state, zone, subject, 'appearance', body=body if subject == actor else None)
-                for subject in water_physical_subjects(state, actor))
+                for subject in water_physical_subjects(state, actor)
+                if not platter_prevents_body_harm(state,zone.caster_id,subject,body=body if subject == actor else None))
     return tuple(tasks)

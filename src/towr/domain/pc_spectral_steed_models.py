@@ -258,7 +258,7 @@ def spectral_rider_origin_matches(kind, origin):
 
 def validate_initial_spectral_rider(steed, member):
     from towr.domain.talent_actor_models import wizard_talent_facts
-    if member is None or member.mount is not None:
+    if member is None or member.mount is not None or member.enchanted_items.flying_carpet:
         raise ValueError('initial Spectral Steed needs an actual rider without an independent mundane mount')
     facts = wizard_talent_facts(member.talent_facts, member.wizard)
     if not spectral_rider_origin_matches(steed.rider_kind,None if facts is None else facts.origin):

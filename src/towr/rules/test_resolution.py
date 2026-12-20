@@ -13,6 +13,8 @@ from towr.domain.test_models import (
     TestRequest,
     TestResult,
     _expected_initial_roll_parameters,
+    rolled_test_successes,
+    test_applied_rule_ids,
 )
 from towr.rules.dice import RandomSource
 
@@ -175,21 +177,12 @@ def complete_test(
         )
         final_values[index] = replacement
 
-    rolled_successes = sum(value <= threshold for value in final_values)
+    rolled_successes = rolled_test_successes(completion_request, tuple(final_values), threshold)
     success_delta = sum(
         modifier.amount for modifier in completion_request.success_modifiers
     )
     successes = max(0, rolled_successes + success_delta)
-    applied_rule_ids = tuple(
-        modifier.rule_id
-        for modifiers in (
-            completion_request.dice_modifiers,
-            completion_request.quality_modifiers,
-            completion_request.success_modifiers,
-            completion_request.reroll_locks,
-        )
-        for modifier in modifiers
-    )
+    applied_rule_ids = test_applied_rule_ids(completion_request)
 
     return TestResult(
         trace=RollTrace(
@@ -210,6 +203,7 @@ def complete_test(
             success_delta=success_delta,
             successes=successes,
             applied_rule_ids=applied_rule_ids,
+            luckstone=completion_request.luckstone,
         )
     )
 
@@ -277,6 +271,7 @@ def _validate_completion_request(
         or completion.success_modifiers != source.success_modifiers
         or completion.reroll_locks != source.reroll_locks
         or completion.automatic_failure_rule_id != source.automatic_failure_rule_id
+        or completion.luckstone != source.luckstone
     ):
         raise ValueError("completion request changes the snapshotted Test")
     if completion.quality_modifiers == source.quality_modifiers:

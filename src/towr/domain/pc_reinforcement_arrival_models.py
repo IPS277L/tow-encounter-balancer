@@ -90,7 +90,7 @@ def validate_pc_reinforcement_arrivals(state,arrivals:tuple[MiracleReinforcement
     from towr.domain.pc_actor_models import pc_actor_side
     from towr.domain.pc_battlefield_models import PcAirspaceSpec,battlefield_is_midair
     from towr.domain.pc_companion_models import mount_companion_actor_id
-    from towr.domain.pc_mount_models import CombatMount,initial_npc_mount_for_source
+    from towr.domain.pc_mount_models import CombatMount,CarpetMount,initial_npc_mount_for_source
     if type(arrivals) is not tuple:
         raise TypeError('reinforcement arrivals retain their exact immutable invocation tuple')
     for arrival in arrivals:_arrival(arrival)
@@ -100,11 +100,11 @@ def validate_pc_reinforcement_arrivals(state,arrivals:tuple[MiracleReinforcement
     occupied=actors|{row.entity_id for row in field.spatial.placements}
     mounts=[];new=[]
     for arrival in arrivals:
-        mount=initial_npc_mount_for_source(arrival.initial_snapshot)
+        mount=initial_npc_mount_for_source(arrival.initial_snapshot,creature_source=arrival.spec.npc)
         mounts.append(mount)
         from towr.domain.pc_weighted_net_models import initial_npc_weighted_nets_for_source
         markers=tuple(item.marker_id for item in initial_npc_weighted_nets_for_source(arrival.initial_snapshot))
-        ids=((arrival.actor_id,) if mount is None else (arrival.actor_id,mount_companion_actor_id(arrival.actor_id)))
+        ids=((arrival.actor_id,) if mount is None or mount.mount is CarpetMount.FLYING_CARPET else (arrival.actor_id,mount_companion_actor_id(arrival.actor_id)))
         ids=(*ids,*markers)
         for actor in ids:
             if actor in occupied:
@@ -141,6 +141,7 @@ def validate_pc_reinforcement_arrivals(state,arrivals:tuple[MiracleReinforcement
             npc=arrival.spec.npc
             flight=(npc.can_fly if type(npc) is FullCreatureSource else
                 type(npc) is GeneratedNpc and mount is not None and mount.mount is CombatMount.PEGASUS)
+            if mount is not None and mount.mount is CarpetMount.FLYING_CARPET:flight=True
             if not flight:
                 raise ValueError('an airborne reinforcement needs its actual full flight or Pegasus source')
         reinforcement_arrival_sides(context,arrival)

@@ -61,7 +61,7 @@ class PcBitterStaggerProof:
             raise ValueError('Bitter physical price replaced its actual pending paid transfer or priest body')
         canonical_faith_stagger_impact(self.request,self.result)
         from towr.domain.pc_martyr_models import validate_pc_martyr_interception
-        validate_pc_martyr_interception(self.source,self.result)
+        validate_pc_martyr_interception(self.source,self.result,self.request.target_id)
         if self.result.minion_stagger_defeat is not None:
             raise ValueError('Bitter non-Wound authored Minion defeat needs its actual source-specific equipment owner')
         if self.result.profile_wound is not None:

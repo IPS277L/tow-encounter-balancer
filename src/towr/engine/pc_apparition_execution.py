@@ -29,6 +29,9 @@ def execute_apparition_reassurance(state,rng,decisions):
     selected = selected_apparition_help(state)
     if selected is None:
         raise ValueError('reserved reassurance needs the actual eligible ally and apparition')
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale = expected_whisper_speech_exhale(state,'apparition')
+    if exhale is not None:return exhale
     offer,instance,potency,body = selected
     request = build_apparition_reassurance(state,offer)
     slot = prepare_skill_improvise(request)

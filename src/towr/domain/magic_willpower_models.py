@@ -12,6 +12,9 @@ from towr.domain.magic_models import (WizardMagicState,MiscastPoolIncreaseReques
 from towr.domain.test_models import TestRequest,TestResult
 
 
+DISPEL_SCROLL_RULE_ID = "RULE-MAGIC-ITEM-006:dispel-scroll"
+
+
 class MagicWillpowerPurpose(str,Enum):
     COUNTERCASTING='countercasting'
     DISPELLING='dispelling'
@@ -27,6 +30,7 @@ class MagicWillpowerTestRequest:
     state:WizardMagicState
     wizard_level:int
     rule_id:str='RULE-TALENT-002:dispeller'
+    dispel_scroll:bool=field(default=False,kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip() for value in (self.id,self.actor_id,self.rule_id)):
@@ -40,6 +44,13 @@ class MagicWillpowerTestRequest:
         # Level zero has no safe capacity; one actual nine triggers a Miscast.
         if type(self.wizard_level) is not int or not 0<=self.wizard_level<=4:
             raise ValueError('Wizard Level must be an exact integer from zero to four')
+        if type(self.dispel_scroll) is not bool:
+            raise TypeError('Dispel Scroll use requires its exact boolean receipt')
+        if self.dispel_scroll and self.wizard_level == 0:
+            raise ValueError('Dispel Scroll requires an actual Wizard Level')
+        if not self.dispel_scroll and any(modifier.rule_id == DISPEL_SCROLL_RULE_ID
+                for modifier in self.test.quality_modifiers):
+            raise ValueError('Dispel Scroll quality requires its actual use receipt')
         if self.state.miscast_dice>self.wizard_level:
             raise ValueError('an already triggered Miscast must be finished before another Test')
         if any(lock.value==9 or lock.rule_id=='RULE-MAGIC-003:rule-of-nine' for lock in self.test.reroll_locks):
@@ -93,5 +104,6 @@ class MagicWillpowerTestResult:
 
     @property
     def applied_rule_ids(self):
-        return tuple(dict.fromkeys((self.source.rule_id,*self.test.trace.applied_rule_ids,
+        return tuple(dict.fromkeys((self.source.rule_id,*((DISPEL_SCROLL_RULE_ID,) if self.source.dispel_scroll else ()),
+            *self.test.trace.applied_rule_ids,
             *((self.pool_resolution.applied_rule_ids) if self.pool_resolution is not None else ()))))

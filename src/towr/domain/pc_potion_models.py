@@ -1,4 +1,4 @@
-"""Source-bound potion Recover for a fresh, pre-sunset PC melee encounter."""
+"""Source-bound potion Recover for PC melee encounters."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -8,14 +8,12 @@ from towr.domain.condition_models import Condition
 from towr.domain.pc_heavy_wound_models import usable_hands, injured_hands
 from towr.domain.pc_melee_models import PcWeaponHand, PcMeleeDefinition
 from towr.domain.potion_models import (ConsumableKind, heal_potion_wound,
-    HEALING_POTION_RULE_ID, ENHANCEMENT_POTION_RULE_ID)
+    HEALING_POTION_RULE_ID, ENHANCEMENT_POTION_RULE_ID, ENHANCEMENT_CHARACTERISTICS)
 from towr.domain.recover_models import RecoverActionExecutionResult
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState, PcMeleeParticipantState
 
-
-ENHANCEMENT_CHARACTERISTICS = ('weapon_skill', 'strength', 'toughness', 'agility')
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,10 +49,29 @@ def pc_potion_hand(member: PcMeleeParticipantState) -> PcWeaponHand | None:
     return next((hand for hand in hands if hand not in injured_hands(member)), next(iter(hands), None))
 
 
+def pc_enhancement_available(pc: PcMeleeDefinition, characteristic: str) -> bool:
+    if characteristic not in ENHANCEMENT_CHARACTERISTICS:
+        return False
+    if characteristic == 'ballistic_skill':
+        return pc.ranged is not None or pc.ballistic_skill is not None
+    return getattr(pc, characteristic) is not None
+
+
+def enhance_pc_definition(pc: PcMeleeDefinition, characteristic: str) -> PcMeleeDefinition:
+    """Increase the actual Characteristic, including both representations of BS."""
+    if not pc_enhancement_available(pc, characteristic):
+        raise ValueError('Enhancement Potion requires its authored Characteristic')
+    if characteristic == 'ballistic_skill':
+        return replace(pc,
+            ranged=replace(pc.ranged, ballistic_skill=pc.ranged.ballistic_skill+1) if pc.ranged else None,
+            ballistic_skill=pc.ballistic_skill+1 if pc.ballistic_skill is not None else None)
+    return replace(pc, **{characteristic: getattr(pc, characteristic)+1})
+
+
 def pc_effective_definition(state: PcMeleeState, actor: str) -> PcMeleeDefinition:
     pc = state.source.participant(actor).pc
-    pc=(replace(pc, **{name: getattr(pc, name)+1 for name in state.participant(actor).enhancements})
-        if state.participant(actor).enhancements else pc)
+    for characteristic in state.participant(actor).enhancements:
+        pc = enhance_pc_definition(pc, characteristic)
     from towr.domain.pc_armour_models import pc_effective_armour_ratings
     return pc_effective_armour_ratings(state.source.participant(actor),pc)
 
@@ -111,6 +128,8 @@ def build_pc_potion_recover(state: PcMeleeState) -> PcPotionRecoverProof:
         after = replace(after, enhancements=(*after.enhancements, item.characteristic))
         from towr.domain.pc_armour_models import pc_after_armour_enhancement
         after=pc_after_armour_enhancement(state,actor,after)
+    from towr.domain.pc_inventory_conditions import reconcile_pc_inventory_burden
+    after = reconcile_pc_inventory_burden(state,after)
     after = replace(after, potions=tuple(replace(current, quantity=current.quantity-1)
         if current.id == item.id else current for current in after.potions
         if current.id != item.id or current.quantity > 1))
@@ -147,3 +166,96 @@ def heal_pc_member(state,actor,before,after,sequence):
                 for f in before.body_facts)):
         after = replace(after, shield=PcShieldState(PcShieldLocation.HELD, after.shield.hand))
     return after
+
+
+def expire_pc_potion_enhancements(state, round_number: int) -> tuple[PcMeleeParticipantState, ...]:
+    """End Enhancement effects at an actual scene sunset and reconcile weight."""
+    from towr.domain.pc_elemental_weather_models import EnvironmentMoment
+    scene = state.source.battlefield
+    if scene is None or not any(row.moment is EnvironmentMoment.SUNSET
+            and state.round_state.round_number < row.round_number <= round_number
+            for row in scene.environment_boundaries):
+        return state.party
+    from towr.domain.pc_armour_models import pc_after_armour_enhancement
+    from towr.domain.pc_inventory_conditions import reconcile_pc_inventory_burden
+    party = []
+    for member in state.party:
+        if member.enhancements:
+            member = replace(member, enhancements=())
+            member = pc_after_armour_enhancement(state, member.actor_id, member)
+            member = reconcile_pc_inventory_burden(state, member)
+        party.append(member)
+    return tuple(party)
+
+
+def pc_potion_horizon(state) -> int:
+    """Number of future own turns before the next confirmed sunset."""
+    from towr.domain.pc_elemental_weather_models import EnvironmentMoment
+    current = state.round_state.round_number
+    last = state.source.max_rounds
+    scene = state.source.battlefield
+    if scene is not None:
+        last = min((last, *(row.round_number-1 for row in scene.environment_boundaries
+            if row.moment is EnvironmentMoment.SUNSET and row.round_number > current)))
+    return min(3, max(0, last-current))
+
+
+def pc_potion_skill_gain(state, actor, characteristic) -> float:
+    """Bounded tactical benefit for authored non-attack Skill opportunities."""
+    from towr.domain.pc_melee_result_models import _pc_test, pc_melee_action_id
+    from towr.domain.pc_tactical_models import _distribution
+    from towr.domain.test_models import Skill
+    pc = pc_effective_definition(state, actor)
+    scene = state.source.battlefield
+    if characteristic == 'strength':
+        from towr.domain.pc_armour_models import pc_after_armour_enhancement
+        from towr.domain.pc_inventory_conditions import reconcile_pc_inventory_burden
+        member = state.participant(actor)
+        if not member.injury.conditions.has(Condition.BURDENED):
+            return 0.0
+        enhanced = replace(member, enhancements=(*member.enhancements, characteristic))
+        enhanced = pc_after_armour_enhancement(state, actor, enhanced)
+        enhanced = reconcile_pc_inventory_burden(state, enhanced)
+        return 0.15 if not enhanced.injury.conditions.has(Condition.BURDENED) else 0.0
+    if characteristic == 'reason':
+        from towr.domain.pc_improvised_spell_models import casting_spells
+        from towr.domain.pc_magic_models import magic_hand, casting_lore_choice
+        from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
+        if (casting_spells(state, actor, preparable=True)
+                and magic_hand(state, actor) is not None and not actor_bound_to_chivalric_combat(state,actor)):
+            from towr.domain.pc_casting_intent_models import prepare_casting_intent, casting_choice_value
+            from towr.domain.pc_casting_choice_models import apply_mixing_winds
+            from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
+            request = _pc_test(state, actor, pc_melee_action_id(state,actor)+':willpower', Skill.WILLPOWER, casting=True)
+            request = apply_mixing_winds(state, actor, request)
+            lore = casting_lore_choice(state, actor)
+            intent, request = prepare_casting_intent(state, actor, lore, request, preparable=True)
+            request = replace(request, reroll_locks=(*request.reroll_locks, rule_of_nine_reroll_lock()))
+            boosted = replace(request, profile=enhance_pc_definition(pc, characteristic).willpower_profile)
+            return max(0.0, casting_choice_value(state, actor, _distribution(boosted), lore,
+                intent=intent, preparable=True)-casting_choice_value(state, actor, _distribution(request), lore,
+                intent=intent, preparable=True))
+        return 0.0
+    if characteristic == 'initiative':
+        skills = ((Skill.AWARENESS, 'awareness_profile') if pc.ranged is not None and pc.awareness is not None else None,
+            (Skill.DEXTERITY, 'dexterity_profile') if pc.ranged is not None and pc.ranged.reload_hand_policy is not None else None)
+    elif characteristic == 'fellowship':
+        from towr.domain.pc_battlefield_musician_models import held_musician_source
+        verbal = set() if scene is None else {row.skill for row in scene.distract_opportunities
+            if row.actor_id == actor and state.round_state.round_number < row.round_number
+                <= state.round_state.round_number+pc_potion_horizon(state)}
+        skills = ((Skill.LEADERSHIP, 'leadership_profile') if pc.leadership is not None and
+            (Skill.LEADERSHIP in verbal or held_musician_source(state, actor) is not None) else None,
+            (Skill.CHARM, 'charm_profile') if pc.charm is not None and Skill.CHARM in verbal else None)
+    else:
+        return 0.0
+    boosted = enhance_pc_definition(pc, characteristic)
+    benefit = 0.0
+    for option in skills:
+        if option is None:
+            continue
+        skill, profile_name = option
+        request = _pc_test(state, actor, pc_melee_action_id(state,actor)+':enhance:'+skill.value, skill)
+        improved = replace(request, profile=getattr(boosted, profile_name))
+        benefit = max(benefit, _distribution(request)[0]-_distribution(improved)[0])
+    return benefit

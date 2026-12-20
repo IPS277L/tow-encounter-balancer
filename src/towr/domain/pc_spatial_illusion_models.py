@@ -163,12 +163,18 @@ def shimmering_beast_definition(size):
     return replace(pc_spell_definition(BEAST), casting_value=size.casting_value)
 
 
-def spatial_illusion_definition(state,actor,spell):
+def spatial_illusion_definition(state,actor,spell,*,use_ashur=False):
     if spell is BEAST:
         source = shimmering_beast_declaration(state.source.battlefield, actor)
         if source is not None:
             return shimmering_beast_definition(source.size)
-    return pc_spell_definition(spell)
+    definition = pc_spell_definition(spell)
+    if use_ashur:
+        from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
+        if type(spell) is not PcImprovisedSpell:
+            raise ValueError('Book of Ashur discounts only a declared Improvised Spell')
+        definition = replace(definition,casting_value=max(1,(definition.casting_value+1)//2))
+    return definition
 
 
 def spatial_illusion_lifetimes(state,spell):
@@ -479,7 +485,8 @@ def scene_target_attack_test(state,actor,beast,use,identifier):
         dice, qualities = pc_ongoing_test_modifiers(state,actor,use.skill)
         traits = weapon_test_modifiers(use,conditions,talents=actor_acquired_talents(state,actor)).modifiers
         body_dice, body_quality = npc_champion_test_modifiers(state,actor,use.skill,attack=True)
-        test = TestRequest(identifier,profile.test_profile,(*dice,*traits,*body_dice),
+        from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+        test = TestRequest(identifier,npc_enhanced_profile(state,actor,use.skill,profile.test_profile),(*dice,*traits,*body_dice),
             (*qualities,*body_quality,*actor_armour_quality_modifiers(state,actor)))
     modifiers = []
     if use.skill is Skill.SHOOTING:
@@ -494,7 +501,8 @@ def scene_target_attack_test(state,actor,beast,use,identifier):
     dice = (*test.dice_modifiers,*modifiers)
     if conditions.has(Condition.DRAINED):
         dice = tuple(row for row in dice if row.amount <= 0)
-    return filter_honour_test(replace(test,dice_modifiers=dice))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,filter_honour_test(replace(test,dice_modifiers=dice)))
 
 
 def complete_beast_action(state,offer,beast,use,test,result,decline=None,glorious=None):

@@ -6,7 +6,10 @@ from towr.domain.fate_models import (
     _expected_fate_glorious_spend, _fate_spend_rule_ids,
 )
 from towr.domain.pc_melee_models import PcFatePolicy
-from towr.domain.test_models import InitialTestRoll, RollTrace, TestResult, TestQuality, _expected_initial_roll_parameters
+from towr.domain.test_models import (
+    InitialTestRoll, RollTrace, TestResult, TestQuality, _expected_initial_roll_parameters,
+    rolled_test_successes,
+)
 
 
 def build_pc_glorious_spend(state, actor_id, skill, initial, *, allow_honour=True):
@@ -21,7 +24,7 @@ def build_pc_glorious_spend(state, actor_id, skill, initial, *, allow_honour=Tru
     strategy = participant.glorious_policy
     if participant.fate_policy is not PcFatePolicy.CONFIGURED or strategy is None:
         return None
-    successes = sum(value <= initial.threshold for value in initial.initial_values)
+    successes = rolled_test_successes(initial.request, initial.initial_values, initial.threshold)
     grim = any(m.quality is TestQuality.GRIM for m in initial.request.quality_modifiers)
     glorious = any(m.quality is TestQuality.GLORIOUS for m in initial.request.quality_modifiers)
     locked = {m.value for m in initial.request.reroll_locks}

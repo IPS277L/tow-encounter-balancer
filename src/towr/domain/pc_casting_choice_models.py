@@ -158,8 +158,13 @@ def expected_casting_abandonment(state):
             and not actor_bound_to_chivalric_combat(state, actor)):
         choice = spell_plan(state, actor, magic.latest_casting_roll_successes,
             lore_id=magic.casting_lore_id, available_successes=magic.casting_successes)
-    definition = spatial_illusion_definition(state, actor, choice.spell) if choice.spell is not None else None
-    selection = (CastingSpellSelection(definition.rule_id, definition.lore_id, definition.casting_value)
+    from towr.domain.pc_improvised_spell_models import PcImprovisedSpell
+    from towr.domain.pc_grimoire_models import ashur_readable
+    from towr.domain.pc_arcane_casting_models import staff_of_power_bonus
+    definition = spatial_illusion_definition(state, actor, choice.spell,
+        use_ashur=type(choice.spell) is PcImprovisedSpell and ashur_readable(state,actor)) if choice.spell is not None else None
+    selection = (CastingSpellSelection(definition.rule_id, definition.lore_id, definition.casting_value,
+        potency_bonus=staff_of_power_bonus(state, actor))
         if definition is not None else None)
     result = abandon_casting(CastingAbandonmentRequest(identifier, actor, magic,
         actor_wizard_level(state, actor), selection))

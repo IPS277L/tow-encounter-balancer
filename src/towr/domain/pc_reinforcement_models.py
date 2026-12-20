@@ -220,11 +220,13 @@ def register_pc_reinforcement(before,sources,updates):
         if shield is not None:shields.append(shield)
         champion=initial_npc_champion_for_source(arrival.initial_snapshot,before.source.day_id)
         if champion is not None:champions.append(champion)
-        mount=initial_npc_mount_for_source(arrival.initial_snapshot)
+        from towr.domain.pc_mount_models import CarpetMount
+        mount=initial_npc_mount_for_source(arrival.initial_snapshot,creature_source=source.npc)
         if mount is not None:
             mounts.append(mount)
-            companions.append(initial_npc_mount_companion_for_source(arrival.initial_snapshot,mount))
-        magician=initial_npc_magic_for_source(arrival.initial_snapshot)
+            if mount.mount is not CarpetMount.FLYING_CARPET:
+                companions.append(initial_npc_mount_companion_for_source(arrival.initial_snapshot,mount))
+        magician=initial_npc_magic_for_source(arrival.initial_snapshot,creature_source=source.npc)
         if magician is not None:magicians.append(magician)
         oath=initial_npc_oath_for_source(arrival.initial_snapshot,before.source.id,before.source.party[0].fate.session_id)
         if oath is not None:oaths.append(oath)

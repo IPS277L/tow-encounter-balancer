@@ -5,7 +5,7 @@ from towr.domain.condition_models import Condition
 from towr.domain.injury_models import CharacterInjuryState, injury_wound_count
 from towr.domain.perception_models import (
     PERCEPTION_RULE_ID, PerceptionCost, PerceptionKind, PerceptionSource,
-    PerceptionRequest, PerceptionResult, validate_perception_source,
+    PerceptionRequest, PerceptionResult, validate_perception_source, perception_language_ids,
 )
 from towr.domain.test_models import Skill
 from towr.domain.turn_models import (
@@ -20,6 +20,13 @@ def _perception_source(state, actor):
     source=getattr(owner,'perception',None)
     validate_perception_source(owner.talents,facts,source)
     return owner,source
+
+
+def _agilulf_language_source(state, actor):
+    from towr.domain.armour_models import active_agilulf
+    from towr.domain.pc_armour_models import actor_armour
+    armour = actor_armour(state,actor)
+    return armour if armour is not None and active_agilulf(armour) else None
 
 
 def _perception_rule(opportunity):
@@ -199,7 +206,7 @@ def attainable_perception(state, actor, *, cost, turn=None):
                 continue
             if raw.kind is PerceptionKind.LIP_READING and not keen_eyed_can_read_lips(
                     owner.talents,conditions,spoken_language=raw.language_id,
-                    known_languages=tuple(row.id for row in source.known_languages),
+                    known_languages=perception_language_ids(source.known_languages,_agilulf_language_source(state,actor)),
                     lips_visible=raw.visible_lips_confirmed):
                 continue
             return replace(raw,target_id=target,target_source=None)
@@ -232,6 +239,7 @@ def prepare_pc_perception(state, *, incidental=False):
     resistance = snake.opportunity.skill if snake is not None else Skill.STEALTH
     return PerceptionRequest(identifier,actor,next(row for row in owner.talents if row.id is opportunity.kind.talent_id),
         source.known_languages,opportunity,actor_conditions,target_conditions,test,opposition,snake_charmer=snake,
+        agilulf_armour=_agilulf_language_source(state,actor) if opportunity.kind is PerceptionKind.LIP_READING else None,
         tie_break=_scrutiny_tie_break(state,actor,opportunity.target_id,
             initiator_skill=Skill.AWARENESS, opponent_skill=resistance if opposition is not None else None))
 

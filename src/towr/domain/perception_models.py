@@ -6,6 +6,7 @@ bonus or permission to see through independent physical obstacles.
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
+from towr.domain.armour_models import ArmourLoadout, active_agilulf
 from towr.domain.condition_models import Condition, ConditionState
 from towr.domain.distraction_models import SnakeCharmerProtection
 from towr.domain.faith_miracle_patient_models import MiraclePatientSource
@@ -153,6 +154,17 @@ def validate_perception_source(talents, owner_facts, source):
         raise ValueError('exceptional perception needs the actual Keen Eyed or Exceptional Hearing acquisition')
 
 
+def perception_language_ids(known_languages: tuple[KnownLanguage, ...],
+        agilulf_armour: ArmourLoadout | None = None) -> tuple[str, ...]:
+    languages = tuple(row.id for row in known_languages)
+    if agilulf_armour is not None:
+        if not active_agilulf(agilulf_armour):
+            raise ValueError('Agilulf language requires the actual selected armour benefit')
+        if 'bretonnian' not in languages:
+            languages = (*languages,'bretonnian')
+    return languages
+
+
 @dataclass(frozen=True, slots=True)
 class PerceptionRequest:
     id: str
@@ -164,6 +176,7 @@ class PerceptionRequest:
     target_conditions: ConditionState
     actor_test: TestRequest | None = None
     opposition_test: TestRequest | None = None
+    agilulf_armour: ArmourLoadout | None = field(default=None,kw_only=True)
     snake_charmer: SnakeCharmerProtection | None = field(default=None,kw_only=True)
     tie_break: TieBreak = field(default_factory=lambda: TieBreak(
         'RULE-TEST-002:initiator', OpposedSide.INITIATOR), kw_only=True)
@@ -196,6 +209,7 @@ class PerceptionRequest:
             raise TypeError('visual perception retains its distinct actual known language sources')
         for language in self.known_languages:
             replace(language)
+        language_ids = perception_language_ids(self.known_languages,self.agilulf_armour)
         if self.opportunity.kind is PerceptionKind.FAINT_SOUND:
             from towr.domain.exceptional_hearing_models import prepare_exceptional_hearing_awareness
             prepare_exceptional_hearing_awareness((self.talent,),self.actor_conditions,self.actor_test)
@@ -203,7 +217,7 @@ class PerceptionRequest:
             raise ValueError('exceptional visual perception is unavailable while Blinded')
         if self.opportunity.kind is PerceptionKind.LIP_READING and not keen_eyed_can_read_lips(
                 (self.talent,), self.actor_conditions, spoken_language=self.opportunity.language_id,
-                known_languages=tuple(row.id for row in self.known_languages),
+                known_languages=language_ids,
                 lips_visible=self.opportunity.visible_lips_confirmed):
             raise ValueError('lip reading requires visible lips and an actual known language')
         from towr.domain.scrutiny_models import _test

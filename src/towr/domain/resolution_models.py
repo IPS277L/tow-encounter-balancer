@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from towr.domain.talisman_protection_models import TalismanProtectionRoll
+
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any
@@ -1398,6 +1400,7 @@ class StaggerImpactResult:
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
     familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
     bilocation_reveal: BilocationImpactReveal | None = field(default=None, kw_only=True)
+    talisman_protection: TalismanProtectionRoll | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1738,6 +1741,7 @@ class HazardResolutionResult:
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
     familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
     bilocation_reveal: BilocationImpactReveal | None = field(default=None, kw_only=True)
+    talisman_protection: TalismanProtectionRoll | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1928,6 +1932,7 @@ class ResolutionResult:
     deferred_character_wound: DeferredCharacterWound | None = field(default=None, kw_only=True)
     familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
     bilocation_reveal: BilocationImpactReveal | None = field(default=None, kw_only=True)
+    talisman_protection: TalismanProtectionRoll | None = field(default=None, kw_only=True)
 
 
 def _validate_bilocation_target(target_id: str, target: BilocationImpactTarget | None) -> None:

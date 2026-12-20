@@ -18,7 +18,8 @@ from towr.domain.movement_models import FreeMovementRequest,FreeMovementResult
 from towr.domain.pc_battlefield_models import (
     PcBattlefieldState,battlefield_range,with_actor_placement,battlefield_ground_below,
 )
-from towr.domain.pc_briarroot_models import BriarrootWeaponKind,briarroot_movement_keeps_close
+from towr.domain.pc_briarroot_models import BriarrootWeaponKind
+from towr.domain.pc_battlefield_movement_models import movement_keeps_briarroot_close
 from towr.domain.weapon_inventory_models import WeaponItemLocation as PcItemLocation, WeaponInventoryState,WeaponGrip
 from towr.domain.weapon_catalog import weapon_profile
 from towr.domain.ranged_weapon_profiles import RangedWeaponHands
@@ -180,6 +181,7 @@ class PcBriarrootWeaponPickupProof:
     pickup: PcBriarrootWeaponPickup
     previous_actor: NpcParticipantSnapshot = field(repr=False)
     actor: NpcParticipantSnapshot = field(repr=False)
+    usable_hands: tuple[WeaponGrip,...]
 
     def __post_init__(self):
         from towr.domain.npc_roster_models import NpcParticipantSnapshot
@@ -200,7 +202,11 @@ class PcBriarrootWeaponPickupProof:
                 or self.actor.state.actor_id != self.actor_id
                 or not self.actor.state.wields_weapon):
             raise ValueError('NPC weapon pickup must restore only its actual retained source attacks')
-        if self.actor != _npc_pickup_snapshot(self.previous_actor,self.pickup,self.result):
+        if (type(self.usable_hands) is not tuple
+                or any(type(hand) is not WeaponGrip or hand is WeaponGrip.BOTH for hand in self.usable_hands)
+                or len(set(self.usable_hands))!=len(self.usable_hands)):
+            raise TypeError('NPC pickup retains its actual individual usable hands')
+        if self.actor != _npc_pickup_snapshot(self.previous_actor,self.pickup,self.result,self.usable_hands):
             raise ValueError('NPC weapon pickup changed another physical item, grip or resource')
 
     @property
@@ -245,7 +251,8 @@ BRIARROOT_WEAPON_PROOFS=(PcBriarrootWeaponDropProof,PcBriarrootWeaponPickupProof
 
 
 def _actors(state):
-    return (*state.source.pc_activation_order,*state.source.npc_activation_order)
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    return (*state.source.pc_activation_order,*pc_npc_actor_ids(state))
 
 
 def _member(state,actor):
@@ -378,7 +385,7 @@ def _npc_drop_snapshot(enemy,weapon_id):
         available_attack_ids=npc_inventory_attack_ids(enemy.definition,inventory)))
 
 
-def _npc_pickup_inventory(enemy,weapon_id):
+def _npc_pickup_inventory(enemy,weapon_id,usable_hands):
     inventory = enemy.state.weapon_inventory
     if inventory is None:
         return None
@@ -397,6 +404,9 @@ def _npc_pickup_inventory(enemy,weapon_id):
     for grip in grips:
         if grip is None:
             continue
+        required=(WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,)
+        if any(hand not in usable_hands for hand in required):
+            continue
         try:
             return inventory.with_item(replace(unit,location=PcItemLocation.HELD,grip=grip))
         except ValueError:
@@ -404,8 +414,8 @@ def _npc_pickup_inventory(enemy,weapon_id):
     raise ValueError('NPC weapon pickup has no free legal grip without stowing another item')
 
 
-def _npc_pickup_snapshot(enemy,pickup,result):
-    inventory = _npc_pickup_inventory(enemy,pickup.weapon_id)
+def _npc_pickup_snapshot(enemy,pickup,result,usable_hands):
+    inventory = _npc_pickup_inventory(enemy,pickup.weapon_id,usable_hands)
     if inventory is None and enemy.state.wields_weapon:
         raise ValueError('opaque NPC weapon pickup requires its actual disarmed source')
     conditions = enemy.state.injury.conditions
@@ -539,11 +549,12 @@ def can_pickup_briarroot_weapon(state,actor,weapon_id=None):
             or _injury(state,actor).conditions.has(Condition.DEFENCELESS)
             or not _ground_weapon_close(state,actor,item)):
         return False
-    if actor in state.source.npc_activation_order:
+    if actor not in state.source.pc_activation_order:
         enemy=state.enemy(actor)
         if enemy.state.weapon_inventory is not None:
             try:
-                _npc_pickup_inventory(enemy,item.weapon_id)
+                from towr.domain.pc_npc_weapon_inventory import _usable_npc_grips
+                _npc_pickup_inventory(enemy,item.weapon_id,_usable_npc_grips(state,enemy))
             except ValueError:
                 return False
         elif enemy.state.wields_weapon:
@@ -623,8 +634,10 @@ def complete_briarroot_weapon_pickup(state,request,result,weapon_id):
     actor=request.actor_id
     pickup=_pickup(state,actor,weapon_id,request.id)
     before=state.enemy(actor)
-    after=_npc_pickup_snapshot(before,pickup,result)
-    return PcBriarrootWeaponPickupProof(request,result,pickup,before,after)
+    from towr.domain.pc_npc_weapon_inventory import _usable_npc_grips
+    usable_hands=_usable_npc_grips(state,before)
+    after=_npc_pickup_snapshot(before,pickup,result,usable_hands)
+    return PcBriarrootWeaponPickupProof(request,result,pickup,before,after,usable_hands)
 
 
 def apply_briarroot_weapon_pickup(state,proof):
@@ -633,9 +646,9 @@ def apply_briarroot_weapon_pickup(state,proof):
     expected=complete_briarroot_weapon_pickup(state,proof.request,proof.result,proof.pickup.weapon_id)
     if proof!=expected:
         raise ValueError('NPC physical pickup changed its item, source actor or available attacks')
+    from towr.domain.pc_actor_models import pc_actor_npc_update
     return dict(briarroot_dropped_weapons=_set_item(_bank(state),proof.pickup.item),battlefield=proof.state,
-        round_state=proof.result.round_state,enemies=tuple(proof.actor if enemy.state.actor_id==proof.actor_id
-            else enemy for enemy in state.enemies))
+        round_state=proof.result.round_state,**pc_actor_npc_update(state,proof.actor_id,snapshot=proof.actor))
 
 
 def expected_briarroot_weapon_approach(state,actor,weapon_id):
@@ -690,7 +703,7 @@ def expected_briarroot_weapon_approach(state,actor,weapon_id):
         result=resolve_free_movement(request)
         after=replace(with_actor_placement(previous,actor,current,
             close_to_ids=close if current==destination else ()),spatial=result.state)
-    if not briarroot_movement_keeps_close(state,actor,after):
+    if not movement_keeps_briarroot_close(state,actor,after):
         return None
     return PcBriarrootWeaponApproachProof(actor,weapon_id,state.round_state,previous,after,request,result)
 
@@ -812,7 +825,8 @@ def validate_briarroot_dropped_weapons(state):
                 if item.ground is not None and actual.location not in (PcItemLocation.DROPPED,PcItemLocation.STUCK):
                     raise ValueError('a grounded physical PC weapon cannot also be held or carried')
         else:
-            source=next(enemy for enemy in state.source.npc_sources if enemy.state.actor_id==item.owner_id)
+            from towr.domain.pc_npc_source_registry import pc_npc_source
+            source=pc_npc_source(state,item.owner_id)
             inventory=state.enemy(item.owner_id).state.weapon_inventory
             identifiers=(tuple(unit.id for unit in inventory.items) if inventory is not None else
                 tuple(item.owner_id+':weapon:'+profile.id for profile in source.definition.attacks if profile.hands is not None))

@@ -58,7 +58,8 @@ def _movement_parts(proof):
         if type(proof) is PcWaterRouteContinuationProof:
             from towr.domain.pc_water_route_models import water_route_original_producer
             from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
-            if type(water_route_original_producer(proof.source,proof.producer_index)) is PcInterceptorMovementProof:
+            from towr.domain.pc_silver_horn_models import PcSilverHornEffectProof
+            if type(water_route_original_producer(proof.source,proof.producer_index)) in (PcInterceptorMovementProof,PcSilverHornEffectProof):
                 # Its actual off-turn Athletics belongs to the enclosing
                 # Interceptor permission, not an ordinary active-turn move.
                 return None
@@ -220,7 +221,8 @@ def _terrain_test(state,actor,test_id,staff):
     if injury.conditions.has(Condition.BLINDED) and not any(
             modifier.rule_id=='RULE-HEALTH-008:blinded' for modifier in quality):
         quality=(*quality,QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM))
-    return replace(test,dice_modifiers=modifiers,quality_modifiers=quality)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,replace(test,dice_modifiers=modifiers,quality_modifiers=quality))
 
 
 def terrain_test_required_for_route(state,actor,path,*,battlefield=None,moved=True):
@@ -235,11 +237,15 @@ def expected_pc_terrain_traversal(state):
     turn=state.round_state.active_turn
     if turn is None or state.pending or state.pending_wound is not None or state.magic_pending is not None:return None
     actor=turn.actor_id
-    from towr.domain.pc_bilocation_combat import PcBilocationChannelEnd
+    from towr.domain.pc_bilocation_combat import PcBilocationChannelEnd,PcBilocationAppearance
     from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
     from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof, water_route_original_producer
     for index in range(len(state.history)-1,-1,-1):
         move=state.history[index]
+        # A preceding movement was already settled before casting. Appearance
+        # may change which physical body is supported by a shared carpet.
+        if type(move) is PcBilocationAppearance and move.bodies.source.caster_id==actor:
+            break
         if (type(move) is PcBilocationChannelEnd and move.focus is not None
                 and move.focus.turn_actor_id==actor):
             break

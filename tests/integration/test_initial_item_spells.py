@@ -154,7 +154,7 @@ class InitialItemSpellTests(PcPreparedAssertions, TestCase):
             npc = request.space.mutate(npc,rng,required_spell_items=required)
         bad = deepcopy(doc)
         bad['search_space']['weapon_count'] = [1]
-        with self.assertRaisesRegex(DynamicEncounterInputError,'compatible permitted weapon loadout'):
+        with self.assertRaisesRegex(DynamicEncounterInputError,'no compatible Enchanted Items equipment'):
             parse_dynamic_encounter_request(json.dumps(bad))
         result = execute_dynamic_encounter(command)
         report = json.loads(encode_dynamic_encounter_result(command,result))

@@ -10,6 +10,7 @@ from tests.integration.test_generated_talents_json import talent_request
 from tests.integration.test_golden_voice_native import voice_battle
 from tests.unit.test_golden_voice_source import voice_source, GOLDEN, MUSIC
 from tests.unit.test_generated_npc_talent_generation import space
+from towr.adapters._enchanted_item_json import enchanted_items_document
 from towr.adapters._golden_voice_json import (
     parse_golden_voice, golden_voice_document, parse_generated_voice_sources, generated_voice_sources_document,
 )
@@ -38,6 +39,7 @@ def document():
     bundle = GeneratedVoiceSource(GOLDEN, voice_source(music=True), MUSIC)
     permitted = space(allowed_talents=(), allowed_voice_sources=(bundle,), fellowship=(4,))
     raw['search_space'] = _plain(asdict(permitted))
+    raw['search_space']['enchanted_items']=[enchanted_items_document(row) for row in permitted.enchanted_items]
     raw['search_space']['allowed_voice_sources'] = generated_voice_sources_document((bundle,))
     for seed in range(32):
         rng = Random(_seed(seed, 'proposals', 0))

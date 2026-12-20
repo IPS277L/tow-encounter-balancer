@@ -23,6 +23,7 @@ class PcBoundWeaponSeed:
     method:BoundSpellObjectDestructionMethod
     required_successes:int|None
     hands_required:int
+    obstacle_confirmation_id:str|None=None
 
     def __post_init__(self):
         for value in (self.owner_actor_id,self.source_item_id,self.gm_confirmation_id):
@@ -36,6 +37,10 @@ class PcBoundWeaponSeed:
                 raise ValueError('obvious destruction has no invented success target')
         elif type(self.required_successes) is not int or self.required_successes<1:
             raise ValueError('Brawn destruction requires an exact positive GM success target')
+        if self.obstacle_confirmation_id is not None:
+            _identifier(self.obstacle_confirmation_id)
+            if self.method is BoundSpellObjectDestructionMethod.OBVIOUS:
+                raise ValueError('inanimate obstacle confirmation belongs to an actual Brawn check')
         if type(self.hands_required) is not int or not 0<=self.hands_required<=2:
             raise ValueError('bound weapon destruction requires the explicit GM hand count from zero to two')
 

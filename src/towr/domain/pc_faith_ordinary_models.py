@@ -18,6 +18,12 @@ from towr.domain.pc_generated_talents import PcDefensiveStanceProof
 from towr.domain.pc_warped_form_models import (PcWarpedFormActivationProof,PcWarpedFormTargetProof,
     PcWarpedFormProfileProof,PcWarpedFormMinionDefeatProof,PcWarpedFormEndProof)
 from towr.domain.pc_potion_models import PcPotionRecoverProof
+from towr.domain.pc_carpet_models import PcCarpetMoveProof
+from towr.domain.pc_gauntlet_models import PcGauntletChallengeProof,PcGauntletEndProof,PcGauntletPickupProof
+from towr.domain.pc_silver_horn_models import (PcSilverHornActionProof,PcSilverHornEffectProof,
+    PcSilverHornTerrainProof,PcSilverHornEndProof,SILVER_HORN_PROOFS)
+from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
+from towr.domain.pc_enchanted_drinks_models import PcEnchantedDrinkProof,PcWhisperRecoverProof
 from towr.domain.pc_ongoing_spell_models import (PcOngoingDispelTestProof,PcOngoingMaintenanceProof,
     PcOngoingDispelCommitProof,PcOngoingMiscastProof,PcOngoingBattleEndProof)
 from towr.domain.pc_npc_weapon_inventory import PcNpcWeaponEquipProof
@@ -49,7 +55,7 @@ FaithOrdinaryProof=(PcBoundWeaponPreparationProof|PcBoundWeaponDestructionProof|
     |PcScarabHealingProof|PcHammerRetrievalProof|PcGiveGroundProof|PcAfterGiveGroundProof|PcBrawnShoveProof
     |PcDemigryphIntentProof|PcDemigryphStrikeProof|PcNpcBloodRageProof|PcNpcRecoverProof|PcFlagellantMissWoundProof
     |PcDefensiveStanceProof|PcWarpedFormActivationProof|PcWarpedFormTargetProof|PcWarpedFormProfileProof
-    |PcWarpedFormMinionDefeatProof|PcWarpedFormEndProof|PcPotionRecoverProof|PcOngoingDispelTestProof
+    |PcWarpedFormMinionDefeatProof|PcWarpedFormEndProof|PcPotionRecoverProof|PcCarpetMoveProof|PcGauntletChallengeProof|PcGauntletEndProof|PcGauntletPickupProof|PcSilverHornActionProof|PcSilverHornEffectProof|PcSilverHornTerrainProof|PcSilverHornEndProof|PcNpcPotionRecoverProof|PcEnchantedDrinkProof|PcWhisperRecoverProof|PcOngoingDispelTestProof
     |PcOngoingMaintenanceProof|PcOngoingDispelCommitProof|PcOngoingMiscastProof|PcOngoingBattleEndProof
     |PcNpcWeaponEquipProof|PcMinionStaggerDefeatProof|PcNpcHelpProof|PcHandSwapProof|PcBackupWeaponDrawProof
     |PcNpcExitProof|PcSpellRoundAdvanceProof|PcAimProof|PcAimSecondActionProof|PcAimConsumptionProof
@@ -67,7 +73,7 @@ def faith_ordinary_proof_types():
         PcScarabHealingProof,PcHammerRetrievalProof,PcGiveGroundProof,PcAfterGiveGroundProof,PcBrawnShoveProof,
         PcDemigryphIntentProof,PcDemigryphStrikeProof,PcNpcBloodRageProof,PcNpcRecoverProof,PcFlagellantMissWoundProof,
         PcDefensiveStanceProof,PcWarpedFormActivationProof,PcWarpedFormTargetProof,PcWarpedFormProfileProof,
-        PcWarpedFormMinionDefeatProof,PcWarpedFormEndProof,PcPotionRecoverProof,PcOngoingDispelTestProof,
+        PcWarpedFormMinionDefeatProof,PcWarpedFormEndProof,PcPotionRecoverProof,PcCarpetMoveProof,PcGauntletChallengeProof,PcGauntletEndProof,PcGauntletPickupProof,*SILVER_HORN_PROOFS,PcNpcPotionRecoverProof,PcEnchantedDrinkProof,PcWhisperRecoverProof,PcOngoingDispelTestProof,
         PcOngoingMaintenanceProof,PcOngoingDispelCommitProof,PcOngoingMiscastProof,PcOngoingBattleEndProof,
         PcNpcWeaponEquipProof,PcMinionStaggerDefeatProof,PcNpcHelpProof,PcHandSwapProof,PcBackupWeaponDrawProof,
         PcNpcExitProof,PcSpellRoundAdvanceProof,PcAimProof,PcAimSecondActionProof,PcAimConsumptionProof,
@@ -110,6 +116,9 @@ def faith_ordinary_proof_id(proof:FaithOrdinaryProof,source)->str:
     if kind is PcWarpedFormMinionDefeatProof:return proof.activation_id+':minion-defeat:'+proof.target_id
     if kind is PcWarpedFormEndProof:return proof.activation_id+':end'
     if kind is PcPotionRecoverProof:return proof.result.source_request.id
+    if kind is PcNpcPotionRecoverProof:return proof.request.id
+    if kind in SILVER_HORN_PROOFS:return proof.id
+    if kind in (PcWhisperRecoverProof,PcEnchantedDrinkProof,PcCarpetMoveProof,PcGauntletChallengeProof,PcGauntletEndProof,PcGauntletPickupProof):return proof.id
     if kind is PcOngoingDispelCommitProof:return proof.result.source.id+':commit'
     if kind is PcOngoingMiscastProof:return proof.preparation.request_id
     if kind is PcOngoingBattleEndProof:return source.source.id+':ongoing-battle-end'

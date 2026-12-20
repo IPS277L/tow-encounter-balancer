@@ -6,6 +6,43 @@ const armourHints={light_armour:'Стойкость (Toughness) +1 к защищ
 const combatMountNames={none:'Пешком',horse:'Лошадь (Horse)',bretonnian_warhorse:'Бретонская боевая лошадь (Bretonnian Warhorse)',elven_steed:'Эльфийская лошадь (Elven Steed)',skeletal_steed:'Скелетная лошадь (Skeletal Steed)',demigryph:'Демигриф (Demigryph)',pegasus:'Пегас (Pegasus)',great_stag:'Большой олень (Great Stag)'};
 const riderKindNames={none:'Укажите происхождение',human:'Человек (Human)',elf:'Эльф (Elf)',other:'Другое происхождение'};
 const consumableNames={healing_potion:'Зелье лечения (Healing Potion)',enhancement_potion:'Зелье усиления (Enhancement Potion)'};
+const talismanNames={none:'Без талисмана',glamourweave:'Сияющий узор (Glamourweave)',luckstone:'Камень удачи (Luckstone)',obsidian_lodestone:'Обсидиановый магнит (Obsidian Lodestone)',runic_passkey:'Рунный ключ (Runic Passkey)',talisman_of_protection:'Талисман защиты (Talisman of Protection)'};
+function talismanLabel(source){return talismanNames[source?.kind||'none']+(source?.kind==='luckstone'?' · '+(source.initial_lucky_dice??0)+' куб.'+(source.uses?.length?' · назначено проверок '+source.uses.length:''):'');}
+function renderTalisman(parent,path,source){
+ inputField(parent,'Талисман (Talisman)',[...path,'kind'],source?.kind||'none',talismanNames,kind=>editRequest(path,kind==='none'?null:{kind,initial_lucky_dice:kind==='luckstone'?3:0}));
+ if(source?.kind!=='luckstone')return;
+ inputField(parent,'Остаток кубиков удачи (Lucky Dice)',[...path,'initial_lucky_dice'],source.initial_lucky_dice??0,{'0':'0','1':'1','2':'2','3':'3'},value=>editRequest([...path,'initial_lucky_dice'],integer(value)));
+ const uses=source.uses||[],used=uses.filter(row=>!row.dawn_id).reduce((sum,row)=>sum+row.count,0);
+ for(const [index,use] of uses.entries()){
+  const row=node('div',undefined,'inventory-row'),usePath=[...path,'uses',index];
+  const identifier=inputField(row,'ID проверки (Test)',[...usePath,'test_id'],use.test_id);identifier.title='ID проверки (Test) из журнала боя без префикса сценария, например r1:pc:attack.';
+  inputField(row,'Кубики удачи (Lucky Dice)',[...usePath,'count'],use.count,{'1':'1','2':'2','3':'3'},value=>editRequest([...usePath,'count'],integer(value)));
+  inputField(row,'Момент броска',[...usePath,'timing'],use.timing,{before:'До (Before)',after:'После (After)'});
+  const dawn=inputField(row,'ID рассвета (Dawn)',[...usePath,'dawn_id'],use.dawn_id||'',null,value=>{const current={...get(read(),usePath)};if(value.trim())current.dawn_id=value;else delete current.dawn_id;editRequest(usePath,current);});dawn.title='Оставьте пустым для исходного запаса кубиков или укажите объявленный ID рассвета для нового запаса.';
+  const remove=actionButton('remove','Удалить назначение проверки',true);remove.onclick=()=>editRequest([...path,'uses'],get(read(),[...path,'uses']).filter((_,i)=>i!==index));row.append(remove);parent.append(row);
+ }
+ const add=actionButton('add','Назначить кубик удачи (Lucky Die)');add.onclick=()=>editRequest([...path,'uses'],[...(get(read(),[...path,'uses'])||[]),{test_id:'',count:1,timing:'after'}]);parent.append(add);
+ if(used>(source.initial_lucky_dice??0))parent.append(node('p','Назначено больше кубиков удачи (Lucky Dice), чем доступно.','visual-note'));
+}
+function renderItemSourceJson(parent,title,path,value){
+ const label=node('label',title),editor=node('textarea');editor.rows=3;editor.value=pretty(value);editor.dataset.path=path.join('/');editor.setAttribute('aria-label',title);
+ editor.onchange=()=>{try{editRequest(path,JSON.parse(editor.value));}catch(error){message(error.message,'error');}};
+ label.append(editor);parent.append(label);
+}
+function renderEnchantedDrinks(parent,path,source){
+ const detail=node('details');detail.append(node('summary','Зачарованные предметы (Enchanted Items)'));
+ inputField(detail,'Кружка клана (Clanner’s Tankard)',[...path,'tankard'],source?.tankard===true,null,value=>editRequest(path,{...(get(read(),path)||{}),tankard:value}));
+ for(const [key,title] of [['flying_carpet','Летающий ковёр (Flying Carpet)'],['gauntlet','Перчатка дуэли (Gauntlet of the Duel)'],['silver_horn','Серебряный рог (Silver Horn)']])
+  inputField(detail,title,[...path,key],source?.[key]===true,null,value=>editRequest(path,{...(get(read(),path)||{}),[key]:value}));
+ if(source?.flying_carpet)inputField(detail,'Тело Билокации (Bilocation)',[...path,'carpet_body'],source.carpet_body||'none',{none:'Одно тело',first:'Первое',second:'Второе'},value=>{const current={...(get(read(),path)||{})};if(value==='none')delete current.carpet_body;else current.carpet_body=value;editRequest(path,current);});
+ for(const [key,title] of [['tankard_events','Наполнение, питьё и переливание (Tankard)'],['whisper_uses','Вдох (Drowned Man’s Whisper)'],['whisper_breaths','Выдох и дыхание (Whisper)'],['carpet_mount_rounds','Раунды посадки (Flying Carpet)'],['carpet_dismount_rounds','Раунды спешивания (Flying Carpet)'],['gauntlet_challenges','Вызовы (Gauntlet of the Duel)'],['gauntlet_pickups','Подбор (Gauntlet of the Duel)'],['hail_arrows','Выстрелы (Hail of Doom Arrow)'],['silver_horn_uses','Получатели (Silver Horn)']]){
+  const label=node('label',title),editor=node('textarea');editor.rows=2;editor.value=pretty(source?.[key]||[]);editor.dataset.path=[...path,key].join('/');editor.setAttribute('aria-label',title);
+  editor.onchange=()=>{try{const rows=JSON.parse(editor.value);if(!Array.isArray(rows))throw Error('Требуется JSON-массив.');editRequest(path,{...(get(read(),path)||{}),[key]:rows});}catch(error){message(error.message,'error');}};label.append(editor);detail.append(label);
+ }
+ const ringLabel=node('label','Кольцо Таала (Ring of Taal)'),ringEditor=node('textarea');ringEditor.rows=3;ringEditor.value=pretty(source?.ring_of_taal||null);ringEditor.dataset.path=[...path,'ring_of_taal'].join('/');ringEditor.setAttribute('aria-label','Кольцо Таала (Ring of Taal)');
+ ringEditor.onchange=()=>{try{const current={...(get(read(),path)||{})},value=JSON.parse(ringEditor.value);if(value===null)delete current.ring_of_taal;else current.ring_of_taal=value;editRequest(path,current);}catch(error){message(error.message,'error');}};ringLabel.append(ringEditor);detail.append(ringLabel);
+ parent.append(detail);
+}
 const enhancementNames=characteristicNames;
 const talentMetadata=__TALENT_METADATA__;
 const talentNames=Object.fromEntries(Object.entries(talentMetadata).map(([id,value])=>[id,value.label]));
@@ -134,6 +171,8 @@ function renderInventory(parent,member,index){
  const wearingAgilulf=wornBody.some(item=>item.kind==='armour_of_agilulf');
  if(wearingAgilulf)inputField(parent,'GM подтвердил применимость рыцарского кодекса (Code Chivalric)',['party',index,'agilulf_code_confirmed'],member.agilulf_code_confirmed===true,null,value=>editRequest(['party',index,'agilulf_code_confirmed'],value?true:null));
  parent.append(node('p','Щит (Shield) занимает руку. Обычный шлем (Helmet) не добавляет отдельного бонуса поверх комплекта брони (Armour).','visual-note'));
+ renderTalisman(parent,['party',index,'equipment','talisman'],gear.talisman);
+ renderEnchantedDrinks(parent,['party',index,'equipment','enchanted_items'],gear.enchanted_items);
  parent.append(node('h4','Расходники'));
  for(const [i,item] of (member.consumables||[]).entries()){
   const box=node('div',undefined,'consumable-item');box.dataset.itemId=item.id;box.setAttribute('role','group');box.setAttribute('aria-label',(consumableNames[item.kind]||item.kind)+' · '+(i+1));
@@ -158,7 +197,7 @@ function renderInventory(parent,member,index){
  if(wornBody.length>1&&!wornBody.some(item=>item.id===gear.armour_benefit_id))warnings.push('Выберите комплект, дающий преимущества брони (Armour Benefits).');
  if(wearingAgilulf&&member.agilulf_code_confirmed!==true)warnings.push('Для Доспеха Агилульфа (Armour of Agilulf) требуется подтверждение GM о рыцарском кодексе.');
  if(member.mount==='demigryph'&&member.rider_kind!=='human'||['pegasus','great_stag'].includes(member.mount)&&!['human','elf'].includes(member.rider_kind))warnings.push('Происхождение всадника должно соответствовать требованиям маунта (Mount).');
- if((member.consumables||[]).some(item=>item.kind==='enhancement_potion'&&!['weapon_skill','strength','toughness','agility'].includes(item.characteristic)))warnings.push('Усиление (Enhancement Potion) пока поддерживает WS, Strength, Toughness и Agility.');
+ if((member.consumables||[]).some(item=>item.kind==='enhancement_potion'&&!member.characteristics?.[item.characteristic]))warnings.push('Укажите исходную характеристику (Characteristic) для Зелья усиления (Enhancement Potion).');
  if(warnings.length)parent.append(node('p',warnings.join(' ')+' Инвентарь можно редактировать и сохранять; неподдержанные возможности блокируют расчёт.','inventory-warning'));
 }
 function syncPlayerRangedPreparation(member){
@@ -359,6 +398,33 @@ function renderGeneratedOathSources(parent,space){
  const add=actionButton('add','Добавить источник обета (Oath)');add.dataset.role='add-oath-source';add.onclick=()=>editRequest(['search_space','allowed_oath_sources'],[...(read().search_space.allowed_oath_sources||[]),{talents:[{id:'honour_bound',acquisitions:[{phase:'advancement',funding:'xp',choice:{oath_id:''},devotion_confirmed:null}]}],context:blankOathContext(),talent_facts:{}}]);section.append(add);parent.append(section);
 }
 const formalSpellNames=Object.freeze({lightning_blast:'Удар молнии (Lightning Blast)',fire_breath:'Огненное дыхание (Fire Breath)',hammerhand:'Молотобой (Hammerhand)',fireball:'Огненный шар (Fireball)',spontaneous_combustion:'Самовозгорание (Spontaneous Combustion)',wind_blast:'Порыв ветра (Wind Blast)',oaken_shield:'Дубовый щит (Oaken Shield)',fleetfoot:'Быстроногость (Fleetfoot)',rally:'Сплочение (Rally)',curse_of_cowardly_flight:'Проклятие трусливого бегства (Curse of Cowardly Flight)',staunch:'Остановка кровотечения (Staunch)',ignite_missiles:'Поджечь боеприпасы (Ignite Missiles)',smash:'Разрушение (Smash)',pit_of_despair:'Яма отчаяния (Pit of Despair)',fiery_aegis:'Огненная эгида (Fiery Aegis)',flaming_sword:'Пылающий меч (Flaming Sword)',plague_of_rust:'Чума ржавчины (Plague of Rust)',comfort:'Комфорт (Comfort)',create_spring:'Создать источник (Create Spring)',eye_of_the_storm:'Око бури (Eye of the Storm)',summon_earth_spirit:'Призыв духа земли (Summon Earth Spirit)',glittering_robe:'Сверкающая мантия (Glittering Robe)',mind_razor:'Лезвие разума (Mind Razor)',column_of_crystal:'Кристальная преграда (Column of Crystal)',shimmering_beast:'Мерцающий зверь (Shimmering Beast)',friendly_face:'Дружеское лицо (Friendly Face)',fools_gold:'Золото дураков (Fool’s Gold)',glamour:'Очарование (Glamour)',morrs_apparition:'Видение Морра (Morr’s Apparition)',throw_voice:'Бросить голос (Throw Voice)',bilocation:'Билокация (Bilocation)',destroy_undead:'Уничтожение нежити (Destroy Undead)',vanhels_danse_macabre:'Танец Ванхеля (Vanhel’s Danse Macabre)',the_dwellers_below:'Обитатели глубин (The Dwellers Below)',face_of_death:'Лик смерти (Face of Death)',the_final_act:'Последний акт (The Final Act)',raise_the_dead:'Поднять мёртвых (Raise the Dead)',invigorating_vitae:'Живительная кровь (Invigorating Vitae)',screaming_skull:'Кричащий череп (Screaming Skull)',curse_of_years:'Проклятие лет (Curse of Years)',seance_of_the_stolen_voice:'Сеанс украденного голоса (Seance of the Stolen Voice)',spectral_steed:'Призрачный скакун (Spectral Steed)'});
+const arcaneItemNames={book_of_ashur:'Книга Ашура (Book of Ashur)',crystal_ball:'Хрустальный шар (Crystal Ball)',dispel_scrolls:'Свиток рассеивания (Dispel Scroll)',staff_of_power:'Посох силы (Staff of Power)',wyrdstone:'Варп-камень (Wyrdstone)'};
+function arcaneItemTags(items){
+ if(!items)return [];
+ const tags=[];
+ for(const key of ['book_of_ashur','staff_of_power'])if(items[key])tags.push([arcaneItemNames[key],items[key]]);
+ if(items.crystal_ball)tags.push([arcaneItemNames.crystal_ball,'Назначено изучений: '+(items.crystal_ball_studies?.length||0)]);
+ for(const key of ['dispel_scrolls','wyrdstone'])if(items[key]?.length)tags.push([arcaneItemNames[key]+' ×'+items[key].length,'Конечные объявленные применения']);
+ return tags;
+}
+function renderArcaneItems(parent,path,magic,toolsPath=null){
+ const items=magic.arcane_items||{},itemPath=[...path,'arcane_items'];
+ const box=node('details');box.open=arcaneItemTags(items).length>0;box.append(node('summary','Магические приспособления (Arcane Items)'));
+ const change=(key,value)=>{const updated={...(get(read(),itemPath)||{})};if(value===null||value===false||Array.isArray(value)&&!value.length)delete updated[key];else updated[key]=value;if(key==='book_of_ashur'&&!value)delete updated.book_literacy_confirmed;if(key==='crystal_ball'&&!value)delete updated.crystal_ball_studies;editRequest(itemPath,updated);};
+ inputField(box,arcaneItemNames.book_of_ashur+' — ID книги',itemPath,items.book_of_ashur||'',null,value=>change('book_of_ashur',value.trim()||null));
+ if(items.book_of_ashur){
+  inputField(box,'Грамотность подтверждена (Literacy)',itemPath,items.book_literacy_confirmed||false,null,value=>change('book_literacy_confirmed',value));
+  if(toolsPath&&!(get(read(),toolsPath)||[]).some(tool=>tool.id===items.book_of_ashur)){
+   const add=actionButton('add','Добавить физическую книгу');add.onclick=()=>editRequest(toolsPath,[...(get(read(),toolsPath)||[]),{id:items.book_of_ashur,kind:'grimoire',hands_required:1,location:'carried'}]);box.append(add);
+  }
+ }
+ inputField(box,arcaneItemNames.staff_of_power+' — ID посоха',itemPath,items.staff_of_power||'',null,value=>change('staff_of_power',value.trim()||null));
+ inputField(box,arcaneItemNames.crystal_ball,itemPath,items.crystal_ball||false,null,value=>change('crystal_ball',value));
+ const lists=[['dispel_scrolls',arcaneItemNames.dispel_scrolls+' — ID проверок'],['wyrdstone',arcaneItemNames.wyrdstone+' — порции (test_id, successes)']];
+ if(items.crystal_ball)lists.push(['crystal_ball_studies','Изучения шара (round_number, attack_id, body)']);
+ for(const [key,title] of lists){const label=node('label',title),editor=node('textarea');editor.rows=2;editor.value=pretty(items[key]||[]);editor.setAttribute('aria-label',title);editor.onchange=()=>{try{const rows=JSON.parse(editor.value);if(!Array.isArray(rows))throw Error('Требуется JSON-массив.');change(key,rows);}catch(error){message(error.message,'error');}};label.append(editor);box.append(label);}
+ parent.append(box);
+}
 function renderPlayerMagic(parent,member,index){
  if(!member.magic)return;
  const magic=member.magic,path=['party',index,'magic'];parent.append(node('h4','Магия (Magic)'));
@@ -367,6 +433,7 @@ function renderPlayerMagic(parent,member,index){
  inputField(fields,'Происхождение (Origin)',[...path,'origin'],magic.origin,{human:'Человек (Human)',dwarf:'Гном (Dwarf)',halfling:'Полурослик (Halfling)',high_elf:'Высший эльф (High Elf)',wood_elf:'Лесной эльф (Wood Elf)',ogre:'Огр (Ogre)'});
  inputField(fields,'Магические принадлежности (Arcane Paraphernalia)',[...path,'arcane_paraphernalia'],magic.arcane_paraphernalia);parent.append(fields);
  renderMagicLores(parent,path,magic);
+ renderArcaneItems(parent,path,magic,['party',index,'equipment','tools']);
  const spells=node('div',undefined,'magic-spells');spells.setAttribute('role','group');spells.setAttribute('aria-label','Запомненные заклинания (Memorised Spells)');
  for(const [id,title] of Object.entries(formalSpellNames)){
   const label=node('label'),box=node('input');box.type='checkbox';box.checked=(magic.memorised_spells||[]).includes(id);box.dataset.spell=id;box.dataset.member=String(index);
@@ -390,6 +457,7 @@ function renderGeneratedMagicSources(parent,space){
  for(const [index,source] of (space.allowed_magic_sources||[]).entries()){
   const card=node('div',undefined,'visual-card'),path=['search_space','allowed_magic_sources',index];card.append(node('h4','Источник '+(index+1)));
   renderMagicLores(card,[...path,'magic'],source.magic);
+  renderArcaneItems(card,[...path,'magic'],source.magic,[...path,'tools']);
   inputField(card,'Происхождение (Origin)',[...path,'magic','origin'],source.magic.origin,{human:'Человек (Human)',dwarf:'Гном (Dwarf)',halfling:'Полурослик (Halfling)',high_elf:'Высший эльф (High Elf)',wood_elf:'Лесной эльф (Wood Elf)',ogre:'Огр (Ogre)'});
   inputField(card,'Магические принадлежности (Arcane Paraphernalia)',[...path,'magic','arcane_paraphernalia'],source.magic.arcane_paraphernalia);
   const level=inputField(card,'Уровень мага (Wizard Level)',[...path,'magic','wizard_level'],source.magic.wizard_level,null,value=>{const data=read(),current=data.search_space.allowed_magic_sources[index],count=integer(value);if(count<1||count>4)throw Error('Wizard Level: 1–4');current.magic.wizard_level=count;const acquisitions=current.talent.acquisitions;while(acquisitions.length<count)acquisitions.push({phase:'advancement',funding:'xp'});acquisitions.length=count;editRequest([],data);});level.min='1';level.max='4';

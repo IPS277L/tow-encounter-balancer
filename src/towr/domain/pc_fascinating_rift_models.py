@@ -14,6 +14,7 @@ from towr.domain.test_models import Skill, TestResult
 
 if TYPE_CHECKING:
     from towr.domain.pc_magic_miscast_plan import PcMagicTask
+    from towr.domain.pc_mount_models import PcMountedState
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +123,7 @@ class PcFascinatingRiftClose:
     trigger: MiscastFascinatingRiftCloseTrigger
     subject_id: str
     parked_bilocation_id: str | None = None
+    carpet_mount: PcMountedState | None = None
 
     @property
     def id(self):
@@ -159,7 +161,8 @@ def fascinating_rift_witness_tasks(state, opening) -> tuple[PcMagicTask, ...]:
 
     if opening.portal is None:
         return ()
-    active = frozenset(pc_active_actor_ids(state))
+    from towr.domain.pc_platter_models import platter_violent_targets
+    active = frozenset(platter_violent_targets(state,opening.declaration.caster_id,pc_active_actor_ids(state)))
     return tuple(PcMagicTask(f'{opening.portal.resolution_id}:{actor}:witness',
         PcMagicTaskKind.MISCAST_RIFT_WITNESS, actor, rift_id=opening.portal.resolution_id)
         for actor in opening.declaration.witness_ids if actor in active)
@@ -387,9 +390,11 @@ def expected_fascinating_rift_close(state):
                 and battlefield_path_available(state, actor, ())
                 and _compelled(state, actor, opening) and not _restrained(state, opening, actor)):
             from towr.domain.pc_bilocation_combat import bilocation_body_targets
+            from towr.domain.pc_carpet_models import carpet_after_rift_departure
             parked = next((body for body in bilocation_body_targets(state, actor) if body != actor), None)
             return PcFascinatingRiftClose(portal.resolution_id,
-                MiscastFascinatingRiftCloseTrigger.SOMEONE_ENTERED, actor, parked)
+                MiscastFascinatingRiftCloseTrigger.SOMEONE_ENTERED, actor, parked,
+                carpet_after_rift_departure(state,actor))
     return None
 
 
@@ -401,4 +406,7 @@ def project_fascinating_rift_close(state, proof):
     if actor is None:
         return {}
     clock = _exclude(replace(state.round_state, active_turn=None), actor)
-    return dict(round_state=clock, battlefield=summon_expired_battlefield(state.battlefield, proof.departed_placements))
+    updates=dict(round_state=clock, battlefield=summon_expired_battlefield(state.battlefield, proof.departed_placements))
+    if proof.carpet_mount is not None:
+        updates['mounts']=tuple(proof.carpet_mount if row.actor_id==actor else row for row in state.mounts)
+    return updates

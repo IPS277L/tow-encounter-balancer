@@ -137,6 +137,8 @@ def curse_plan(state, caster, potency, priority, *, recast=False):
     from towr.domain.pc_bilocation_combat import physical_spell_targets, bilocation_body_owners
     from towr.domain.pc_actor_models import pc_active_actor_ids
     opponents = physical_spell_targets(state, pc_active_actor_ids(state) if recast else _spell_target_ids(state, caster))
+    from towr.domain.pc_platter_models import platter_violent_targets
+    opponents = platter_violent_targets(state,caster,opponents)
     owners = bilocation_body_owners(state)
     target = next((placement for placement in (opponents if priority is None else priority)
         if placement in opponents and (actor := owners.get(placement,placement)) in eligible

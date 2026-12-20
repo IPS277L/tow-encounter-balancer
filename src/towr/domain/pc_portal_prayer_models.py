@@ -97,7 +97,7 @@ def prepare_pc_portal_effect(before,action):
     from towr.domain.honour_bound_models import HONOUR_BOUND_GLORIOUS_RULE_ID
     # This profile is saved without rolling. Saving it cannot reserve a
     # session Talent for later rolls by an absent/dead caster.
-    frozen=replace(frozen,test=replace(frozen.test,quality_modifiers=tuple(
+    frozen=replace(frozen,test=replace(frozen.test,luckstone=None,quality_modifiers=tuple(
         value for value in frozen.test.quality_modifiers if value.rule_id!=HONOUR_BOUND_GLORIOUS_RULE_ID)))
     return PcPortalPrayerEffect(PortalThreshold(source,offer.shape,frozen))
 
@@ -138,6 +138,7 @@ class PcPortalLocalMoveIntent:
 
 class PortalMovementBudget(str,Enum):
     INTERCEPTOR='interceptor'
+    SILVER_HORN='silver_horn'
     FREE='free'
     MANOEUVRE='manoeuvre'
     GIVE_GROUND='give_ground'
@@ -352,7 +353,8 @@ def pc_portal_physical_subjects(state,actor):
     from towr.domain.pc_companion_effect_models import companion_profile
     from towr.domain.faith_undead_prayer_models import PortalAttachedBodySource
     mounted=next((row for row in state.mounts if row.actor_id==actor and row.mounted),None)
-    if mounted is None:return ((actor,None),)
+    from towr.domain.pc_mount_models import CarpetMount
+    if mounted is None or mounted.mount is CarpetMount.FLYING_CARPET:return ((actor,None),)
     body_id=mount_companion_actor_id(actor)
     current=pc_companion(state,body_id)
     original=next((row for row in initial_pc_actor_companions(state) if row.rider_id==actor),None)
@@ -873,7 +875,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
     def view():return PortalPhysicalView(MorrPhysicalView(before,dict(changes)),tuple(histories.values()),tuple(sides.values()))
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     def movement_price():
-        if (plan.budget in (PortalMovementBudget.FREE,PortalMovementBudget.GIVE_GROUND,PortalMovementBudget.INTERCEPTOR)
+        if (plan.budget in (PortalMovementBudget.FREE,PortalMovementBudget.GIVE_GROUND,PortalMovementBudget.INTERCEPTOR,PortalMovementBudget.SILVER_HORN)
                 and not _confirmed_dead(view(),actor,pc_actor_injury(view(),actor))):
             _portal_movement_body_price(before,changes,actor,request.id+':movement-body-use')
     def physical_prefix(phase):
@@ -959,7 +961,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
                         else:
                             from towr.domain.honour_bound_models import HONOUR_BOUND_GLORIOUS_RULE_ID
                             frozen=threshold.activation_willpower.test
-                            baseother=replace(threshold.activation_willpower,test=replace(frozen,
+                            baseother=replace(threshold.activation_willpower,test=replace(frozen,luckstone=None,
                                 id=identifier+':frozen-caster-willpower',quality_modifiers=tuple(
                                     value for value in frozen.quality_modifiers if value.rule_id!=HONOUR_BOUND_GLORIOUS_RULE_ID)))
                             other=test(baseother,frozen=True)
@@ -1160,7 +1162,8 @@ def pc_portal_phase_proof_types():
     from towr.domain.pc_water_rescue_models import PcWaterRescueProof
     from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
     from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
-    return (PcInterceptorMovementProof,PcFeignedFlightProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof)
+    from towr.domain.pc_silver_horn_models import PcSilverHornEffectProof
+    return (PcSilverHornEffectProof,PcInterceptorMovementProof,PcFeignedFlightProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof)
 
 
 def pc_portal_proof_banks(proof):
@@ -1170,6 +1173,10 @@ def pc_portal_proof_banks(proof):
 
 
 def apply_pc_portal_phase(before,proof,updates):
+    from towr.domain.pc_silver_horn_models import PcSilverHornEffectProof,project_silver_horn
+    if type(proof) is PcSilverHornEffectProof:
+        updates.update(project_silver_horn(before,proof))
+        return
     from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof,project_pc_feigned_flight
     if type(proof) is PcFeignedFlightProof:
         updates.update(project_pc_feigned_flight(before,proof))

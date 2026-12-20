@@ -129,6 +129,10 @@ def _project_pc_step_updates(state,proof):
 
 
 def _project_pc_step(state,proof,materialize,delegate):
+    from towr.domain.pc_glamourweave_models import PcGlamourweaveProof, project_glamourweave, validate_glamourweave_order
+    validate_glamourweave_order(state,proof)
+    if type(proof) is PcGlamourweaveProof:
+        return materialize(history=(*state.history,proof),**project_glamourweave(state,proof))
     from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
     spec=state.source.battlefield
     from towr.domain.pc_necromancy_battlefield_models import PcDwellersBurial, expected_dwellers_burial
@@ -303,6 +307,30 @@ def _project_pc_step(state,proof,materialize,delegate):
     if stand_and_shoot is not None:
         return materialize(history=(*state.history,proof), **stand_and_shoot)
     validate_interceptor_clock_order(state,proof)
+    from towr.domain.pc_gauntlet_models import (PcGauntletChallengeProof,PcGauntletEndProof,PcGauntletPickupProof,
+        expected_gauntlet_challenge,project_gauntlet)
+    from towr.domain.pc_enchanted_drinks_models import PcEnchantedDrinkProof, PcWhisperRecoverProof, project_enchanted_drink
+    if type(proof) in (PcGauntletPickupProof,PcEnchantedDrinkProof,PcWhisperRecoverProof):
+        if expected_gauntlet_challenge(state) is not None:
+            raise ValueError('actual Gauntlet duel event precedes enchanted item use')
+    if type(proof) is PcGauntletPickupProof:
+        from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
+        from towr.domain.pc_enchanted_drinks_models import validate_enchanted_drink_order
+        validate_pc_ingestion_order(state,proof)
+        validate_enchanted_drink_order(state,proof)
+    if type(proof) in (PcGauntletChallengeProof,PcGauntletEndProof,PcGauntletPickupProof):
+        return materialize(history=(*state.history,proof),**project_gauntlet(state,proof))
+    if type(proof) in (PcEnchantedDrinkProof,PcWhisperRecoverProof):
+        return materialize(history=(*state.history,proof),**project_enchanted_drink(state,proof))
+    from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof,project_npc_potion
+    if type(proof) is PcNpcPotionRecoverProof:
+        if expected_gauntlet_challenge(state) is not None:
+            raise ValueError('actual Gauntlet duel event precedes potion use')
+        from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
+        from towr.domain.pc_enchanted_drinks_models import validate_enchanted_drink_order
+        validate_pc_ingestion_order(state,proof)
+        validate_enchanted_drink_order(state,proof)
+        return materialize(**project_npc_potion(state,proof))
     from towr.domain.pc_ingestion_models import INGESTION_PROOFS,project_pc_ingestion,ingestion_ordinary_preparation
     if type(proof) in INGESTION_PROOFS:
         return materialize(history=(*state.history,proof),**project_pc_ingestion(state,proof))
@@ -331,6 +359,8 @@ def _project_pc_step(state,proof,materialize,delegate):
     if type(proof) is PcPerceptionProof:
         from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
         validate_pc_ingestion_order(state,proof)
+        from towr.domain.pc_enchanted_drinks_models import validate_enchanted_drink_order
+        validate_enchanted_drink_order(state,proof)
         return materialize(history=(*state.history,proof),**project_pc_perception(state,proof))
     from towr.domain.pc_hatred_models import PcHatredProof, project_pc_hatred
     if type(proof) is PcHatredProof:
@@ -345,6 +375,10 @@ def _project_pc_step(state,proof,materialize,delegate):
                 spec is not None and spec.toxin_exposures and ingestion_ordinary_preparation(proof)):
         from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
         validate_pc_ingestion_order(state,proof)
+        from towr.domain.pc_enchanted_drinks_models import validate_enchanted_drink_order
+        validate_enchanted_drink_order(state,proof)
+        if expected_gauntlet_challenge(state) is not None:
+            raise ValueError('actual Gauntlet duel event precedes ordinary action or clock')
     if type(proof) in (CombatTurnStartResult,CombatActionSlotResult) or pc_proof_executes_action(proof):
         from towr.domain.pc_hatred_models import require_settled_hatred
         require_settled_hatred(state)
@@ -457,6 +491,19 @@ def _project_pc_step(state,proof,materialize,delegate):
         raise ValueError('the declared Pit deadline must resolve before ordinary continuation')
     if type(proof) in MAGIC_PROOFS:
         return delegate(project_pc_magic_step,state,proof)
+    from towr.domain.pc_silver_horn_models import (SILVER_HORN_PROOFS,PcSilverHornActionProof,
+        ready_silver_horn_response,project_silver_horn)
+    if type(proof) in SILVER_HORN_PROOFS:
+        if type(proof) is PcSilverHornActionProof:
+            from towr.domain.pc_ingestion_models import validate_pc_ingestion_order
+            from towr.domain.pc_enchanted_drinks_models import validate_enchanted_drink_order
+            validate_pc_ingestion_order(state,proof)
+            validate_enchanted_drink_order(state,proof)
+            if expected_gauntlet_challenge(state) is not None:
+                raise ValueError('actual Gauntlet duel event precedes Silver Horn')
+        return materialize(history=(*state.history,proof),**project_silver_horn(state,proof))
+    if ready_silver_horn_response(state):
+        raise ValueError('Silver Horn must settle the declared actual recipients before continuation')
     if type(proof) is PcPitRelease:
         updates = project_pit_release(state,proof)
         updates['magic_modifiers'] = consume_magic_modifiers(state.magic_modifiers,proof)
@@ -717,6 +764,11 @@ def _project_pc_step(state,proof,materialize,delegate):
     if combat.active_turn is not None and combat.active_turn.action_slots and not state.pending:
         if type(proof) is not PcConditionRecoverProof and build_condition_recover(state) is not None:
             raise ValueError('Recover must resolve its selected Condition Test')
+    from towr.domain.pc_crystal_ball_models import PcCrystalBallProof, project_crystal_ball_study
+    if type(proof) is PcCrystalBallProof:
+        from towr.domain.pc_melee_result_models import _ready
+        _ready(state)
+        return finish(**project_crystal_ball_study(state,proof))
     projected=project_pc_music_step(state,proof,finish)
     if projected is not None:
         return projected

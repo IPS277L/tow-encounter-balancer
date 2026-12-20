@@ -375,7 +375,7 @@ $env:PYTHONPATH = 'src'
 
 Для сделки используйте `kind: "bargain"`, укажите `skill: "charm"` или `"leadership"`, а в `bargain` — `reason`, `payment`, `help`, `payment_confirmed`. При `opposed: true` у духа требуется `willpower` с `characteristic` и `skill`. Успех и подтверждённая оплата записывают помощь в журнале.
 
-Прикосновение Ветров (Touched by the Winds) требует `choice.lore_id` в приобретении. В `scene.arcane_observations` `kind: "spell"` указывает бойца, чьё колдовство или действующий эффект можно распознать. Для `kind: "item"` укажите ID предмета оружия или вид магической брони. Удерживаемый экземпляр считается доступным для касания. Для переносимого или надетого предмета задайте `contact_confirmed: true`. `item_illusion: true` блокирует узнавание.
+Прикосновение Ветров (Touched by the Winds) требует `choice.lore_id` в приобретении. В `scene.arcane_observations` `kind: "spell"` указывает бойца, чьё колдовство или действующий эффект можно распознать. Для `kind: "item"` укажите ID предмета оружия (в том числе Посоха силы (Staff of Power)), Книги Ашура (Book of Ashur), оставшегося расходника или вид магической брони. Удерживаемый экземпляр считается доступным для касания. Для переносимого или надетого предмета задайте `contact_confirmed: true`. `item_illusion: true` блокирует узнавание.
 
 Для наблюдения на чужом ходу укажите `kind: "spell"` и `observe_casting: true`. Поле `target_id` указывает колдующего, а `gm_confirmation_id` подтверждает разрешение ведущего на попутную Бдительность (Awareness). В указанном раунде объявление срабатывает на первой фактической Проверке колдовства (Casting Test), включая попытку мгновенного заклинания.
 
@@ -907,11 +907,11 @@ $env:PYTHONPATH = 'src'
 
 ## Применение зелий
 
-В `consumables` доступны Healing Potion и Enhancement Potion для WS/Strength/Toughness/Agility. `quantity` — конечное число полных порций; partial doses не моделируются. Другие четыре Characteristics можно сохранить в draft, но расчёт до их реализации блокируется. Автоматическая тактика выбирает момент применения; здоровый персонаж не обязан пить лечебное, а усиление без будущей пользы может остаться в запасе. Каждая Characteristic добровольно усиливается не более одного раза за бой, даже при нескольких одинаковых предметах.
+В `consumables` доступны Лечебное зелье (Healing Potion) и Зелье усиления (Enhancement Potion) для всех восьми характеристик (Characteristics). `quantity` — конечное число полных порций. Автоматическая тактика выбирает момент применения. Повторное усиление той же характеристики доступно после объявленного заката (Sunset). Для фиксированного NPC используется тот же список в его источнике, для генерируемого NPC — ось `search_space.consumables` со списком допустимых наборов, например `[[], [{"id":"strength","kind":"enhancement_potion","quantity":1,"characteristic":"strength"}]]`.
 
 Питьё занимает Recover с одной пригодной рукой без отдельного сброса. Healing восстанавливает собственную рану текущего боя и связанные эффекты, включая Defenceless; выпавшее оружие одновременно не подбирается. Чужие Conditions не исчезают. Начальный запас восстанавливается независимо для каждого Monte Carlo-боя; исходный JSON не изменяется.
 
-Статистика состава показывает средний расход за бой. В JSON `potion_use_counts` содержит фактические суммарные расходы каждой пары actor/item по всем trials, включая нули; делите count на trials для среднего. Поле отсутствует при отсутствии начального запаса. Исполняемый replay сохраняет инвентарь и повторяет применение/расход.
+Статистика состава показывает средний расход за бой. В JSON `potion_use_counts` содержит фактические суммарные расходы каждой пары actor/item в исходном составе по всем trials, включая нули; делите count на trials для среднего. Поле отсутствует при отсутствии начального запаса. Исполняемый replay сохраняет инвентарь и повторяет применение/расход.
 
 ```powershell
 $env:PYTHONPATH = 'src'
@@ -2439,3 +2439,123 @@ $env:PYTHONPATH = 'src'
 ```
 
 Свойство `initial_potency` использует объявленные пороги разрушения. `initial_burning_actors[].potency` задаёт действующий магический рейтинг после сопротивления цели. Для цели с действующей начальной Билокацией (Bilocation) добавьте `body: "first"` или `body: "second"` к записи; допустима одна запись рейтинга на каждое тело. Для начального огня предмета воздействие `appearance` уже прошло, дальнейшие входы и концы ходов разыгрываются. Для заявленной части брони или оружия генератор выбирает совместимый разрешённый профиль и сохраняет ограничение при мутации. [Ржавчина](../../decisions/ADR-0151-plague-of-rust.md#материальные-последствия-к-началу-боя), [Разрушение (Smash)](../../decisions/ADR-0148-battle-object-spells.md), [Самовозгорание (Spontaneous Combustion)](../../decisions/ADR-0145-instant-formal-spells.md).
+
+## Талисманы (Talismans)
+
+У персонажа игрока задаётся необязательный `equipment.talisman`, у составного NPC — `talisman` в его полном описании (например, `npc_allies[].npc`). Нативный PC JSON1 использует `talisman` непосредственно в описании участника. Допустимые `kind` — `glamourweave`, `luckstone`, `obsidian_lodestone`, `runic_passkey`, `talisman_of_protection`. На владельца допустим один действующий предмет. Отсутствие поля означает отсутствие талисмана. Ось `search_space.talisman` разрешает отдельные предметы и `null`, например `[null, {"kind":"obsidian_lodestone"}]`. Без этой оси генератор выбирает отсутствие предмета.
+
+Пример Камня удачи (Luckstone) с двумя оставшимися кубиками и объявлением расхода одного после броска первой атаки PC с ID `pc`.
+
+```json
+{
+  "kind": "luckstone",
+  "initial_lucky_dice": 2,
+  "uses": [{"test_id": "r1:pc:attack", "count": 1, "timing": "after"}]
+}
+```
+
+Для `test_id` динамического запроса используется идентификатор относительно боя, в нативном запросе и журнале — полный идентификатор конкретной проверки. `timing` принимает `before` или `after`. Начальный запас по умолчанию равен нулю. После указанного в `scene.environment_boundaries` рассвета или восхода можно объявлять расходы с `dawn_id` соответствующей границы. Неисполненная проверка не тратит кубики. Сохранённые персонажи сохраняют описание предмета и объявления. Кандидаты, финалисты и повторы получают независимый запас.
+
+Для Рунного ключа (Runic Passkey) в `investigation_opportunities` с навыком `brawn` или в источнике связанного предмета со способом `brawn` указывается `obstacle_confirmation_id`, если ведущий подтвердил реальное неодушевлённое препятствие. [Правила и полные решения](../../decisions/ADR-0180-talismans.md).
+
+## Магические приспособления (Arcane Items)
+
+Необязательный объект `magic.arcane_items` входит в полный источник мага PC, составного NPC и `search_space.allowed_magic_sources[].magic`. В native JSON1 поле называется `wizard.arcane_items`. Пример сочетания предметов для персонажа `pc` с фактическим инструментом `ashur` и оружием `weapon:1` вида `staff`.
+
+```json
+{
+  "book_of_ashur": "ashur",
+  "book_literacy_confirmed": true,
+  "staff_of_power": "weapon:1",
+  "crystal_ball": true,
+  "crystal_ball_studies": [{"round_number": 1, "attack_id": "r1:generated-npc:1:attack"}],
+  "dispel_scrolls": ["r2:pc:dispelling:5:ward0:willpower"],
+  "wyrdstone": [{"test_id": "r3:pc:willpower", "successes": 2}]
+}
+```
+
+Физическая книга задаётся в `equipment.tools` игрока или `tools` составного NPC. Для разрешённого Wizard bundle допустим `tools` рядом с `magic`, `talent`, `talent_facts`, например `[{"id":"ashur","kind":"grimoire","hands_required":1,"location":"carried"}]`. Посох силы (Staff of Power) должен быть фактическим посохом (Staff) с указанным ID, для генератора это разрешённый слот вроде `item:1`. `book_literacy_confirmed` подтверждает возможность читать этот том.
+
+В динамическом вводе ID проверок относительные. Для реакции на колдовство `pc` со стороны `generated-npc:1` пример `r1:pc:casting:execute:counter:15:generated-npc:1:willpower`. Число перед именем — длина соответствующего ID. В `dispelling:5:ward0:willpower` это длина `ward0`. При Билокации (Bilocation) изучение шара требует `body: "first"` или `"second"` для выбранного тела, а ID конкретной проверки берётся из фактической фазы. Непроизошедшие проверки оставляют предметы неиспользованными. В заданном объявлении о конце дня `scene.aftermath` поле `wyrdstone_failure_condition` определяет подтверждённый ведущим исход провала общей проверки Порчи (Corruption), например `"drained"`. Действительный расход даёт воздействие Profane. [Полный контракт и правила](../../decisions/ADR-0181-arcane-items.md).
+
+## Питьевые зачарованные предметы (Enchanted Items)
+
+В `party[].equipment.enchanted_items`, нативном участнике `enchanted_items` или полном источнике NPC можно объявить:
+
+```json
+{
+  "tankard": true,
+  "tankard_events": [
+    {"id":"fill","round_number":1,"kind":"fill","gm_confirmation_id":"gm:fill","liquid_id":"water","potable":true},
+    {"id":"drink","round_number":1,"kind":"drink","gm_confirmation_id":"gm:drink"}
+  ],
+  "whisper_uses": [{"id":"bottle","round_number":1}],
+  "whisper_breaths": [
+    {"id":"exhale","round_number":2,"kind":"exhale","gm_confirmation_id":"gm:exhale"},
+    {"id":"air","round_number":2,"kind":"breathe","gm_confirmation_id":"gm:air"}
+  ]
+}
+```
+
+Ведущий подтверждает жидкость и доступный воздух. Каждый вдох из бутылки расходует одну порцию и действие Восстановления (Recover). При наличии Билокации (Bilocation) поле `body` выбирает `first` или `second`. При необходимости алкогольного испытания у питья указывается `alcohol_exposure_id`, совпадающий с объявлением `scene.toxin_exposures` того же владельца и раунда. Для генерации `search_space.enchanted_items` задаёт допустимые наборы, например `[{}, {"tankard":true}]`. [Правила и решения](../../decisions/ADR-0182-enchanted-drinks-and-potions.md).
+
+
+## Полёт, дуэль и зональная стрела
+
+В том же `enchanted_items` доступны следующие объявления.
+
+```json
+{
+  "flying_carpet": true,
+  "carpet_dismount_rounds": [2],
+  "carpet_mount_rounds": [3],
+  "gauntlet": true,
+  "gauntlet_challenges": [
+    {"id":"challenge","round_number":1,"target_id":"generated-npc:1"}
+  ],
+  "gauntlet_pickups": [
+    {"id":"collect","round_number":2,"owner_id":"pc:1"}
+  ],
+  "hail_arrows": [
+    {"id":"arrow","round_number":1,"weapon_source_id":"bow","target_id":"generated-npc:1"}
+  ]
+}
+```
+
+Объявления иллюстрируют поля независимо. Выберите подходящие раунды и действительные ID владельцев, цели и лука из сценария. Для ковра требуется `scene.airspace`, обычный скакун и Конская броня (Barding) несовместимы с этим источником. Ковёр первоначально занят владельцем; посадка и спешивание требуют законного перемещения. При объявленной Билокации (Bilocation) укажите `carpet_body: "first"` или `"second"`. Вызов, подбор и стрела могут иметь `body`, а вызов и стрела также `target_body`. Для Короткого лука (Shortbow) требуется `sturdy_bow_confirmation_id`. Стрелы выбираются по объявлению раунда, фактического лука и цели, расходуются по одной при выстреле. Перчатку можно подобрать только после фактического сброса. Для динамического вызова генерируемого противника разрешите `"champion"` в `search_space.injury_policy`. [Решения](../../decisions/ADR-0183-enchanted-combat-items.md).
+
+
+## Трапеза, кольцо и рог
+
+Ведущий объявляет общую трапезу в `scene.platter_of_peace` (native `battlefield`).
+
+```json
+{
+  "id":"meal",
+  "gm_confirmation_id":"gm:meal",
+  "diners":[{"actor_id":"pc:1","first_round":1},{"actor_id":"generated-npc:1","first_round":1}],
+  "end_round":2,
+  "end_reason":"removed"
+}
+```
+
+`actor_id` должен соответствовать гарантированному исходному составу. Вместо него допустим `arrival_source`, например `{"kind":"miracle_reinforcement","owner_id":"pc:1","source_id":"gm:offer","reinforcement_id":"ally","occurrence":1}`. `kind` принимает `miracle_reinforcement` (предложение чуда и ID подкрепления), `raised_skeleton` (ID останков), `spectral_steed` (ID объявления), `daemon_rift`, `prayer_summon` или `mount_companion`. Для трёх последних достаточно владельца, для остальных необходим `source_id`. Номер `occurrence` по умолчанию 1, у исходного скакуна всегда 1. Учитываются только фактически присутствующие тела. Для отдельного тела Билокации (Bilocation) указывается `body`. Необязательный `last_round` включителен. `end_reason` принимает `empty` или `removed` и требует `end_round`; эффект заканчивается в начале этого раунда.
+
+В `enchanted_items` можно задать:
+
+```json
+{
+  "ring_of_taal":{
+    "strictures_observed":true,
+    "casts":[{"id":"ward","round_number":1}],
+    "observance_events":[{"id":"breach","round_number":2,"strictures_observed":false}]
+  },
+  "silver_horn":true,
+  "silver_horn_uses":[{"id":"call","round_number":3,"recipients":[
+    {"actor_id":"pc:1","choice":"remove_broken"},
+    {"actor_id":"pc:2","choice":"advance","enemy_id":"generated-npc:1","zone_id":"arena:zone:1"}
+  ]}]
+}
+```
+
+Проверка кольца использует его собственные 4/4/2. Объявление ранее сотворённого Дубового щита (Oaken Shield) через кольцо в `ongoing_spells` дополнительно содержит `ring_cast: true`. Для рога нужны actual Music Lore, Общительность (Fellowship) и Лидерство (Leadership), а также `scene.music_acoustics`. `body` и `enemy_body` указывают физические тела, если требуется. Все объявленные использования должны лежать в пределах боя. При генерации рога разрешите соответствующий набор Music Lore в `search_space.allowed_lore_sets` или талант Боевой музыкант (Battlefield Musician). [Решения](../../decisions/ADR-0184-final-enchanted-items.md).

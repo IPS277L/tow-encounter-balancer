@@ -19,15 +19,16 @@ from towr.domain.pc_portal_prayer_models import (
 )
 
 if TYPE_CHECKING:
+    from towr.domain.pc_bilocation_combat import PcBilocationAppearance
     from towr.domain.pc_melee_result_models import PcMeleeState
-    from towr.domain.pc_mount_models import PcDismountProof
+    from towr.domain.pc_mount_models import PcDismountProof,CarpetMount
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
     from towr.domain.pc_spectral_steed_models import PcSpectralEnd
     from towr.domain.pc_spatial_miscast_models import PcMiscastTransport
 
 
 def _candidate(before):
-    from towr.domain.pc_mount_models import PcDismountProof
+    from towr.domain.pc_mount_models import PcDismountProof,CarpetMount
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_companion_landing_models import expected_companion_landing
     spec=before.source.battlefield
@@ -41,6 +42,7 @@ def _candidate(before):
     completed.update(row.request.dismount_history_index for row in before.history if type(row) is PcFallingProof)
     from towr.domain.pc_spectral_steed_models import PcSpectralEnd
     from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
+    from towr.domain.pc_bilocation_combat import PcBilocationAppearance,current_bilocation_target
     for index,row in enumerate(before.history):
         if index in completed:continue
         transport = miscast_transport_from_proof(row)
@@ -53,6 +55,11 @@ def _candidate(before):
             if actor is None:continue
         elif type(row) is PcDismountProof:
             actor=row.actor_id
+            if row.state.mount is CarpetMount.FLYING_CARPET and not battlefield_is_midair(
+                    before.battlefield,row.state.carpet_zone_id,zone=True):continue
+        elif type(row) is PcBilocationAppearance and row.falling_body is not None:
+            actor=row.bodies.source.caster_id
+            if current_bilocation_target(before,actor)!=row.falling_body:continue
         else:continue
         if not battlefield_is_midair(before.battlefield,actor):continue
         origin=before.battlefield.spatial.placement_for(actor).zone_id
@@ -132,7 +139,7 @@ class PcPortalForcedMovementRequest:
     actor_id:str
     phase:PortalForcedPhase
     producer_index:int
-    producer:PcDismountProof|PcCompanionLandingProof|PcSpectralEnd|PcMiscastTransport
+    producer:PcDismountProof|PcCompanionLandingProof|PcSpectralEnd|PcMiscastTransport|PcBilocationAppearance
     path:tuple[str,...]
 
     def __post_init__(self):

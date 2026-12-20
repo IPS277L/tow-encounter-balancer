@@ -6,6 +6,8 @@ daily tracking, anatomy and mandatory follow-ups.
 """
 from __future__ import annotations
 
+from towr.domain.talisman_protection_models import TalismanProtectionRoll, roll_talisman_protection, validate_talisman_protection
+
 from dataclasses import dataclass,field,replace
 from typing import TYPE_CHECKING
 
@@ -38,15 +40,23 @@ class PcMartyrDecisions:
 
 def pc_martyr_decisions(state,base):
     from towr.domain.pc_familiar_wound_models import pc_familiar_wound_decisions
-    base=pc_familiar_wound_decisions(state,base)
+    from towr.domain.pc_talisman_protection import pc_talisman_protection_decisions
+    base=pc_talisman_protection_decisions(state,pc_familiar_wound_decisions(state,base))
     if not getattr(state,'faith_actors',()):return base
     if type(base) is PcMartyrDecisions and base.state is state:return base
     return PcMartyrDecisions(state,base)
 
 
-def validate_pc_martyr_interception(state,result):
+def validate_pc_martyr_interception(state,result,target=None):
     """Admit only an actually paid interception at a native producer boundary."""
     from towr.domain.pc_familiar_wound_models import familiar_wound_receipts
+    from towr.domain.talisman_protection_models import protection_receipt
+    from towr.domain.pc_talisman_protection import validate_native_protection
+    receipt=protection_receipt(result)
+    source=result.pending_character_wound or result.deferred_character_wound
+    if target is None and (receipt is not None or source is not None):
+        target=receipt.target_id if receipt is not None else source.source_request.target_id
+    if target is not None:validate_native_protection(state,result,target)
     if familiar_wound_receipts(result):return
     marker=result.deferred_character_wound
     pending=result.pending_character_wound
@@ -118,7 +128,8 @@ class PcMartyrWoundProof:
     source:PcMeleeState
     obligation:DeferredCharacterWound
     route:MartyrTransferResult
-    result:CharacterWoundLifecycleRollResult|ProfileWoundResult|FamiliarDestructionResult
+    result:CharacterWoundLifecycleRollResult|ProfileWoundResult|FamiliarDestructionResult|None
+    talisman_protection:TalismanProtectionRoll|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         from towr.domain.pc_melee_result_models import PcMeleeState
@@ -126,6 +137,16 @@ class PcMartyrWoundProof:
             raise TypeError('Martyr receipt retains its complete actual native preceding frame')
         expected=prepare_pc_martyr_route(self.source,self.obligation)
         if not _same(self.route,expected):raise ValueError('Martyr replaced its actual paid source order or recipient')
+        from towr.domain.pc_talisman_models import actor_has_talisman
+        from towr.domain.talisman_models import TalismanKind
+        active=expected.target_id!=self.obligation.target_id and actor_has_talisman(self.source,expected.target_id,TalismanKind.PROTECTION)
+        if active!=(self.talisman_protection is not None or getattr(self.result,'talisman_protection',None) is not None):
+            raise ValueError('Martyr must retain the actual final recipient protection')
+        if self.talisman_protection is not None:
+            validate_talisman_protection(self.talisman_protection,expected.preparation.wound.id,expected.target_id,1)
+            if self.talisman_protection.prevented:
+                if self.result is not None:raise ValueError('prevented Martyr Wound cannot have effects')
+                return
         if type(expected.preparation) is MartyrProfileRecipient:
             from towr.domain.injury_models import validate_profile_wound_result_provenance
             if type(self.result) is not ProfileWoundResult:raise TypeError('profile Martyr requires its own profile Wound')
@@ -160,14 +181,18 @@ def execute_pc_martyr_wound(state,rng,decisions):
     base=decisions.base if type(decisions) is PcMartyrDecisions else decisions
     base=LadyWoundDecisions(base)
     from towr.domain.pc_familiar_wound_models import pc_familiar_wound_decisions
-    base=pc_familiar_wound_decisions(state,base)
+    from towr.domain.pc_talisman_protection import pc_talisman_protection_decisions
+    base=pc_talisman_protection_decisions(state,pc_familiar_wound_decisions(state,base))
+    protection=None
     if type(route.preparation) is MartyrProfileRecipient:
         from towr.rules.injury_resolution import resolve_profile_wound
-        result=resolve_profile_wound(route.preparation.wound,decisions=base)
+        result=resolve_profile_wound(route.preparation.wound,rng,decisions=base)
     else:
         from towr.rules.wound_lifecycle_resolution import roll_character_wound_lifecycle
-        result=roll_character_wound_lifecycle(route.preparation,rng,decisions=_FinalRecipientDecisions(base))
-    return PcMartyrWoundProof(state,obligation,route,result)
+        if route.target_id!=obligation.target_id:
+            protection=roll_talisman_protection(route.preparation.wound.id,route.target_id,1,rng,base)
+        result=None if protection is not None and protection.prevented else roll_character_wound_lifecycle(route.preparation,rng,decisions=_FinalRecipientDecisions(base))
+    return PcMartyrWoundProof(state,obligation,route,result,talisman_protection=protection)
 
 
 class _FinalRecipientDecisions:
@@ -262,7 +287,7 @@ def apply_pc_martyr_wound(before,proof,updates):
         raise ValueError('Martyr receipt changed its actual complete preceding source')
     if type(proof) is PcMartyrWoundProof:
         result=proof.result
-        if type(result) is FamiliarDestructionResult:
+        if result is None or type(result) is FamiliarDestructionResult:
             negated=None
         elif type(result) is CharacterWoundLifecycleRollResult:
             old=pc_actor_injury(before,proof.target_id)
@@ -343,6 +368,7 @@ def pc_martyr_wound_evidence(state,obligation):
     transfer=next((row for row in state.history if type(row) is PcMartyrWoundProof
         and _same(row.obligation,obligation)),None)
     if transfer is None:return None
+    if transfer.result is None:return transfer.talisman_protection,None
     if type(transfer.result) is FamiliarDestructionResult:return transfer.result,None
     if type(transfer.result) is ProfileWoundResult:
         if transfer.result.wounds_inflicted and not any(type(row) is PcMartyrProfileAck

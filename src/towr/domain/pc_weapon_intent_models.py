@@ -14,6 +14,7 @@ from towr.domain.weapon_use_models import WeaponUse, WeaponProtectionUse
 from towr.domain.weapon_quality_preparation import WeaponAttackQualityContext
 from towr.domain.brawn_impact_models import BrawnAttackEffect
 from towr.domain.magic_models import SpellEffectApplicationRequest
+from towr.domain.enchanted_item_models import HailArrowUse
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +34,7 @@ class PcAttackWeaponIntent:
     hammerhand_effect: SpellEffectApplicationRequest | None = field(default=None,kw_only=True)
     natural_attack: NpcAttackProfile | None = field(default=None,kw_only=True)
     snake_charmer: SnakeCharmerProtection | None = field(default=None,kw_only=True)
+    hail_arrow: HailArrowUse | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip()
@@ -89,6 +91,17 @@ class PcAttackWeaponIntent:
                 self.attack_use is None or self.attack_use.kind is not WeaponKind.DRAGON_BOW
                 or self.attack_use.primary.dragon_arrow_used)):
             raise ValueError('fire-arrow intent requires this unused Dragon Bow')
+        if self.hail_arrow is not None:
+            from towr.domain.pc_hail_arrow_models import hail_bow_eligible
+            if (type(self.hail_arrow) is not HailArrowUse or self.attack_use is None
+                    or self.attack_use.primary is None or self.attack_skill is not Skill.SHOOTING
+                    or self.hail_arrow.weapon_source_id != self.attack_use.primary.source_item_id
+                    or self.hail_arrow.target_id != self.target_id
+                    or not hail_bow_eligible(self.attack_use.kind,self.hail_arrow)
+                    or self.dragon_fire or self.protection_skill is not None or self.protection_use is not None
+                    or self.npc_protection is not None or self.snake_charmer is not None):
+                raise ValueError('Hail of Doom intent requires its finite declared arrow and no opposition')
+            replace(self.hail_arrow)
         if type(self.brawn_effect) is not BrawnAttackEffect:
             raise TypeError('Brawn intent requires its exact selected alternative')
         if self.brawn_effect is not BrawnAttackEffect.STAGGER and (
@@ -135,6 +148,10 @@ def pc_attack_selection(state):
         if turn.action_slots else None)
     if grant is not None and turn.action_slots[-1].duellist_blades is not None:
         return actor,grant.target_id,False
+    from towr.domain.pc_hail_arrow_models import hail_attack_target
+    hail_target = hail_attack_target(state) if charge is None and grant is None else None
+    if hail_target is not None:
+        return actor,hail_target,False
     if mounted:
         if pc_attacks:
             from towr.domain.pc_tactical_models import select_pc_tactic
@@ -165,6 +182,10 @@ def pc_attack_selection(state):
 
 
 def build_pc_attack_weapon_intent(state):
+    from towr.domain.pc_glamourweave_models import pending_glamourweave, GlamourAttackKind
+    glamour = pending_glamourweave(state)
+    if glamour is not None and glamour.kind is GlamourAttackKind.ORDINARY:
+        return glamour.intent
     from towr.domain.pc_generated_talents import pending_wild_attack
     paid = pending_wild_attack(state)
     if paid is not None and paid.attack_weapon_intent is not None:
@@ -192,6 +213,10 @@ _SELECT_EXPLICIT_USE = object()
 def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, mount_attack=False,
         weapon_use=_SELECT_EXPLICIT_USE,natural_attack=None):
     """Prepare one already chosen attack, also used by natural follow-ups."""
+    from towr.domain.pc_glamourweave_models import committed_glamour_intent
+    committed = committed_glamour_intent(state,actor,target,action_id)
+    if committed is not None:
+        return committed
     from towr.domain.pc_melee_result_models import pc_attack_skill, pc_selected_npc_attack_profile
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.pc_weapon_inventory import pc_attack_weapon_use, pc_protection_weapon_use
@@ -227,6 +252,13 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
             raise ValueError('explicit natural strike requires its actual creature-owned ready Melee profile')
         replace(natural_attack)
         use,skill=None,Skill.MELEE
+    from towr.domain.pc_hail_arrow_models import selected_hail_arrow
+    hail = selected_hail_arrow(state,actor,target,use) if weapon_use is _SELECT_EXPLICIT_USE else None
+    if hail is not None:
+        from towr.domain.pc_magic_weapon_models import magic_weapon_intent_facts
+        context,_=magic_weapon_intent_facts(state,actor,target,use)
+        return PcAttackWeaponIntent(action_id,actor,target,skill,use,None,None,
+            magic_context=context,hail_arrow=hail)
     from towr.domain.pc_opening_models import pc_attack_surprises, pc_reflex_athletics
     from towr.domain.pc_actor_models import pc_actor_injury
     body = pc_actor_injury(state, target)

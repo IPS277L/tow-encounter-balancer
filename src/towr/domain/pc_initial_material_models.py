@@ -66,8 +66,11 @@ def validate_initial_material_sources(source):
             for row in initial_pc_npc_weapon_inventories(source))
         for row in weapon_targets:
             inventory = inventories.get(row.owner_id)
+            from towr.domain.pc_magic_actor_models import source_actor_wizard
+            wizard = source_actor_wizard(source,row.owner_id)
+            staff_id = None if wizard is None else wizard.arcane_items.staff_of_power
             if inventory is None or not any(unit.id == row.weapon_id and unit.kind not in MAGIC_WEAPON_KINDS
-                    for unit in inventory.items):
+                    and unit.source_item_id != staff_id for unit in inventory.items):
                 raise ValueError('initial Smash requires its actual mundane physical weapon unit')
     unavailable = {row.weapon_id for row in (*smashed,*destroyed) if row.weapon_id is not None}
     if len(unavailable) != sum(row.weapon_id is not None for row in (*smashed,*destroyed)):

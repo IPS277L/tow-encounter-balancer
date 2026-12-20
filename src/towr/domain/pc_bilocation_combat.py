@@ -27,6 +27,7 @@ class PcBilocationAppearance:
     after: PcBattlefieldState
     bodies: PcBilocationBodies
     initial_timed_conditions: tuple[PcMagicModifier, ...] = ()
+    falling_body: BilocationImpactTarget | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,7 +106,9 @@ def _bilocation_appearance(state, effect):
     from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
     timed = tuple(row for row in state.magic_modifiers
         if row.target_id == actor and row.kind is PcMagicTaskKind.SPELL_CONDITION)
-    return PcBilocationAppearance(effect.source_cast_id, state.battlefield, field, bodies,timed)
+    from towr.domain.pc_carpet_models import bilocation_carpet_falling_body
+    falling=bilocation_carpet_falling_body(state,field,bodies)
+    return PcBilocationAppearance(effect.source_cast_id, state.battlefield, field, bodies,timed,falling)
 
 
 def expected_bilocation_appearance(state):
@@ -270,6 +273,40 @@ def _parked_condition_sources(state, appearance, focus):
                 and not any(cause.crossing.request.physical_actor_id == body_id
                     for history in portal for cause in history.drained_causes)):
             retired.add(Condition.DRAINED)
+    # Strength Enhancement changes the single physical inventory allowance of
+    # both bodies, including the body whose ordinary Conditions are parked.
+    from towr.domain.pc_potion_models import PcPotionRecoverProof, pc_effective_definition
+    from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof, npc_potion_bonus
+    pc_owner = caster in state.source.pc_activation_order
+    if any((type(row) is PcPotionRecoverProof and row.actor_id == caster
+                and 'strength' not in row.before.enhancements and 'strength' in row.after.enhancements)
+            or (type(row) is PcNpcPotionRecoverProof and row.actor_id == caster
+                and row.item.characteristic == 'strength') for row in state.history):
+        from towr.domain.pc_actor_models import pc_actor_inventory
+        from towr.domain.pc_armour_models import actor_armour
+        from towr.domain.armour_models import armour_burden_sources
+        from towr.domain.weapon_inventory_models import carrying_burden_rule_ids
+        from towr.domain.talent_actor_models import actor_acquired_talents
+        if pc_owner:
+            strength = state.source.participant(caster).pc.strength
+            active = pc_effective_definition(state,caster).strength > strength
+        else:
+            from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+            from towr.domain.faith_creature_source_models import FullCreatureSource
+            source = pc_npc_creature_source(state,caster)
+            strength = source.characteristics.strength if type(source) is FullCreatureSource else source.strength
+            active = bool(npc_potion_bonus(state,caster,'strength'))
+        armour = actor_armour(state,caster)
+        inventory = pc_actor_inventory(state,caster)
+        talents = actor_acquired_talents(state,caster)
+        def burden(value):
+            return ((armour is not None and bool(armour_burden_sources(armour,value)))
+                or (inventory is not None and bool(carrying_burden_rule_ids(inventory,value,talents=talents))))
+        if burden(strength):
+            if active and not burden(strength+1):
+                retired.add(Condition.BURDENED)
+            elif not active:
+                conditions = conditions.with_condition(Condition.BURDENED)
     if not retired:
         return conditions,modifiers
     modifiers = tuple(row for row in modifiers if row.source_id not in expired)
@@ -340,6 +377,12 @@ def expected_bilocation_focus(state):
         elif pc_actor_side(state, actor) is pc_actor_side(state, caster):
             continue
         else:
+            from towr.domain.pc_hail_arrow_models import declared_hail_target_body
+            declared = declared_hail_target_body(state,actor,caster)
+            if declared is not None:
+                if declared is not current:
+                    return _focus_proof(state,appearance,actor,declared)
+                continue
             ranks = tuple(RangedWeaponRange)
             a = ranks.index(battlefield_range(field, actor, caster))
             b = ranks.index(battlefield_range(field, actor, parked))
@@ -814,12 +857,20 @@ def bilocation_channel_declaration(state: PcMeleeState) -> CombatActionDeclarati
     can_recover = not conditions.has(Condition.BROKEN) or not occupied or valour is not None
     if can_recover and (pc_extinguish_selected(state) or selected_self_broken_recover(state)):
         return CombatActionDeclaration(CombatActionKind.RECOVER)
+    from towr.domain.pc_enchanted_drinks_models import selected_whisper_use
+    if can_recover and selected_whisper_use(state) is not None:
+        return CombatActionDeclaration(CombatActionKind.RECOVER)
     from towr.domain.pc_vitae_models import selected_vitae
     if selected_vitae(state) is not None:
         return CombatActionDeclaration(CombatActionKind.RECOVER)
     from towr.domain.pc_medical_tactics import current_medical_choice
     if current_medical_choice(state) is not None:
         return CombatActionDeclaration(CombatActionKind.RECOVER)
+    if can_recover and selected_transient_recover(state) is None:
+        from towr.domain.pc_potion_models import selected_pc_potion
+        from towr.domain.pc_npc_potion_models import selected_npc_potion
+        if selected_pc_potion(state) is not None or selected_npc_potion(state) is not None:
+            return CombatActionDeclaration(CombatActionKind.RECOVER)
     if channel.test_available:
         preparable = _channel_grimoire_preparation(state,actor) is not None
         if _channel_casting_available(state,actor,preparable=preparable):
@@ -950,16 +1001,15 @@ def expected_channel_grimoire(state):
 
 def _channel_grimoire_preparation(state,actor):
     from towr.domain.pc_grimoire_models import (
-        expected_grimoire_preparation, grimoire_item, grimoire_uses_selected_lore,
+        expected_grimoire_preparation, selected_casting_book,
     )
     from towr.domain.pc_magic_actor_models import actor_wizard
     from towr.domain.weapon_inventory_models import WeaponItemLocation
     wizard = actor_wizard(state,actor)
-    if wizard is None or wizard.grimoire is None:
+    if wizard is None:
         return None
-    item = grimoire_item(state,actor)
-    if (item is None or item.location is not WeaponItemLocation.CARRIED
-            or not grimoire_uses_selected_lore(state,actor)):
+    item = selected_casting_book(state,actor)
+    if item is None or item.location is not WeaponItemLocation.CARRIED:
         return None
     return expected_grimoire_preparation(state,actor,allow_handoff=False)
 
@@ -997,6 +1047,7 @@ def expected_channel_boundary(state, *, check_apparition=True):
         if (channel.focus.turn_actor_id,channel.focus.round_number) != (actor,state.round_state.round_number):
             raise ValueError('Bilocation channel lost its actual wizard turn')
         from towr.domain.pc_terrain_models import expected_pc_terrain_traversal
+        from towr.domain.pc_enchanted_drinks_models import expected_enchanted_drink
         from towr.domain.pc_petty_hazard_models import expected_petty_hazard_exposure
         from towr.domain.pc_water_hazard_models import expected_pc_water_hazard, water_hazard_completion
         from towr.domain.pc_water_route_models import pending_pc_water_route
@@ -1006,7 +1057,8 @@ def expected_channel_boundary(state, *, check_apparition=True):
         from towr.domain.pc_medical_models import pending_medical_work
         from towr.domain.pc_aim_models import expected_pc_aim_consumption
         from towr.domain.pc_npc_aim_models import expected_npc_aim_consumption
-        if (state.interceptions or expected_pc_terrain_traversal(state) is not None
+        if (state.interceptions or expected_enchanted_drink(state) is not None
+                or expected_pc_terrain_traversal(state) is not None
                 or pending_pc_water_route(state) is not None or water_hazard_completion(state) is not None
                 or pending_pc_water_manoeuvre(state) is not None
                 or pending_pc_hazard_stagger(state) is not None or pending_pc_hazard_conditions(state) is not None
@@ -1162,11 +1214,17 @@ def expected_bilocation_step(state):
     from towr.domain.pc_water_hazard_models import expected_water_bilocation_focus
     from towr.domain.pc_smash_models import expected_smash_bilocation_focus
     from towr.domain.pc_screaming_skull_models import expected_skull_bilocation_focus
+    from towr.domain.pc_carpet_models import pending_bilocation_carpet_fall
+    fall=pending_bilocation_carpet_fall(state)
+    if fall is not None:
+        return focus_for_bilocation_target(state,fall[1].falling_body)
+    from towr.domain.pc_silver_horn_models import expected_silver_horn_focus
     return (expected_bilocation_reveal(state)
         or expected_bilocation_end(state) or expected_weapon_bilocation_focus(state)
         or expected_blunderbuss_bilocation_focus(state) or expected_bilocation_magic_focus(state)
         or expected_smash_bilocation_focus(state)
         or expected_water_bilocation_focus(state)
+        or expected_silver_horn_focus(state)
         or _restore_acting_body_after_effects(state)
         or expected_channel_boundary(state) or expected_bilocation_focus(state)
         or expected_skull_bilocation_focus(state))
@@ -1192,6 +1250,9 @@ def project_bilocation_step(state, proof):
             from towr.domain.pc_medical_models import PcMedicalTreatmentProof
             from towr.domain.pc_medical_tactics import PcMedicalIntentProof
             from towr.domain.pc_vitae_models import PcVitaeProof
+            from towr.domain.pc_enchanted_drinks_models import PcWhisperRecoverProof
+            from towr.domain.pc_potion_models import PcPotionRecoverProof
+            from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
             if type(proof) is PcGrimoireRecoverProof:
                 raise ValueError('Bilocation channel cannot recover a dropped grimoire')
             if type(proof) in (PcGrimoireEquipmentProof,PcMedicalIntentProof,PcMedicalEquipmentProof):
@@ -1208,7 +1269,7 @@ def project_bilocation_step(state, proof):
                     PcBattlefieldCarefulProof,PcBattlefieldRunProof,PcBrokenRunProof,PcPortalManoeuvreProof,
                     PcCastingTestProof,PcConditionRecoverProof,PcExtinguishProof,PcNpcChampionRecoverProof,
                     PcNpcMagicRecoverProof,PcRecoverProof,PcShortSizeHidingProof,PcMedicalTreatmentProof,
-                    PcAimProof,PcNpcAimProof,PcRangedReloadProof,PcNpcRangedReloadProof,PcVitaeProof):
+                    PcAimProof,PcNpcAimProof,PcRangedReloadProof,PcNpcRangedReloadProof,PcVitaeProof,PcWhisperRecoverProof,PcPotionRecoverProof,PcNpcPotionRecoverProof):
                 raise ValueError('Bilocation channel requires an action for its own body')
             if type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,CombatTurnStartResult,
                     CombatRoundAdvanceResult,PcSpellRoundAdvanceProof):
@@ -1227,6 +1288,9 @@ def project_bilocation_step(state, proof):
             updates['round_state'] = replace(state.round_state,active_turn=replace(turn,action_slots=()))
         return updates
     updates = {'battlefield': expected.after}
+    from towr.domain.pc_carpet_models import carpet_mounts_after_bilocation
+    mounts=carpet_mounts_after_bilocation(state,state.mounts,proof)
+    if mounts!=state.mounts:updates['mounts']=mounts
     if type(proof) is PcBilocationAppearance:
         _refresh_body_resilience(state,updates,proof.bodies.source.caster_id,(*state.history,proof))
         return updates
@@ -1237,7 +1301,7 @@ def project_bilocation_step(state, proof):
         if proof.survivor == _body_targets(appearance,focus)[caster]:
             _refresh_body_resilience(state,updates,caster,(*state.history,proof))
             return updates
-    updates = _focus_updates(state,proof,appearance,focus)
+    updates.update(_focus_updates(state,proof,appearance,focus))
     _refresh_body_resilience(state,updates,appearance.bodies.source.caster_id,(*state.history,proof))
     return updates
 
@@ -1264,9 +1328,13 @@ def _focus_updates(state, proof, appearance, focus):
     if incoming or any(modifier.target_id == caster for modifier in state.magic_modifiers):
         updates['magic_modifiers'] = (*tuple(modifier for modifier in state.magic_modifiers
             if modifier.target_id != caster or modifier.kind is PcMagicTaskKind.FELLOWSHIP_GRIM), *incoming)
-    shared = actor_magic_state(state,caster).miscast_dice
+    shared = actor_magic_state(state,caster)
+    # Ring progress belongs to the single physical item, independently of
+    # either body's ordinary Lore progress and the shared Miscast Pool.
     updates.update(actor_magic_update(state,caster,replace(_parked_magic(appearance,focus),
-        miscast_dice=shared),prior_updates=updates))
+        miscast_dice=shared.miscast_dice,ring_casting_active=shared.ring_casting_active,
+        ring_casting_successes=shared.ring_casting_successes,ring_latest_successes=shared.ring_latest_successes),
+        prior_updates=updates))
     return updates
 
 

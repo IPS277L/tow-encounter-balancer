@@ -25,6 +25,10 @@ def execute_demigryph_strike(state, request, protection_request, rng, decisions)
 
 def _execute_free_strike(state, request, protection_request, rng, decisions, *, immediate):
     """Resolve a granted K1 strike without executing its parent's action again."""
+    from towr.domain.pc_glamourweave_models import strike_glamourweave
+    glamour = strike_glamourweave(state,request,immediate=immediate)
+    if glamour is not None:
+        return glamour
     from towr.domain.pc_weapon_intent_models import build_pc_explicit_attack_weapon_intent
     weapon_intent = request.weapon_intent if immediate else build_pc_explicit_attack_weapon_intent(state, request.actor_id, request.target_id, request.id, mount_attack=True)
     protection = prepare_protection(protection_request)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from towr.domain.talisman_protection_models import roll_talisman_protection
+
 from dataclasses import replace
 from typing import Protocol
 
@@ -171,10 +173,16 @@ def _resolve_stagger_wound(
     rng: RandomSource,
     decisions: StaggerImpactDecisionProvider | None,
 ) -> StaggerImpactResult:
+    protection = None
+    if isinstance(state, CharacterInjuryState) or request.bilocation_target is not None:
+        protection = roll_talisman_protection(request.id + ':wound', request.target_id, 1, rng, decisions)
+        if protection is not None and protection.prevented:
+            return StaggerImpactResult(request.id, state, stagger, None, None, None, (), (),
+                talisman_protection=protection)
     if request.bilocation_target is not None:
         reveal = BilocationImpactReveal(request.id, request.bilocation_target, BilocationHarm.WOUND)
         return StaggerImpactResult(request.id, state, stagger, None, None, None, (), (),
-            bilocation_reveal=reveal)
+            bilocation_reveal=reveal, talisman_protection=protection)
     follow_ups: list[FollowUpRequest] = []
     if request.target_policy in {
         TargetInjuryPolicy.PLAYER,
@@ -204,7 +212,7 @@ def _resolve_stagger_wound(
         )
         if type(pending) is FamiliarDestructionResult:
             return StaggerImpactResult(request.id,state,stagger,None,None,None,(),
-                (FAMILIAR_COMBATANT_RULE_ID,),familiar_destruction=pending)
+                (FAMILIAR_COMBATANT_RULE_ID,),familiar_destruction=pending, talisman_protection=protection)
         if isinstance(pending, DeferredCharacterWound):
             return StaggerImpactResult(
                 request_id=request.id,
@@ -216,6 +224,7 @@ def _resolve_stagger_wound(
                 follow_ups=(pending,),
                 applied_rule_ids=(),
                 deferred_character_wound=pending,
+                talisman_protection=protection,
                 deferred_wound_conditions=request.give_ground_or_wound_effects,
                 deferred_wound_condition_immunities=request.target_effect_immunities,
             )
@@ -237,6 +246,7 @@ def _resolve_stagger_wound(
             follow_ups=tuple(follow_ups),
             applied_rule_ids=(),
             pending_character_wound=pending,
+            talisman_protection=protection,
             deferred_wound_conditions=(
                 request.give_ground_or_wound_effects
                 if wound.wound_accepted
@@ -250,7 +260,7 @@ def _resolve_stagger_wound(
         )
 
     assert isinstance(state, ProfileInjuryState)
-    wound = resolve_profile_wound(profile_wound_request_for_impact(request,state),decisions=decisions)
+    wound = resolve_profile_wound(profile_wound_request_for_impact(request,state),rng,decisions=decisions)
     return StaggerImpactResult(
         request_id=request.id,
         state=wound.state,

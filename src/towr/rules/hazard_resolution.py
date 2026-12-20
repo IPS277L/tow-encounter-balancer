@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from towr.domain.talisman_protection_models import roll_talisman_protection
+
 from dataclasses import replace
 
 from towr.domain.condition_models import (
@@ -94,10 +96,15 @@ def resolve_hazard(
             condition_applications=(),
         )
 
-    if request.exposure.inflicts_wound and request.bilocation_target is not None:
+    protection = None
+    if request.exposure.inflicts_wound and (isinstance(request.target_state, CharacterInjuryState)
+            or request.bilocation_target is not None):
+        protection = roll_talisman_protection(request.id + ':wound', request.target_id, 1, rng, decisions)
+    protected = protection is not None and protection.prevented == 1
+    if request.exposure.inflicts_wound and not protected and request.bilocation_target is not None:
         reveal = BilocationImpactReveal(request.id,request.bilocation_target,BilocationHarm.WOUND)
         return HazardResolutionResult(request.id,request.target_state,False,successes,rating,
-            shortfall,None,None,None,(),(),(request.exposure.rule_id,),bilocation_reveal=reveal)
+            shortfall,None,None,None,(),(),(request.exposure.rule_id,),bilocation_reveal=reveal, talisman_protection=protection)
 
     state = request.target_state
     character_wound = None
@@ -107,7 +114,7 @@ def resolve_hazard(
     familiar_destruction = None
     profile_wound = None
     follow_ups: list[FollowUpRequest] = []
-    if request.exposure.inflicts_wound:
+    if request.exposure.inflicts_wound and not protected:
         if request.target_policy in {
             TargetInjuryPolicy.PLAYER,
             TargetInjuryPolicy.CHAMPION,
@@ -167,7 +174,7 @@ def resolve_hazard(
                     negation_options=request.wound_negation_options,
                     target_id=request.target_id,
                     living_profile_harm=request.living_profile_harm,
-                ), decisions=decisions,
+                ), rng, decisions=decisions,
             )
             state = profile_wound.state
             familiar_destruction=profile_wound.familiar_destruction
@@ -225,6 +232,7 @@ def resolve_hazard(
         deferred_character_wound=deferred_character_wound,
         familiar_destruction=familiar_destruction,
         deferred_failure_exposure=deferred_failure_exposure,
+        talisman_protection=protection,
     )
 
 
@@ -282,6 +290,7 @@ def apply_hazard_character_wound_completion(
         pending_character_wound=None,
         deferred_failure_exposure=None,
         character_wound_completion=completion,
+        talisman_protection=result.talisman_protection,
     )
 
 

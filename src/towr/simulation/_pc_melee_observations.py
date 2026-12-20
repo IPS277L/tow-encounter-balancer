@@ -11,6 +11,9 @@ from towr.domain.pc_melee_result_models import PcAttackProof,PcHelpProof,PcRecov
 from towr.domain.pc_aim_models import PcAimProof
 from towr.domain.pc_npc_aim_models import PcNpcAimProof
 from towr.domain.pc_potion_models import PcPotionRecoverProof
+from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
+from towr.domain.pc_enchanted_drinks_models import PcWhisperRecoverProof
+from towr.domain.pc_gauntlet_models import PcGauntletPickupProof
 from towr.domain.pc_magic_models import PcCastingProof,PcMiscastRollProof,PcNpcMagicRecoverProof,PcMagicInterruptionProof
 from towr.domain.pc_countercasting_models import PcCastingTestProof,PcCastingCommitProof
 from towr.domain.pc_flagellant_models import PcNpcRecoverProof
@@ -64,7 +67,7 @@ class PcJournalCounts:
 _NPC_RECOVER_PROOFS=(PcMedicalToolRecoverProof,PcNpcChampionRecoverProof,PcMedicalTreatmentProof,
     PcNpcRecoverProof,PcNpcMagicRecoverProof,PcExtinguishProof,PcConditionRecoverProof,PcBattlefieldRecoverProof,
     PcNetReleaseProof,PcNetPickupProof,PcNpcShieldRecoverProof,PcBriarrootReleaseProof,
-    PcBriarrootWeaponPickupProof,PcScarabHealingProof,PcHammerRetrievalProof)
+    PcBriarrootWeaponPickupProof,PcScarabHealingProof,PcHammerRetrievalProof,PcWhisperRecoverProof,PcNpcPotionRecoverProof,PcGauntletPickupProof)
 
 
 def observe_pc_journal_step(totals, ranged_actors, step):
@@ -75,7 +78,7 @@ def observe_pc_journal_step(totals, ranged_actors, step):
         totals.aim[proof.request.actor_id]+=1
     if kind is PcNpcAimProof:
         totals.npc_aim[proof.request.actor_id]+=1
-    if kind is PcPotionRecoverProof:
+    if kind in (PcPotionRecoverProof,PcNpcPotionRecoverProof):
         totals.potion[proof.actor_id,proof.item_id]+=1
     if kind in (PcCastingProof,PcCastingTestProof):
         totals.casting_starts[proof.actor_id]+=1

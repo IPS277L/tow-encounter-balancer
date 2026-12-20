@@ -4,6 +4,9 @@ This is an explicit supported component set, not a rule language. Drained is
 an authored encounter permission, not an automatically acquired book talent.
 """
 from dataclasses import dataclass, field, fields, is_dataclass, replace
+from towr.domain.talisman_models import TalismanSource, validate_talisman
+from towr.domain.potion_models import ConsumableItem
+from towr.domain.enchanted_item_models import EnchantedItems, validate_enchanted_items
 from towr.domain.pc_magic_source_models import PcWizardProfile
 from towr.domain.medical_preparation_models import MedicalPreparationFacts
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
@@ -270,6 +273,9 @@ class GeneratedNpc:
     scrutiny: ScrutinySource | None = field(default=None,kw_only=True)
     perception: PerceptionSource | None = field(default=None,kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
+    talisman: TalismanSource | None = field(default=None, kw_only=True)
+    enchanted_items: EnchantedItems = field(default_factory=EnchantedItems,kw_only=True)
+    consumables: tuple[ConsumableItem,...] = field(default=(),kw_only=True)
 
     @property
     def characteristic_maxima(self):
@@ -279,6 +285,10 @@ class GeneratedNpc:
         return characteristic_maxima(generated_talent_owner_facts(self).origin,self.talents)
 
     def __post_init__(self):
+        validate_talisman(self.talisman)
+        validate_enchanted_items(self.enchanted_items)
+        from towr.domain.enchanted_item_models import validate_silver_horn_owner
+        validate_silver_horn_owner(self.enchanted_items,self.talent_facts,self.fellowship,self.leadership)
         validate_group_memberships(self.groups)
         if self.stealth is not None:self.stealth_profile
         if self.charm is not None:self.charm_profile
@@ -341,6 +351,8 @@ class GeneratedNpc:
                 raise ValueError('generated weapon item has no implemented encounter owner')
         if len({item.id for item in self.weapons}) != len(self.weapons):
             raise ValueError('generated initial weapon item IDs must be unique')
+        from towr.domain.enchanted_item_models import validate_consumable_sources
+        validate_consumable_sources(self.consumables, (item.id for item in (*self.weapons,*self.tools)))
         if {item.id for item in self.tools} & {item.id for item in self.weapons}:
             raise ValueError('generated tools and weapons require distinct source item IDs')
         if (not any(item.initial_location is WeaponItemLocation.HELD for item in self.weapons)
@@ -352,11 +364,13 @@ class GeneratedNpc:
             raise ValueError('Throwing belongs to the complete inventory containing actual Throwing items')
         if self.ballistic_skill is not None and (type(self.ballistic_skill) is not int or self.ballistic_skill < 1):
             raise ValueError('Throwing Ballistic Skill must be an exact positive integer or None')
-        if not has_throwing and self.ballistic_skill is not None:
+        if not has_throwing and self.ballistic_skill is not None and not any(item.characteristic == 'ballistic_skill' for item in self.consumables):
             raise ValueError('a separate Throwing Ballistic Skill requires an actual Throwing inventory item')
         if type(self.armour) is not ArmourLoadout:
             raise TypeError('equipment requires its full typed ArmourLoadout')
         replace(self.armour)
+        from towr.domain.enchanted_item_models import validate_enchanted_equipment
+        validate_enchanted_equipment(self.enchanted_items,self.weapons,mount=self.mount,barding=self.armour.barding)
         if self.armour.barding and self.mount is None:
             raise ValueError('Barding requires its actual compatible mount')
         if BodyArmour.AGILULF in self.armour.body:
@@ -390,6 +404,13 @@ class GeneratedNpc:
             if (self.ranged is not None and self.ballistic_skill is not None
                     and self.ballistic_skill != self.ranged.ballistic_skill):
                 raise ValueError('Shooting and Throwing share the same Ballistic Skill')
+        for item in self.consumables:
+            name = item.characteristic
+            if name is None:
+                continue
+            actual = self.ranged.ballistic_skill if name == 'ballistic_skill' and self.ranged else getattr(self,name)
+            if actual is None:
+                raise ValueError('Enhancement Potion requires its actual authored Characteristic')
         validate_tool_equipment_hands(tools,
             _initial_generated_inventory(self,'generated:source-validation'))
         if (type(self.abilities) is not tuple or len(set(self.abilities)) != len(self.abilities)

@@ -138,6 +138,9 @@ def validate_pc_drowned_effect(before,action,effect,*,test_fates=()):
     impact=pc_drowned_impact_request(before,action,effect.result)
     if not _same(effect.impact_request,impact):
         raise ValueError('native Drowned changed its actual after-Test body, wound policy or Stagger source')
+    if impact is not None:
+        from towr.domain.pc_talisman_protection import validate_native_protection
+        validate_native_protection(before,effect.impact,impact.target_id)
 
 
 def pc_drowned_wound_source(state,pending_roll):

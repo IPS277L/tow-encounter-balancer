@@ -187,8 +187,10 @@ def _spell_present(state, actor):
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_sources
     from towr.domain.pc_ongoing_lifetime_models import pc_cast_spell_lifetimes
     from towr.domain.pc_magic_actor_models import actor_magic_capable, actor_magic_state
-    if (actor_magic_capable(state, actor) and actor_magic_state(state, actor).casting_lore_id is not None):
-        return True
+    if actor_magic_capable(state, actor):
+        magic = actor_magic_state(state, actor)
+        if magic.casting_lore_id is not None or magic.ring_casting_active:
+            return True
     return bool(ongoing_armour_sources(state, actor) or any(effect.target_id == actor
         for row in pc_cast_spell_lifetimes(state) for effect in row.active_effects))
 
@@ -197,10 +199,11 @@ def _touching_magic_item(state, actor, item_id, *, contact_confirmed):
     from towr.domain.pc_actor_models import pc_actor_inventory
     from towr.domain.weapon_catalog import weapon_profile
     from towr.domain.weapon_inventory_models import WeaponItemLocation
+    from towr.domain.pc_arcane_casting_models import is_staff_of_power, actor_arcane_items
     inventory = pc_actor_inventory(state, actor)
     if inventory is not None and any((row.id == item_id or
             row.initial_actor_id == actor and row.source_item_id == item_id and row.source.quantity == 1)
-            and weapon_profile(row.kind).magical
+            and (weapon_profile(row.kind).magical or is_staff_of_power(state,row))
             and (row.location is WeaponItemLocation.HELD
                 or contact_confirmed and row.location is WeaponItemLocation.CARRIED) for row in inventory.items):
         return True
@@ -215,8 +218,23 @@ def _touching_magic_item(state, actor, item_id, *, contact_confirmed):
         return npc_has_working_shield(state,actor)
     if not contact_confirmed:
         return False
-    if actor in state.source.pc_activation_order and any(row.id == item_id for row in state.participant(actor).potions):
+    if actor in state.source.pc_activation_order:
+        stock = state.participant(actor).potions
+    else:
+        from towr.domain.pc_npc_potion_models import npc_potion_stock
+        stock = npc_potion_stock(state,actor)
+    if any(row.id == item_id for row in stock):
         return True
+    from towr.domain.pc_dispel_scroll_models import used_dispel_scroll_ids
+    arcane = actor_arcane_items(state,actor)
+    if arcane is not None:
+        if item_id == arcane.book_of_ashur:
+            from towr.domain.pc_grimoire_models import _book_item
+            book = _book_item(state,actor,item_id)
+            if book.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED):
+                return True
+        if item_id in arcane.dispel_scrolls and item_id not in used_dispel_scroll_ids(state,actor):
+            return True
     return loadout is not None and (
         any(item_id == armour.value for armour in loadout.body if armour in MAGICAL_BODY_ARMOUR)
         or loadout.helmet is HelmetKind.HUNT and item_id == HelmetKind.HUNT.value)

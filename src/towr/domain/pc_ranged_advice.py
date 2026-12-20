@@ -59,7 +59,7 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
     from towr.domain.pc_melee_models import PC_RANGED_WEAPONS, PC_THROWING_WEAPONS
     from towr.domain.pc_melee_result_models import _pc_test,pc_melee_action_id
     from towr.domain.pc_backup_weapon_models import pc_active_weapon
-    from towr.domain.pc_potion_models import pc_effective_definition
+    from towr.domain.pc_potion_models import pc_effective_definition, enhance_pc_definition
     from towr.domain.pc_help_models import build_pc_test_help
     from towr.domain.pc_weapon_inventory import pc_attack_weapon_use,pc_weapon_target_modifiers
     from towr.domain.weapon_effect_preparation import weapon_damage_preparation
@@ -78,7 +78,10 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
     shooting=weapon in PC_RANGED_WEAPONS;throwing=weapon in PC_THROWING_WEAPONS
     skill=initial_use.skill
     pc=pc_effective_definition(state,actor)
-    if enhancement is not None:pc=replace(pc,**{enhancement:getattr(pc,enhancement)+1})
+    if enhancement is not None:
+        pc=enhance_pc_definition(pc, enhancement)
+        from towr.domain.pc_armour_models import pc_effective_armour_ratings
+        pc=pc_effective_armour_ratings(state.source.participant(actor), pc)
     from towr.domain.pc_heavy_wound_models import usable_weapon_hand
     if weapon.value=='weighted_net':
         from towr.domain.pc_weighted_net_models import weighted_net_for_actor,PcNetLocation
@@ -100,7 +103,7 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
         modifiers=[]
         if shooting:
             from towr.domain.pc_ranged_models import pc_ranged_profile_modifiers
-            modifiers.extend(pc_ranged_profile_modifiers(state,actor,target,require_loaded=False))
+            modifiers.extend(pc_ranged_profile_modifiers(state,actor,target,require_loaded=False,prospective_strength=pc.strength))
             if enemy.state.injury.conditions.has(Condition.PRONE):modifiers.append(DiceModifier('RULE-HEALTH-008:prone-shooting',-1))
             if bonus and not member.injury.conditions.has(Condition.DRAINED):
                 modifiers.append(ranged_weapon_reload_profile(RangedWeaponId(weapon.value)).optional_bonus_modifier())
@@ -115,8 +118,11 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
             target_mounted=pc_is_mounted(state,target)))
         if extra:modifiers.append(DiceModifier('tactics:prospective-help',extra))
         request=_pc_test(state,actor,pc_melee_action_id(state,actor)+':attack',skill,tuple(modifiers),weapon_use=use,attack=True,focus_actor_id=target)
-        if enhancement is not None and skill in (Skill.MELEE,Skill.BRAWN):
-            request=replace(request,profile=pc.brawn_profile if skill is Skill.BRAWN else pc.melee_profile)
+        if enhancement is not None:
+            profile = (pc.ranged.shooting_profile if shooting else
+                pc.throwing_profile if throwing else
+                pc.brawn_profile if skill is Skill.BRAWN else pc.melee_profile)
+            request=replace(request,profile=profile)
         request,_=build_pc_test_help(state,actor,skill,request)
         from towr.domain.pc_night_dweller_models import night_dweller_forecast_test
         request=night_dweller_forecast_test(state,actor,target,skill,request,member.injury.conditions)

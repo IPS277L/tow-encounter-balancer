@@ -88,6 +88,20 @@ def _run_pc_melee_loop(state,rng,consume,complete):
     decisions = LadyWoundDecisions(_Decisions())
     while True:
         decisions.bind_oath_state(state)
+        from towr.domain.pc_glamourweave_models import pending_glamourweave, GlamourAttackKind, selected_glamour_strike
+        glamour = pending_glamourweave(state)
+        if glamour is not None:
+            if glamour.kind is GlamourAttackKind.ORDINARY:
+                proof = resolve_reserved_pc_step(state,rng,decisions)
+            else:
+                from towr.engine.pc_free_strike_execution import execute_immediate_strike, execute_demigryph_strike
+                selected = selected_glamour_strike(state,glamour.kind)
+                if selected is None:
+                    raise ValueError('committed Glamourweave lost its real strike')
+                execute = execute_demigryph_strike if glamour.kind is GlamourAttackKind.DEMIGRYPH else execute_immediate_strike
+                proof = execute(state,*selected,rng,decisions)
+            state = consume(state,proof)
+            continue
         control = None
         from towr.engine.pc_faith_reactions import resolve_pc_beast_completion
         for resolver in (resolve_pc_reaction_step, resolve_pending_pc_step, resolve_pc_wave_step, resolve_pc_beast_completion, resolve_pc_round_step):

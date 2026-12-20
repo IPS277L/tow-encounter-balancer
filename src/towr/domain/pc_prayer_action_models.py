@@ -113,6 +113,10 @@ class PcPrayerActionRequest:
             raise TypeError('native Prayer retains exact nonempty immutable target IDs')
         for target in self.target_ids:_id(target)
         if len(set(self.target_ids))!=len(self.target_ids):raise ValueError('native Prayer targets cannot repeat')
+        from towr.domain.pc_platter_models import platter_prevents_violence
+        if self.prayer_id in (PrayerId.LAST_RITES,PrayerId.DROWNED_MANS_FACE) and any(
+                platter_prevents_violence(self.source,self.actor_id,target) for target in self.target_ids):
+            raise ValueError('Platter of Peace prevents hostile Prayer against another diner')
         if self.prayer_id not in owner.observance.miracles.access.prayers:
             raise ValueError('the actual Faith acquisitions do not grant this Prayer')
         if morr:
@@ -285,4 +289,7 @@ def _pc_prayer_test_request(state,actor_id:str,test_id:str,skill,*,purpose=None,
         owner=actor_faith(state,actor_id)
         if owner is not None:
             test=faith_favour_test(owner.observance.effective_favour_source,test,purpose,pc_actor_injury(state,actor_id).conditions)
-    return PrayerTestRequest(actor_id,skill,filter_honour_test(test))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_gauntlet_models import gauntlet_interference_test
+    test=gauntlet_interference_test(state,actor_id,() if focus_actor_id is None else (focus_actor_id,),test)
+    return PrayerTestRequest(actor_id,skill,prepare_luckstone_test(state,actor_id,filter_honour_test(test)))

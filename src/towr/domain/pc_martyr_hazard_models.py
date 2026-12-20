@@ -17,10 +17,17 @@ if TYPE_CHECKING:
     from towr.domain.pc_martyr_models import PcMartyrWoundProof
 
 
-def validate_pc_martyr_hazard_interception(state, result):
+def validate_pc_martyr_hazard_interception(state, result, target=None):
     """The actual paid bank, rather than a recorded marker, requires deferral."""
     from towr.domain.pc_martyr_models import pc_martyr_decisions
 
+    from towr.domain.talisman_protection_models import protection_receipt
+    from towr.domain.pc_talisman_protection import validate_native_protection
+    receipt = protection_receipt(result)
+    source = getattr(result, 'pending_character_wound', None) or getattr(result, 'deferred_character_wound', None)
+    if target is None and (receipt is not None or source is not None):
+        target = receipt.target_id if receipt is not None else source.source_request.target_id
+    if target is not None:validate_native_protection(state,result,target)
     marker = result.deferred_character_wound
     pending = result.pending_character_wound
     source = marker.source_request if marker is not None else (

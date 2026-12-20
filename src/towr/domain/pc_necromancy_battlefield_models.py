@@ -39,7 +39,9 @@ def dwellers_prevent_standing(state, actor):
         if companion is None:
             return False
         placement = state.battlefield.spatial.placement_for(companion.rider_id)
-    return any(row.instance.preflight.selected_target_id == placement.zone_id for row in sources)
+    from towr.domain.pc_platter_models import platter_prevents_violence
+    return any(row.instance.preflight.selected_target_id == placement.zone_id
+        and not platter_prevents_violence(state,row.instance.caster_id,actor) for row in sources)
 
 
 def dwellers_prone_target(state, target):

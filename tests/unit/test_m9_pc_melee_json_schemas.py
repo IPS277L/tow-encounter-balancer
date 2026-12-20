@@ -358,7 +358,9 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
         raw=document()
         member=raw['scenario']['party'][0]
         definition=raw['scenario']['enemies'][0]['definition']
-        del member['familiar'],member['groups'],definition['groups']
+        member.pop('familiar',None)
+        member.pop('groups',None)
+        definition.pop('groups',None)
         schema.validate_pc_melee_simulation_document(raw)
         scenario=wire.parse_pc_melee_simulation_request(json.dumps(raw)).request.scenario
         self.assertIsNone(scenario.party[0].familiar)

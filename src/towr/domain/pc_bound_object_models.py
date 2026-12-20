@@ -276,6 +276,7 @@ def selected_bound_weapon_instance(state):
     )
     from towr.domain.talent_actor_models import actor_has_talent
     from towr.domain.talent_catalog import TalentId
+    from towr.domain.pc_dispel_scroll_models import future_scroll_for_instance
     actor=turn.actor_id;alive=pc_active_actor_ids(state)
     if actor not in alive or any(pc_actor_injury(state,actor).conditions.has(condition)
             for condition in (Condition.DEFENCELESS,Condition.BROKEN)):return None
@@ -292,8 +293,9 @@ def selected_bound_weapon_instance(state):
         if not dispelled:
             access = ongoing_dispel_access(state,row)
             if not any(other in access and pc_actor_side(state,other) is pc_actor_side(state,actor)
-                    and actor_has_talent(state,other,TalentId.DISPELLER) for other in alive):continue
-            if actor_has_talent(state,actor,TalentId.DISPELLER) and choose_ongoing_dispel(state,actor) is not None:continue
+                    and (actor_has_talent(state,other,TalentId.DISPELLER)
+                        or future_scroll_for_instance(state,other,row.instance.id)) for other in alive):continue
+            if choose_ongoing_dispel(state,actor) is not None:continue
         try:bind_pc_bound_weapon_permission(state,seed.bind(state.source,row.instance.id))
         except (ValueError,KeyError):continue
         if _hands_for(state,actor,seed.hands_required) is not None:return row.instance.id
@@ -333,24 +335,30 @@ def expected_bound_weapon_preparation(state):
         state.round_state,len(state.history),equipment)
 
 
-def _brawn(state,actor,identifier):
+def _brawn(state,actor,identifier,*,obstacle_confirmed=False):
     from towr.domain.test_models import Skill,QualityModifier,TestQuality
+    from towr.domain.pc_talisman_models import actor_talisman
+    from towr.domain.talisman_models import passkey_obstacle_quality
+    from towr.domain.pc_actor_models import pc_actor_injury
+    conditions = pc_actor_injury(state,actor).conditions
+    passkey = (passkey_obstacle_quality(actor_talisman(state,actor), drained=conditions.has(Condition.DRAINED))
+        if obstacle_confirmed else ())
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
-        return _pc_test(state,actor,identifier,Skill.BRAWN,weapon_use=None)
+        test = _pc_test(state,actor,identifier,Skill.BRAWN,weapon_use=None)
+        return replace(test,quality_modifiers=(*test.quality_modifiers,*passkey))
     from towr.domain.pc_weighted_net_models import _brawn_test
-    from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_armour_models import actor_armour_test_modifiers,actor_armour_quality_modifiers
     from towr.domain.pc_oath_models import filter_honour_test
     test=_brawn_test(state,actor,identifier)
-    conditions=pc_actor_injury(state,actor).conditions
     modifiers=(*test.dice_modifiers,*actor_armour_test_modifiers(state,actor,Skill.BRAWN))
     if conditions.has(Condition.DRAINED):modifiers=tuple(value for value in modifiers if value.amount<=0)
-    qualities=(*test.quality_modifiers,*actor_armour_quality_modifiers(state,actor))
+    qualities=(*test.quality_modifiers,*actor_armour_quality_modifiers(state,actor),*passkey)
     if conditions.has(Condition.BLINDED) and not any(value.rule_id=='RULE-HEALTH-008:blinded' for value in qualities):
         qualities=(*qualities,QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM))
     if conditions.has(Condition.DRAINED):qualities=tuple(value for value in qualities if value.quality is not TestQuality.GLORIOUS)
-    return filter_honour_test(replace(test,dice_modifiers=modifiers,quality_modifiers=qualities))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,filter_honour_test(replace(test,dice_modifiers=modifiers,quality_modifiers=qualities)))
 
 
 def build_pc_bound_weapon_destruction(state):
@@ -377,7 +385,8 @@ def build_pc_bound_weapon_destruction(state):
         raise ValueError('bound destruction requires its actual freed GM-selected hand count')
     identifier=prep.action_id+':bound-destruction'
     test=(None if context.permission.method is BoundSpellObjectDestructionMethod.OBVIOUS else
-        _brawn(state,prep.actor_id,identifier+':brawn'))
+        _brawn(state,prep.actor_id,identifier+':brawn',
+            obstacle_confirmed=row.bound_object.obstacle_confirmation_id is not None))
     return BoundSpellObjectDestructionRequest(identifier,context.battle_id,context.permission,context.inventory,
         context.round_state,len(turn.action_slots),context.actor_conditions,context.spatial,test,context.previous_attempts)
 

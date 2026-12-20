@@ -32,15 +32,21 @@ def prepare_pc_blazing(before,action)->AppliedBlazing:
     actor=source.activation.actor_id
     zone=before.battlefield.spatial.placement_for(actor).zone_id
     roster={row.entity_id for row in action.prayer.round_state.participants}
-    targets=[];excluded=[]
+    from towr.domain.pc_platter_models import platter_prevents_violence
+    targets=[];excluded=[];peace=[]
     for placement in before.battlefield.spatial.placements:
         target=placement.entity_id
         if target not in roster:continue
         injury=pc_actor_injury(before,target)
         if _confirmed_dead(before,target,injury):
             excluded.append(target)
-        elif target!=actor and placement.zone_id==zone:targets.append((target,injury.conditions))
-    request=BlazingSunRequest(source,tuple(targets),excluded_dead_actor_ids=tuple(excluded))
+        elif target!=actor and placement.zone_id==zone:
+            if platter_prevents_violence(before,actor,target):
+                peace.append(target)
+            else:
+                targets.append((target,injury.conditions))
+    request=BlazingSunRequest(source,tuple(targets),excluded_dead_actor_ids=tuple(excluded),
+        excluded_peace_actor_ids=tuple(peace))
     result=BlazingSunResult(request)
     return AppliedBlazing(result,tuple(resolve_condition_application(request) for request in result.applications))
 

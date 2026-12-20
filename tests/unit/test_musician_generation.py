@@ -7,6 +7,7 @@ import unittest
 
 from tests.unit.test_generated_npc_talent_generation import FixedChoices
 from tests.unit.test_musician_tool_source import character
+from towr.adapters._enchanted_item_json import enchanted_items_document
 from towr.adapters.dynamic_encounter_json import DynamicEncounterInputError, parse_dynamic_encounter_request
 from towr.application.dynamic_encounter import NpcSearchSpace, automatic_npc_search_space
 from towr.domain.generated_npc_models import GeneratedWeapon
@@ -174,12 +175,14 @@ class MusicianGenerationTests(unittest.TestCase):
     def test_current_json_parses_new_ranges_without_opening_music_talent_cap(self):
         raw=json.loads(Path('docs/examples/dynamic/search.request.json').read_text(encoding='utf-8'))
         space=NpcSearchSpace(allowed_talents=(),leadership=(2,5,6),musician_instrument_hands=(2,))
-        raw['search_space']=json.loads(json.dumps(asdict(space)))
+        raw['search_space']=json.loads(json.dumps(dict(asdict(space),
+            enchanted_items=[enchanted_items_document(row) for row in space.enchanted_items])))
         command=parse_dynamic_encounter_request(json.dumps(raw))
         self.assertEqual(command.request.space,space)
         for field,values in (('leadership',[True]),('leadership',[7]),('musician_instrument_hands',[True]),
                 ('musician_instrument_hands',[3])):
-            raw['search_space']=json.loads(json.dumps(asdict(space)))
+            raw['search_space']=json.loads(json.dumps(dict(asdict(space),
+            enchanted_items=[enchanted_items_document(row) for row in space.enchanted_items])))
             raw['search_space'][field]=values
             with self.subTest(field=field,values=values),self.assertRaises(DynamicEncounterInputError):
                 parse_dynamic_encounter_request(json.dumps(raw))

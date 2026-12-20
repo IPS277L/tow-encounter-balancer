@@ -36,8 +36,8 @@ def prepare_miscast(
                 spell_rule_id=spell.spell_rule_id,
                 lore_id=spell.lore_id,
                 casting_value=spell.casting_value,
-                base_potency=request.state.latest_casting_roll_successes,
-                rule_id=request.rule_id,
+                base_potency=request.state.latest_casting_roll_successes + spell.potency_bonus,
+                rule_id=request.rule_id, potency_bonus=spell.potency_bonus,
             ),
             roll_request,
         )
@@ -49,6 +49,7 @@ def prepare_miscast(
             casting_successes=0,
             casting_lore_id=None,
             latest_casting_roll_successes=0,
+            ring_casting_active=False,ring_casting_successes=0,ring_latest_successes=0,
         ),
         previous_casting_successes=request.state.casting_successes,
         follow_ups=follow_ups,

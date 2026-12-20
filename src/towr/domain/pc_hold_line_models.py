@@ -55,7 +55,8 @@ def hold_line_leadership_test(state, actor, identifier, *, assisted=False):
         from towr.domain.pc_help_models import apply_skill_help
         test = apply_skill_help(state,actor,Skill.LEADERSHIP,test,
             drained=pc_actor_injury(state,actor).conditions.has(Condition.DRAINED))
-    return longbeard_recovery_test(state,actor,test)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,longbeard_recovery_test(state,actor,test))
 
 
 def _hold_line_leadership_test(state, actor, identifier, *, assisted):
@@ -86,7 +87,9 @@ def _hold_line_leadership_test(state, actor, identifier, *, assisted):
         quality=tuple(row for row in quality if row.quality is not TestQuality.GLORIOUS)
     from towr.domain.test_models import TestProfile
     profile=TestProfile(complete.characteristic_for_skill(Skill.LEADERSHIP),complete.skill_rating(Skill.LEADERSHIP))
-    return filter_honour_test(TestRequest(identifier,profile,dice,quality))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    return prepare_luckstone_test(state,actor,filter_honour_test(TestRequest(identifier,npc_enhanced_profile(state,actor,Skill.LEADERSHIP,profile),dice,quality)))
 
 
 def hearing_from_zone(state,zone,ally):

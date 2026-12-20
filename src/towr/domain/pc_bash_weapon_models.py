@@ -144,6 +144,9 @@ def select_bash_weapon(state, actor_id: str, target_id: str) -> BashWeaponSelect
         else:
             ws, melee, _ = generated_npc_combat_ratings(source)
             strength, profile = source.strength, TestProfile(ws, melee)
+        from towr.domain.pc_npc_potion_models import npc_potion_bonus,npc_enhanced_profile
+        strength+=npc_potion_bonus(state,actor_id,'strength')
+        profile=npc_enhanced_profile(state,actor_id,Skill.MELEE,profile)
         spent = _npc_equip_used(state, actor_id)
     if target_id in pcs:
         victim = state.participant(target_id)

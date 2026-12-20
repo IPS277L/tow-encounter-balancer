@@ -37,6 +37,7 @@ from towr.rules.turn_resolution import reserve_combat_action_slot, start_combat_
 
 
 def active(*, target_zone='b', used_free=False, conditions=(), wounds=0):
+    from towr.domain.enchanted_item_models import EnchantedItems
     creature = wolf()
     injury = replace(creature.snapshot.state.injury, wounds=wounds,
         conditions=ConditionState(frozenset(conditions)))
@@ -44,7 +45,8 @@ def active(*, target_zone='b', used_free=False, conditions=(), wounds=0):
         state=replace(creature.snapshot.state, injury=injury)))
     state = prepared(creature, round_number=2)
     state.source.battlefield = PcBattlefieldSpec(RangedWeaponRange.MEDIUM, RangedWeaponRange.LONG)
-    state.source.participant = lambda actor: SimpleNamespace(talents=())
+    state.source.party = (SimpleNamespace(actor_id='pc',talents=(),enchanted_items=EnchantedItems()),)
+    state.source.participant = lambda actor: next(row for row in state.source.party if row.actor_id==actor)
     state.source.enemy = lambda actor: next(row for row in state.source.npc_sources if row.state.actor_id == actor)
     field = replace(creature.source.initial_battlefield,
         spatial=replace(creature.source.initial_battlefield.spatial, round_number=2))
@@ -66,6 +68,8 @@ def active(*, target_zone='b', used_free=False, conditions=(), wounds=0):
     state.pending_wound = None
     state.magic_pending = None
     state.ongoing_dispel_window = None
+    state.interceptions = ()
+    state.reinforcements = ()
     state.briarroot_bindings = ()
     state.weighted_nets = ()
     state.live_party = state.party

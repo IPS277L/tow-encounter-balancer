@@ -140,6 +140,8 @@ def prepare_pc_distract(state, offer):
     source = social_expectation_test(source,pc_social_standing(state,actor,target,offer.id,offer.skill))
     from towr.domain.pc_social_illusion_models import modify_social_illusion_test
     source = modify_social_illusion_test(state,actor,target,offer.id,offer.skill,source)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    source = prepare_luckstone_test(state,actor,source)
     ordinary = _social_test(state,target,identifier+':opposition',Skill.WILLPOWER,actor,sight_required=False)
     snake, opposition = select_snake_charmer_test(state,actor,target,ordinary)
     skill = Skill.WILLPOWER if snake is None else snake.opportunity.skill
@@ -420,6 +422,9 @@ def project_distract_recovery(state, proof):
 
 
 def distraction_body_updates(state, proof):
+    from towr.domain.pc_crystal_ball_models import PcCrystalBallProof, project_crystal_ball_study
+    if type(proof) is PcCrystalBallProof:
+        return (proof.actor_id,),project_crystal_ball_study(state,proof)
     from towr.domain.pc_investigation_models import PcInvestigationProof, project_investigation
     if type(proof) is PcInvestigationProof:
         return (proof.actor_id,),project_investigation(state,proof)

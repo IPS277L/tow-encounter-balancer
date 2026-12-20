@@ -157,10 +157,19 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
         result = resolver(state, rng, decisions)
         if result is not None:
             return result
+    from towr.engine.pc_silver_horn_execution import expected_silver_horn_step
+    horn=expected_silver_horn_step(state,rng,decisions)
+    if horn is not None:return horn
     from towr.domain.pc_fascinating_rift_models import expected_fascinating_rift_close
     rift_close = expected_fascinating_rift_close(state)
     if rift_close is not None:
         return rift_close
+    from towr.domain.pc_gauntlet_models import expected_gauntlet_challenge
+    duel=expected_gauntlet_challenge(state)
+    if duel is not None:return duel
+    from towr.domain.pc_enchanted_drinks_models import expected_enchanted_drink
+    drink=expected_enchanted_drink(state)
+    if drink is not None:return drink
     from towr.engine.pc_ingestion_execution import resolve_pc_ingestion
     ingestion=resolve_pc_ingestion(state,rng,decisions)
     if ingestion is not None:return ingestion
@@ -175,6 +184,9 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
     feigned=execute_pc_feigned_flight(state,rng,decisions)
     if feigned is not None:return feigned
     from towr.engine.pc_hold_line_execution import resolve_pc_hold_line
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale=expected_whisper_speech_exhale(state,'hold_line')
+    if exhale is not None:return exhale
     hold_line=resolve_pc_hold_line(state,rng,decisions)
     if hold_line is not None:return hold_line
     from towr.domain.pc_riposte_models import expected_riposte_profile_ack, resolve_pc_riposte
@@ -335,7 +347,8 @@ def _resolve_physical_reaction(state, rng, decisions):
     landing = expected_companion_landing(state)
     if landing is not None:
         return landing
-    return None
+    from towr.domain.pc_carpet_models import expected_pc_carpet_move
+    return expected_pc_carpet_move(state)
 
 
 def _resolve_area_reaction(state, rng, decisions):
@@ -477,6 +490,9 @@ def _resolve_magic_reaction(state, rng, decisions):
                         task.spell_hazard.avoidance_skill,test,rng,decisions,allow_honour=False)
                     return PcMagicEffectProof(task,roll,fate_decline=decline,glorious=glorious)
                 return PcMagicEffectProof(task,resolve_test(test,rng,decisions=decisions))
+            from towr.domain.pc_enchanted_drinks_models import expected_whisper_magic_speech_exhale
+            exhale=expected_whisper_magic_speech_exhale(state)
+            if exhale is not None:return exhale
             return build_magic_effect(state, rng)
         elif phase.miscast_request is not None:
             from towr.domain.pc_familiar_magic_models import build_pc_miscast_roll
@@ -506,7 +522,10 @@ def _resolve_magic_reaction(state, rng, decisions):
                     test = resolve_test(request,rng,decisions=decisions)
                     decline = glorious = None
                 return complete_smash_opposition(state,test,decline,glorious)[0]
-            return build_pc_casting_commit(state)
+            commit=build_pc_casting_commit(state)
+            from towr.domain.pc_enchanted_drinks_models import expected_whisper_hammerhand_exhale
+            exhale=expected_whisper_hammerhand_exhale(state,commit)
+            return commit if exhale is None else exhale
         else:
             from towr.domain.magic_willpower_models import guarded_magic_willpower_test
             test_request = guarded_magic_willpower_test(reaction)
@@ -558,6 +577,9 @@ def _resolve_magic_reaction(state, rng, decisions):
     if battle_spell_end is not None:
         return battle_spell_end
     from towr.engine.pc_necromancy_item_execution import execute_skull_order
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale=expected_whisper_speech_exhale(state,'skull')
+    if exhale is not None:return exhale
     skull_order = execute_skull_order(state,rng,decisions)
     if skull_order is not None:
         return skull_order
@@ -574,9 +596,15 @@ def _resolve_magic_reaction(state, rng, decisions):
     if discovery is not None:
         return discovery
     from towr.domain.pc_earth_spirit_models import expected_free_earth_spirit_order
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale=expected_whisper_speech_exhale(state,'spirit_free')
+    if exhale is not None:return exhale
     spirit_order = expected_free_earth_spirit_order(state)
     if spirit_order is not None:
         return spirit_order
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale=expected_whisper_speech_exhale(state,'skeleton')
+    if exhale is not None:return exhale
     skeleton_order = expected_skeleton_order(state)
     if skeleton_order is not None:
         return skeleton_order

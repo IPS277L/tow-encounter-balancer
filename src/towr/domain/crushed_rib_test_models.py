@@ -18,6 +18,7 @@ from towr.domain.magic_models import (
     MiscastPoolIncreaseSourceKind, WizardMagicState,
 )
 from towr.domain.test_models import (
+    rolled_test_successes, test_applied_rule_ids,
     DiceModifier, InitialTestRoll, InlineProfile, QualityModifier, QualityModifierSource,
     RerollLock, RerollTrace, RollTrace, SuccessModifier, TestProfile, TestQuality, TestRequest, TestResult,
 )
@@ -313,17 +314,16 @@ def _completed_test(request, result):
         if reroll.original != initial.initial_values[reroll.index]:
             raise ValueError('Crushed Rib reroll has a foreign original value')
         final[reroll.index] = reroll.replacement
-    rolled_successes = sum(v <= initial.threshold for v in final)
+    rolled_successes = rolled_test_successes(request, tuple(final), initial.threshold)
     delta = sum(modifier.amount for modifier in request.success_modifiers)
-    rules = tuple(modifier.rule_id for modifiers in (request.dice_modifiers, request.quality_modifiers,
-                  request.success_modifiers, request.reroll_locks) for modifier in modifiers)
+    rules = test_applied_rule_ids(request)
     _ordered(trace.applied_rule_ids)
     for rule_id in trace.applied_rule_ids:
         _identifier(rule_id)
     expected = RollTrace(request.id, initial.base_dice, initial.pool_cap, initial.regular_dice_delta,
         initial.cap_bypassing_dice, initial.dice_before_minimum, initial.rolled_dice, initial.threshold,
         initial.minimum_die_rule_applied, TestQuality.GRIM, initial.initial_values, trace.rerolls,
-        tuple(final), rolled_successes, delta, max(0, rolled_successes + delta), rules)
+        tuple(final), rolled_successes, delta, max(0, rolled_successes + delta), rules, luckstone=request.luckstone)
     if trace != expected:
         raise ValueError('Crushed Rib completed Test trace differs from its full prepared source')
 
@@ -336,7 +336,7 @@ def _completed_casting(source, result):
     for value in (result.request_id, result.caster_id, result.lore_id):
         _identifier(value)
     for value in (result.previous_casting_successes, result.latest_roll_successes, result.miscast_dice_added,
-            result.mixing_winds_dice):
+            result.mixing_winds_dice, result.wyrdstone_successes):
         _integer(value)
     _magic(result.state)
     _ordered(result.follow_ups)

@@ -17,6 +17,7 @@ from towr.domain.drained_test_models import (
 )
 from towr.domain.lucky_models import LuckyGamblingProof
 from towr.domain.test_models import (
+    rolled_test_successes, test_applied_rule_ids,
     DiceModifier, FateGloriousProof, InitialTestRoll, InlineProfile,
     QualityModifier, RerollLock, RerollTrace, RollTrace, Skill,
     SuccessModifier, TestProfile, TestQuality, TestRequest, TestResult,
@@ -211,12 +212,11 @@ def _completed_test(request, result):
         if reroll.original != final[reroll.index] or not 1 <= reroll.replacement <= 10:
             raise ValueError('utility reroll changed its original value or d10 result')
         final[reroll.index] = reroll.replacement
-    successes = sum(value <= parameters[6] for value in final)
+    successes = rolled_test_successes(request, tuple(final), parameters[6])
     delta = sum(mod.amount for mod in request.success_modifiers)
-    rules = tuple(mod.rule_id for mods in (request.dice_modifiers, request.quality_modifiers,
-        request.success_modifiers, request.reroll_locks) for mod in mods)
+    rules = test_applied_rule_ids(request)
     expected = RollTrace(request.id, *parameters, quality, trace.initial_values,
-        trace.rerolls, tuple(final), successes, delta, max(0, successes + delta), rules)
+        trace.rerolls, tuple(final), successes, delta, max(0, successes + delta), rules, luckstone=request.luckstone)
     if trace != expected:
         raise ValueError('utility Test trace differs from its complete bound source')
 

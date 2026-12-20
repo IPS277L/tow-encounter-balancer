@@ -22,6 +22,7 @@ from towr.domain.resolution_models import KernelAttackRequest, ResolutionResult,
 from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_models import AcquiredTalent
 from towr.domain.test_models import (
+    rolled_test_successes, test_applied_rule_ids,
     DiceModifier, InlineProfile, QualityModifier, RerollLock, RerollTrace, RollTrace, Skill,
     SuccessModifier, TestProfile, TestQuality, TestRequest, TestResult, _expected_initial_roll_parameters,
 )
@@ -152,12 +153,11 @@ def _completed_test(request, result):
                 or not 1 <= reroll.replacement <= 10 or reroll.original != final[reroll.index]):
             raise ValueError('Bash Attack changed an actual rerolled die')
         final[reroll.index] = reroll.replacement
-    successes = sum(value <= parameters[6] for value in final)
+    successes = rolled_test_successes(request, tuple(final), parameters[6])
     delta = sum(item.amount for item in request.success_modifiers)
-    rules = tuple(item.rule_id for values in (request.dice_modifiers, request.quality_modifiers,
-        request.success_modifiers, request.reroll_locks) for item in values)
+    rules = test_applied_rule_ids(request)
     expected = RollTrace(request.id, *parameters[:6], parameters[6], parameters[7], quality,
-        trace.initial_values, trace.rerolls, tuple(final), successes, delta, max(0, successes + delta), rules)
+        trace.initial_values, trace.rerolls, tuple(final), successes, delta, max(0, successes + delta), rules, luckstone=request.luckstone)
     if not _same_typed(trace, expected):
         raise ValueError('Bash Attack Test trace differs from its actual complete source')
 

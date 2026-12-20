@@ -352,8 +352,10 @@ def _athletics(state,actor,test_id):
         modifiers = tuple(item for item in modifiers if item.amount <= 0)
     magic_dice,qualities = pc_ongoing_test_modifiers(state,actor,Skill.ATHLETICS)
     from towr.domain.pc_armour_models import actor_armour_test_modifiers
-    return TestRequest(test_id,option.test_profile,(*modifiers,*magic_dice,
-        *actor_armour_test_modifiers(state,actor,Skill.ATHLETICS,control_mount=mounted)),qualities)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    return prepare_luckstone_test(state,actor,TestRequest(test_id,npc_enhanced_profile(state,actor,Skill.ATHLETICS,option.test_profile),(*modifiers,*magic_dice,
+        *actor_armour_test_modifiers(state,actor,Skill.ATHLETICS,control_mount=mounted)),qualities))
 
 
 def _charge_route(state, actor, target):

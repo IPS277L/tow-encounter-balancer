@@ -3,6 +3,8 @@ from dataclasses import asdict,fields,replace
 from enum import Enum
 
 from towr.adapters._json_common import resilience_document
+from towr.adapters._talisman_json import parse_talisman, talisman_document
+from towr.adapters._enchanted_item_json import parse_enchanted_items, enchanted_items_document, parse_consumables, consumables_document
 from towr.adapters.ranged_json_errors import RangedInputErrorCode as Code
 from towr.domain.attack_models import (
     DamageProfile,ResilienceProfile,ConditionImpactSpec,HazardImpactSpec,
@@ -170,14 +172,14 @@ def _npc(raw,*,path,error_type):
         parse_generated_components,parse_weapon_item_source,parse_armour_loadout,
     )
     from towr.adapters._tool_json import parse_tool_item_sources
-    raw=_closed(raw,{'kind'},{'components',*(_CREATURE-{'kind'})})
+    raw=_closed(raw,{'kind'},{'components','talisman','enchanted_items','consumables',*(_CREATURE-{'kind'})})
     if raw['kind']=='generated':
         _closed(raw,{'kind','components'})
         allowed={item.name for item in fields(GeneratedNpc)}-{'wizard'}|{'magic'}
         _closed(raw['components'],{'weapons','abilities','talents'},allowed)
         return parse_generated_components(raw['components'],path_prefix=path+'/components',error_type=error_type)
     if raw['kind']!='creature':raise ValueError('unknown finite reinforcement NPC source kind')
-    _closed(raw,_CREATURE)
+    _closed(raw,_CREATURE,{'talisman','enchanted_items','consumables'})
     stats=_closed(raw['characteristics'],{item.name for item in fields(CreatureCharacteristics)})
     skills=_closed(raw['skills'],{item.name for item in fields(CreatureSkills)})
     abilities=raw['white_wolf_abilities']
@@ -199,6 +201,9 @@ def _npc(raw,*,path,error_type):
         None if raw['shield_hand'] is None else _enum(raw['shield_hand'],WeaponGrip),raw['undead'],raw['can_fly'],
         usable_hands=tuple(_enum(hand,WeaponGrip) for hand in _array(raw['usable_hands'])),
         ranged=ranged,
+        talisman=parse_talisman(raw.get('talisman'),path=path+'/talisman',error_type=error_type),
+        enchanted_items=parse_enchanted_items(raw.get('enchanted_items'),path=path+'/enchanted_items',error_type=error_type),
+        consumables=parse_consumables(raw.get('consumables',[]),path=path+'/consumables',error_type=error_type),
         white_wolf_abilities=abilities)
 
 
@@ -258,7 +263,7 @@ def _npc_document(source):
     from towr.adapters._tool_json import tool_item_sources_document
     validate_creature_source(source)
     if type(source) is GeneratedNpc:return dict(kind='generated',components=generated_components_document(source))
-    return dict(kind='creature',gm_confirmation_id=source.gm_confirmation_id,
+    document = dict(kind='creature',gm_confirmation_id=source.gm_confirmation_id,
         characteristics=asdict(source.characteristics),skills=asdict(source.skills),speed=source.speed.value,
         definition=_definition_document(source.definition),weapons=[weapon_item_source_document(item) for item in source.weapons],
         armour=_plain(asdict(source.armour)),tools=tool_item_sources_document(source.tools),
@@ -266,6 +271,12 @@ def _npc_document(source):
         can_fly=source.can_fly,usable_hands=[hand.value for hand in source.usable_hands],
         ranged=None if source.ranged is None else asdict(source.ranged),
         white_wolf_abilities=None if source.white_wolf_abilities is None else {'kind':'white_wolf'})
+    items=enchanted_items_document(source.enchanted_items)
+    if items:document['enchanted_items']=items
+    if source.consumables:document['consumables']=consumables_document(source.consumables)
+    if source.talisman is not None:
+        document['talisman']=talisman_document(source.talisman)
+    return document
 
 
 def reinforcements_document(specs)->list:

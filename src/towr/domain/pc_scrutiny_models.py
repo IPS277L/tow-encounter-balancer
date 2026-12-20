@@ -153,7 +153,10 @@ def _social_test(state, actor, identifier, skill, focus, *, sight_required=True,
         if drained:
             dice = tuple(row for row in dice if row.amount <= 0)
             qualities = tuple(row for row in qualities if row.quality is not TestQuality.GLORIOUS)
-        test = TestRequest(identifier, profile, dice, qualities)
+        from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+        test = TestRequest(identifier, npc_enhanced_profile(state,actor,skill,profile), dice, qualities)
+        from towr.domain.pc_gauntlet_models import gauntlet_interference_test
+        test=gauntlet_interference_test(state,actor,() if focus is None else (focus,),test)
         if assisted:
             from towr.domain.pc_help_models import apply_skill_help
             test = apply_skill_help(state,actor,skill,test,drained=drained)
@@ -172,7 +175,8 @@ def _social_test(state, actor, identifier, skill, focus, *, sight_required=True,
             else ArcaneSightContext.AFFECTED_NORMAL_AWARENESS)
         drained = effective_medical_injury(state,actor).conditions.has(Condition.DRAINED)
         test = pc_arcane_sight_test(state,actor,test,context,drained=drained)
-    return test
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,test)
 
 
 def _scrutiny_tie_break(state, actor, target, *, initiator_skill=None, opponent_skill=None):
@@ -213,6 +217,8 @@ def prepare_pc_scrutiny(state):
         pc_social_standing(state,actor,opportunity.target_id,opportunity.id,opportunity.skill))
     from towr.domain.pc_social_illusion_models import modify_social_illusion_test
     actor_test = modify_social_illusion_test(state,actor,opportunity.target_id,opportunity.id,opportunity.skill,actor_test)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    actor_test = prepare_luckstone_test(state,actor,actor_test)
     from towr.domain.pc_distraction_talent_models import select_snake_charmer_test
     ordinary = (_social_test(state,opportunity.target_id,identifier+':opposition',Skill.WILLPOWER,
         actor,sight_required=False) if opportunity.opposed and not target_conditions.has(Condition.DEFENCELESS) else None)

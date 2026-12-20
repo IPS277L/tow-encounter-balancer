@@ -393,7 +393,9 @@ def _brawn_test(state,actor,test_id):
         modifiers=tuple(modifier for modifier in modifiers if modifier.amount<=0)
         quality=tuple(modifier for modifier in quality if modifier.quality is not TestQuality.GLORIOUS)
     from towr.domain.pc_oath_models import filter_honour_test
-    return filter_honour_test(TestRequest(test_id,profile,modifiers,quality))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    return prepare_luckstone_test(state,actor,filter_honour_test(TestRequest(test_id,npc_enhanced_profile(state,actor,Skill.BRAWN,profile),modifiers,quality)))
 
 
 def build_weighted_net_release(state,target_id,item_id):

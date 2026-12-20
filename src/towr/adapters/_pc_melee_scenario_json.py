@@ -33,6 +33,8 @@ from towr.adapters._talent_json import (
     parse_talent_owner_facts, talent_owner_facts_document,
 )
 from towr.adapters._tool_json import parse_tool_item_sources, tool_item_sources_document
+from towr.adapters._talisman_json import parse_talisman, talisman_document
+from towr.adapters._enchanted_item_json import parse_enchanted_items, enchanted_items_document, parse_consumables, consumables_document, parse_platter, platter_document
 from towr.domain.tool_inventory_models import initial_tool_inventory
 from towr.domain.battlefield_music_models import BattlefieldMusicAcoustics
 from towr.domain.pc_combat_equipment_models import PcWeaponItem,PcItemLocation
@@ -163,7 +165,7 @@ def parse_wizard_profile(raw, *, path, error_type):
     if raw is None:
         return None
     required={'origin','wizard_level','lores','memorised_spells','arcane_paraphernalia'}
-    if type(raw) is not dict or not required<=raw.keys() or raw.keys()-required-{'grimoire'}:
+    if type(raw) is not dict or not required<=raw.keys() or raw.keys()-required-{'grimoire','arcane_items'}:
         raise error_type(Code.INVALID_INPUT,'Wizard requires its closed knowledge/preparation source.',path=path)
     if type(raw['lores']) is not list or type(raw['memorised_spells']) is not list:
         raise error_type(Code.INVALID_INPUT,'Wizard knowledge requires explicit ordered arrays.',path=path)
@@ -175,8 +177,10 @@ def parse_wizard_profile(raw, *, path, error_type):
         if type(grimoire['spells']) is not list:
             raise error_type(Code.INVALID_INPUT,'Grimoire spells require an exact array.',path=path+'/grimoire/spells')
         grimoire=build_value(error_type,path+'/grimoire',GrimoireSource,**dict(grimoire,spells=tuple(build_value(error_type,path+'/grimoire/spells/'+str(i),PcSpellId,item) for i,item in enumerate(grimoire['spells']))))
+    from towr.adapters._arcane_item_json import parse_arcane_items
+    arcane_items = parse_arcane_items(raw.get('arcane_items'),path=path+'/arcane_items',error_type=error_type)
     return build_value(error_type,path,PcWizardProfile,
-        **dict(raw,grimoire=grimoire,lores=tuple(raw['lores']),
+        **dict(raw,grimoire=grimoire,arcane_items=arcane_items,lores=tuple(raw['lores']),
             memorised_spells=tuple(build_value(error_type,path+'/memorised_spells/'+str(index),PcSpellId,value)
                 for index,value in enumerate(raw['memorised_spells']))))
 
@@ -188,13 +192,25 @@ def parse_generated_magic_sources(raw, *, path, error_type):
     result=[]
     for index,item in enumerate(raw):
         entry=path+'/'+str(index)
-        if type(item) is not dict or set(item) != {'magic','talent','talent_facts'}:
+        if type(item) is not dict or not {'magic','talent','talent_facts'} <= item.keys() or item.keys()-{'magic','talent','talent_facts','tools'}:
             raise error_type(Code.INVALID_INPUT,'Magic source requires complete knowledge/acquisition facts.',path=entry)
         talents=parse_acquired_talents([item['talent']],path=entry+'/talent',error_type=error_type)
         result.append(build_value(error_type,entry,GeneratedMagicSource,
             parse_wizard_profile(item['magic'],path=entry+'/magic',error_type=error_type),talents[0],
-            parse_talent_owner_facts(item['talent_facts'],path=entry+'/talent_facts',error_type=error_type)))
+            parse_talent_owner_facts(item['talent_facts'],path=entry+'/talent_facts',error_type=error_type),
+            parse_tool_item_sources(item.get('tools',[]),path_prefix=entry+'/tools',error_type=error_type)))
     return tuple(result)
+
+
+def wizard_profile_document(wizard):
+    from towr.adapters._arcane_item_json import arcane_items_document
+    document = _plain(asdict(wizard))
+    items = arcane_items_document(wizard.arcane_items)
+    if items:
+        document['arcane_items'] = items
+    else:
+        del document['arcane_items']
+    return document
 
 
 def generated_magic_sources_document(sources):
@@ -203,9 +219,10 @@ def generated_magic_sources_document(sources):
         raise TypeError('Magic export requires its exact immutable allowed sources')
     for source in sources:
         replace(source)
-    return [dict(magic=_plain(asdict(source.wizard)),
+    return [dict(magic=wizard_profile_document(source.wizard),
         talent=acquired_talents_document((source.talent,))[0],
-        talent_facts=talent_owner_facts_document(source.talent_facts)) for source in sources]
+        talent_facts=talent_owner_facts_document(source.talent_facts),
+        **({'tools':tool_item_sources_document(source.tools)} if source.tools else {})) for source in sources]
 
 
 def parse_generated_components(raw, *, path_prefix, error_type):
@@ -219,6 +236,9 @@ def parse_generated_components(raw, *, path_prefix, error_type):
                 path_prefix=path_prefix+'/tools', error_type=error_type),
             armour=parse_armour_loadout(raw.get('armour'),
                 path_prefix=path_prefix+'/armour', error_type=error_type),
+            talisman=parse_talisman(raw.get('talisman'),path=path_prefix+'/talisman',error_type=error_type),
+            enchanted_items=parse_enchanted_items(raw.get('enchanted_items'),path=path_prefix+'/enchanted_items',error_type=error_type),
+            consumables=parse_consumables(raw.get('consumables',[]),path=path_prefix+'/consumables',error_type=error_type),
             mount=None if raw.get('mount') is None else CombatMount(raw['mount']),
             rider_kind=None if raw.get('rider_kind') is None else RiderKind(raw['rider_kind']),
             ranged=None if raw.get('ranged') is None else build_value(error_type,
@@ -264,9 +284,18 @@ def weapon_item_source_document(item):
 
 def generated_components_document(npc):
     document=_plain(asdict(npc))
+    if npc.talisman is None:
+        del document['talisman']
+    else:
+        document['talisman']=talisman_document(npc.talisman)
+    items=enchanted_items_document(npc.enchanted_items)
+    if items:document['enchanted_items']=items
+    else:del document['enchanted_items']
+    if npc.consumables:document['consumables']=consumables_document(npc.consumables)
+    else:del document['consumables']
     wizard=document.pop('wizard')
     if wizard is not None:
-        document['magic']=wizard
+        document['magic']=wizard_profile_document(npc.wizard)
     document['weapons']=[weapon_item_source_document(item) for item in npc.weapons]
     if npc.tools:
         document['tools'] = tool_item_sources_document(npc.tools)
@@ -370,7 +399,7 @@ def _parse_battlefield(data, *, path_prefix, error_type):
         return None
     path = path_prefix + '/battlefield'
     if (type(raw) is not dict or not {'initial_range','two_handed_max_range'} <= raw.keys()
-            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','illumination','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','ambush','short_size_passages','short_size_hiding','distract_opportunities','beasts_and_monsters','chariot_crossings','social_encounters','quick_changes','investigation_opportunities','aftermath','spites','arcane_observations','improvised_spells','wind_shelters','combustible_objects','initial_burning_actors','fire_zones','ignite_missiles','smash_objects','rust_objects','environment_zones','environment_boundaries','weather_hazards','miscast_hazard','miscast_small_objects','arcane_spills','feared_foes','food_stocks','unnatural_weather','miscast_recast_targets','daemon_rifts','fascinating_rifts','earth_spirit_orders','crystal_columns','shimmering_beasts','shimmering_beast_actions','friendly_faces','fools_gold','glamours','social_illusion_checks','social_illusion_inspections','apparitions','apparition_help','throw_voices','necromancy_corpses','raise_dead_orders','blood_vials','age_facts','initial_ageing','initial_stolen_voices','seances','spectral_steeds','thinking_skulls','skull_orders','skull_strikes','raise_dead_corruption','bilocations','undead_creatures','spring_sites','water_needs','pit_death_after_rounds','initial_pit_burials','runtime_dispel_access','casting_help','mixing_winds','casting_abandonments','medical_help','surgery_attempts','reload_help','aim_help','distract_help','scrutiny_help','insight_help','perception_help','spite_bargain_help','hold_line_help','arcane_observation_help','move_quietly_help','control_help','action_help'}):
+            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','illumination','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','platter_of_peace','ambush','short_size_passages','short_size_hiding','distract_opportunities','beasts_and_monsters','chariot_crossings','social_encounters','quick_changes','investigation_opportunities','aftermath','spites','arcane_observations','improvised_spells','wind_shelters','combustible_objects','initial_burning_actors','fire_zones','ignite_missiles','smash_objects','rust_objects','environment_zones','environment_boundaries','weather_hazards','miscast_hazard','miscast_small_objects','arcane_spills','feared_foes','food_stocks','unnatural_weather','miscast_recast_targets','daemon_rifts','fascinating_rifts','earth_spirit_orders','crystal_columns','shimmering_beasts','shimmering_beast_actions','friendly_faces','fools_gold','glamours','social_illusion_checks','social_illusion_inspections','apparitions','apparition_help','throw_voices','necromancy_corpses','raise_dead_orders','blood_vials','age_facts','initial_ageing','initial_stolen_voices','seances','spectral_steeds','thinking_skulls','skull_orders','skull_strikes','raise_dead_corruption','bilocations','undead_creatures','spring_sites','water_needs','pit_death_after_rounds','initial_pit_burials','runtime_dispel_access','casting_help','mixing_winds','casting_abandonments','medical_help','surgery_attempts','reload_help','aim_help','distract_help','scrutiny_help','insight_help','perception_help','spite_bargain_help','hold_line_help','arcane_observation_help','move_quietly_help','control_help','action_help'}):
         raise error_type(Code.INVALID_INPUT, 'Battlefield requires its complete scene ranges', path=path)
     return build_value(error_type, path, PcBattlefieldSpec,
         RangedWeaponRange(raw['initial_range']), RangedWeaponRange(raw['two_handed_max_range']),
@@ -501,7 +530,8 @@ def parse_scene_features(raw,*,path,error_type):
         dismounted_mounts_are_combatants=raw.get('dismounted_mounts_are_combatants',False),
         faith_context=build_value(error_type,path+'/faith_context',parse_faith_scene_context,raw.get('faith_context')),
         water=build_value(error_type,path+'/water',parse_water_scene,raw.get('water')),
-        toxin_exposures=parse_toxin_exposures(raw.get('toxin_exposures',[]),path=path+'/toxin_exposures',error_type=error_type))
+        toxin_exposures=parse_toxin_exposures(raw.get('toxin_exposures',[]),path=path+'/toxin_exposures',error_type=error_type),
+        platter_of_peace=parse_platter(raw.get('platter_of_peace'),path=path+'/platter_of_peace',error_type=error_type))
 
 
 def parse_airspace(raw,*,path,error_type):
@@ -662,6 +692,8 @@ def _parse_participant(data, *, path_prefix, error_type):
         groups=parse_groups(data.get('groups',[]),path=path_prefix+'/groups',error_type=error_type),
         scrutiny=parse_scrutiny(data.get('scrutiny'),path=path_prefix+'/scrutiny',error_type=error_type),
         perception=parse_perception(data.get('perception'),path=path_prefix+'/perception',error_type=error_type),
+        talisman=parse_talisman(data.get('talisman'),path=path_prefix+'/talisman',error_type=error_type),
+        enchanted_items=parse_enchanted_items(data.get('enchanted_items'),path=path_prefix+'/enchanted_items',error_type=error_type),
         talent_facts=None if data.get('talent_facts') is None else parse_talent_owner_facts(
             data['talent_facts'],path=path_prefix+'/talent_facts',error_type=error_type),
         consumables=tuple(build(f'{path_prefix}/consumables/{index}', ConsumableItem,
@@ -996,6 +1028,13 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
     validate_pc_melee_scenario_source(scenario)
     party = _plain([asdict(member) for member in scenario.party])
     for member, source in zip(party, scenario.party, strict=True):
+        items=enchanted_items_document(source.enchanted_items)
+        if items:member['enchanted_items']=items
+        else:del member['enchanted_items']
+        if source.talisman is None:
+            del member['talisman']
+        else:
+            member['talisman']=talisman_document(source.talisman)
         if not source.fate.temporary_credits:
             del member['fate']['temporary_credits']
         else:
@@ -1057,6 +1096,8 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
             del member['armour_worn']
         if member['wizard'] is None:
             del member['wizard']
+        else:
+            member['wizard'] = wizard_profile_document(source.wizard)
         if not member['consumables']:
             del member['consumables']
         if member['aim_second_action_policy'] is None:
@@ -1162,7 +1203,7 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
                 if row[name] is None:
                     del row[name]
         for row in document['battlefield'].get('investigation_opportunities',()):
-            for name in ('skill','gm_confirmation_id'):
+            for name in ('skill','gm_confirmation_id','obstacle_confirmation_id'):
                 if row[name] is None:
                     del row[name]
         for opportunity in document['battlefield'].get('distract_opportunities',()):
@@ -1198,6 +1239,9 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
             del document['battlefield']['water']
         else:
             document['battlefield']['water']=water_scene_document(scenario.battlefield.water)
+        if scenario.battlefield.platter_of_peace is not None:
+            document['battlefield']['platter_of_peace']=platter_document(scenario.battlefield.platter_of_peace)
+        else:document['battlefield'].pop('platter_of_peace',None)
         if scenario.battlefield.toxin_exposures:
             document['battlefield']['toxin_exposures']=toxin_exposures_document(scenario.battlefield.toxin_exposures)
         else:document['battlefield'].pop('toxin_exposures',None)

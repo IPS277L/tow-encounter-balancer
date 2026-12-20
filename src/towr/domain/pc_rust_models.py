@@ -199,7 +199,8 @@ def _current_zones(state,row):
     if row.kind is RustObjectKind.WEAPON:
         inventory = pc_actor_inventory(state,row.owner_id)
         item = next((item for item in inventory.items if item.id == row.weapon_id),None) if inventory else None
-        if item is None or item.kind in MAGIC_WEAPON_KINDS or weapon_temporarily_magical(state,row.weapon_id):
+        from towr.domain.pc_arcane_casting_models import is_staff_of_power
+        if item is None or item.kind in MAGIC_WEAPON_KINDS or is_staff_of_power(state,item) or weapon_temporarily_magical(state,row.weapon_id):
             return ()
         if item.location is WeaponItemLocation.DROPPED:
             from towr.domain.pc_briarroot_weapon_models import briarroot_weapon_on_ground
@@ -255,6 +256,9 @@ def rust_plan(state,actor,potency,targets,zone_id,maximum_targets):
                 or damage.get(row.id) is RustDamage.DESTROYED):
             continue
         owner = row.owner_id or chariot_drivers.get(row.id)
+        from towr.domain.pc_platter_models import platter_prevents_violence
+        if platter_prevents_violence(state,actor,owner):
+            continue
         if owner is not None and pc_actor_side(state,owner) is side and targets is None:
             continue
         value = (1.4 if row.kind is RustObjectKind.WEAPON else .9 if row.owner_id is not None else .3)
@@ -340,8 +344,10 @@ def validate_rust_sources(source):
         armour = None if description is None else description.armour
         if row.kind is RustObjectKind.WEAPON:
             inventory = initial_pc_weapon_inventory(member) if member is not None else npc.state.weapon_inventory
+            wizard = getattr(description, "wizard", None)
+            staff_id = None if wizard is None else wizard.arcane_items.staff_of_power
             if inventory is None or not any(unit.id == row.weapon_id
-                    and unit.kind not in MAGIC_WEAPON_KINDS for unit in inventory.items):
+                    and unit.kind not in MAGIC_WEAPON_KINDS and unit.source_item_id != staff_id for unit in inventory.items):
                 raise ValueError('rust weapon requires its actual mundane equipment unit')
         else:
             shield = (armour.shield if armour is not None else

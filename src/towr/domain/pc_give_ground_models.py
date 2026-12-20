@@ -153,7 +153,10 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False, a
     # so it cannot be laundered through a merely open destination Zone.
     if type(injury) is CharacterInjuryState:
         from towr.domain.pc_heavy_wound_models import restriction_sources
-        if restriction_sources(injury,WoundRestriction.MOVEMENT_IS_DIFFICULT_TERRAIN):
+        from towr.domain.pc_talisman_models import actor_has_talisman
+        from towr.domain.talisman_models import TalismanKind
+        if (restriction_sources(injury,WoundRestriction.MOVEMENT_IS_DIFFICULT_TERRAIN)
+                and not actor_has_talisman(state, actor, TalismanKind.RUNIC_PASSKEY)):
             return blocked
     from towr.domain.pc_battlefield_movement_models import battlefield_path_available,movement_keeps_briarroot_close
     from towr.domain.pc_scene_feature_models import difficult_terrain_crossed

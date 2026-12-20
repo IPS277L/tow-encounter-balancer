@@ -7,6 +7,7 @@ from towr.domain.condition_models import Condition
 from towr.domain.faith_prayer_test_models import _same
 if TYPE_CHECKING:
     from towr.domain.pc_investigation_models import PcInvestigationProof
+    from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
     from towr.domain.pc_distraction_models import PcDistractEnded, PcDistractProof, PcDistractRecovery
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
     from towr.domain.pc_melee_result_models import PcMeleeState
@@ -49,7 +50,7 @@ class MorrNpcDistractionExpiry:
 @dataclass(frozen=True, slots=True)
 class MorrDistraction:
     source: PcMeleeState
-    proof: PcDistractEnded | PcDistractProof | PcGroupDistractProof | PcDistractRecovery | PcInvestigationProof
+    proof: PcDistractEnded | PcDistractProof | PcGroupDistractProof | PcDistractRecovery | PcInvestigationProof | PcCrystalBallProof
     target_id: str
     previous_state: CharacterInjuryState | ProfileInjuryState = field(init=False)
     state: CharacterInjuryState | ProfileInjuryState = field(init=False)

@@ -38,9 +38,9 @@ def morr_strength(state,actor):
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
     source=pc_npc_creature_source(state,actor)
-    if type(source) is FullCreatureSource:return source.characteristics.strength
+    from towr.domain.pc_npc_potion_models import npc_potion_bonus
     if source is None:raise ValueError('Morr Character anatomy needs its actual supplied Strength')
-    return source.strength
+    return (source.characteristics.strength if type(source) is FullCreatureSource else source.strength)+npc_potion_bonus(state,actor,'strength')
 
 
 def morr_independent_burden(state,body):

@@ -45,6 +45,7 @@ class PcInvestigationOpportunity:
     exchange_lore_dice: bool = False
     sight_required: bool = False
     gm_confirmation_id: str | None = None
+    obstacle_confirmation_id: str | None = None
 
     def __post_init__(self):
         if type(self.applicable_lore_ids) is not tuple:
@@ -60,6 +61,10 @@ class PcInvestigationOpportunity:
             raise TypeError('investigation requires typed facts')
         if self.skill is not None and (type(self.skill) is not Skill or self.skill not in INVESTIGATION_SKILLS):
             raise ValueError('investigation requires a supported non-attack Skill')
+        if self.obstacle_confirmation_id is not None and (self.skill is not Skill.BRAWN
+                or type(self.obstacle_confirmation_id) is not str or not self.obstacle_confirmation_id.strip()
+                or self.kind is InvestigationKind.GAMBLING):
+            raise ValueError('inanimate obstacle requires its actual GM-confirmed Brawn check')
         if self.kind is InvestigationKind.CLUE and self.skill is not None:
             raise ValueError('a Clue cannot require a Test')
         if self.skill is None and (self.applicable_lore_ids or self.exchange_lore_dice):
@@ -220,7 +225,8 @@ def investigation_test(state, opportunity):
                 and (not drained or opportunity.bargain.difficulty < 0)):
             test = replace(test, dice_modifiers=(*test.dice_modifiers,
                 DiceModifier('RULE-SOCIAL-003:gm-difficulty', opportunity.bargain.difficulty)))
-        return test
+        from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        return prepare_luckstone_test(state,opportunity.actor_id,test)
     if opportunity.skill is None:
         return None
     from towr.domain.hatred_models import HATRED_DISTRACTION_RULE_ID
@@ -254,12 +260,17 @@ def investigation_test(state, opportunity):
     applicable = tuple(value for value in opportunity.applicable_lore_ids if value in known)
     bonus = () if drained and not thirst else tuple(DiceModifier(f'{LORE_DICE_RULE_ID}:{lore}',1) for lore in applicable)
     qualities = test.quality_modifiers
+    if opportunity.obstacle_confirmation_id is not None:
+        from towr.domain.pc_talisman_models import actor_talisman
+        from towr.domain.talisman_models import passkey_obstacle_quality
+        qualities = (*qualities,*passkey_obstacle_quality(actor_talisman(state,actor),drained=drained))
     if (opportunity.exchange_lore_dice and len(bonus) >= 2 and (not drained or insight_exception)
             and actor_has_talent(state,actor,TalentId.POLYMATH)):
         qualities = (*qualities,QualityModifier(POLYMATH_RULE_ID,TestQuality.GLORIOUS,
             QualityModifierSource.TALENT,TalentId.POLYMATH.value))
         bonus = ()
-    return replace(test,dice_modifiers=(*dice,*bonus),quality_modifiers=qualities)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,replace(test,dice_modifiers=(*dice,*bonus),quality_modifiers=qualities))
 
 
 @dataclass(frozen=True, slots=True)

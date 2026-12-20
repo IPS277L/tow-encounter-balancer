@@ -116,5 +116,13 @@ def project_pc_clock_end(state,proof,finish):
         from towr.rules.spatial_resolution import start_next_spatial_round
         battlefield = (None if state.battlefield is None else
             replace(state.battlefield,spatial=start_next_spatial_round(state.battlefield.spatial)))
-        return finish(round_state=expected,battlefield=battlefield)
+        from towr.domain.pc_potion_models import expire_pc_potion_enhancements
+        from towr.domain.pc_npc_potion_models import refresh_npc_potion_ratings
+        from towr.domain.pc_magic_weapon_models import refresh_scarab_charges
+        updates = dict(round_state=expected, battlefield=battlefield)
+        party = expire_pc_potion_enhancements(state, expected.round_number)
+        if party != state.party:
+            updates['party'] = party
+        refresh_scarab_charges(state, updates)
+        return finish(**refresh_npc_potion_ratings(state, updates))
     return None

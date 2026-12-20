@@ -17,4 +17,5 @@ def longbeard_recovery_test(state, actor, test, *, can_remove=True):
         return test
     if any(modifier.rule_id == LONGBEARD_RECOVERY_RULE_ID for modifier in test.dice_modifiers):
         raise ValueError('Longbeard cannot add the same recovery die twice')
-    return replace(test,dice_modifiers=(*test.dice_modifiers,DiceModifier(LONGBEARD_RECOVERY_RULE_ID,1)))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,replace(test,dice_modifiers=(*test.dice_modifiers,DiceModifier(LONGBEARD_RECOVERY_RULE_ID,1))))

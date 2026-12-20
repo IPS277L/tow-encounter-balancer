@@ -174,6 +174,7 @@ class PcInitialOngoingSpell:
     weapon_source_item_id: str | None = field(default=None, kw_only=True)
     ammunition_batch_id: str | None = field(default=None, kw_only=True)
     recipient_bodies: tuple[PcInitialSpellBody, ...] = field(default=(), kw_only=True)
+    ring_cast: bool = field(default=False,kw_only=True)
 
     @property
     def spell_id(self):
@@ -216,6 +217,8 @@ class PcInitialOngoingSpell:
         spell = self.spell_id
         from towr.domain.pc_initial_spell_models import validate_initial_spell_bodies
         validate_initial_spell_bodies(spell,self.recipient_ids,self.recipient_bodies)
+        if type(self.ring_cast) is not bool or self.ring_cast and spell is not PcSpellId.OAKEN_SHIELD:
+            raise ValueError('initial Ring of Taal source belongs to Oaken Shield')
         if spell is PcSpellId.FRIENDLY_FACE and self.accessible_actor_ids:
             raise ValueError('initial Friendly Face requires actual recognition before Dispelling')
         if (preflight.id!=self.instance.id+':preflight' or preflight.source.resolution_id!=self.instance.id+':cast'
@@ -293,7 +296,13 @@ def validate_initial_ongoing_spells(source):
             _same(instance.bound_object,permission.object_source.reference)
         if instance.caster_id not in actors: raise ValueError('initial caster must belong to the actual roster')
         wizard=source_actor_wizard(source,instance.caster_id)
-        if wizard is None or instance.preflight.definition.lore_id not in wizard.lores:
+        from towr.domain.pc_taal_ring_models import initial_ring_available
+        description=(source.participant(instance.caster_id) if instance.caster_id in source.pc_activation_order
+            else source.enemy(instance.caster_id).definition.generated_components)
+        if row.ring_cast:
+            if not initial_ring_available(description):
+                raise ValueError('initial Ring of Taal requires its actual observant owner')
+        elif wizard is None or instance.preflight.definition.lore_id not in wizard.lores:
             raise ValueError('initial caster requires the actual Magic Lore of the declared spell')
         spell = row.spell_id
         armour_spell = spell is PcSpellId.OAKEN_SHIELD
@@ -413,8 +422,15 @@ def validate_initial_ongoing_spells(source):
 
 def initial_spell_potency_modifiers(source,actor):
     from towr.domain.pc_magic_models import talent_spell_potency_modifiers
-    talents=(source.participant(actor).talents if actor in source.pc_activation_order else source.enemy(actor).definition.talents)
-    return talent_spell_potency_modifiers(talents)
+    from towr.domain.talisman_models import talisman_potency_modifiers
+    if actor in source.pc_activation_order:
+        owner = source.participant(actor)
+        talents = owner.talents
+    else:
+        owner = source.enemy(actor).definition.generated_components
+        talents = source.enemy(actor).definition.talents
+    return (*talent_spell_potency_modifiers(talents),
+        *talisman_potency_modifiers(getattr(owner,'talisman',None)))
 
 
 def _spell_ended_ids(source,history):
@@ -657,9 +673,11 @@ def _attempts(state,instance_id):
 def _willpower_request(state,actor,identifier,purpose):
     from towr.domain.pc_magic_actor_models import actor_wizard,actor_magic_state,actor_willpower_test
     wizard=actor_wizard(state,actor)
-    return MagicWillpowerTestRequest(identifier,actor,purpose,
-        actor_willpower_test(state,actor,identifier+':willpower',magical_reaction=True,magical_purpose=purpose),
-        actor_magic_state(state,actor),0 if wizard is None else wizard.wizard_level)
+    from towr.domain.pc_dispel_scroll_models import prepare_dispel_scroll
+    test=actor_willpower_test(state,actor,identifier+':willpower',magical_reaction=True,magical_purpose=purpose)
+    test,using_scroll=prepare_dispel_scroll(state,actor,test,purpose)
+    return MagicWillpowerTestRequest(identifier,actor,purpose,test,actor_magic_state(state,actor),
+        0 if wizard is None else wizard.wizard_level,dispel_scroll=using_scroll)
 
 
 def ongoing_dispel_test_id(state,actor,instance_id):
@@ -675,7 +693,10 @@ def build_ongoing_dispel_test(state,instance_id):
     row=_row(state,instance_id);turn=state.round_state.active_turn
     if turn is None:raise ValueError('Dispelling requires an actual active turn')
     actor=turn.actor_id
-    if (actor not in pc_active_actor_ids(state) or not actor_has_talent(state,actor,TalentId.DISPELLER)
+    identifier=ongoing_dispel_test_id(state,actor,instance_id)
+    from towr.domain.pc_dispel_scroll_models import available_dispel_scroll
+    using_scroll=available_dispel_scroll(state,actor,identifier+':willpower',MagicWillpowerPurpose.DISPELLING)
+    if (actor not in pc_active_actor_ids(state) or not (using_scroll or actor_has_talent(state,actor,TalentId.DISPELLER))
             or actor not in ongoing_dispel_access(state,row)
             or pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):
         raise ValueError('Dispelling requires actual Talent, life, ability and access to the spell')
@@ -688,7 +709,6 @@ def build_ongoing_dispel_test(state,instance_id):
     if previous and previous[-1].progress.completed:raise ValueError('completed Dispelling cannot be paid twice')
     if selected_ongoing_dispel(state)!=instance_id:
         raise ValueError('Dispelling must retain its actual pre-roll selected spell instance')
-    identifier=ongoing_dispel_test_id(state,actor,instance_id)
     request=_willpower_request(state,actor,identifier,MagicWillpowerPurpose.DISPELLING)
     from towr.domain.pc_action_help_models import AssistedAction, apply_action_help
     return replace(request,test=apply_action_help(state,actor,AssistedAction.DISPEL,Skill.WILLPOWER,request.test))
@@ -698,6 +718,7 @@ def build_ongoing_dispel_test(state,instance_id):
 class PcOngoingDispelChoice:
     instance_id:str
     utility:float
+    scroll_requested:bool=False
 
 
 def _risk(request):
@@ -733,7 +754,15 @@ def _maintenance_candidate(state,row,dispeller,identifier):
     if actor==dispeller or actor not in pc_active_actor_ids(state):return None
     if pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS):return None
     within=_caster_within_long(state,actor,dispeller)
-    if not within or not actor_magic_capable(state,actor) or actor_magic_state(state,actor).miscast_dice>actor_wizard_level(state,actor):return None
+    from towr.domain.pc_taal_ring_models import ring_observed,ring_casting_test,release_from_ring
+    ring=(row.ring_cast if type(row) is PcInitialOngoingSpell
+        else release_from_ring(state,row.creation_history_index))
+    if not within or not actor_magic_capable(state,actor):return None
+    if ring:
+        if not ring_observed(state,actor) or actor_magic_state(state,actor).miscast_dice>2:return None
+        return MagicWillpowerTestRequest(identifier,actor,MagicWillpowerPurpose.MAINTAINING,
+            ring_casting_test(state,actor,identifier+':willpower',casting=False),actor_magic_state(state,actor),2)
+    if actor_magic_state(state,actor).miscast_dice>actor_wizard_level(state,actor):return None
     return _willpower_request(state,actor,identifier,MagicWillpowerPurpose.MAINTAINING)
 
 
@@ -844,13 +873,22 @@ def choose_ongoing_dispel(state,actor):
     from towr.domain.pc_tactical_models import _distribution
     from towr.domain.pc_countercasting_models import _countercasting_tie
     from towr.domain.test_models import OpposedSide
-    if (actor not in pc_active_actor_ids(state) or not actor_has_talent(state,actor,TalentId.DISPELLER)
+    from towr.domain.pc_dispel_scroll_models import available_dispel_scroll, declared_dispel_scrolls
+    from towr.domain.pc_magic_actor_models import actor_wizard, actor_wizard_level, actor_magic_state
+    if (actor not in pc_active_actor_ids(state)
             or pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):return None
+    talent=actor_has_talent(state,actor,TalentId.DISPELLER)
+    if not talent and not declared_dispel_scrolls(actor_wizard(state,actor)):return None
+    if actor_magic_state(state,actor).miscast_dice>actor_wizard_level(state,actor):return None
     alive=set(pc_active_actor_ids(state));best=None
     for row in _dispel_sources(state):
         if actor not in ongoing_dispel_access(state,row):continue
         attempts=_attempts(state,row.instance.id)
         if attempts and attempts[-1].progress.completed:continue
+        identifier=ongoing_dispel_test_id(state,actor,row.instance.id)
+        if available_dispel_scroll(state,actor,identifier+':willpower',MagicWillpowerPurpose.DISPELLING):
+            return PcOngoingDispelChoice(row.instance.id,0.,scroll_requested=True)
+        if not talent:continue
         effective=_affected_by_dispel(state,row,actor,alive)
         if not effective:continue
         request=_willpower_request(state,actor,'tactics:dispelling:'+row.instance.id,MagicWillpowerPurpose.DISPELLING)
@@ -870,7 +908,8 @@ def choose_ongoing_dispel(state,actor):
 def selected_ongoing_dispel(state):
     turn=state.round_state.active_turn
     if turn is None or not _dispel_sources(state):return None
-    if turn.actor_id not in (*state.source.pc_activation_order,*state.source.npc_activation_order):return None
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if turn.actor_id not in (*state.source.pc_activation_order,*pc_npc_actor_ids(state)):return None
     if turn.action_slots and not turn.action_slots[-1].closed:
         if turn.action_slots[-1].declaration.improvise_approach_id!=DISPELLER_RULE_ID:return None
         choice=choose_ongoing_dispel(state,turn.actor_id)
@@ -881,7 +920,7 @@ def selected_ongoing_dispel(state):
     from towr.domain.pc_magic_actor_models import npc_magic_tactic
     _,baseline=npc_magic_tactic(state,turn.actor_id,with_utility=True)
     choice=choose_ongoing_dispel(state,turn.actor_id)
-    return choice.instance_id if choice is not None and choice.utility>baseline+1e-12 else None
+    return choice.instance_id if choice is not None and (choice.scroll_requested or choice.utility>baseline+1e-12) else None
 
 
 def is_ongoing_dispel_action(state):
@@ -919,6 +958,7 @@ def next_ongoing_maintenance(state):
     if start.result.test.effective_successes==0:return None
     request=_maintenance_candidate(state,row,start.actor_id,start.request.id+':maintaining')
     if request is None:return None
+    if request.dispel_scroll:return request
     from towr.domain.pc_tactical_models import _distribution
     from towr.domain.pc_countercasting_models import _countercasting_tie
     from towr.domain.test_models import OpposedSide

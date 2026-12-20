@@ -197,8 +197,9 @@ def build_stand_and_shoot(state):
     from towr.domain.pc_oath_models import oath_allows_attack
     from towr.domain.pc_scene_feature_models import scene_attack_visibility
     visibility = scene_attack_visibility(state, actor, target, Skill.SHOOTING)
+    from towr.domain.pc_glamourweave_models import committed_glamour_target
     if (not oath_allows_attack(state, actor, Skill.SHOOTING, weapon_use=source[2])
-            or not (visibility.visible or visibility.known_column_shot)):
+            or not (visibility.visible or visibility.known_column_shot or committed_glamour_target(state,actor,target))):
         return None
     grant = StandAndShootGrant(charge, index, *source)
     from towr.domain.pc_melee_result_models import prepare_pc_weapon_kernel

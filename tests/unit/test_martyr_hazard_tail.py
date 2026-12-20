@@ -168,7 +168,8 @@ class MartyrHazardTailTests(TestCase):
         rolled = resolve_hazard(request, SequenceRandom([1]))
         with self.assertRaises(ValueError):
             validate_pc_martyr_hazard_interception(component, rolled)
-        unpaid = SimpleNamespace(faith_actors=())
+        unpaid = SimpleNamespace(source=before.source, battlefield=before.battlefield,
+            faith_actors=(), history=())
         with self.assertRaises(ValueError):
             validate_pc_martyr_hazard_interception(unpaid, original.result)
         validate_pc_martyr_hazard_interception(unpaid, rolled)

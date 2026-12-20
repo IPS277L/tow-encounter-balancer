@@ -41,10 +41,10 @@ def build_pc_melee_trial_record(scenario, trial_index, seed, result, counts, *,
                 sum(spend.kind is FateSpendKind.SECOND_ACTION for spend in result.state.participant(member.actor_id).fate.spends)
                 -sum(spend.kind is FateSpendKind.SECOND_ACTION for spend in member.fate.spends))
                 for member in scenario.party))
-    potion_counts = None
-    if any(member.consumables for member in scenario.party):
-        potion_counts = tuple(PcPotionUseCount(member.actor_id,item.id,counts.potion[member.actor_id,item.id])
-            for member in scenario.party for item in member.consumables)
+    from towr.simulation.pc_melee_models import scenario_potion_inventory
+    inventory=scenario_potion_inventory(scenario)
+    potion_counts = (tuple(PcPotionUseCount(actor,item.id,counts.potion[actor,item.id])
+        for actor,item in inventory) if inventory else None)
     magic_counts = None
     magic_actors=magic_count_actors(scenario)
     if magic_actors:

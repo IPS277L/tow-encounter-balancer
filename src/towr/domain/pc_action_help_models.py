@@ -82,7 +82,7 @@ def validate_action_help_scene(rows):
 
 
 def validate_action_help_actors(rows, ids, player_ids, descriptions, fixed_talents, max_rounds, *,
-                                music_acoustics, allowed_talents=None):
+                                music_acoustics, allowed_talents=None, wizard_sources=None, allowed_wizards=()):
     from towr.domain.pc_distraction_models import distract_skill_profile
     from towr.domain.talent_catalog import TalentId
     required = {
@@ -99,6 +99,12 @@ def validate_action_help_actors(rows, ids, player_ids, descriptions, fixed_talen
         if row.action is AssistedAction.MUSIC and (music_acoustics is None or not music_acoustics.audible_confirmed):
             raise ValueError('music Help requires confirmed music acoustics')
         talents = required.get(row.action)
+        if row.action is AssistedAction.DISPEL:
+            from towr.domain.pc_dispel_scroll_models import declared_ongoing_scrolls
+            sources = wizard_sources or {}
+            wizards = (sources.get(row.recipient_id),) if row.recipient_id in sources or row.recipient_id in fixed_talents else allowed_wizards
+            if any(declared_ongoing_scrolls(wizard,row.recipient_id,row.round_number) for wizard in wizards):
+                continue
         if talents is None:
             continue
         if row.recipient_id in fixed_talents:
@@ -129,7 +135,8 @@ def apply_action_help(state, actor, action: AssistedAction, skill: Skill, test: 
     if target_id is not None:
         test = replace(test,id=f'{test.id}:target:{len(target_id)}:{target_id}')
     from towr.domain.pc_help_models import build_pc_test_help
-    return build_pc_test_help(state,actor,skill,test)[0]
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,build_pc_test_help(state,actor,skill,test)[0])
 
 
 def _music_test(view, actor):

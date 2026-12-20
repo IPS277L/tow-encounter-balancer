@@ -206,7 +206,8 @@ def broken_recovery_test(state, actor, identifier):
     test = (prepare_physical_test(state, actor, identifier, Skill.WILLPOWER)
         if pc_companion(state, actor) is not None or pc_summon(state, actor) is not None
         else actor_willpower_test(state, actor, identifier))
-    return longbeard_recovery_test(state, actor, test)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,longbeard_recovery_test(state, actor, test))
 
 
 def recovered_broken_injury(injury):

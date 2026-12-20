@@ -38,6 +38,9 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
         if selected is None:
             raise ValueError('no actual unconsumed Demigryph strike is available')
         expected,protection=selected
+        from towr.domain.pc_glamourweave_models import strike_glamourweave
+        if strike_glamourweave(state,expected,immediate=immediate) is not None:
+            raise ValueError("Attack must settle its actual Glamourweave exposure before Tests")
         from towr.domain.pc_weapon_intent_models import build_pc_explicit_attack_weapon_intent,weapon_use_hand
         intent=(expected.weapon_intent if immediate else build_pc_explicit_attack_weapon_intent(state,
             expected.actor_id,expected.target_id,expected.id,mount_attack=True))
@@ -105,6 +108,9 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
         weapon_intent = (selected_attack_intent if selected_attack_intent is not None
             else build_pc_attack_weapon_intent(state))
         _same(proof.weapon_intent,weapon_intent,'Attack changed its pre-price weapon/Protection intent')
+        from towr.domain.pc_glamourweave_models import attack_glamourweave,GlamourAttackKind
+        if attack_glamourweave(state,weapon_intent,GlamourAttackKind.ORDINARY) is not None:
+            raise ValueError("Attack must settle its actual Glamourweave exposure before Tests")
         expected, protection = build_pc_melee_attack(state,weapon_intent=weapon_intent)
         from towr.domain.pc_mount_attack_models import pc_uses_mount_attack,build_pc_mounted_attack_intent
         mount_attack=(build_pc_mounted_attack_intent(state,expected.actor_id,expected.target_id)
@@ -166,6 +172,9 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
         from towr.domain.pc_weapon_area_models import weapon_area_snapshot
         _same(proof.weapon_area,weapon_area_snapshot(state,expected,execution,weapon_intent.attack_use),
             'area Attack changed its frozen geometry/victims')
+        from towr.domain.pc_hail_arrow_models import build_hail_arrow_shot,hail_tasks_from_attack
+        _same(proof.hail_arrow,build_hail_arrow_shot(state,expected,execution,weapon_intent.attack_use),
+            'Hail of Doom changed its actual arrow or zone victims')
         _canonical_attack(effective_attack,result.attack)
         _ordinary_resolution(expected.kernel_request,result,state=state,action_request=expected)
         if result.request_id != expected.kernel_request.id:
@@ -203,5 +212,8 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
         from towr.domain.pc_magic_weapon_models import magic_weapon_attack_updates
         updates=magic_weapon_attack_updates(state,expected,execution,weapon_intent,proof.magic_weapon,updates)
         updates=armour_bane_attack_updates(state,proof.armour_bane,updates)
+        if proof.hail_arrow is not None:
+            phase=hail_tasks_from_attack(state,proof)
+            if phase is not None:updates['magic_pending']=phase
         return finish(round_state=execution.state,**updates,**net_updates)
     return None

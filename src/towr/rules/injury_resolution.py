@@ -170,9 +170,14 @@ def resolve_fixed_character_wound(
     )
 
 
-def resolve_profile_wound(request: ProfileWoundRequest, *,
+def resolve_profile_wound(request: ProfileWoundRequest, rng: RandomSource | None = None, *,
         decisions: WoundDecisionProvider | None = None) -> ProfileWoundResult:
     _validate_profile_wound_source(request)
+    from towr.domain.talisman_protection_models import roll_talisman_protection
+    count = request.base_wounds + sum(item.count for item in request.additional_wounds)
+    protection = roll_talisman_protection(request.id, request.target_id, count, rng, decisions)
+    if protection is not None and protection.prevented == count:
+        return _expected_profile_wound_result(request, talisman_protection=protection)
     selected = None
     if request.negation_options:
         selector = getattr(decisions, 'choose_profile_wound_negation', None)
@@ -184,7 +189,7 @@ def resolve_profile_wound(request: ProfileWoundRequest, *,
             raise InvalidWoundDecisionError('profile Wound negation selected an unavailable Rule ID')
     from towr.domain.familiar_wound_interception_models import intercept_familiar_wound
     intercepted=None if selected is not None else intercept_familiar_wound(request,decisions)
-    return _expected_profile_wound_result(request, selected,intercepted)
+    return _expected_profile_wound_result(request, selected,intercepted,protection)
 
 
 def profile_wound_request_for_impact(source, state=None) -> ProfileWoundRequest:

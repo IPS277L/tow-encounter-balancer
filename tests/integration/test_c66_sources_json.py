@@ -10,6 +10,7 @@ from tests.integration.test_generated_talents_json import talent_request
 from tests.support.perception_sources import perception_source
 from tests.support.talent_sources import paid_talent, free_talent
 from tests.unit.test_generated_npc_talent_generation import space
+from towr.adapters._enchanted_item_json import enchanted_items_document
 from towr.adapters._ingestion_json import toxin_exposures_document
 from towr.adapters._pc_melee_scenario_json import _plain, scenario_document
 from towr.adapters._perception_json import perception_document, generated_perception_sources_document
@@ -53,6 +54,7 @@ def document():
         allowed_perception_sources=(bundle,), allowed_origins=(TalentOrigin.HUMAN,),
         agility=(5,), initiative=(4,))
     raw['search_space'] = _plain(asdict(permitted))
+    raw['search_space']['enchanted_items']=[enchanted_items_document(row) for row in permitted.enchanted_items]
     raw['search_space']['allowed_perception_sources'] = generated_perception_sources_document((bundle,))
     exposure = ToxinExposure('actual:dose', 'gm:actual-dose', 1, ToxinExposurePhase.BEFORE_TURN,
         member['actor_id'], member['actor_id'], IngestionKind.INGESTED_POISON,

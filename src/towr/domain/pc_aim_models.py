@@ -80,7 +80,12 @@ def _action(proof):
         return proof.execution.slot.execution
     if type(proof) in (PcCastingProof,PcCastingTestProof):
         return proof.execution.slot.execution
-    if type(proof) is PcPotionRecoverProof:
+    from towr.domain.pc_enchanted_drinks_models import PcWhisperRecoverProof
+    from towr.domain.pc_gauntlet_models import PcGauntletPickupProof
+    from towr.domain.pc_silver_horn_models import PcSilverHornActionProof
+    if type(proof) is PcSilverHornActionProof:
+        return proof.action_receipt
+    if type(proof) in (PcPotionRecoverProof,PcWhisperRecoverProof,PcGauntletPickupProof):
         return proof.result.slot.execution
     return None
 
@@ -243,7 +248,8 @@ def pc_aim_awareness_test(state, actor, target, *, assisted=True):
     test = _pc_test(state,actor,identifier,Skill.AWARENESS,focus_actor_id=target,aim_help=assisted)
     from towr.domain.miscast_effect_models import MiscastArcaneSightTestContext
     from towr.domain.pc_arcane_sight_models import pc_arcane_sight_test
-    return pc_arcane_sight_test(state,actor,test,MiscastArcaneSightTestContext.AFFECTED_NORMAL_AWARENESS)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,pc_arcane_sight_test(state,actor,test,MiscastArcaneSightTestContext.AFFECTED_NORMAL_AWARENESS))
 
 
 def pc_aim_attack_modifiers(state, actor, target):

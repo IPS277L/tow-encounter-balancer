@@ -51,6 +51,8 @@ def _candidates(state):
     done={row.request.fact.id for row in _proofs(state) if type(row) is PcIngestionProof}
     for fact in _events(state):
         if fact.id in done or not _phase_ready(state,fact):continue
+        from towr.domain.pc_enchanted_drinks_models import tankard_exposure_allowed
+        if not tankard_exposure_allowed(state,fact):continue
         for actor in miracle_patient_ids(state,fact.anchor_actor_id,fact):
             try:injury=pc_actor_injury(state,actor)
             except ValueError:continue # An explicitly possible composition slot is absent.
@@ -314,7 +316,7 @@ def project_pc_ingestion(state,proof):
     if proof.resistance is not None:raise ValueError('a physical Hazard cannot borrow an acquisition-only receipt')
     _canonical_hazard(request,proof.test,proof.result)
     from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
-    validate_pc_martyr_hazard_interception(state,proof.result)
+    validate_pc_martyr_hazard_interception(state,proof.result,request.actor_id)
     if proof.npc_disposition is not ingestion_disposition(request,proof.result):
         raise ValueError('toxin exposure changed its actual NPC death/knockout or invented NPC Fate')
     from towr.domain.pc_morr_body_models import MorrPhysicalView

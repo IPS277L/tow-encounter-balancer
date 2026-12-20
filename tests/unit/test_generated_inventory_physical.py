@@ -50,7 +50,8 @@ def view(items,*,shield=False,ranged=None,initiative=3,dexterity=None):
         player_activation_order=('pc',),ongoing_spells=(),battlefield=None,
         enemy_activation_order=('enemy',),enemy_target_priority=('pc',),
         npc_ranged_policies=(pc_npc_ranged_policy_for_generated(components,'enemy'),) if ranged else (),
-        facts=SimpleNamespace(zone_id='arena',all_opponents_close=True),enemy=lambda actor:original)
+        facts=SimpleNamespace(zone_id='arena',all_opponents_close=True),enemy=lambda actor:original,
+        npc=lambda actor:next(row for row in (original,) if row.state.actor_id==actor))
     clock=CombatRoundState(1,(CombatTurnParticipant('pc',CombatSide.PLAYERS_AND_ALLIES),
         CombatTurnParticipant('enemy',CombatSide.OPPOSITION)),completed_turn_entity_ids=('pc',),
         active_turn=CombatTurnState('enemy',CombatSide.OPPOSITION))

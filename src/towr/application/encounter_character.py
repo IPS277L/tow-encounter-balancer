@@ -4,6 +4,8 @@ The first character-input slice starts a fresh session and a healthy battle.
 Choices below are simulator tactics, not additional tabletop rules.
 """
 from dataclasses import dataclass, field, replace
+from towr.domain.talisman_models import TalismanSource, validate_talisman
+from towr.domain.enchanted_item_models import EnchantedItems, validate_enchanted_items
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
 from towr.domain.hatred_models import GroupMembership, validate_group_memberships
@@ -85,8 +87,12 @@ class EncounterCharacter:
     scrutiny: ScrutinySource | None = field(default=None,kw_only=True)
     perception: PerceptionSource | None = field(default=None,kw_only=True)
     medical: MedicalPreparationFacts | None = field(default=None,kw_only=True)
+    talisman: TalismanSource | None = field(default=None, kw_only=True)
+    enchanted_items: EnchantedItems = field(default_factory=EnchantedItems,kw_only=True)
 
     def __post_init__(self):
+        validate_talisman(self.talisman)
+        validate_enchanted_items(self.enchanted_items)
         if type(self.actor_id) is not str or not self.actor_id.strip():
             raise ValueError('character actor ID is required')
         if type(self.armour) is not ArmourLoadout or type(self.shield) is not bool:
@@ -175,4 +181,4 @@ class EncounterCharacter:
             wizard=self.wizard,armour_worn=self.armour_worn,talents=self.talents,talent_facts=self.talent_facts,
             combat_equipment=self.combat_equipment,mount=self.mount,armour=self.armour,
             rider_kind=self.rider_kind,agilulf_code_confirmed=self.agilulf_code_confirmed,
-            oath_context=self.oath_context,faith=self.faith,familiar=self.familiar,voice=self.voice,groups=self.groups,scrutiny=self.scrutiny,perception=self.perception)
+            oath_context=self.oath_context,faith=self.faith,familiar=self.familiar,voice=self.voice,groups=self.groups,scrutiny=self.scrutiny,perception=self.perception,talisman=self.talisman,enchanted_items=self.enchanted_items)

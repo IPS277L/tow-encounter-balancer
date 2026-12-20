@@ -60,6 +60,24 @@ class NpcAllyStatisticsTests(unittest.TestCase):
         with self.assertRaises((TypeError,ValueError)):
             replace(record,npc_ally_counts=(replace(expected[0],defeated=2),))
 
+    def test_allied_npc_potion_observations_keep_actual_recover_cost(self):
+        from towr.domain.potion_models import ConsumableItem, ConsumableKind
+        from towr.simulation.pc_melee_models import PcPotionUseCount
+        from towr.adapters._pc_melee_scenario_json import scenario_document
+        source=source_with_ally()
+        npc=replace(source.npc_allies[0].definition.generated_components,
+            consumables=(ConsumableItem('dose',ConsumableKind.ENHANCEMENT,1,'strength'),))
+        source=replace(source,npc_allies=(npc.participant('ally',side=CombatSide.PLAYERS_AND_ALLIES),))
+        request=PcMeleeSimulationRequest(source,42,1)
+        record=run_pc_melee_trial(request,0,rng_factory=lambda seed:SequenceRandom([10]*150))
+        self.assertEqual(record.potion_use_counts,(PcPotionUseCount('ally','dose',1),))
+        self.assertEqual(record.npc_ally_counts[0].recover_actions,1)
+        summary=summarize_pc_melee_simulation(PcMeleeSimulationResult(request,(record,)))
+        from towr.adapters.pc_melee_json import _summary
+        self.assertEqual(_summary(summary)['potion_use_counts'],[dict(actor_id='ally',item_id='dose',count=1)])
+        # Native source is retained by the existing scenario serializer.
+        self.assertEqual(scenario_document(source)['npc_allies'][0]['npc']['consumables'][0]['id'],'dose')
+
     def test_exact_counts_and_missing_source_are_rejected(self):
         with self.assertRaises(TypeError):PcNpcAllyCount('ally',True,1,0,0,0)
         with self.assertRaises(ValueError):PcNpcAllyCount('ally',0,0,1,0,0)

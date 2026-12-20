@@ -162,7 +162,8 @@ def apparition_plan(state,caster,targets,potency):
         return SpellChoice()
     owner = fact.target_id
     target = apparition_target_placement(state,caster)
-    if target is None or (targets is not None and target not in targets):
+    from towr.domain.pc_platter_models import platter_prevents_violence
+    if target is None or platter_prevents_violence(state,caster,target) or (targets is not None and target not in targets):
         return SpellChoice()
     if owner not in pc_active_actor_ids(state) or active_apparitions(state,target):
         return SpellChoice()

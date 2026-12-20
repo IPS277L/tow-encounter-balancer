@@ -18,7 +18,7 @@ from towr.domain.magic_models import (
     MiscastPoolOutcome,
     MiscastPoolResolutionRequest,
     SpellCastRequest,
-    MIXING_WINDS_RULE_ID,
+    MIXING_WINDS_RULE_ID, BOOK_OF_ASHUR_RULE_ID, WYRDSTONE_RULE_ID,
 )
 from towr.domain.turn_models import (
     ActionExecutionReceipt,
@@ -97,6 +97,10 @@ def _complete_casting_attempt_after_test(
         raise ValueError("Casting Test result does not belong to the request")
     if casting.mixing_winds_dice != request.casting_request.mixing_winds_dice:
         raise ValueError("Casting Test result changed its committed Mixing the Winds dice")
+    if casting.wyrdstone_successes != request.casting_request.wyrdstone_successes or (
+            (BOOK_OF_ASHUR_RULE_ID in casting.applied_rule_ids) != request.casting_request.book_of_ashur):
+        raise ValueError('Casting Test result changed its committed Arcane Item')
+
 
     executed_slot = replace(
         slot,
@@ -267,7 +271,16 @@ def _validate_casting_follow_ups(
             or bool(mixing) != (MIXING_WINDS_RULE_ID in casting.test.trace.applied_rule_ids)
             or bool(mixing) != (MIXING_WINDS_RULE_ID in casting.applied_rule_ids)):
         raise ValueError("Casting result changed its Mixing the Winds source")
-    expected_increase = casting.test.trace.final_values.count(9) + mixing
+    ashur = BOOK_OF_ASHUR_RULE_ID in casting.applied_rule_ids
+    wyrdstone = casting.wyrdstone_successes
+    if (type(wyrdstone) is not int or wyrdstone < 0
+            or bool(wyrdstone) != (WYRDSTONE_RULE_ID in casting.applied_rule_ids)
+            or bool(wyrdstone) != (WYRDSTONE_RULE_ID in casting.test.trace.applied_rule_ids)
+            or ashur != (BOOK_OF_ASHUR_RULE_ID in casting.test.trace.applied_rule_ids)):
+        raise ValueError('Casting result changed its Arcane Item source')
+    expected_increase = casting.test.trace.final_values.count(9) + mixing + wyrdstone
+    if ashur:
+        expected_increase += casting.test.trace.final_values.count(10)
     if casting.miscast_dice_added != expected_increase:
         raise ValueError("Casting result Miscast count does not match roll")
     if casting.state.casting_lore_id != casting.lore_id:
@@ -289,9 +302,10 @@ def _validate_casting_follow_ups(
         raise ValueError("Rule of Nine follow-up must reference a Test")
     if source.source_id != casting.test.trace.request_id:
         raise ValueError("Miscast Pool follow-up belongs to another Test")
-    if source.resolution_id != (f"{casting.request_id}:casting-pool" if mixing else f"{casting.request_id}:rule-of-nine"):
+    if source.resolution_id != (f"{casting.request_id}:casting-pool" if mixing or wyrdstone or ashur else f"{casting.request_id}:rule-of-nine"):
         raise ValueError("Miscast Pool follow-up belongs to another casting")
-    if source.rule_id != (MIXING_WINDS_RULE_ID if mixing else "RULE-MAGIC-003:rule-of-nine"):
+    if source.rule_id != (WYRDSTONE_RULE_ID if wyrdstone else BOOK_OF_ASHUR_RULE_ID if ashur
+                          else MIXING_WINDS_RULE_ID if mixing else "RULE-MAGIC-003:rule-of-nine"):
         raise ValueError("Miscast Pool follow-up uses another rule")
 
 

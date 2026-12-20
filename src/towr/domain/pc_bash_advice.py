@@ -57,6 +57,9 @@ def bash_follow_up_value(state,actor,target,attack,protection,*,parent_damage=No
         else:
             ws,melee,_=generated_npc_combat_ratings(source)
             profile,strength=TestProfile(ws,melee),source.strength
+        from towr.domain.pc_npc_potion_models import npc_potion_bonus,npc_enhanced_profile
+        strength+=npc_potion_bonus(state,actor,'strength')
+        profile=npc_enhanced_profile(state,actor,Skill.MELEE,profile)
     if target in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import pc_protection_skill,_pc_test
         resilience=pc_shield_resilience(state,target)

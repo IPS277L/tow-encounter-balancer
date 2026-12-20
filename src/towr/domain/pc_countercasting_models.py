@@ -185,8 +185,12 @@ def complete_pc_casting_test(state, test, decline, glorious):
     execution = _complete_casting_attempt_after_test(request,casting)
     from towr.domain.pc_casting_intent_models import prepare_casting_intent
     from towr.domain.pc_magic_actor_models import actor_willpower_test
-    intent,_=prepare_casting_intent(state,request.actor_id,request.casting_request.lore_id,
-        actor_willpower_test(state,request.actor_id,request.casting_request.test.id,casting=True))
+    from towr.domain.pc_taal_ring_models import is_ring_cast,ring_casting_intent
+    if is_ring_cast(request.casting_request):
+        intent,_=ring_casting_intent(state,request.actor_id,request.casting_request.test)
+    else:
+        intent,_=prepare_casting_intent(state,request.actor_id,request.casting_request.lore_id,
+            actor_willpower_test(state,request.actor_id,request.casting_request.test.id,casting=True))
     return PcCastingTestProof(request,execution,decline,glorious,intent=intent)
 
 
@@ -203,10 +207,11 @@ def build_pc_casting_commit(state):
 
 
 def _caster_overflow(state):
-    from towr.domain.pc_magic_actor_models import actor_wizard_level,actor_magic_state
+    from towr.domain.pc_magic_actor_models import actor_magic_state
+    from towr.domain.pc_taal_ring_models import casting_source_level
     window=state.casting_window
     return (window is not None and actor_magic_state(state,window.start.actor_id).miscast_dice
-        > actor_wizard_level(state,window.start.actor_id))
+        > casting_source_level(state,window.start.actor_id,window.start.request.casting_request))
 
 
 def next_pc_countercasting_request(state):
@@ -231,21 +236,25 @@ def next_pc_countercasting_request(state):
     caster=window.start.actor_id
     if caster not in pc_active_actor_ids(state): return None
     if pc_actor_injury(state,caster).conditions.has(Condition.DEFENCELESS): return None
+    from towr.domain.pc_dispel_scroll_models import available_dispel_scroll, prepare_dispel_scroll
     used={p.actor_id for p in state.history if type(p) is PcCountercastingProof
         and p.comparison.source.round_number==state.round_state.round_number}
     for actor in pc_opponent_ids(state,caster):
-        if actor in used or not actor_has_talent(state,actor,TalentId.DISPELLER): continue
+        identifier=window.start.request.id+':counter:'+str(len(actor))+':'+actor
+        using_scroll=available_dispel_scroll(state,actor,identifier+':willpower',MagicWillpowerPurpose.COUNTERCASTING)
+        if actor in used or not (using_scroll or actor_has_talent(state,actor,TalentId.DISPELLER)): continue
         if pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS): continue
         if pc_enemy_range(state,actor,caster) is RangedWeaponRange.EXTREME: continue
         wizard=actor_wizard(state,actor)
         level=0 if wizard is None else wizard.wizard_level
         magic=actor_magic_state(state,actor)
         if magic.miscast_dice>level: continue
-        identifier=window.start.request.id+':counter:'+str(len(actor))+':'+actor
         test=actor_willpower_test(state,actor,identifier+':willpower',magical_reaction=True,
             magical_purpose=MagicWillpowerPurpose.COUNTERCASTING,focus_actor_id=caster)
-        request=MagicWillpowerTestRequest(identifier,actor,MagicWillpowerPurpose.COUNTERCASTING,test,magic,level)
-        if _countercasting_has_value(state,request): return request
+        test,using_scroll=prepare_dispel_scroll(state,actor,test,MagicWillpowerPurpose.COUNTERCASTING)
+        request=MagicWillpowerTestRequest(identifier,actor,MagicWillpowerPurpose.COUNTERCASTING,test,magic,level,
+            dispel_scroll=using_scroll)
+        if using_scroll or _countercasting_has_value(state,request): return request
     return None
 
 
@@ -293,7 +302,7 @@ def complete_pc_countercasting(state,test,decline=None,glorious=None):
     from towr.domain.magic_willpower_models import guarded_magic_willpower_test,MagicWillpowerTestResult
     from towr.domain.dispeller_countercasting_models import (DispellerCountercastingRequest,
         DispellerCountercastingReaction,DispellerCountercastingProjection)
-    from towr.domain.pc_magic_actor_models import actor_wizard_level
+    from towr.domain.pc_taal_ring_models import casting_source_level
     from towr.domain.pc_fate_test_models import validate_pc_test_fate
     request=next_pc_countercasting_request(state)
     if request is None or expected_countercasting_miscast(state) is not None:
@@ -318,7 +327,7 @@ def complete_pc_countercasting(state,test,decline=None,glorious=None):
             reroll_locks=casting_source.test.reroll_locks))
     comparison=DispellerCountercastingProjection(DispellerCountercastingRequest(
         start.request.id+':countercasting',state.source.id,state.round_state.round_number,
-        casting_source,start.execution.casting,actor_wizard_level(state,start.actor_id),
+        casting_source,start.execution.casting,casting_source_level(state,start.actor_id,start.request.casting_request),
         (*previous,reaction)))
     return PcCountercastingProof(request,result,comparison,decline,glorious)
 
@@ -421,7 +430,12 @@ def _project_pc_casting_window(state, proof, materialize):
                     injury=npc_champion_after_test(state,proof.actor_id,injury)))
         # The two independent banks must merge without replacing other PCs.
         caster=state.casting_window.start.actor_id
-        updates.update(actor_magic_update(state,caster,proof.comparison.state,prior_updates=updates))
+        from towr.domain.pc_taal_ring_models import is_ring_cast,merge_ring_casting_state
+        from towr.domain.pc_magic_actor_models import actor_magic_state
+        magic=proof.comparison.state
+        if is_ring_cast(state.casting_window.start.request.casting_request):
+            magic=merge_ring_casting_state(actor_magic_state(state,caster),magic)
+        updates.update(actor_magic_update(state,caster,magic,prior_updates=updates))
         return materialize(history=(*state.history,proof),**updates,
             casting_window=replace(state.casting_window,reactions=(*state.casting_window.reactions,proof)),
             magic_modifiers=consume_magic_modifiers(state.magic_modifiers,proof))
@@ -444,7 +458,9 @@ def _project_pc_casting_window(state, proof, materialize):
         same(proof,complete_pc_casting_test(state,test,proof.fate_decline,proof.glorious))
         raw = proof.execution.casting
         magic = replace(raw.state,miscast_dice=raw.state.miscast_dice+raw.miscast_dice_added)
-        updates = casting_test_actor_updates(state,proof.actor_id,magic,fate,intent=proof.intent)
+        from towr.domain.pc_taal_ring_models import is_ring_cast
+        updates = casting_test_actor_updates(state,proof.actor_id,magic,fate,intent=proof.intent,
+            ring=is_ring_cast(expected.casting_request))
         return materialize(history=(*state.history,proof),round_state=proof.execution.state,
             casting_window=PcCastingWindow(proof),
             magic_modifiers=consume_magic_modifiers(state.magic_modifiers,proof),**updates)
@@ -460,6 +476,10 @@ def _project_pc_casting_window(state, proof, materialize):
         raise ValueError('Casting cannot commit after replacing its actual turn')
     result = proof.casting
     magic = result.preparation.preparation.state if result.preparation is not None else result.post_test.state
+    from towr.domain.pc_taal_ring_models import is_ring_cast,merge_ring_casting_state
+    from towr.domain.pc_magic_actor_models import actor_magic_state
+    if is_ring_cast(start.request.casting_request):
+        magic=merge_ring_casting_state(actor_magic_state(state,proof.actor_id),magic,miscast=result.preparation is not None)
     from towr.domain.pc_magic_source_models import PcSpellId
     history=(*state.history,proof)
     armour_updates={}

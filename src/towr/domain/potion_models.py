@@ -13,6 +13,8 @@ from towr.domain.injury_models import CharacterInjuryState, WoundConditionEffect
 
 HEALING_POTION_RULE_ID = 'RULE-MAGIC-ITEM-007:healing-potion'
 ENHANCEMENT_POTION_RULE_ID = 'RULE-MAGIC-ITEM-007:enhancement-potion'
+ENHANCEMENT_CHARACTERISTICS = ('weapon_skill', 'ballistic_skill', 'strength', 'toughness',
+                               'initiative', 'agility', 'reason', 'fellowship')
 
 
 class ConsumableKind(str, Enum):
@@ -34,10 +36,8 @@ class ConsumableItem:
             raise TypeError('consumable kind must be typed')
         if type(self.quantity) is not int or self.quantity < 1:
             raise ValueError('consumable quantity must be a positive integer')
-        characteristics = ('weapon_skill', 'ballistic_skill', 'strength', 'toughness',
-                           'initiative', 'agility', 'reason', 'fellowship')
         if self.kind is ConsumableKind.ENHANCEMENT:
-            if self.characteristic not in characteristics:
+            if self.characteristic not in ENHANCEMENT_CHARACTERISTICS:
                 raise ValueError('Enhancement Potion must name its Characteristic')
         elif self.characteristic is not None:
             raise ValueError('Healing Potion cannot carry a Characteristic')

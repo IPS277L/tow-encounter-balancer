@@ -121,7 +121,9 @@ MEDICAL_PROOFS=(PcMedicalTreatmentProof,PcMedicalTreatmentApplicationProof,PcMed
 
 
 def medical_description(state,actor):
-    if actor in state.source.pc_activation_order: return state.source.participant(actor).pc
+    if actor in state.source.pc_activation_order:
+        from towr.domain.pc_potion_models import pc_effective_definition
+        return pc_effective_definition(state, actor)
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
     from towr.domain.generated_npc_models import GeneratedNpc
     if actor in pc_npc_actor_ids(state):
@@ -272,7 +274,8 @@ def medical_test(state,actor,identifier,skill,*,target=None,assisted=False):
         from towr.domain.pc_melee_result_models import _pc_test
         test = _pc_test(state,actor,identifier,skill,modifiers,weapon_use=None,focus_actor_id=target,
             medical_help=assisted)
-        return pc_faith_medical_test(state,actor,test)
+        from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        return prepare_luckstone_test(state,actor,pc_faith_medical_test(state,actor,test))
     description=medical_description(state,actor)
     profile=description.recall_profile if skill is Skill.RECALL else description.dexterity_profile
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
@@ -289,11 +292,15 @@ def medical_test(state,actor,identifier,skill,*,target=None,assisted=False):
     if injury.conditions.has(Condition.DRAINED):
         dice=tuple(m for m in dice if m.amount<=0);mq=tuple(q for q in mq if q.quality is not TestQuality.GLORIOUS)
     from towr.domain.pc_oath_models import filter_honour_test
-    test = TestRequest(identifier,profile,dice,mq)
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    test = TestRequest(identifier,npc_enhanced_profile(state,actor,skill,profile),dice,mq)
+    from towr.domain.pc_gauntlet_models import gauntlet_interference_test
+    test=gauntlet_interference_test(state,actor,() if target is None else (target,),test)
     if assisted:
         from towr.domain.pc_medical_help_models import apply_medical_help
         test = apply_medical_help(state,actor,skill,test)
-    return filter_honour_test(pc_faith_medical_test(state,actor,test))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,filter_honour_test(pc_faith_medical_test(state,actor,test)))
 
 
 def medical_recall_test(state, actor, target, sequence, purpose, *, assisted=True):

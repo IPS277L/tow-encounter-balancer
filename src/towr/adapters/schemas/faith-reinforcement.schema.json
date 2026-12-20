@@ -792,6 +792,9 @@
             "kind": {
               "const": "creature"
             },
+            "talisman": {"$ref": "urn:towr:pc-melee:common:1#/$defs/optional_talisman_source"},
+            "enchanted_items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enchanted_items"},
+            "consumables": {"type": "array", "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/consumable_item"}},
             "gm_confirmation_id": {
               "$ref": "#/$defs/identifier"
             },

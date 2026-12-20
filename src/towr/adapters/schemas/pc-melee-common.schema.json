@@ -2,6 +2,710 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:towr:pc-melee:common:1",
   "$defs": {
+    "scenarioHasPotions": {
+      "anyOf": [
+        {
+          "required": [
+            "party"
+          ],
+          "properties": {
+            "party": {
+              "contains": {
+                "required": [
+                  "consumables"
+                ],
+                "properties": {
+                  "consumables": {
+                    "type": "array",
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "enemies"
+          ],
+          "properties": {
+            "enemies": {
+              "contains": {
+                "required": [
+                  "definition"
+                ],
+                "properties": {
+                  "definition": {
+                    "required": [
+                      "generated_components"
+                    ],
+                    "properties": {
+                      "generated_components": {
+                        "required": [
+                          "consumables"
+                        ],
+                        "properties": {
+                          "consumables": {
+                            "type": "array",
+                            "minItems": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "npc_allies"
+          ],
+          "properties": {
+            "npc_allies": {
+              "contains": {
+                "required": [
+                  "npc"
+                ],
+                "properties": {
+                  "npc": {
+                    "required": [
+                      "consumables"
+                    ],
+                    "properties": {
+                      "consumables": {
+                        "type": "array",
+                        "minItems": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "consumable_item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "healing_potion",
+            "enhancement_potion"
+          ]
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "characteristic": {
+          "enum": [
+            null,
+            "weapon_skill",
+            "ballistic_skill",
+            "strength",
+            "toughness",
+            "agility",
+            "initiative",
+            "reason",
+            "fellowship"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "quantity",
+        "characteristic"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "healing_potion"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "characteristic": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "characteristic": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "platter_of_peace": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "gm_confirmation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "diners": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "actor_id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "arrival_source": {
+                "type": "object",
+                "properties": {
+                  "kind": {"enum": ["mount_companion", "prayer_summon", "miracle_reinforcement", "daemon_rift", "raised_skeleton", "spectral_steed"]},
+                  "owner_id": {"$ref": "#/$defs/identifier"},
+                  "occurrence": {"type": "integer", "minimum": 1},
+                  "source_id": {"$ref": "#/$defs/identifier"},
+                  "reinforcement_id": {"$ref": "#/$defs/identifier"}
+                },
+                "required": ["kind", "owner_id"],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {"properties": {"kind": {"enum": ["miracle_reinforcement", "raised_skeleton", "spectral_steed"]}}},
+                    "then": {"required": ["source_id"]},
+                    "else": {"not": {"required": ["source_id"]}}
+                  },
+                  {
+                    "if": {"properties": {"kind": {"const": "miracle_reinforcement"}}},
+                    "then": {"required": ["reinforcement_id"]},
+                    "else": {"not": {"required": ["reinforcement_id"]}}
+                  },
+                  {
+                    "if": {"properties": {"kind": {"const": "mount_companion"}}},
+                    "then": {"properties": {"occurrence": {"const": 1}}}
+                  }
+                ]
+              },
+              "first_round": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "last_round": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              }
+            },
+            "oneOf": [
+              {"required": ["actor_id"], "not": {"required": ["arrival_source"]}},
+              {"required": ["arrival_source"], "not": {"anyOf": [{"required": ["actor_id"]}, {"required": ["body"]}]}}
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 2
+        },
+        "end_round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_reason": {
+          "enum": [
+            "empty",
+            "removed"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "gm_confirmation_id",
+        "diners"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "end_round": [
+          "end_reason"
+        ],
+        "end_reason": [
+          "end_round"
+        ]
+      }
+    },
+    "enchanted_items": {
+      "type": "object",
+      "properties": {
+        "ring_of_taal": {
+          "type": "object",
+          "properties": {
+            "strictures_observed": {
+              "type": "boolean"
+            },
+            "casts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/identifier"
+                  },
+                  "round_number": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "body": {
+                    "enum": [
+                      "first",
+                      "second"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "round_number"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "observance_events": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/identifier"
+                  },
+                  "round_number": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "strictures_observed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "round_number",
+                  "strictures_observed"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "strictures_observed"
+          ],
+          "additionalProperties": false
+        },
+        "silver_horn": {
+          "type": "boolean"
+        },
+        "silver_horn_uses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "round_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "recipients": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "actor_id": {
+                      "$ref": "#/$defs/identifier"
+                    },
+                    "choice": {
+                      "enum": [
+                        "remove_broken",
+                        "advance"
+                      ]
+                    },
+                    "enemy_id": {
+                      "$ref": "#/$defs/identifier"
+                    },
+                    "zone_id": {
+                      "$ref": "#/$defs/identifier"
+                    },
+                    "body": {
+                      "enum": [
+                        "first",
+                        "second"
+                      ]
+                    },
+                    "enemy_body": {
+                      "enum": [
+                        "first",
+                        "second"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "actor_id",
+                    "choice"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "choice": {
+                            "const": "advance"
+                          }
+                        }
+                      },
+                      "then": {
+                        "required": [
+                          "enemy_id",
+                          "zone_id"
+                        ]
+                      },
+                      "else": {
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "enemy_id"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "zone_id"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "enemy_body"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "minItems": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "round_number",
+              "recipients"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "tankard": {
+          "type": "boolean"
+        },
+        "whisper_uses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "round_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "round_number"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "whisper_breaths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "round_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "exhale",
+                  "breathe"
+                ]
+              },
+              "gm_confirmation_id": {
+                "$ref": "#/$defs/identifier"
+              }
+            },
+            "required": [
+              "id",
+              "round_number",
+              "kind",
+              "gm_confirmation_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "tankard_events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "round_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "fill",
+                  "drink",
+                  "pour_out"
+                ]
+              },
+              "gm_confirmation_id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "liquid_id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "potable": {
+                "type": "boolean"
+              },
+              "alcohol_exposure_id": {
+                "$ref": "#/$defs/identifier"
+              }
+            },
+            "required": [
+              "id",
+              "round_number",
+              "kind",
+              "gm_confirmation_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "flying_carpet": {
+          "type": "boolean"
+        },
+        "gauntlet": {
+          "type": "boolean"
+        },
+        "carpet_body": {"enum": ["first", "second"]},
+        "carpet_mount_rounds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "carpet_dismount_rounds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "uniqueItems": true
+        },
+        "gauntlet_challenges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "round_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              "target_id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "target_body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "round_number",
+              "target_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "gauntlet_pickups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "round_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              "owner_id": {
+                "$ref": "#/$defs/identifier"
+              }
+            },
+            "required": [
+              "id",
+              "round_number",
+              "owner_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "hail_arrows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "round_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              "weapon_source_id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "target_id": {
+                "$ref": "#/$defs/identifier"
+              },
+              "target_body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              },
+              "sturdy_bow_confirmation_id": {
+                "$ref": "#/$defs/identifier"
+              }
+            },
+            "required": [
+              "id",
+              "round_number",
+              "weapon_source_id",
+              "target_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "talisman_source": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": ["glamourweave", "luckstone", "obsidian_lodestone", "runic_passkey", "talisman_of_protection"]
+        },
+        "initial_lucky_dice": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "uses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "test_id": {"$ref": "#/$defs/identifier"},
+              "count": {"type": "integer", "minimum": 1, "maximum": 3},
+              "timing": {"enum": ["before", "after"]},
+              "dawn_id": {"$ref": "#/$defs/identifier"}
+            },
+            "required": ["test_id", "count", "timing"],
+            "additionalProperties": false
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "luckstone"}}},
+          "else": {"properties": {"initial_lucky_dice": {"const": 0}, "uses": {"maxItems": 0}}}
+        }
+      ]
+    },
+    "optional_talisman_source": {
+      "anyOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/talisman_source"}
+      ]
+    },
     "identifier": {
       "type": "string",
       "minLength": 1,
@@ -3097,63 +3801,12 @@
     "participant": {
       "type": "object",
       "properties": {
+        "talisman": {"$ref": "#/$defs/optional_talisman_source"},
+        "enchanted_items": {"$ref": "#/$defs/enchanted_items"},
         "consumables": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "kind": {
-                "enum": [
-                  "healing_potion",
-                  "enhancement_potion"
-                ]
-              },
-              "quantity": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "characteristic": {
-                "enum": [
-                  null,
-                  "weapon_skill",
-                  "strength",
-                  "toughness",
-                  "agility"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "kind",
-              "quantity",
-              "characteristic"
-            ],
-            "additionalProperties": false,
-            "if": {
-              "properties": {
-                "kind": {
-                  "const": "healing_potion"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "characteristic": {
-                  "type": "null"
-                }
-              }
-            },
-            "else": {
-              "properties": {
-                "characteristic": {
-                  "type": "string"
-                }
-              }
-            }
+            "$ref": "#/$defs/consumable_item"
           }
         },
         "close_shooting_protection_skill": {
@@ -5475,38 +6128,21 @@
     },
     "potionSummaryPresence": {
       "if": {
-        "properties": {
-          "request": {
-            "properties": {
-              "scenario": {
-                "properties": {
-                  "party": {
-                    "contains": {
-                      "properties": {
-                        "consumables": {
-                          "type": "array",
-                          "minItems": 1
-                        }
-                      },
-                      "required": [
-                        "consumables"
-                      ]
-                    }
-                  }
-                },
-                "required": [
-                  "party"
-                ]
-              }
-            },
-            "required": [
-              "scenario"
-            ]
-          }
-        },
         "required": [
           "request"
-        ]
+        ],
+        "properties": {
+          "request": {
+            "required": [
+              "scenario"
+            ],
+            "properties": {
+              "scenario": {
+                "$ref": "#/$defs/scenarioHasPotions"
+              }
+            }
+          }
+        }
       },
       "then": {
         "properties": {
@@ -5597,9 +6233,87 @@
       ],
       "additionalProperties": false
     },
+    "arcane_items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "book_of_ashur": {
+          "type": "string",
+          "minLength": 1
+        },
+        "book_literacy_confirmed": {
+          "type": "boolean"
+        },
+        "crystal_ball": {
+          "type": "boolean"
+        },
+        "crystal_ball_studies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": [
+              "round_number",
+              "attack_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "round_number": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "attack_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "body": {
+                "enum": [
+                  "first",
+                  "second"
+                ]
+              }
+            }
+          }
+        },
+        "dispel_scrolls": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "staff_of_power": {
+          "type": "string",
+          "minLength": 1
+        },
+        "wyrdstone": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "test_id"
+            ],
+            "properties": {
+              "test_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "successes": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
     "wizard_profile": {
       "type": "object",
       "properties": {
+        "arcane_items": {"$ref": "#/$defs/arcane_items"},
         "origin": {
           "enum": [
             "human",
@@ -5704,6 +6418,9 @@
     "generated_components": {
       "type": "object",
       "properties": {
+        "talisman": {"$ref": "#/$defs/optional_talisman_source"},
+        "consumables": {"type": "array", "items": {"$ref": "#/$defs/consumable_item"}},
+        "enchanted_items": {"$ref": "#/$defs/enchanted_items"},
         "tools": {
           "type": "array",
           "items": {
@@ -7573,6 +8290,7 @@
         "skull_strikes": {"$ref": "#/$defs/skull_strikes"},
         "raise_dead_orders": {"$ref": "#/$defs/raise_dead_orders"},
         "raise_dead_corruption": {"$ref": "#/$defs/raise_dead_corruption"},
+        "platter_of_peace": {"$ref": "#/$defs/platter_of_peace"},
         "bilocations": {"$ref": "#/$defs/bilocations"},
         "undead_creatures": {"$ref": "#/$defs/undead_creatures"},
         "spring_sites": {"$ref": "#/$defs/spring_sites"},
@@ -10474,6 +11192,7 @@
             "additionalProperties": false
           },
           "raise_dead_failure_condition": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone", "staggered"]},
+          "wyrdstone_failure_condition": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone", "staggered"]},
           "vitae_failure_condition": {"enum": ["ablaze", "blinded", "broken", "burdened", "critically_injured", "deafened", "defenceless", "distracted", "drained", "prone", "staggered"]},
           "chaos": {
             "type": "object",
@@ -10517,7 +11236,8 @@
           "applicable_lore_ids": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true},
           "exchange_lore_dice": {"type": "boolean"},
           "sight_required": {"type": "boolean"},
-          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "obstacle_confirmation_id": {"$ref": "#/$defs/identifier"}
         },
         "required": ["id", "actor_id", "round_number", "kind", "zone"],
         "additionalProperties": false
@@ -11695,6 +12415,7 @@
         },
         "weapon_source_item_id": {"$ref": "#/$defs/identifier"},
         "ammunition_batch_id": {"$ref": "#/$defs/identifier"},
+        "ring_cast": {"type": "boolean"},
         "remaining_turns": {
           "type": "integer",
           "minimum": 1
@@ -11807,7 +12528,8 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 2
-        }
+        },
+        "obstacle_confirmation_id": {"$ref": "#/$defs/identifier"}
       },
       "allOf": [
         {

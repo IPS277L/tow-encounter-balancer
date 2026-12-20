@@ -1,5 +1,7 @@
 """Common PC/NPC Casting, direct spells and mandatory Miscast journal phases."""
 from __future__ import annotations
+
+from towr.domain.talisman_protection_models import TalismanProtectionRoll, roll_talisman_protection, protection_receipt
 from towr.domain.injury_models import CharacterInjuryState, injury_is_defeated
 
 from dataclasses import dataclass, field, fields, is_dataclass, replace
@@ -163,6 +165,7 @@ class PcMagicInterruptionProof:
     targets: SpellCastExecutionResult | None = field(default=None, kw_only=True)
     ongoing_origin: OngoingSpellLifetimeOrigin | None = field(default=None, kw_only=True)
     wind_zones: tuple[str, ...] = field(default=(), kw_only=True)
+    ring_interruption: bool = field(default=False,kw_only=True)
 
     @property
     def source_id(self):
@@ -197,6 +200,8 @@ class PcMagicEffectProof:
     gm_disposition: NpcDefeatDisposition | None = field(default=None, kw_only=True)
     fate_decline: PcFateDecline | None = field(default=None, kw_only=True)
     glorious: FateGloriousSpendResult | None = field(default=None, kw_only=True)
+
+    talisman_protection: 'TalismanProtectionRoll | None' = field(default=None, kw_only=True)
 
     def __post_init__(self):
         if self.task.kind not in (PcMagicTaskKind.SPELL_HAZARD,PcMagicTaskKind.RALLY,PcMagicTaskKind.CURSE_RESISTANCE,
@@ -291,16 +296,18 @@ def magic_hand(state, actor):
 def npc_magic_recover_request(state):
     """A real profile Wizard Recover removes one own pool die, never a Wound."""
     from towr.domain.pc_magic_actor_models import actor_wizard,actor_magic_state
+    from towr.domain.pc_taal_ring_models import actor_ring
     from towr.domain.pc_actor_models import pc_actor_injury,pc_opponent_ids
     from towr.domain.pc_melee_result_models import pc_melee_action_id,pc_melee_selected_action
     from towr.domain.recover_models import (RecoverActionExecutionRequest,RecoverMode,
         RecoverStandardChoice,RecoverConditionTarget)
     turn=state.round_state.active_turn
-    if turn is None or turn.actor_id not in state.source.npc_activation_order:
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if turn is None or turn.actor_id not in pc_npc_actor_ids(state):
         return None
     actor=turn.actor_id
     injury=pc_actor_injury(state,actor)
-    if actor_wizard(state,actor) is None or type(injury) is not ProfileInjuryState or injury_is_defeated(injury):
+    if (actor_wizard(state,actor) is None and actor_ring(state,actor) is None or type(injury) is not ProfileInjuryState or injury_is_defeated(injury)):
         return None
     if pc_melee_selected_action(state) is not CombatActionKind.RECOVER:
         return None
@@ -353,7 +360,8 @@ def magic_test_modifiers(state, actor, skill):
 
 def external_magic_conditions(state, actor, *, body=None):
     from towr.domain.pc_curse_of_years_models import ageing_conditions
-    return ageing_conditions(state, actor,body=body) | frozenset(modifier.condition for modifier in state.magic_modifiers
+    from towr.domain.pc_enchanted_drinks_models import whisper_conditions
+    return ageing_conditions(state, actor,body=body) | whisper_conditions(state,actor,body=body) | frozenset(modifier.condition for modifier in state.magic_modifiers
         if modifier.target_id == actor and modifier.condition is not None)
 
 
@@ -422,6 +430,15 @@ def build_pc_casting_request(state):
     from towr.domain.pc_actor_models import pc_actor_injury
     actor = state.round_state.active_turn.actor_id
     injury = pc_actor_injury(state,actor)
+    from towr.domain.pc_taal_ring_models import (selected_taal_ring_cast,ring_casting_state,
+        ring_casting_test,ring_casting_intent,TAAL_RING_RULE_ID)
+    ring=selected_taal_ring_cast(state)
+    if ring is not None:
+        action_id=pc_melee_action_id(state,actor)
+        _,test=ring_casting_intent(state,actor,ring_casting_test(state,actor,action_id+':willpower'))
+        request=CastingTestRequest(action_id+':casting',actor,'battle_magic',test,
+            ring_casting_state(actor_magic_state(state,actor)),rule_id=TAAL_RING_RULE_ID)
+        return CastingAttemptExecutionRequest(action_id+':casting:execute',state.round_state,actor,1,request)
     from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
     if actor_bound_to_chivalric_combat(state,actor):
         raise ValueError('Agilulf chivalric combat cannot replace hand-to-hand combat with an offensive spell')
@@ -465,7 +482,10 @@ def _magic_resilience(state,actor):
 
 def _magic_potency_modifiers(state,actor):
     from towr.domain.talent_actor_models import actor_acquired_talents
-    return talent_spell_potency_modifiers(actor_acquired_talents(state,actor))
+    from towr.domain.pc_talisman_models import actor_talisman
+    from towr.domain.talisman_models import talisman_potency_modifiers
+    return (*talent_spell_potency_modifiers(actor_acquired_talents(state,actor)),
+        *talisman_potency_modifiers(actor_talisman(state,actor)))
 
 
 def spell_effect_potency(state,actor,definition,potency):
@@ -516,14 +536,15 @@ def _fireball_choice(state, actor, centres, definition, potency, maximum_targets
     side=pc_actor_side(state,actor)
     best_targets=()
     best_value=float('-inf')
-    for centre in centres:
+    from towr.domain.pc_platter_models import platter_violent_targets
+    for centre in platter_violent_targets(state,actor,centres):
         if state.battlefield is not None:
             if battlefield_range(state.battlefield,actor,centre) is RangedWeaponRange.EXTREME:
                 continue
             nearby=battlefield_nearby(state.battlefield,centre,living)
         else:
             nearby=tuple(target for target in living if target!=centre)
-        targets=(centre,*nearby)
+        targets=platter_violent_targets(state,actor,(centre,*nearby))
         if maximum_targets is not None and len(targets)>maximum_targets:
             continue
         value=0.0
@@ -556,10 +577,13 @@ def spell_choice(state, actor, potency, **options):
 
 
 def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, available_successes=None,
-        only_spell=None,target_priority=None,preparable=False,wind_zones=(),zone_id=None,recast=False):
+        only_spell=None,target_priority=None,preparable=False,wind_zones=(),zone_id=None,recast=False,use_ashur=None,ring_cast=False):
     """Plan a learned cast or resolve a fixed repeat against current targets."""
     if recast and (only_spell is None or lore_id is None or target_priority is None):
         raise ValueError('Spell Recast requires its actual spell and GM target declaration')
+    from towr.domain.pc_arcane_casting_models import staff_of_power_bonus
+    if not recast and not ring_cast:
+        potency += staff_of_power_bonus(state,actor)
     if potency < 1:
         return SpellChoice()
     from towr.domain.pc_actor_models import pc_active_actor_ids
@@ -577,9 +601,17 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
     if target_priority is not None:
         live=tuple(target for target in target_priority if target in live)
     best = SpellChoice()
-    for spell in (only_spell,) if recast else casting_spells(state,actor,preparable=preparable):
+    from towr.domain.pc_platter_models import platter_violent_targets, platter_prevents_violence
+    options = ((PcSpellId.OAKEN_SHIELD,) if ring_cast else (only_spell,) if recast
+        else casting_spells(state,actor,preparable=preparable))
+    for spell in options:
         if only_spell is not None and spell != only_spell:continue
-        definition = spatial_illusion_definition(state,actor,spell)
+        from towr.domain.pc_grimoire_models import ashur_readable
+        read_ashur=(not recast and type(spell) is PcImprovisedSpell and use_ashur is not False
+            and ashur_readable(state,actor,preparable=preparable))
+        if use_ashur is True and not read_ashur:
+            continue
+        definition = spatial_illusion_definition(state,actor,spell,use_ashur=read_ashur)
         if (lore_id is not None and definition.lore_id!=lore_id
                 or available_successes is not None and available_successes<definition.casting_value):
             continue
@@ -673,13 +705,13 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
             continue
         if spell is PcSpellId.CURSE_OF_COWARDLY_FLIGHT:
             from towr.domain.pc_cowardly_flight_models import cowardly_flight_plan
-            enemies = physical_spell_targets(state,opponents)
+            enemies = platter_violent_targets(state,actor,physical_spell_targets(state,opponents))
             if target_priority is not None and not recast:
                 enemies = tuple(target for target in enemies if target in target_priority)
             if recast:
                 spatial = state.battlefield.spatial
-                enemies = tuple(target for target in physical_spell_targets(state,_spell_target_ids(state, actor))
-                    if spatial.placement_for(target).zone_id == zone_id)
+                enemies = platter_violent_targets(state,actor,tuple(target for target in physical_spell_targets(state,_spell_target_ids(state, actor))
+                    if spatial.placement_for(target).zone_id == zone_id))
             choice = cowardly_flight_plan(state,actor,enemies,potency,maximum_targets)
             if recast and choice.spell is None:
                 from towr.domain.pc_battlefield_models import _zone_distance
@@ -778,6 +810,8 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
                 present = physical_spell_targets(state,present)
                 allowed = tuple(target for target in target_priority if target in present)
                 parked = {body: (owner, conditions) for owner, body, conditions in parked_bilocation_bodies(state)}
+            if spell.effect is not PettyEffect.NARRATIVE and platter_prevents_violence(state,actor,spell.target_id) and not spell.area_effect:
+                continue
             if spell.target_id not in (present if spell.area_effect else allowed):
                 continue
             from towr.domain.pc_battlefield_models import battlefield_range
@@ -815,6 +849,8 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
                 active = {target for row in lifetimes for effect in row.active_effects
                     if (target := current_spell_effect_target(state,effect)) is not None}
                 candidates = tuple(target for target in candidates if target not in active)
+        if type(spell) is not PcImprovisedSpell or spell.effect is not PettyEffect.NARRATIVE:
+            candidates = platter_violent_targets(state,actor,candidates)
         for enemy in candidates:
             if state.battlefield is not None and type(spell) is not PcImprovisedSpell:
                 from towr.domain.pc_battlefield_models import battlefield_range
@@ -859,8 +895,9 @@ def _wind_blast_plan(state, actor, definition, potency, maximum_targets, committ
     side = pc_actor_side(state,actor)
     parked = {body: (owner, conditions) for owner, body, conditions in parked_bilocation_bodies(state)}
     best = SpellChoice(value=float('-inf'))
+    from towr.domain.pc_platter_models import platter_violent_targets
     for zones in wind_blast_areas(state,actor,potency,committed_zones):
-        targets = wind_blast_occupants(state,zones)
+        targets = platter_violent_targets(state,actor,wind_blast_occupants(state,zones))
         if (not targets and not recast) or maximum_targets is not None and len(targets)>maximum_targets:
             continue
         value = 0.
@@ -881,7 +918,8 @@ def _combustion_plan(state, actor, enemies, definition, potency, target_priority
     candidates = []
     from towr.domain.pc_bilocation_combat import physical_spell_targets, parked_bilocation_bodies
     parked = {body:(owner,conditions) for owner,body,conditions in parked_bilocation_bodies(state)}
-    for target in physical_spell_targets(state,enemies):
+    from towr.domain.pc_platter_models import platter_violent_targets
+    for target in platter_violent_targets(state,actor,physical_spell_targets(state,enemies)):
         if target_priority is not None and target not in target_priority:
             continue
         if state.battlefield is not None and battlefield_range(state.battlefield,actor,target) in (
@@ -926,8 +964,9 @@ def complete_pc_casting(state, test, decline, glorious, *, request_override=None
             raise ValueError('a frozen Casting source requires its actual native window')
         validate_pc_melee_source_types(request_override,state.casting_window.start.request)
     request = build_pc_casting_request(state) if request_override is None else request_override
-    from towr.domain.pc_magic_actor_models import actor_wizard_level
-    level = actor_wizard_level(state,request.actor_id)
+    from towr.domain.pc_taal_ring_models import is_ring_cast,casting_source_level,ring_casting_intent
+    ring=is_ring_cast(request.casting_request)
+    level = casting_source_level(state,request.actor_id,request.casting_request)
     casting = _complete_casting_test(request.casting_request,test)
     counter=(state.casting_window.reactions[-1].comparison
         if request_override is not None and state.casting_window.reactions else None)
@@ -940,11 +979,16 @@ def complete_pc_casting(state, test, decline, glorious, *, request_override=None
     from towr.domain.pc_casting_intent_models import prepare_casting_intent,committed_spell_plan
     from towr.domain.pc_magic_actor_models import actor_willpower_test
     intent=(state.casting_window.start.intent if request_override is not None else
+        ring_casting_intent(state,request.actor_id,request.casting_request.test)[0] if ring else
         prepare_casting_intent(state,request.actor_id,request.casting_request.lore_id,
             actor_willpower_test(state,request.actor_id,request.casting_request.test.id,casting=True))[0])
     options=dict(maximum_targets=1 if test.honour_bound is not None else None,
         available_successes=post_pool.casting_successes)
-    if intent is None:
+    if ring:
+        choice=spell_plan(state,request.actor_id,post_pool.latest_casting_roll_successes,
+            lore_id='battle_magic',only_spell=PcSpellId.OAKEN_SHIELD,
+            target_priority=intent.target_priority,ring_cast=True,**options)
+    elif intent is None:
         choice=spell_plan(state,request.actor_id,post_pool.latest_casting_roll_successes,
             lore_id=request.casting_request.lore_id,**options)
     else:
@@ -957,8 +1001,11 @@ def complete_pc_casting(state, test, decline, glorious, *, request_override=None
             or pc_actor_injury(state,request.actor_id).conditions.has(Condition.DEFENCELESS)):
         spell,targets=None,()
     from towr.domain.pc_spatial_illusion_models import spatial_illusion_definition
-    definition = spatial_illusion_definition(state,request.actor_id,spell) if spell is not None else None
-    selection = (CastingSpellSelection(definition.rule_id,definition.lore_id,definition.casting_value)
+    definition = spatial_illusion_definition(state,request.actor_id,spell,
+        use_ashur=intent is not None and intent.use_ashur) if spell is not None else None
+    from towr.domain.pc_arcane_casting_models import staff_of_power_bonus
+    selection = (CastingSpellSelection(definition.rule_id,definition.lore_id,definition.casting_value,
+        potency_bonus=0 if ring else staff_of_power_bonus(state,request.actor_id))
         if definition is not None else None)
     decision = None if post_pool.miscast_dice > level else CastingDecisionRequest(
         request.id+':decision',request.actor_id,post_pool,level,
@@ -1024,9 +1071,8 @@ def spell_release_lifetime(state, spell, preflight, resolved, action, clock):
     if (spell is not PcSpellId.FRIENDLY_FACE and (spell is PcSpellId.DESTROY_UNDEAD
             or preflight.definition.duration in (SpellDuration.INSTANT, SpellDuration.PERMANENT))):
         return None
-    priority = frozenset(clock.opening_priority_entity_ids)
-    order = tuple(row.entity_id for opening in (True, False) for side in clock.side_order
-        for row in clock.participants if (row.entity_id in priority) is opening and row.side is side)
+    from towr.domain.pc_actor_models import pc_retained_activation_order
+    order = pc_retained_activation_order(state,clock,tuple(row.entity_id for row in clock.participants))
     source = preflight.source
     return OngoingSpellLifetimeOrigin(OngoingSpellInstance(source.resolution_id + ':ongoing',
         state.source.id, preflight, resolved), action, order)
@@ -1177,6 +1223,21 @@ def _improvised_impact_tasks(proof, state):
     return tuple(tasks)
 
 
+def _taal_source_switch_miscast(state,actor,magic):
+    """The shared reserve exceeds the capacity of the next actual source."""
+    from towr.domain.pc_melee_result_models import pc_melee_action_id
+    from towr.domain.pc_taal_ring_models import TAAL_RING_RULE_ID
+    from towr.domain.magic_models import MiscastPoolOutcome,MiscastPoolResolutionResult
+    from towr.rules.miscast_resolution import prepare_miscast
+    source_id=pc_melee_action_id(state,actor)+':ring-source-switch'
+    identifier=source_id+':pool'
+    roll=MiscastRollRequest(identifier,source_id,actor,magic.miscast_dice,rule_id=TAAL_RING_RULE_ID)
+    result=MiscastPoolResolutionResult(identifier,actor,magic,magic.miscast_dice,0,
+        MiscastPoolOutcome.MISCAST_TRIGGERED,roll,(TAAL_RING_RULE_ID,))
+    preparation=prepare_miscast(MiscastPreparationRequest(identifier+':prepare',roll,magic))
+    return PcMagicInterruptionProof(actor,source_id,result,preparation)
+
+
 def expected_magic_interruption(state):
     from towr.domain.pc_ongoing_spell_models import expected_ongoing_miscast
     if (state.casting_window is not None or state.ongoing_dispel_window is not None
@@ -1199,41 +1260,63 @@ def expected_magic_interruption(state):
         return None
     magic=actor_magic_state(state,turn.actor_id)
     injury=pc_actor_injury(state,turn.actor_id)
-    if magic.casting_lore_id is None or injury_is_defeated(injury):
+    from towr.domain.pc_taal_ring_models import actor_ring,selected_taal_ring_cast
+    from towr.domain.turn_models import ImproviseKind
+    if (actor_ring(state,turn.actor_id) is not None and turn.action_slots
+            and not turn.action_slots[-1].closed
+            and turn.action_slots[-1].declaration.improvise_kind is ImproviseKind.SPELL):
+        ring=selected_taal_ring_cast(state) is not None
+        level=2 if ring else actor_wizard_level(state,turn.actor_id)
+        if magic.miscast_dice>level:
+            return _taal_source_switch_miscast(state,turn.actor_id,magic)
+    if (magic.casting_lore_id is None and not magic.ring_casting_active) or injury_is_defeated(injury):
         return None
     from towr.domain.pc_casting_choice_models import expected_casting_abandonment
     abandonment = expected_casting_abandonment(state)
     if abandonment is not None:
         return abandonment
     receipt = turn.action_slots[-1].execution if turn.action_slots else None
-    from towr.domain.turn_models import ImproviseKind
-    if turn.action_slots and (receipt is None or turn.action_slots[-1].declaration.improvise_kind is ImproviseKind.SPELL):
-        return None
+    if turn.action_slots and receipt is None:return None
     if receipt is None and not injury.conditions.has(Condition.DEFENCELESS):
         return None
+    casting=receipt is not None and receipt.declaration.improvise_kind is ImproviseKind.SPELL
+    from towr.domain.pc_taal_ring_models import is_ring_cast,ring_casting_state
+    from towr.domain.pc_countercasting_models import PcCastingTestProof
+    used_ring=casting and any(type(proof) is PcCastingTestProof
+        and proof.request.id==receipt.id and is_ring_cast(proof.request.casting_request) for proof in state.history)
     source_id = receipt.id if receipt is not None else pc_melee_action_id(state,turn.actor_id)+':incapacitated'
     consumed = tuple(p.source_action_id for p in state.history if type(p) is PcMagicInterruptionProof)
     from towr.domain.pc_ongoing_spell_models import PcOngoingDispelCommitProof
     consumed=(*consumed,*(p.result.action.id for p in state.history
         if type(p) is PcOngoingDispelCommitProof and p.skipped_casting is not None))
-    if source_id in consumed:
-        return None
+    ordinary_skipped=magic.casting_lore_id is not None and (not casting or used_ring) and source_id not in consumed
+    ring_source=source_id+':ring'
+    from towr.domain.pc_bilocation_combat import active_bilocation_channel
+    ring_skipped=magic.ring_casting_active and not used_ring and ring_source not in consumed and active_bilocation_channel(state) is None
+    if not ordinary_skipped and not ring_skipped:return None
     from towr.domain.pc_demigryph_models import build_pc_demigryph_strike
-    if build_pc_demigryph_strike(state) is not None:
-        return None  # The same Attack action still has its committed mount strike.
+    if build_pc_demigryph_strike(state) is not None:return None
+    ring=not ordinary_skipped
+    if ring:
+        source_id=ring_source
+        magic=ring_casting_state(magic)
+    level=2 if ring else actor_wizard_level(state,turn.actor_id)
     identifier = source_id+':skipped-casting'
-    if receipt is not None:
+    if magic.miscast_dice>level:
+        from towr.domain.pc_magic_actor_models import actor_magic_state
+        return _taal_source_switch_miscast(state,turn.actor_id,actor_magic_state(state,turn.actor_id))
+    if receipt is not None and not casting and not ring:
         result = resolve_skipped_casting_test_after_action(SkippedCastingTestAfterActionRequest(
-            identifier,turn.actor_id,receipt,magic,actor_wizard_level(state,turn.actor_id),consumed))
+            identifier,turn.actor_id,receipt,magic,level,consumed))
         pool = result.miscast_pool
     else:
         source = MiscastPoolIncreaseRequest(identifier+':increase',turn.actor_id,1,
             MiscastPoolIncreaseSourceKind.ACTION,source_id,'RULE-MAGIC-004:skipped-casting-test')
         result = pool = resolve_miscast_pool_increase(MiscastPoolResolutionRequest(
-            identifier,source,magic,actor_wizard_level(state,turn.actor_id)))
+            identifier,source,magic,level))
     prepared = (prepare_miscast(MiscastPreparationRequest(identifier+':prepare',pool.roll_request,pool.state))
         if pool.roll_request is not None else None)
-    return PcMagicInterruptionProof(turn.actor_id,source_id,result,prepared)
+    return PcMagicInterruptionProof(turn.actor_id,source_id,result,prepared,ring_interruption=ring)
 
 
 def _miscast_tasks_for_state(state, entry, source_id, caster_id):
@@ -1301,6 +1384,11 @@ def _miscast_tasks_for_state(state, entry, source_id, caster_id):
         tasks = tuple(task for task in tasks if task.target_id in party
             or pc_actor_npc_snapshot(state,bodies[task.target_id].effect.caster_id
                 if task.target_id in bodies else task.target_id).definition.injury_policy is not TargetInjuryPolicy.MONSTROSITY)
+    if tasks is not None:
+        from towr.domain.pc_platter_models import platter_violent_targets
+        protected = frozenset(platter_violent_targets(state,caster_id,tuple(task.target_id for task in tasks)))
+        tasks = tuple(task for task in tasks
+            if task.target_id in protected or task.target_id in own_bodies)
     if bodies and tasks is not None:
         tasks = tuple(replace(task,target_id=bodies[task.target_id].effect.caster_id,
             bilocation_target=None if task.kind is PcMagicTaskKind.FELLOWSHIP_GRIM else bodies[task.target_id])
@@ -1394,6 +1482,22 @@ def _magic_profile_defeat(state,target,*,task=None):
             if not any(row.target_id==target and not row.dead for row in state.morr_protections):
                 return None,None
             raise ValueError('Fireball splash under Morr needs an actual GM disposition')
+    from towr.domain.pc_hail_arrow_models import committed_hail_task
+    if committed_hail_task(state,task) is not None:
+        from towr.domain.pc_summon_defeat_models import summon_attack_pair, _outcome
+        if summon_attack_pair(state,caster,target):
+            return None,_outcome(state,caster,target)
+        decision = next((value for value in decisions if value.attacker_id==caster
+            and value.target_id==target and value.gm_approved),None)
+        if decision is not None:
+            return decision, decision.disposition
+        from towr.domain.nearby_profile_defeat_models import nearby_profile_defeat_source
+        nearby = nearby_profile_defeat_source(state,phase.source_id,caster,target,
+            defeated=True,exact_decision=None)
+        if nearby is not None:
+            return None,nearby.disposition
+        from towr.domain.pc_falling_models import falling_npc_disposition
+        return None,falling_npc_disposition(state.source,target)
     from towr.domain.pc_screaming_skull_models import committed_skull_hit
     skull_hit = committed_skull_hit(state, task) is not None
     if skull_hit:
@@ -1499,6 +1603,11 @@ def magic_damage_ground_context(state, task):
     if task.kind is not PcMagicTaskKind.DAMAGE:
         return None
     from towr.domain.pc_give_ground_models import pc_give_ground_context
+    from towr.domain.pc_hail_arrow_models import hail_task_shot
+    hail = hail_task_shot(state,task)
+    if hail is not None:
+        return pc_give_ground_context(state,task.target_id,
+            hail.actor_id if task.target_id != hail.actor_id else None, allow_friendly_source=True)
     from towr.domain.pc_screaming_skull_models import committed_skull_hit
     skull = committed_skull_hit(state, task)
     if skull is not None:
@@ -1668,6 +1777,7 @@ def build_magic_effect(state, rng):
     subject=CharacterWoundType.PLAYER if is_pc else CharacterWoundType.CHAMPION
     talents=actor_acquired_talents(state,task.target_id)
     result = decision = disposition = None
+    protection = None
     bilocation_target = _magic_bilocation_reveal_target(state, task)
 
     def wound(*,fixed=False):
@@ -1698,12 +1808,19 @@ def build_magic_effect(state, rng):
         if task.kind is PcMagicTaskKind.DAMAGE:
             resilience = _magic_resilience(state,task.target_id)
             direct = task.value > (resilience.without_armour if task.ignores_armour else resilience.total)
+            from towr.domain.pc_hail_arrow_models import committed_hail_task
+            if committed_hail_task(state,task) is not None and injury.conditions.has(Condition.DEFENCELESS):
+                direct = True
+        if direct and (character or bilocation_target is not None):
+            protection=roll_talisman_protection(task.id+':wound',task.target_id,1,rng,decisions)
         if not direct:
             result=stagger()
+        elif protection is not None and protection.prevented:
+            return PcMagicEffectProof(task,previous_injury=previous,talisman_protection=protection)
         elif bilocation_target is not None:
             result = BilocationImpactReveal(task.id,bilocation_target,BilocationHarm.WOUND)
         elif not character:
-            result=resolve_profile_wound(magic_effect_profile_wound_request(state,task),decisions=decisions)
+            result=resolve_profile_wound(magic_effect_profile_wound_request(state,task),rng,decisions=decisions)
         elif task.kind is not PcMagicTaskKind.FIXED_EARS:
             result=wound()
         elif options:
@@ -1738,7 +1855,8 @@ def build_magic_effect(state, rng):
         decision,disposition=_magic_profile_defeat(state,task.target_id)
     if direct_death and not character and bilocation_target is None:
         disposition=NpcDefeatDisposition.KILLED
-    return PcMagicEffectProof(task,result,decision,previous_injury=previous,gm_disposition=disposition)
+    return PcMagicEffectProof(task,result,decision,previous_injury=previous,gm_disposition=disposition,
+        talisman_protection=protection)
 
 
 def effect_replay_dice(proof):
@@ -1760,13 +1878,13 @@ def effect_replay_dice(proof):
         return _ReplayD10(proof.result.imagined_wound.values)
     from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleRollResult
     from towr.domain.resolution_models import StaggerImpactResult
-    if type(proof.result) is DeferredCharacterWound:
-        return _ReplayD10(())
+    protection = proof.talisman_protection or protection_receipt(proof.result)
+    prefix = () if protection is None else protection.values
     if isinstance(proof.result, CharacterWoundLifecycleRollResult):
-        return _ReplayD10(proof.result.wound_result.table_roll.values)
+        return _ReplayD10((*prefix,*proof.result.wound_result.table_roll.values))
     if isinstance(proof.result, StaggerImpactResult) and proof.result.character_wound is not None:
-        return _ReplayD10(proof.result.character_wound.table_roll.values)
-    return _ReplayD10(())
+        return _ReplayD10((*prefix,*proof.result.character_wound.table_roll.values))
+    return _ReplayD10(prefix)
 
 
 def project_petty_hazard(state, proof):
@@ -1818,11 +1936,15 @@ def project_petty_hazard(state, proof):
     return tuple(tasks), changes
 
 
-def casting_test_actor_updates(state,actor,magic,fate,*,intent=None):
+def casting_test_actor_updates(state,actor,magic,fate,*,intent=None,ring=False,miscast=False):
     """Pay the actual Casting Test/body/Fate costs once, before reactions."""
     from towr.domain.pc_magic_actor_models import actor_magic_update
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_melee_result_models import _party_update,pc_after_test
+    if ring:
+        from towr.domain.pc_taal_ring_models import merge_ring_casting_state
+        from towr.domain.pc_magic_actor_models import actor_magic_state
+        magic=merge_ring_casting_state(actor_magic_state(state,actor),magic,miscast=miscast)
     updates=actor_magic_update(state,actor,magic)
     injury=pc_actor_injury(state,actor)
     is_pc=actor in state.source.pc_activation_order
@@ -1830,7 +1952,7 @@ def casting_test_actor_updates(state,actor,magic,fate,*,intent=None):
         from towr.domain.pc_grimoire_models import casting_used_hands
         from towr.domain.pc_hand_use_models import pc_injury_after_hand_use
         injury=pc_injury_after_hand_use(state,actor,CombatActionKind.IMPROVISE,
-            casting_used_hands(state,actor,intent))
+            casting_used_hands(state,actor,None if ring else intent))
         if is_pc:
             injury=pc_after_test(state,actor,injury)
         else:
@@ -1918,7 +2040,9 @@ def _project_pc_magic_step(state, proof, materialize):
         same(proof,canonical)
         actor = proof.actor_id
         magic = proof.preparation.preparation.state if proof.preparation is not None else proof.post_test.state
-        updates=casting_test_actor_updates(state,actor,magic,fate if is_pc else None,intent=proof.intent)
+        from towr.domain.pc_taal_ring_models import is_ring_cast
+        updates=casting_test_actor_updates(state,actor,magic,fate if is_pc else None,intent=proof.intent,
+            ring=is_ring_cast(expected.casting_request),miscast=proof.preparation is not None)
         if proof.spell_id is PcSpellId.OAKEN_SHIELD:
             from towr.domain.pc_ongoing_spell_models import refresh_ongoing_npc_resilience
             from towr.domain.pc_morr_body_models import MorrPhysicalView
@@ -1936,6 +2060,10 @@ def _project_pc_magic_step(state, proof, materialize):
             from towr.domain.pc_smash_models import smash_holder_test
             tasks = tuple(replace(task, kind=PcMagicTaskKind.RECAST_SMASH_RESISTANCE)
                 if smash_holder_test(state, task.target_id, task.id) is not None else task for task in tasks)
+        if proof.ring_interruption:
+            from towr.domain.pc_taal_ring_models import merge_ring_casting_state
+            magic=merge_ring_casting_state(actor_magic_state(state,proof.actor_id),magic,
+                miscast=proof.preparation is not None)
         updates = actor_magic_update(state,proof.actor_id,magic)
         if proof.spell_id is PcSpellId.OAKEN_SHIELD:
             from towr.domain.pc_ongoing_spell_models import refresh_ongoing_npc_resilience

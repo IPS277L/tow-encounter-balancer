@@ -110,7 +110,8 @@ def aerialmovement_permission(state, actor: str, path: tuple[str, ...], *, battl
     if not actor_can_fly(state, actor):
         return False
     if any(battlefield_is_midair(current, zone, zone=True) for zone in path):
-        if (actor_acrobatic_source(state,actor) is None and any(not battlefield_is_midair(original, target)
+        from towr.domain.pc_carpet_models import rides_flying_carpet
+        if ((rides_flying_carpet(state,actor) or actor_acrobatic_source(state,actor) is None) and any(not battlefield_is_midair(original, target)
                 and battlefield_range(original, actor, target) is RangedWeaponRange.CLOSE
                 for target in _enemies(state, actor))):
             return False
@@ -118,6 +119,9 @@ def aerialmovement_permission(state, actor: str, path: tuple[str, ...], *, battl
 
 
 def movement_keeps_briarroot_close(state, actor, after):
+    from towr.domain.pc_gauntlet_models import gauntlet_movement_keeps_close
+    if not gauntlet_movement_keeps_close(state,actor,after):
+        return False
     if not getattr(state, 'briarroot_bindings', ()):
         return True
     from towr.domain.pc_briarroot_models import briarroot_movement_keeps_close
@@ -283,7 +287,8 @@ def pc_battlefield_attack_available(state: PcMeleeState, actor: str, target: str
         actual_skill=pc_selected_npc_attack_profile(state,actor).skill
     if actual_skill is Skill.SHOOTING and selected_kind is WeaponKind.DRAGON_BOW:
         from towr.domain.pc_scene_feature_models import scene_attack_visibility
-        if not scene_attack_visibility(state,actor,target,actual_skill).visible:return False
+        from towr.domain.pc_glamourweave_models import committed_glamour_target
+        if not scene_attack_visibility(state,actor,target,actual_skill).visible and not committed_glamour_target(state,actor,target):return False
     if state.battlefield is not None and state.source.battlefield.crystal_columns:
         from towr.domain.pc_scene_feature_models import scene_attack_visibility
         if scene_attack_visibility(state,actor,target,actual_skill).column_blocks_attack:
@@ -448,6 +453,12 @@ def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProo
         return None
     from towr.domain.pc_short_size_hiding import selected_short_size_hiding
     if selected_short_size_hiding(state) is not None:
+        return None
+    from towr.domain.pc_silver_horn_models import selected_silver_horn_use
+    if selected_silver_horn_use(state) is not None:
+        return None
+    from towr.domain.pc_crystal_ball_models import selected_crystal_ball_study
+    if selected_crystal_ball_study(state) is not None:
         return None
     from towr.domain.pc_distraction_models import selected_pc_distract, selected_distract_recovery
     if selected_pc_distract(state) is not None or selected_distract_recovery(state) is not None:
@@ -629,6 +640,12 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
+    from towr.domain.pc_carpet_models import PcCarpetMoveProof
+    if type(proof) is PcCarpetMoveProof:
+        replace(proof)
+        if proof.previous_battlefield!=current:
+            raise ValueError('Flying Carpet moved from an invented battlefield prefix')
+        return proof.battlefield
     from towr.domain.pc_bilocation_combat import battlefield_after_bilocation
     from towr.domain.pc_spectral_steed_models import PcSpectralArrival, PcSpectralEnd, PcSpectralMountProof
     from towr.domain.pc_magic_models import PcMagicEffectProof
@@ -662,6 +679,10 @@ def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefie
         if proof.battlefield != current or proof.result.previous_spatial_state != current.spatial:
             raise ValueError('Short Size hiding requires its actual spatial prefix')
         return field_after_quiet_hiding(proof)
+    from towr.domain.pc_silver_horn_models import PcSilverHornEffectProof
+    if type(proof) is PcSilverHornEffectProof:
+        if proof.source.battlefield!=current:raise ValueError('Silver Horn movement changed its physical prefix')
+        return proof.battlefield
     from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
     if type(proof) is PcInterceptorMovementProof:
         replace(proof)

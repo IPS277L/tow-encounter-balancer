@@ -34,6 +34,9 @@ from towr.domain.generated_npc_models import (GeneratedNpc,GeneratedWeapon,Gener
     GENERATED_TWO_HANDED_RANGED_WEAPONS,GENERATED_CLOSE_WEAPONS,GENERATED_PHYSICAL_WEAPONS,GENERATED_ORDINARY_WEAPONS,
     GENERATED_NON_CLOSE_RANGED_WEAPONS)
 from towr.domain.armour_models import ArmourLoadout,BodyArmour,HelmetKind,ShieldKind
+from towr.domain.talisman_models import TalismanKind, TalismanSource
+from towr.domain.enchanted_item_models import EnchantedItems, validate_enchanted_items, validate_consumable_sources, validate_enchanted_scene_owner
+from towr.domain.potion_models import ConsumableItem
 from towr.domain.test_models import Skill
 from towr.domain.talent_models import AcquiredTalent,TalentOwnerFacts, TalentLoreFact
 from towr.domain.talent_catalog import TalentEquipmentRequirement,TalentOrigin,TalentStatusTier
@@ -87,6 +90,21 @@ def _sample_numeric_value(values: tuple[int, ...], rng: Random, bias: float) -> 
 
 
 
+def _arcane_staff_requirements(magic):
+    staff = None if magic is None else magic.wizard.arcane_items.staff_of_power
+    return () if staff is None else ((staff, frozenset((WeaponKind.STAFF,))),)
+
+
+def _hail_bow_requirements(source):
+    from towr.domain.pc_hail_arrow_models import STURDY_BOW_KINDS
+    return tuple((arrow.weapon_source_id,STURDY_BOW_KINDS|({WeaponKind.SHORTBOW}
+        if arrow.sturdy_bow_confirmation_id is not None else set())) for arrow in source.hail_arrows)
+
+
+def _arcane_body_compatible(wizard, allowed):
+    return allowed or wizard is None or all(row.body is None for row in wizard.arcane_items.crystal_ball_studies)
+
+
 @dataclass(frozen=True, slots=True)
 class NpcSearchSpace:
     """Finite allowed values; no Cartesian grid is materialized."""
@@ -107,6 +125,9 @@ class NpcSearchSpace:
     helmet: tuple[HelmetKind | None, ...] = (None,)
     shield: tuple[ShieldKind | None, ...] = (None,ShieldKind.SHIELD)
     barding: tuple[bool, ...] = (False,)
+    talisman: tuple[TalismanSource | None, ...] = (None,)
+    enchanted_items: tuple[EnchantedItems,...] = (EnchantedItems(),)
+    consumables: tuple[tuple[ConsumableItem,...],...] = ((),)
     abilities: tuple[tuple[GeneratedAbility, ...], ...] = ((),)
     allowed_talents: tuple[TalentId,...] = GENERATED_TALENT_POOL
     allowed_oath_sources: tuple[GeneratedOathSource,...] = ()
@@ -273,6 +294,14 @@ class NpcSearchSpace:
                 raise ValueError('Ogre Pistol pool requires explicit GM confirmation of fit')
         elif self.ogre_fit_confirmed is not None:
             raise ValueError('Ogre fit confirmation requires an actual Ogre Pistol pool')
+        magic_bundles = tuple((source,source.tools) for source in self.allowed_magic_sources)
+        magic_bundles += tuple((source.wizard,tuple(dict.fromkeys((*source.wizard.tools,*source.tools))))
+            for source in self.allowed_familiar_sources if source.wizard is not None)
+        for magic, tools in magic_bundles:
+            _validate_dynamic_arcane(magic.wizard)
+            requirements = _arcane_staff_requirements(magic)
+            if requirements and not initial_spell_equipment_choices(self,tools,requirements,reserved_ids=self.consumable_ids):
+                raise ValueError('allowed Staff of Power needs a compatible named Staff slot')
         if any(type(value) is not bool for value in self.initial_loaded):
             raise ValueError('initial_loaded choices must be exact booleans')
         if (type(self.rider_kind) is not tuple or not self.rider_kind
@@ -333,12 +362,36 @@ class NpcSearchSpace:
                     raise ValueError('shield choices require typed items or None')
                 elif name == 'barding' and type(value) is not bool:
                     raise ValueError('Barding choices must be exact booleans')
+                elif name == 'talisman' and value is not None:
+                    if type(value) is not TalismanSource:
+                        raise ValueError('Talisman choices require typed complete sources or None')
+                    replace(value)
+                elif name == 'enchanted_items':
+                    validate_enchanted_items(value)
+                elif name == 'consumables':
+                    validate_consumable_sources(value)
                 elif name == 'mount' and value is not None and type(value) is not CombatMount:
                     raise ValueError('mount choices require supported typed components or None')
                 elif name == 'abilities':
                     if (type(value) is not tuple or any(type(a) is not GeneratedAbility for a in value)
                             or len(set(value)) != len(value)):
                         raise ValueError('ability groups must be unique supported typed tuples')
+        allowed_tools = {tool.id for source in (*self.allowed_medical_sources,*self.allowed_magic_sources,
+            *self.allowed_familiar_sources) for tool in source.tools}
+        allowed_tools.update(tool.id for tool in self.allowed_grooming_kits)
+        allowed_tools.update(tool.id for source in self.allowed_familiar_sources
+            if source.wizard is not None for tool in source.wizard.tools)
+        for source in self.enchanted_items:
+            if source.silver_horn and not (TalentId.BATTLEFIELD_MUSICIAN in self.allowed_talents or any(
+                    TalentLoreFact('music',False) in lores for lores in self.allowed_lore_sets)):
+                raise ValueError('Silver Horn requires a permitted Music Lore source')
+            if source.flying_carpet and (None not in self.mount or False not in self.barding):
+                raise ValueError('Flying Carpet needs a legal no-animal-mount, no-Barding choice')
+            if source.hail_arrows:
+                if not initial_spell_equipment_choices(self,(),_hail_bow_requirements(source),reserved_ids=self.consumable_ids):
+                    raise ValueError('Hail of Doom Arrow needs a permitted compatible bow source')
+        if self.consumable_ids & allowed_tools:
+            raise ValueError('allowed consumable IDs cannot collide with allowed physical tools')
         from towr.application.generated_faith_sources import origin_rider_choices
         if not any(origin_rider_choices(origin,self._rider_choices(mount))
                 for origin in self.allowed_origins for mount in self.mount):
@@ -425,6 +478,10 @@ class NpcSearchSpace:
         from towr.application.generated_faith_sources import origin_rider_choices
         return choices if source.talent_facts is None else origin_rider_choices(source.talent_facts.origin,choices)
 
+    @property
+    def consumable_ids(self):
+        return frozenset(item.id for supply in self.consumables for item in supply)
+
     def _build(self,facts,weapons,talents=(),ranged_values=None,*,throwing=None,ballistic_skill=None,rider_kind=None,
                talent_facts=None,tools=(),fellowship=None,leadership=None,oath_context=None,initiative=None,awareness=None,
                reason=None,recall=None,dexterity=None,willpower=None,wizard=None,injury_policy=TargetInjuryPolicy.MINION,medical=None,faith=None,familiar=None,voice=None,groups=(),scrutiny=None,charm=None,perception=None,stealth=None):
@@ -446,6 +503,22 @@ class NpcSearchSpace:
         throwing=(self.throwing[0] if throwing is None else throwing) if has_throwing else None
         ballistic_skill=((ranged.ballistic_skill if ranged is not None else
             self.ballistic_skill[0] if ballistic_skill is None else ballistic_skill) if has_throwing else None)
+        enhancements={item.characteristic for item in facts.get('consumables',())}
+        if 'ballistic_skill' in enhancements and ranged is None and ballistic_skill is None:
+            ballistic_skill=(talent_facts.ballistic_skill if talent_facts and talent_facts.ballistic_skill is not None
+                else self.ballistic_skill[0])
+        if 'initiative' in enhancements and initiative is None:
+            initiative=(talent_facts.initiative if talent_facts and talent_facts.initiative is not None
+                else self.initiative[0])
+        if 'reason' in enhancements and reason is None:
+            reason=(talent_facts.reason if talent_facts and talent_facts.reason is not None else self.reason[0])
+        if 'fellowship' in enhancements and fellowship is None:
+            fellowship=(talent_facts.fellowship if talent_facts and talent_facts.fellowship is not None else self.fellowship[0])
+        if facts['enchanted_items'].silver_horn:
+            if TalentLoreFact('music',False) not in getattr(talent_facts,'lores',()):
+                raise ValueError('Silver Horn requires actual Music Lore')
+            fellowship=(getattr(talent_facts,'fellowship',None) or self.fellowship[0]) if fellowship is None else fellowship
+            leadership=self.leadership[0] if leadership is None else leadership
         main,secondary=facts['armour'],facts['secondary_armour']
         armour=ArmourLoadout(tuple(body for body in (main,secondary) if body is not None),main,
             facts['helmet'],facts['shield'],facts['barding'])
@@ -476,6 +549,7 @@ class NpcSearchSpace:
         if not any(tool.kind is ToolKind.MUSICIANS_GEAR for tool in tools):
             occupied={item.id for item in weapons}
             occupied.update(item.id for item in tools)
+            occupied.update(self.consumable_ids)
             identifier='musicians-gear'
             index=1
             while identifier in occupied:
@@ -518,9 +592,12 @@ class NpcSearchSpace:
     def sample(self,rng:Random,*,required_magic:GeneratedMagicSource|None=None,required_faith:GeneratedFaithSource|None=None,
             required_familiar:GeneratedFamiliarSource|None=None,required_voice:GeneratedVoiceSource|None=None,required_scrutiny:GeneratedScrutinySource|None=None,required_perception:GeneratedPerceptionSource|None=None,
             required_spell_items=(),required_spectral_steed=None,required_rust_armour=frozenset(),
-            required_touched_lore=None)->GeneratedNpc:
+            required_touched_lore=None,forbidden_arcane_staff_ids=frozenset(),allow_arcane_body_choices=True,required_ring=False)->GeneratedNpc:
         from towr.application.generated_faith_sources import origin_rider_choices
         from towr.domain.talent_actor_models import wizard_talent_facts
+        from towr.domain.pc_taal_ring_models import ring_faith_compatible
+        if required_ring and not ring_faith_compatible(required_faith):
+            raise ValueError('initial Ring of Taal needs an observed Faith source')
         if required_touched_lore is not None and (required_touched_lore not in self.allowed_touched_lore_ids
                 or required_faith is not None):
             raise ValueError('required Touched by the Winds sample needs an allowed Lore without Faith')
@@ -553,12 +630,25 @@ class NpcSearchSpace:
         if not origins:
             raise ValueError('required acquisition sources have no permitted compatible Origin')
         selected_origin=origins[0] if len(origins)==1 else rng.choice(origins)
+        def enchanted_choices(tools, requirements):
+            return tuple(source for source in self.enchanted_items
+                if (not required_ring or source.ring_of_taal is not None and source.ring_of_taal.strictures_observed)
+                and (not source.flying_carpet or None in mount_choices and required_spectral_steed is None)
+                and (not (combined:=(*requirements,*_hail_bow_requirements(source))) and not required_rust_armour
+                    or initial_spell_equipment_choices(self,tools,combined,
+                        required_rust_armour=required_rust_armour,reserved_ids=self.consumable_ids)))
+
         def compatible(*sources):
-            return (_compatible_preparation_sources(*sources) and origin_sources_compatible(selected_origin,*sources)
+            magic = sources[0] or (None if sources[4] is None else sources[4].wizard)
+            tools = tuple(dict.fromkeys(tool for source in (magic,sources[1],sources[4])
+                if source is not None for tool in source.tools))
+            requirements = (*required_spell_items,*_arcane_staff_requirements(magic))
+            return ((not required_ring or ring_faith_compatible(sources[3]))
+                and (magic is None or magic.wizard.arcane_items.staff_of_power not in forbidden_arcane_staff_ids)
+                and _arcane_body_compatible(None if magic is None else magic.wizard,allow_arcane_body_choices)
+                and _compatible_preparation_sources(*sources) and origin_sources_compatible(selected_origin,*sources)
                 and self._spectral_origin_compatible(required_spectral_steed,selected_origin,*sources)
-                and (not (required_spell_items or required_rust_armour) or initial_spell_equipment_choices(
-                    self, tuple(tool for source in (sources[1],sources[4]) if source is not None for tool in source.tools),
-                    required_spell_items,required_rust_armour=required_rust_armour))
+                and bool(enchanted_choices(tools,requirements))
                 and (self.allowed_statuses == (None,) or all(
                     (status := getattr(getattr(source,'talent_facts',None),'status',None)) is None
                     or status in self.allowed_statuses for source in sources)))
@@ -614,6 +704,8 @@ class NpcSearchSpace:
         medical_tools=() if medical_source is None else medical_source.tools
         if familiar_source is not None:
             medical_tools=tuple(dict.fromkeys((*medical_tools,*familiar_source.tools)))
+        if magic_source is not None:
+            medical_tools=tuple(dict.fromkeys((*medical_tools,*magic_source.tools)))
         oath=(rng.choice((None,*tuple(source for source in self.allowed_oath_sources
             if compatible(magic_source,medical_source,source,faith_source,familiar_source,required_voice,scrutiny_source,perception_source)))) if self.allowed_oath_sources else None)
         voices=tuple(source for source in self.allowed_voice_sources if compatible(
@@ -622,7 +714,13 @@ class NpcSearchSpace:
             raise ValueError('required voice conflicts with the actual selected source bundle')
         voice_source=(required_voice if required_voice is not None else rng.choice((None,*voices)) if voices else None)
         facts={name:rng.choice(getattr(self,name)) for name in self._ordinary_names()
-            if name not in ('shield','mount','abilities','armour','secondary_armour','barding')}
+            if name not in ('shield','mount','abilities','armour','secondary_armour','barding','talisman','enchanted_items','consumables')}
+        for name in ('talisman','enchanted_items','consumables'):
+            choices=(enchanted_choices(medical_tools,(*required_spell_items,*_arcane_staff_requirements(magic_source)))
+                if name=='enchanted_items' else getattr(self,name))
+            if not choices:
+                raise ValueError('the selected source bundle has no compatible Enchanted Items equipment')
+            facts[name]=choices[0] if len(choices)==1 else rng.choice(choices)
         for source in (oath,faith_source):
             if source is None:
                 continue
@@ -654,14 +752,19 @@ class NpcSearchSpace:
             mounts=tuple(mount for mount in mounts if origin_rider_choices(magic_origin,self._rider_choices(mount)))
         mounts=tuple(mount for mount in mounts if origin_rider_choices(selected_origin,self._rider_choices(mount)))
         if not mounts:raise ValueError('the actual Origin and source bundle has no allowed mount')
+        if facts['enchanted_items'].flying_carpet:
+            mounts=tuple(mount for mount in mounts if mount is None)
+            if not mounts:raise ValueError('Flying Carpet requires an unmounted compatible rider source')
         facts['mount']=mounts[0] if len(mounts)==1 else rng.choice(mounts)
         if RustObjectKind.HELMET in required_rust_armour:
             if HelmetKind.HELMET not in self.helmet:
                 raise ValueError('rust target requires a permitted mundane Helmet')
             facts['helmet'] = HelmetKind.HELMET
-        if required_spell_items or required_rust_armour:
+        equipment_requirements = (*required_spell_items,*_arcane_staff_requirements(magic_source),
+            *_hail_bow_requirements(facts['enchanted_items']))
+        if equipment_requirements or required_rust_armour:
             item_ids, kinds, grip, body, layer, shield = select_initial_spell_equipment(
-                self,rng,medical_tools,required_spell_items,required_rust_armour=required_rust_armour)
+                self,rng,medical_tools,equipment_requirements,required_rust_armour=required_rust_armour,reserved_ids=self.consumable_ids)
             facts.update(armour=body, secondary_armour=layer, shield=shield)
             chivalric = BodyArmour.AGILULF in (body,layer)
         else:
@@ -699,7 +802,7 @@ class NpcSearchSpace:
                     grip=rng.choice(self._initial_grips(selected,facts['shield'],chivalric=chivalric))
                 else:
                     kinds=(*kinds[:-1],selected)
-            item_ids = generated_weapon_source_ids(len(kinds),medical_tools)
+            item_ids = generated_weapon_source_ids(len(kinds),medical_tools,reserved_ids=self.consumable_ids)
         items=tuple(WeaponItemSource(item_ids[index],WeaponKind(kind.value),
             WeaponItemLocation.HELD if index==0 else WeaponItemLocation.CARRIED,grip if index==0 else None,
             initially_loaded=rng.choice(self.initial_loaded) if weapon_reload_target(WeaponKind(kind.value)) is not None else None,
@@ -772,7 +875,11 @@ class NpcSearchSpace:
             actual=talent_facts or TalentOwnerFacts()
             compatible_lores=tuple(lores for lores in self.allowed_lore_sets
                 if all(lore in actual.lores or all(old.id!=lore.id for old in actual.lores) for lore in lores))
-            lores=rng.choice(((),*compatible_lores))
+            if facts['enchanted_items'].silver_horn and TalentLoreFact('music',False) not in actual.lores:
+                musical=tuple(lores for lores in compatible_lores if TalentLoreFact('music',False) in lores)
+                lores=rng.choice(musical) if musical else ()
+            else:
+                lores=rng.choice(((),*compatible_lores))
             talent_facts=merge_oath_facts(actual,TalentOwnerFacts(lores=lores))
         if set(self.allowed_talents) & {TalentId.CAREFUL_AIM,TalentId.RESOLUTE,TalentId.VALOUR_OF_AGES,
                 TalentId.LONGBEARD,TalentId.POLYMATH,TalentId.THIRST_FOR_KNOWLEDGE}:
@@ -799,7 +906,9 @@ class NpcSearchSpace:
             declared=None if talent_facts is None else talent_facts.initiative
             choices=tuple(value for value in self.initiative if not paid or value>=4)
             initial_initiative=declared if declared is not None else rng.choice(choices)
-        selected_music=TalentId.BATTLEFIELD_MUSICIAN in self.allowed_talents and bool(rng.randrange(2))
+        horn_needs_music=(facts['enchanted_items'].silver_horn
+            and TalentLoreFact('music',False) not in getattr(talent_facts,'lores',()))
+        selected_music=TalentId.BATTLEFIELD_MUSICIAN in self.allowed_talents and (horn_needs_music or bool(rng.randrange(2)))
         prerequisite_facts=wizard_talent_facts(talent_facts,None if magic_source is None else magic_source.wizard)
         acquired_prerequisites=() if magic_source is None else (magic_source.talent,)
         throwing_ballistic = ranged_values.get('ballistic_skill')
@@ -878,6 +987,8 @@ class NpcSearchSpace:
             *(('initiative',) if scrutiny_source is not None else ()),
             *(('awareness',) if Skill.AWARENESS in scrutiny_skills or perception_source is not None
                 or any(t.id is TalentId.KEEN_EYED for t in talents) else ()))))
+        if magic_source is not None and magic_source.wizard.arcane_items.crystal_ball:
+            common_names=tuple(dict.fromkeys((*common_names,'initiative','awareness')))
         common={name:(initial_initiative if name=='initiative' and initial_initiative is not None else
             oath.talent_facts.initiative if name=='initiative' and oath is not None
             and oath.talent_facts.initiative is not None else initial_reason if name=='reason' and initial_reason is not None
@@ -909,7 +1020,7 @@ class NpcSearchSpace:
                 None) or rng.choice(self.ballistic_skill))
                 if self._has_throwing(weapons) else None),rider_kind=rng.choice(riders),**music)
 
-    def mutate(self,npc:GeneratedNpc,rng:Random,*,required_lores:frozenset[str]=frozenset(),required_spell_items=(),minimum_wizard_level=0,required_spectral_steed=None,required_rust_armour=frozenset(),forbidden_talents=frozenset(),required_casting_choice=False,human_wizard_required=False,abandonment_touched_lores=frozenset())->GeneratedNpc:
+    def mutate(self,npc:GeneratedNpc,rng:Random,*,required_lores:frozenset[str]=frozenset(),required_spell_items=(),minimum_wizard_level=0,required_spectral_steed=None,required_rust_armour=frozenset(),forbidden_talents=frozenset(),required_casting_choice=False,human_wizard_required=False,abandonment_touched_lores=frozenset(),required_scroll_actor=None,required_scroll_rounds=(),forbidden_arcane_staff_ids=frozenset(),allow_arcane_body_choices=True,required_ring=False)->GeneratedNpc:
         if type(npc) is not GeneratedNpc or not self.contains(npc):
             raise ValueError('mutation requires an admitted member of this component space')
         facts=self._source_facts(npc)
@@ -966,8 +1077,9 @@ class NpcSearchSpace:
         for count in self.weapon_count:
             if count>size:
                 # One finite add proposal per pool kind, without a Cartesian loadout grid.
-                next_id=max((int(item.id.split(':')[1]) for item in (*npc.weapons,*npc.tools)
-                    if item.id.startswith('item:') and item.id[5:].isdigit()),default=0)+1
+                occupied = self.consumable_ids | {item.id for item in (*npc.weapons,*npc.tools)}
+                next_id=max((int(identifier[5:]) for identifier in occupied
+                    if identifier.startswith('item:') and identifier[5:].isdigit()),default=0)+1
                 for kind in self.weapon:
                     added=tuple(WeaponItemSource('item:'+str(next_id+i),WeaponKind(kind.value),WeaponItemLocation.CARRIED,None,
                         initially_loaded=self.initial_loaded[0] if weapon_reload_target(WeaponKind(kind.value)) is not None else None,
@@ -1155,8 +1267,17 @@ class NpcSearchSpace:
             ordinary=tuple(entry for entry in npc.talents if entry.id is not TalentId.WIZARD)
             for source in (None,*self.allowed_magic_sources):
                 try:
+                    tools=tuple(dict.fromkeys((*tuple(tool for tool in npc.tools if not any(
+                        tool in old.tools and matches_magic_source(npc,old) for old in self.allowed_magic_sources)
+                        or any(tool in familiar.tools and matches_familiar_source(npc,familiar)
+                            for familiar in self.allowed_familiar_sources)),*(() if source is None else source.tools))))
+                    weapons = npc.weapons if tools == npc.tools else self._pose(npc.weapons,npc.shield,
+                        chivalric=BodyArmour.AGILULF in npc.armour.body,tools=tools)
                     candidate=replace(npc,
                         wizard=None if source is None else source.wizard,
+                        tools=tools,weapons=weapons,
+                        initiative=npc.initiative if npc.initiative is not None or source is None or not source.wizard.arcane_items.crystal_ball else self.initiative[0],
+                        awareness=npc.awareness if npc.awareness is not None or source is None or not source.wizard.arcane_items.crystal_ball else self.awareness[0],
                         talents=(*ordinary,*(() if source is None else (source.talent,))),
                         reason=npc.reason if npc.reason is not None or source is None else self.reason[0],
                         willpower=npc.willpower if npc.willpower is not None or source is None else self.willpower[0],
@@ -1187,7 +1308,7 @@ class NpcSearchSpace:
             variable=[candidate for candidate in variable if self.contains(candidate)]
         if self.allowed_familiar_sources or npc.familiar is not None:
             previous=next((source for source in self.allowed_familiar_sources if matches_familiar_source(npc,source)),None)
-            owned=() if previous is None else previous.tools
+            owned=() if previous is None else (*previous.tools,*(() if previous.wizard is None else previous.wizard.tools))
             retained=tuple(item for item in npc.tools if item not in owned or any(
                 item in medical.tools and matches_medical_source(npc,medical) for medical in self.allowed_medical_sources))
             ordinary=tuple(entry for entry in npc.talents if entry.id is not TalentId.FAMILIAR)
@@ -1207,11 +1328,17 @@ class NpcSearchSpace:
                     facts=npc.talent_facts
                     if source is not None:facts=merge_oath_facts(facts,source.talent_facts)
                     if bundled is not None:facts=merge_oath_facts(facts,bundled.talent_facts)
-                    tools=tuple(dict.fromkeys((*retained,*(() if source is None else source.tools))))
+                    tools=tuple(dict.fromkeys((*retained,*(() if source is None else source.tools),
+                        *(() if bundled is None else bundled.tools))))
+                    if wizard is not None and bundled is None:
+                        tools=tuple(dict.fromkeys((*tools,*(tool for magic in self.allowed_magic_sources
+                            if magic.wizard==wizard for tool in magic.tools))))
                     riders=familiar_rider_choices(source,self._rider_choices(npc.mount),facts=facts,wizard=wizard)
                     if not riders:continue
                     candidate=replace(npc,talents=(*selected,*(() if source is None else (source.talent,))),
                         familiar=None if source is None else source.familiar,wizard=wizard,tools=tools,talent_facts=facts,
+                        initiative=npc.initiative if npc.initiative is not None or wizard is None or not wizard.arcane_items.crystal_ball else self.initiative[0],
+                        awareness=npc.awareness if npc.awareness is not None or wizard is None or not wizard.arcane_items.crystal_ball else self.awareness[0],
                         rider_kind=npc.rider_kind if npc.rider_kind in riders else riders[0],
                         reason=npc.reason if npc.reason is not None or wizard is None else self.reason[0],
                         willpower=npc.willpower if npc.willpower is not None or wizard is None else self.willpower[0],
@@ -1356,6 +1483,20 @@ class NpcSearchSpace:
                 raise ValueError('mutation source has a Talent incompatible with its initial spell')
             variable = [candidate for candidate in variable
                 if not any(row.id in forbidden_talents for row in candidate.talents)]
+        if not allow_arcane_body_choices:
+            variable = [candidate for candidate in variable if _arcane_body_compatible(candidate.wizard,False)]
+        if forbidden_arcane_staff_ids:
+            variable = [candidate for candidate in variable if candidate.wizard is None
+                or candidate.wizard.arcane_items.staff_of_power not in forbidden_arcane_staff_ids]
+        if required_scroll_rounds:
+            from towr.domain.pc_dispel_scroll_models import declared_ongoing_scrolls
+            variable = [candidate for candidate in variable if all(declared_ongoing_scrolls(
+                candidate.wizard,required_scroll_actor,number) for number in required_scroll_rounds)]
+        if required_ring:
+            from towr.domain.pc_taal_ring_models import initial_ring_available
+            if not initial_ring_available(npc):
+                raise ValueError('mutation source lacks its confirmed initial Ring of Taal')
+            variable = [candidate for candidate in variable if initial_ring_available(candidate)]
         return rng.choice(variable) if variable else npc
 
     def contains(self, npc: GeneratedNpc):
@@ -1376,7 +1517,7 @@ class NpcSearchSpace:
             names+=(('brawn',) if member.brawn is not None else ())
             names+=(('endurance',) if member.endurance is not None else ())
             names+=(('throwing',) if self._has_throwing(member.weapons) else ())
-            names+=(('ballistic_skill',) if self._has_throwing(member.weapons) and not ranged_names else ())
+            names+=(('ballistic_skill',) if member.ballistic_skill is not None and not ranged_names else ())
             names+=ranged_names
             names+=tuple(name for name in ('initiative','awareness','recall','willpower','charm','stealth') if getattr(member,name) is not None)
             if member.dexterity is not None and 'dexterity' not in names:
@@ -1498,6 +1639,66 @@ def automatic_npc_search_space(party: tuple[PcMeleeParticipant, ...], *,
     return NpcSearchSpace(**choices)
 
 
+def _validate_dynamic_talisman(source):
+    if source is None:
+        return
+    for row in source.uses:
+        if (row.test_id != row.test_id.strip()
+                or row.test_id.startswith(('dynamic:explore:', 'dynamic:validate:', 'preflight:'))):
+            raise ValueError('dynamic Luckstone requires the relative Test ID, without the encounter prefix')
+
+
+def _bind_dynamic_talisman(owner, candidate_id):
+    source = owner.talisman
+    _validate_dynamic_talisman(source)
+    if source is None or not source.uses:
+        return owner
+    if any(row.test_id.startswith(candidate_id + ':') for row in source.uses):
+        raise ValueError('dynamic Luckstone cannot name a full candidate Test ID')
+    return replace(owner, talisman=replace(source, uses=tuple(
+        replace(row, test_id=candidate_id + ':' + row.test_id) for row in source.uses)))
+
+
+def _validate_dynamic_arcane(wizard):
+    if wizard is None:
+        return
+    if any(identifier.startswith(('dynamic:explore:', 'dynamic:validate:', 'preflight:'))
+            for identifier in wizard.arcane_items.test_ids):
+        raise ValueError('dynamic Arcane Items require relative Test IDs without the encounter prefix')
+
+
+def _bind_dynamic_items(owner, candidate_id):
+    owner = _bind_dynamic_talisman(owner,candidate_id)
+    wizard = getattr(owner,'wizard',None)
+    _validate_dynamic_arcane(wizard)
+    if wizard is None or not wizard.arcane_items.test_ids:
+        return owner
+    source = wizard.arcane_items
+    if any(identifier.startswith(candidate_id + ':') for identifier in source.test_ids):
+        raise ValueError('dynamic Arcane Item cannot name a full candidate Test ID')
+    items = replace(source,
+        dispel_scrolls=tuple(candidate_id+':'+identifier for identifier in source.dispel_scrolls),
+        wyrdstone=tuple(replace(row,test_id=candidate_id+':'+row.test_id) for row in source.wyrdstone),
+        crystal_ball_studies=tuple(replace(row,attack_id=candidate_id+':'+row.attack_id) for row in source.crystal_ball_studies))
+    return replace(owner,wizard=replace(wizard,arcane_items=items))
+
+
+def _dynamic_items_need_binding(owner):
+    return bool(owner.talisman is not None and owner.talisman.uses
+        or getattr(owner,'wizard',None) is not None and owner.wizard.arcane_items.test_ids)
+
+
+def _potential_talismans(request):
+    sources = (*request.space.talisman, *(owner.talisman for owner in request.party),
+        *(ally.definition.generated_components.talisman for ally in request.npc_allies))
+    if request.battlefield is not None:
+        sources += tuple(row.npc.talisman for row in request.battlefield.daemon_rifts)
+        if request.battlefield.faith_context is not None:
+            sources += tuple(spec.npc.talisman
+                for offer in request.battlefield.faith_context.miracle_offers for spec in offer.reinforcements)
+    return sources
+
+
 @dataclass(frozen=True, slots=True)
 class DynamicEncounterRequest:
     party: tuple[PcMeleeParticipant, ...]
@@ -1558,8 +1759,8 @@ class DynamicEncounterRequest:
             replace(self.music_acoustics)
         if self.battlefield is None:
             if any(mount is not None for mount in self.space.mount) or any(
-                    member.mount is not None for member in self.party) or any(
-                    ally.definition.generated_components.mount is not None for ally in self.npc_allies):
+                    (member.mount is not None or member.enchanted_items.flying_carpet) for member in self.party) or any(
+                    (ally.definition.generated_components.mount is not None or ally.definition.generated_components.enchanted_items.flying_carpet) for ally in self.npc_allies) or any(source.flying_carpet for source in self.space.enchanted_items):
                 raise ValueError('mounted dynamic encounters require an explicit battlefield')
             if not self.facts.all_opponents_close or self.facts.can_leave_zone:
                 raise ValueError('stationary dynamic request requires the all-Close arena')
@@ -1572,6 +1773,28 @@ class DynamicEncounterRequest:
             if type(self.battlefield) is not PcBattlefieldSpec:
                 raise TypeError('dynamic battlefield must be an exact PcBattlefieldSpec or None')
             replace(self.battlefield)
+        from towr.domain.pc_luckstone_models import validate_luckstone_dawns
+        for owner in (*self.party,*(row.definition.generated_components for row in self.npc_allies)):
+            _validate_dynamic_arcane(getattr(owner,'wizard',None))
+        if self.battlefield is not None:
+            for row in self.battlefield.daemon_rifts:
+                _validate_dynamic_arcane(getattr(row.npc,'wizard',None))
+            if self.battlefield.faith_context is not None:
+                for offer in self.battlefield.faith_context.miracle_offers:
+                    for row in offer.reinforcements:
+                        _validate_dynamic_arcane(getattr(row.npc,'wizard',None))
+        magic_bundles=(*self.space.allowed_magic_sources,*(source.wizard for source in self.space.allowed_familiar_sources
+            if source.wizard is not None))
+        for source in magic_bundles:
+            if any(row.round_number>self.max_rounds for row in source.wizard.arcane_items.crystal_ball_studies):
+                raise ValueError('allowed Crystal Ball study requires a round in this encounter')
+            if not _arcane_body_compatible(source.wizard,any(self._allow_arcane_body_choices(index)
+                    for index in range(self.maximum_npcs))):
+                raise ValueError('allowed Crystal Ball body requires a generated Bilocation declaration')
+        potential_talismans = _potential_talismans(self)
+        for source in potential_talismans:
+            _validate_dynamic_talisman(source)
+        validate_luckstone_dawns(potential_talismans,self.battlefield)
         if type(self.day_id) is not str or not self.day_id.strip():
             raise ValueError('day ID is required')
         if type(self.defeat_disposition) is not NpcDefeatDisposition:
@@ -1589,6 +1812,36 @@ class DynamicEncounterRequest:
             raise TypeError('dynamic initial spells require an ordered tuple of semantic GM facts')
         generated_ids=tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs))
         guaranteed_ids=(*player_ids,*generated_ids)
+        if self.battlefield is not None and self.battlefield.platter_of_peace is not None:
+            from towr.domain.pc_platter_models import validate_platter_scene
+            validate_platter_scene(self.battlefield.platter_of_peace,guaranteed_ids,self.max_rounds,
+                bilocated_ids=tuple(row.caster_id for row in self.battlefield.bilocations),scene=self.battlefield)
+        for owner in self.party:
+            validate_enchanted_scene_owner(owner.enchanted_items,owner.actor_id,self.battlefield,self.max_rounds,arena_id=self.facts.zone_id)
+        for ally in self.npc_allies:
+            validate_enchanted_scene_owner(ally.definition.generated_components.enchanted_items,
+                ally.state.actor_id,self.battlefield,self.max_rounds,arena_id=self.facts.zone_id)
+        fixed_enchanted=tuple(owner.enchanted_items for owner in self.party)+tuple(
+            ally.definition.generated_components.enchanted_items for ally in self.npc_allies)
+        if any(source.silver_horn_uses for source in (*fixed_enchanted,*self.space.enchanted_items)) and self.music_acoustics is None:
+            raise ValueError('Silver Horn requires declared battlefield hearing facts')
+        for source in fixed_enchanted:
+            if any(recipient.actor_id not in player_ids or recipient.enemy_id is not None and recipient.enemy_id not in generated_ids
+                    for use in source.silver_horn_uses for recipient in use.recipients):
+                raise ValueError('fixed allied Silver Horn requires guaranteed actual allies and opponents')
+            if any(row.target_id not in generated_ids for row in (*source.gauntlet_challenges,*source.hail_arrows)):
+                raise ValueError('fixed allied enchanted attack or duel requires a guaranteed generated opponent')
+            if source.gauntlet_challenges and TargetInjuryPolicy.CHAMPION not in self.space.injury_policy:
+                raise ValueError('declared Gauntlet target requires an allowed Champion role')
+        if any(row.owner_id.startswith('generated-npc:') and row.owner_id not in generated_ids
+                for source in fixed_enchanted for row in source.gauntlet_pickups):
+            raise ValueError('declared Gauntlet pickup requires a guaranteed original item source')
+        for source in self.space.enchanted_items:
+            if not any(source in self._enchanted_choices(index) for index in range(self.maximum_npcs)):
+                raise ValueError('allowed Enchanted Items have no compatible generated actor or scene')
+        if any(not self._enchanted_choices(index) for index in range(self.maximum_npcs)):
+            raise ValueError('each generated actor needs compatible Enchanted Item choices')
+
         if self.battlefield is not None and self.battlefield.arcane_spills:
             from towr.domain.pc_arcane_spill_models import studied_magic_lores, validate_arcane_spill_casters
             validate_arcane_spill_casters(self.battlefield,guaranteed_ids,
@@ -1605,12 +1858,16 @@ class DynamicEncounterRequest:
         apparition_targets=set()
         from towr.domain.pc_apparition_models import validate_initial_apparition
         from towr.domain.pc_magic_models import talent_spell_potency_modifiers
+        from towr.domain.talisman_models import talisman_potency_modifiers
+        fixed_talismans = {**{member.actor_id:member.talisman for member in self.party},
+            **{ally.state.actor_id:getattr(ally.definition.generated_components,'talisman',None) for ally in self.npc_allies}}
         fixed_talents = {**{member.actor_id:member.talents for member in self.party},
             **{ally.state.actor_id:ally.definition.talents for ally in self.npc_allies}}
         initial_bilocators = {seed.caster_id for seed in self.ongoing_spells
             if type(seed) is PcInitialSpellSeed and seed.spell == PcSpellId.BILOCATION.value and seed.potency + sum(
                 modifier.amount for modifier in talent_spell_potency_modifiers(
-                    fixed_talents.get(seed.caster_id,()))) > 0}
+                    fixed_talents.get(seed.caster_id,()))) + sum(modifier.amount for modifier in
+                        talisman_potency_modifiers(fixed_talismans.get(seed.caster_id))) > 0}
         from towr.domain.pc_spectral_steed_models import validate_initial_spectral_targets
         from towr.domain.pc_raise_dead_models import validate_initial_raise_dead
         from towr.domain.pc_necromancy_item_models import validate_initial_necromancy_items
@@ -1828,7 +2085,10 @@ class DynamicEncounterRequest:
                     **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}},
                 {**{row.actor_id:row.talents for row in self.party},
                     **{row.state.actor_id:row.definition.talents for row in self.npc_allies}},
-                self.max_rounds,music_acoustics=self.music_acoustics,allowed_talents=self.space.allowed_talents)
+                self.max_rounds,music_acoustics=self.music_acoustics,allowed_talents=self.space.allowed_talents,
+                wizard_sources={**{row.actor_id:row.wizard for row in self.party},
+                    **{row.state.actor_id:getattr(row.definition.generated_components,'wizard',None) for row in self.npc_allies}},
+                allowed_wizards=tuple(source.wizard for source in self.space.allowed_magic_sources))
         validate_chariot_scene(self.battlefield,player_ids,
             tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)),self.max_rounds,
             descriptions={**{row.actor_id:row for row in self.party},
@@ -1946,7 +2206,7 @@ class DynamicEncounterRequest:
     def _required_magic_lores(self, index):
         actor = f'generated-npc:{index+1}'
         spills = () if self.battlefield is None else self.battlefield.arcane_spills
-        lores = frozenset(seed.definition.lore_id for seed in self.ongoing_spells if seed.caster_id == actor).union(
+        lores = frozenset(seed.definition.lore_id for seed in self.ongoing_spells if seed.caster_id == actor and not seed.ring_cast).union(
             row.lore_id for row in spills if row.caster_id == actor)
         if self.battlefield is not None and any(row.caster_id == actor for row in self.battlefield.initial_pit_burials):
             lores = lores.union(('battle_magic',))
@@ -1954,6 +2214,14 @@ class DynamicEncounterRequest:
                 *self.battlefield.initial_ageing, *self.battlefield.initial_stolen_voices)):
             lores = lores.union(('necromancy',))
         return lores
+
+    def _required_scroll_help_rounds(self,index):
+        from towr.domain.pc_action_help_models import AssistedAction
+        if self.battlefield is None or TalentId.DISPELLER in self.space.allowed_talents:
+            return ()
+        actor = f'generated-npc:{index+1}'
+        return tuple(row.round_number for row in self.battlefield.action_help
+            if row.recipient_id==actor and row.action is AssistedAction.DISPEL)
 
     def _required_casting_choice(self, index):
         actor = f'generated-npc:{index+1}'
@@ -2020,6 +2288,17 @@ class DynamicEncounterRequest:
             raise ValueError('generated spell target must name a physical quantity-one weapon unit')
         return (*requirements, *((row.weapon_source_id, mundane) for row in targets))
 
+    def _allow_arcane_body_choices(self,index):
+        return self.battlefield is not None and any(row.caster_id==f'generated-npc:{index+1}'
+            for row in self.battlefield.bilocations)
+
+    def _forbidden_arcane_staff_ids(self,index):
+        if self.battlefield is None:
+            return frozenset()
+        actor = f'generated-npc:{index+1}'
+        return frozenset(row.weapon_source_id for row in (*self.battlefield.rust_objects,*self.battlefield.smash_objects)
+            if row.owner_id==actor and row.weapon_source_id is not None)
+
     def _required_rust_armour(self, index):
         actor = f'generated-npc:{index+1}'
         return frozenset(row.kind for row in self.battlefield.rust_objects
@@ -2050,12 +2329,12 @@ class DynamicEncounterRequest:
             participants.update(row.actor_id for row in (*self.battlefield.mixing_winds,
                 *self.battlefield.casting_abandonments))
         participants.update(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)
-            if self._required_spectral_steed(index) is not None)
+            if self._required_spectral_steed(index) is not None or self._enchanted_choices(index)!=self.space.enchanted_items)
         return max((index for index in range(1,self.minimum_npcs+1)
             if f'generated-npc:{index}' in participants), default=0)
 
     def _initial_magic_choices(self, space, lores, *, minimum_wizard_level=0, required_spectral_steed=None, required_rust_armour=frozenset(),
-            required_spell_items=(), required_casting_choice=False, human_wizard_required=False, **required):
+            required_spell_items=(), required_casting_choice=False, human_wizard_required=False, forbidden_arcane_staff_ids=frozenset(), allow_arcane_body_choices=True, **required):
         from towr.application.generated_faith_sources import origin_rider_choices
         from towr.domain.talent_actor_models import wizard_talent_facts
 
@@ -2068,7 +2347,9 @@ class DynamicEncounterRequest:
         elif familiar.wizard is not None and (familiar.wizard, familiar) not in pairs:
             pairs += ((familiar.wizard, familiar),)
         for magic, paired_familiar in pairs:
-            if not lores.issubset(magic.wizard.lores) or magic.wizard.wizard_level < minimum_wizard_level:
+            if (not lores.issubset(magic.wizard.lores) or magic.wizard.wizard_level < minimum_wizard_level
+                    or magic.wizard.arcane_items.staff_of_power in forbidden_arcane_staff_ids
+                    or not _arcane_body_compatible(magic.wizard,allow_arcane_body_choices)):
                 continue
             if required_casting_choice:
                 from towr.domain.pc_casting_choice_models import choice_wizard_compatible
@@ -2079,9 +2360,10 @@ class DynamicEncounterRequest:
             if not _compatible_preparation_sources(magic,None,None,faith,paired_familiar,voice,scrutiny,perception):
                 continue
             sources = (magic,faith,paired_familiar,voice,scrutiny,perception)
-            if (required_spell_items or required_rust_armour) and not initial_spell_equipment_choices(space,
-                    () if paired_familiar is None else paired_familiar.tools, required_spell_items,
-                    required_rust_armour=required_rust_armour):
+            requirements = (*required_spell_items,*_arcane_staff_requirements(magic))
+            tools = tuple(dict.fromkeys((*magic.tools,*(() if paired_familiar is None else paired_familiar.tools))))
+            if (requirements or required_rust_armour) and not initial_spell_equipment_choices(space,
+                    tools, requirements, required_rust_armour=required_rust_armour,reserved_ids=space.consumable_ids):
                 continue
             if space.allowed_statuses != (None,) and any(
                     (status := getattr(getattr(source,'talent_facts',None),'status',None)) is not None
@@ -2098,18 +2380,81 @@ class DynamicEncounterRequest:
                 choices.append((magic, paired_familiar))
         return tuple(choices)
 
+    def _enchanted_required_champion(self,index):
+        actor=f'generated-npc:{index+1}'
+        owners=(*self.party,*(row.definition.generated_components for row in self.npc_allies))
+        return any(row.target_id==actor for owner in owners for row in owner.enchanted_items.gauntlet_challenges)
+
+    def _required_ring(self,index):
+        actor=f'generated-npc:{index+1}'
+        return any(seed.caster_id==actor and seed.ring_cast for seed in self.ongoing_spells)
+
+    def _enchanted_choices(self,index):
+        actor=f'generated-npc:{index+1}'
+        linked={event.alcohol_exposure_id for source in self.space.enchanted_items
+            for event in source.tankard_events if event.alcohol_exposure_id is not None}
+        required={row.id for row in self.battlefield.toxin_exposures
+            if row.id in linked and row.anchor_actor_id==actor} if self.battlefield else set()
+        players={member.actor_id for member in self.party}
+        allies={row.state.actor_id for row in self.npc_allies}
+        champions=players|{row.state.actor_id for row in self.npc_allies
+            if row.definition.injury_policy is TargetInjuryPolicy.CHAMPION}
+        fixed=(*self.party,*(row.definition.generated_components for row in self.npc_allies))
+        fixed_holders={row.actor_id for row in self.party if row.enchanted_items.gauntlet}
+        fixed_holders.update(row.state.actor_id for row in self.npc_allies
+            if row.definition.generated_components.enchanted_items.gauntlet)
+        guaranteed_generated={f'generated-npc:{number+1}' for number in range(self.minimum_npcs)}
+        required_gauntlet=any(row.owner_id==actor for owner in fixed for row in owner.enchanted_items.gauntlet_pickups)
+        required_ring=self._required_ring(index)
+        required_gauntlet=required_gauntlet or actor in guaranteed_generated and any(row.owner_id==actor
+            for source in self.space.enchanted_items for row in source.gauntlet_pickups)
+        carpet_compatible=(self._required_spectral_steed(index) is None
+            and RustObjectKind.BARDING not in self._required_rust_armour(index))
+        choices=[]
+        for source in self.space.enchanted_items:
+            try:
+                validate_enchanted_scene_owner(source,actor,self.battlefield,self.max_rounds,arena_id=self.facts.zone_id)
+            except ValueError:
+                continue
+            if (required <= {event.alcohol_exposure_id for event in source.tankard_events}
+                    and (not required_gauntlet or source.gauntlet)
+                    and (not required_ring or source.ring_of_taal is not None and source.ring_of_taal.strictures_observed)
+                    and (carpet_compatible or not source.flying_carpet)
+                    and all(row.owner_id in fixed_holders|guaranteed_generated
+                        or row.owner_id==actor and source.gauntlet for row in source.gauntlet_pickups)
+                    and all(row.target_id in champions for row in source.gauntlet_challenges)
+                    and all(row.target_id in players|allies for row in source.hail_arrows)
+                    and all((recipient.actor_id in guaranteed_generated or recipient.actor_id==actor)
+                        and (recipient.enemy_id is None or recipient.enemy_id in players|allies)
+                        for use in source.silver_horn_uses for recipient in use.recipients)):
+                choices.append(source)
+        return tuple(choices)
+
     def _sample_npc_at(self, space, rng, index, **required):
+        choices=self._enchanted_choices(index)
+        if self._enchanted_required_champion(index):
+            space=replace(space,injury_policy=(TargetInjuryPolicy.CHAMPION,))
+        if choices!=space.enchanted_items:
+            space=replace(space,enchanted_items=choices)
         forbidden = self._forbidden_initial_spell_talents(index)
         if forbidden.intersection(space.allowed_talents):
             space = replace(space,allowed_talents=tuple(talent for talent in space.allowed_talents if talent not in forbidden))
         required.update(required_spectral_steed=self._required_spectral_steed(index),
-            required_rust_armour=self._required_rust_armour(index),required_spell_items=self._required_spell_items(index))
+            required_rust_armour=self._required_rust_armour(index),required_spell_items=self._required_spell_items(index),
+            forbidden_arcane_staff_ids=self._forbidden_arcane_staff_ids(index),
+            allow_arcane_body_choices=self._allow_arcane_body_choices(index))
         lores = self._required_magic_lores(index)
-        if lores or self._required_casting_choice(index):
+        scroll_rounds = self._required_scroll_help_rounds(index)
+        if lores or self._required_casting_choice(index) or scroll_rounds:
             sources = self._initial_magic_choices(space, lores, minimum_wizard_level=self._required_wizard_level(index),
                 required_casting_choice=self._required_casting_choice(index),
                 human_wizard_required=self._human_wizard_required(index), **required)
-            touched = self._touched_casting_choices(space,index,**required)
+            if scroll_rounds:
+                from towr.domain.pc_dispel_scroll_models import declared_ongoing_scrolls
+                actor = f'generated-npc:{index+1}'
+                sources = tuple(pair for pair in sources if all(declared_ongoing_scrolls(pair[0].wizard,actor,number)
+                    for number in scroll_rounds))
+            touched = () if scroll_rounds else self._touched_casting_choices(space,index,**required)
             choices = (*sources,*((lore,None) for lore in touched))
             if not choices:
                 raise ValueError(f'generated-npc:{index+1} requires an allowed compatible Wizard with '
@@ -2119,22 +2464,30 @@ class DynamicEncounterRequest:
                 required.update(required_touched_lore=magic)
             else:
                 required.update(required_magic=magic, required_familiar=familiar)
-        npc = space.sample(rng, **required)
+        npc = space.sample(rng, required_ring=self._required_ring(index), **required)
         return self._prepare_generated_test_profiles(npc, rng, index=index)
 
     def _probe_composition(self, space, rng, **required):
+        from towr.domain.pc_taal_ring_models import ring_faith_compatible
         composition = []
         for index in range(self.maximum_npcs):
             lores = self._required_magic_lores(index)
             steed = self._required_spectral_steed(index)
-            coexists = (any(space._spectral_origin_compatible(steed,origin,*required.values())
+            familiar = required.get('required_familiar')
+            wizard = None if familiar is None or familiar.wizard is None else familiar.wizard.wizard
+            coexists = ((not self._required_ring(index) or ring_faith_compatible(required.get('required_faith')))
+                and _arcane_body_compatible(wizard,self._allow_arcane_body_choices(index))
+                and (wizard is None or wizard.arcane_items.staff_of_power not in self._forbidden_arcane_staff_ids(index))
+                and any(space._spectral_origin_compatible(steed,origin,*required.values())
                 for origin in space.allowed_origins)
                 and (not (lores or self._required_casting_choice(index)) or self._initial_magic_choices(space, lores,
                     minimum_wizard_level=self._required_wizard_level(index),required_spectral_steed=steed,
                     required_casting_choice=self._required_casting_choice(index),
                     human_wizard_required=self._human_wizard_required(index),
                     required_rust_armour=self._required_rust_armour(index),
-                    required_spell_items=self._required_spell_items(index),**required)
+                    required_spell_items=self._required_spell_items(index),
+                    forbidden_arcane_staff_ids=self._forbidden_arcane_staff_ids(index),
+                    allow_arcane_body_choices=self._allow_arcane_body_choices(index),**required)
                     or self._touched_casting_choices(space,index,**required)))
             composition.append(self._sample_npc_at(space,rng,index,**(required if coexists else {})))
         return tuple(composition)
@@ -2161,6 +2514,10 @@ class DynamicEncounterRequest:
     def _prepare_generated_test_profiles(self,npc,rng,*,index=None):
         """Generate missing declared resistance/scene Skills before simulation."""
         needed=set()
+        if npc.enchanted_items.flying_carpet:
+            needed.add('endurance')
+        if any(source is not None and source.kind is TalismanKind.GLAMOURWEAVE for source in _potential_talismans(self)):
+            needed.update(('initiative', 'awareness'))
         from towr.domain.pc_magic_source_models import wizard_knows_spell
         wizard_sources=(*(owner.wizard for owner in self.party),
             *(owner.wizard for owner in self.space.allowed_magic_sources),
@@ -2337,15 +2694,19 @@ class DynamicEncounterRequest:
         return replace(npc,**updates) if updates else npc
 
     def sample_npc(self,rng,*,index=None):
-        if index is None:
+        if index is None and self.space.enchanted_items==(EnchantedItems(),):
             return self._prepare_generated_test_profiles(self.space.sample(rng),rng)
-        return self._sample_npc_at(self.space,rng,index)
+        return self._sample_npc_at(self.space,rng,0 if index is None else index)
 
     def scenario(self, composition: tuple[GeneratedNpc, ...], candidate_id: str) -> PcMeleeScenario:
         actors = tuple(f'generated-npc:{i+1}' for i in range(len(composition)))
         if set(actors) & {*(p.actor_id for p in self.party),*(a.state.actor_id for a in self.npc_allies)}:
             raise ValueError('generated actor IDs collide with party IDs')
         for index, npc in enumerate(composition):
+            if self._required_ring(index):
+                from towr.domain.pc_taal_ring_models import initial_ring_available
+                if not initial_ring_available(npc) or not self.space.contains(npc):
+                    raise ValueError(f'{actors[index]} requires an allowed observed Ring of Taal for its initial spell')
             lores = self._required_magic_lores(index)
             if lores and (npc.wizard is None or not lores.issubset(npc.wizard.lores) or npc.wizard.wizard_level < self._required_wizard_level(index)
                     or not self.space.contains(npc)):
@@ -2356,26 +2717,44 @@ class DynamicEncounterRequest:
                 if not casting_choice_compatible(npc.wizard,npc.talents,human_required=self._human_wizard_required(index),
                         touched_lores=self._abandonment_touched_lores(index)) or not self.space.contains(npc):
                     raise ValueError(f'{actors[index]} lacks its allowed source for Casting choices')
+            scroll_rounds = self._required_scroll_help_rounds(index)
+            if scroll_rounds:
+                from towr.domain.pc_dispel_scroll_models import declared_ongoing_scrolls
+                if not all(declared_ongoing_scrolls(npc.wizard,actors[index],number) for number in scroll_rounds):
+                    raise ValueError(f'{actors[index]} lacks its declared scroll for paid Help')
+            if npc.wizard is not None and npc.wizard.arcane_items.staff_of_power in self._forbidden_arcane_staff_ids(index):
+                raise ValueError(f'{actors[index]} requires an ordinary weapon for its material spell declaration')
             requirements = self._required_spell_items(index)
             armour = self._required_rust_armour(index)
             if (requirements or armour) and (not self.space.contains(npc)
                     or not generated_npc_matches_spell_items(npc,requirements,required_rust_armour=armour)):
                 raise ValueError(f'{actors[index]} lacks permitted equipment for the spell declarations')
-        party = tuple(replace(p, target_priority=actors,
+        party = tuple(replace(_bind_dynamic_items(p,candidate_id), target_priority=actors,
             defeat_decisions=tuple(MinionDefeatDecision(p.actor_id, a, self.defeat_disposition, True) for a in actors))
             for p in self.party)
         from towr.domain.pc_npc_ranged_source_models import pc_npc_ranged_policy_for_generated
         actual_facts = replace(self.facts, unmounted=not any(
-            member.mount is not None for member in party)
-            and not any(npc.mount is not None for npc in composition)
-            and not any(ally.definition.generated_components.mount is not None for ally in self.npc_allies))
-        enemies=tuple(n.participant(a) for n,a in zip(composition,actors))
+            (member.mount is not None or member.enchanted_items.flying_carpet) for member in party)
+            and not any(npc.mount is not None or npc.enchanted_items.flying_carpet for npc in composition)
+            and not any(ally.definition.generated_components.mount is not None or ally.definition.generated_components.enchanted_items.flying_carpet for ally in self.npc_allies))
+        enemies=tuple(_bind_dynamic_items(n,candidate_id).participant(a) for n,a in zip(composition,actors))
+        allies=tuple(replace(ally,definition=replace(ally.definition,generated_components=
+            _bind_dynamic_items(ally.definition.generated_components,candidate_id))) for ally in self.npc_allies)
         battlefield=self.battlefield
+        if battlefield is not None and any(_dynamic_items_need_binding(row.npc)
+                for row in battlefield.daemon_rifts):
+            battlefield=replace(battlefield,daemon_rifts=tuple(replace(row,
+                npc=_bind_dynamic_items(row.npc,candidate_id)) for row in battlefield.daemon_rifts))
         if battlefield is not None and battlefield.faith_context is not None:
             from towr.application.generated_faith_sources import dynamic_faith_context_for_actors
             actual_ids=(*tuple(p.actor_id for p in party),*(a.state.actor_id for a in self.npc_allies),*actors)
-            battlefield=replace(battlefield,faith_context=dynamic_faith_context_for_actors(
-                battlefield.faith_context,actual_ids))
+            context=dynamic_faith_context_for_actors(battlefield.faith_context,actual_ids)
+            if any(_dynamic_items_need_binding(spec.npc)
+                    for offer in context.miracle_offers for spec in offer.reinforcements):
+                context=replace(context,miracle_offers=tuple(replace(offer,reinforcements=tuple(
+                    replace(spec,npc=_bind_dynamic_items(spec.npc,candidate_id)) for spec in offer.reinforcements))
+                    for offer in context.miracle_offers))
+            battlefield=replace(battlefield,faith_context=context)
         npc_pairs=tuple(MinionDefeatDecision(attacker.state.actor_id,target.state.actor_id,self.defeat_disposition,True)
             for attacker in (*enemies,*self.npc_allies) for target in (*enemies,*self.npc_allies)
             if attacker.state.side is not target.state.side
@@ -2390,7 +2769,7 @@ class DynamicEncounterRequest:
                     *((ally.definition.generated_components,ally.state.actor_id) for ally in self.npc_allies))
                 if npc.ranged is not None),
             battlefield=battlefield,music_acoustics=self.music_acoustics,
-            surgery_risk=self.surgery_risk,npc_allies=self.npc_allies,npc_defeat_decisions=npc_pairs,
+            surgery_risk=self.surgery_risk,npc_allies=allies,npc_defeat_decisions=npc_pairs,
             player_side_activation_order=self.player_side_activation_order,
             single_combat_pairs=self.single_combat_pairs)
         bound=(replace(scenario,ongoing_spells=tuple(seed.bind(scenario) for seed in self.ongoing_spells))
@@ -2419,9 +2798,11 @@ class GeneratedCandidate:
         if type(self.summary) is not PcMeleeSimulationSummary:
             raise TypeError('candidate requires its typed aggregate')
         replace(self.summary)
-        enemies = self.summary.source_request.scenario.enemies
+        scenario = self.summary.source_request.scenario
+        enemies = scenario.enemies
         if len(enemies) != len(self.composition) or any(
-                npc.participant(enemy.state.actor_id) != enemy for npc, enemy in zip(self.composition, enemies)):
+                _bind_dynamic_items(npc,scenario.id).participant(enemy.state.actor_id) != enemy
+                for npc, enemy in zip(self.composition, enemies)):
             raise ValueError('candidate components do not match the complete executable source')
 
     @property
@@ -2591,12 +2972,16 @@ def _propose(request: DynamicEncounterRequest, explored: list[GeneratedCandidate
         if parent.win_rate > request.target_win_rate:
             composition.append(request.sample_npc(rng,index=len(composition)))
         else:
-            composition.pop(rng.randrange(request._initial_spell_fixed_prefix(),len(composition)))
+            if any(row.events for row in request.space.enchanted_items):
+                composition.pop()
+            else:
+                composition.pop(rng.randrange(request._initial_spell_fixed_prefix(),len(composition)))
         applied = _ProposalOperation.COUNT
     else:
         index = rng.randrange(len(composition))
         composition[index] = request._prepare_generated_test_profiles(
-            request.space.mutate(composition[index], rng, required_lores=request._required_magic_lores(index),
+            replace(request.space,enchanted_items=request._enchanted_choices(index),
+                injury_policy=(TargetInjuryPolicy.CHAMPION,) if request._enchanted_required_champion(index) else request.space.injury_policy).mutate(composition[index], rng, required_lores=request._required_magic_lores(index),
                 required_spell_items=request._required_spell_items(index),
                 minimum_wizard_level=request._required_wizard_level(index),
                 required_spectral_steed=request._required_spectral_steed(index),
@@ -2604,7 +2989,12 @@ def _propose(request: DynamicEncounterRequest, explored: list[GeneratedCandidate
                 required_casting_choice=request._required_casting_choice(index),
                 human_wizard_required=request._human_wizard_required(index),
                 abandonment_touched_lores=request._abandonment_touched_lores(index),
-                forbidden_talents=request._forbidden_initial_spell_talents(index)),
+                forbidden_talents=request._forbidden_initial_spell_talents(index),
+                required_scroll_actor=f'generated-npc:{index+1}',
+                required_scroll_rounds=request._required_scroll_help_rounds(index),
+                forbidden_arcane_staff_ids=request._forbidden_arcane_staff_ids(index),
+                allow_arcane_body_choices=request._allow_arcane_body_choices(index),
+                required_ring=request._required_ring(index)),
             rng, index=index)
         applied = _ProposalOperation.COMPONENT
     return _Proposal(operation, applied, tuple(composition))

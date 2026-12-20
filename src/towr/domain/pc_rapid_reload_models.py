@@ -286,7 +286,8 @@ def _npc_automatic_mode(state: PcMeleeState, actor: str, target: str) -> bool:
     if conditions.has(Condition.DRAINED):
         modifiers = tuple(value for value in modifiers if value.amount <= 0)
     dice, qualities = pc_ongoing_test_modifiers(state, actor, Skill.SHOOTING)
-    test = TestRequest(action+':attack', profile.test_profile, (*modifiers, *dice), qualities)
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    test = TestRequest(action+':attack', npc_enhanced_profile(state,actor,Skill.SHOOTING,profile.test_profile), (*modifiers, *dice), qualities)
     test, _ = build_pc_npc_attack_help(state, actor, test)
     skill = intent.protection_skill
     if skill is None:defender=None
@@ -297,4 +298,5 @@ def _npc_automatic_mode(state: PcMeleeState, actor: str, target: str) -> bool:
         from towr.domain.pc_generated_equipment import npc_protection_test
         _,defender=npc_protection_test(state,target,actor,action+':protection',attack_skill=Skill.SHOOTING,
             weapon_use=intent.protection_use)
-    return npc_repeater_bonus(state,actor,test,defender,target,defender_skill=skill)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return npc_repeater_bonus(state,actor,prepare_luckstone_test(state,actor,test),defender,target,defender_skill=skill)

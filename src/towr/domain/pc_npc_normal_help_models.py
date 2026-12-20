@@ -79,8 +79,13 @@ def npc_help_test(state,actor,test_id,skill,*,focus_actor_id=None):
         and not exceptional_hearing_ignores_blinded(state.enemy(actor).definition.talents,conditions,skill=skill) else ())
     armour_qualities=(actor_armour_quality_modifiers(state,actor)
         if skill in (Skill.MELEE,Skill.SHOOTING,Skill.THROWING,Skill.BRAWN) else ())
-    return TestRequest(test_id,InlineProfile(*values),modifiers,
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    from towr.domain.pc_gauntlet_models import gauntlet_interference_test
+    test=TestRequest(test_id,npc_enhanced_profile(state,actor,skill,InlineProfile(*values)),modifiers,
         tuple(dict.fromkeys((*qualities,*armour_qualities,*sight,*body_qualities))))
+    return prepare_luckstone_test(state,actor,gauntlet_interference_test(state,actor,
+        () if focus_actor_id is None else (focus_actor_id,),test))
 
 
 def _can_help_skill(state,actor,skill):

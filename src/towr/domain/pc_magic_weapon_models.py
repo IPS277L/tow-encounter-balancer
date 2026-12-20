@@ -175,7 +175,7 @@ def prepare_magic_weapon_attack(state,request,execution,intent):
         source=ProfileWoundRequest(request.kernel_request.id+':wound',
             ProfileNpcType(pc_actor_npc_snapshot(state,intent.target_id).definition.injury_policy.value),injury,
             additional_wounds=request.kernel_request.additional_profile_wounds,
-            negation_options=request.kernel_request.wound_negation_options,
+            negation_options=request.kernel_request.wound_negation_options,target_id=intent.target_id,
             decapitation_cause=(ProfileDecapitationCause(request.kernel_request.id+':wound',intent.target_id)
                 if request.kernel_request.fixed_character_wound is not None else None))
         charge=prepare_scarab_wound_charge(use,following,execution.resolution.profile_wound,profile_request=source)
@@ -226,13 +226,17 @@ def replace_actor_inventory(state,actor,inventory,updates):
         updates['party']=tuple(replace_pc_member(member,weapon_inventory=inventory)
             if member.actor_id==actor else member for member in updates.get('party',state.party))
     else:
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_actor_npc_update
+        from towr.domain.pc_npc_champion_models import _UpdatedView
         from towr.domain.pc_npc_weapon_inventory import npc_inventory_attack_ids
         from towr.domain.weapon_inventory_models import WeaponItemLocation
-        updates['enemies']=tuple(replace(enemy,state=replace(enemy.state,weapon_inventory=inventory,
+        view=_UpdatedView(state,updates)
+        enemy=pc_actor_npc_snapshot(view,actor)
+        updated=replace(enemy,state=replace(enemy.state,weapon_inventory=inventory,
             wields_weapon=any(item.location is WeaponItemLocation.HELD for item in inventory.items),
             holds_shield=inventory.shield_hand is not None,
             available_attack_ids=npc_inventory_attack_ids(enemy.definition,inventory)))
-            if enemy.state.actor_id==actor else enemy for enemy in updates.get('enemies',state.enemies))
+        updates.update(pc_actor_npc_update(view,actor,snapshot=updated))
     return updates
 
 
@@ -284,6 +288,8 @@ def expected_scarab_charge(state):
             evidence=pc_martyr_wound_evidence(state,marker)
             if evidence is None:continue
             actual,profile=evidence
+            from towr.domain.talisman_protection_models import TalismanProtectionRoll
+            if type(actual) is TalismanProtectionRoll:continue
             actor=attack.request.actor_id
             transition=prepare_scarab_wound_charge(use,actor_inventory(state,actor),actual,profile_request=profile)
             return PcScarabChargeProof(attack.request.id,actor,transition)
@@ -311,6 +317,8 @@ def expected_scarab_charge(state):
                 evidence=pc_martyr_wound_evidence(state,impact.deferred_character_wound)
                 if evidence is None:continue
                 actual,profile=evidence
+                from towr.domain.talisman_protection_models import TalismanProtectionRoll
+                if type(actual) is TalismanProtectionRoll:continue
                 actor=attack.request.actor_id
                 transition=prepare_scarab_wound_charge(use,actor_inventory(state,actor),actual,profile_request=profile)
                 return PcScarabChargeProof(price.id,actor,transition)
@@ -336,10 +344,64 @@ def project_scarab_charge(state,proof):
     return replace_actor_inventory(state,proof.actor_id,proof.transition.after_inventory,{})
 
 
-def magic_resource_history_step(inventory,proof,actor):
+def scarab_sunset_rounds(scene) -> frozenset[int]:
+    from towr.domain.pc_elemental_weather_models import EnvironmentMoment
+    return frozenset(row.round_number for row in scene.environment_boundaries
+        if row.moment is EnvironmentMoment.SUNSET) if scene is not None else frozenset()
+
+
+def expire_scarab_inventory(inventory):
+    """Release every stored Knife charge, preserving its physical location."""
+    if inventory is None or not any(item.kind is WeaponKind.SCARAB_KNIFE and item.charges
+            for item in inventory.items):
+        return inventory
+    return replace(inventory,items=tuple(
+        replace(item,charges=0) if item.kind is WeaponKind.SCARAB_KNIFE and item.charges else item
+        for item in inventory.items))
+
+
+def refresh_scarab_charges(state, updates):
+    """Apply GM84 to the actual scene sunset and all current inventory owners."""
+    if updates['round_state'].round_number not in scarab_sunset_rounds(state.source.battlefield):
+        return updates
+
+    def expire_member(member):
+        inventory = expire_scarab_inventory(member.weapon_inventory)
+        return member if inventory is member.weapon_inventory else replace(member,weapon_inventory=inventory)
+
+    def expire_snapshot(snapshot):
+        inventory = expire_scarab_inventory(snapshot.state.weapon_inventory)
+        return snapshot if inventory is snapshot.state.weapon_inventory else replace(
+            snapshot,state=replace(snapshot.state,weapon_inventory=inventory))
+
+    def expire_body(body):
+        snapshot = expire_snapshot(body.snapshot)
+        return body if snapshot is body.snapshot else replace(body,snapshot=snapshot)
+
+    for bank, transform in (
+            ('party',expire_member), ('enemies',expire_snapshot),
+            ('companions',expire_body),
+            ('summons',lambda body: body if body.vanished else expire_body(body)),
+            ('reinforcements',lambda body: body if body.departed else expire_body(body))):
+        before = updates.get(bank,getattr(state,bank))
+        after = tuple(transform(row) for row in before)
+        if any(previous is not following for previous,following in zip(before,after,strict=True)):
+            updates[bank] = after
+    return updates
+
+
+def magic_resource_history_step(inventory,proof,actor, *, sunset_rounds=frozenset()):
     """Re-admit charges/Dragon use without treating location as a second bank."""
     from towr.domain.pc_screaming_skull_models import PcSkullBreakProof
     from towr.domain.pc_spatial_illusion_models import PcShimmeringBeastProof
+    if sunset_rounds:
+        from towr.domain.pc_melee_result_models import pc_melee_proof_event
+        from towr.domain.pc_ongoing_lifetime_models import PcSpellRoundAdvanceProof
+        from towr.domain.turn_models import CombatRoundAdvanceResult
+        event = pc_melee_proof_event(proof)
+        advance = event.result if type(event) is PcSpellRoundAdvanceProof else event
+        if type(advance) is CombatRoundAdvanceResult and advance.state.round_number in sunset_rounds:
+            return expire_scarab_inventory(inventory)
     if type(proof) in (PcShimmeringBeastProof, PcSkullBreakProof) and proof.actor_id == actor and proof.reload != proof.previous_reload:
         item = inventory.item(proof.weapon_id)
         if item.reload != proof.previous_reload:

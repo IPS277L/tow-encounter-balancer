@@ -18,6 +18,7 @@ from towr.domain.test_models import (
     TestRequest,
     TestResult,
     _expected_initial_roll_parameters,
+    rolled_test_successes, test_applied_rule_ids,
 )
 
 
@@ -280,19 +281,10 @@ def _validate_completed_test(
     if tuple(reconstructed) != final_values:
         raise ValueError("Unmitigated Success Test final values are inconsistent")
 
-    rolled_successes = sum(value <= trace.threshold for value in final_values)
+    rolled_successes = rolled_test_successes(request, final_values, trace.threshold)
     success_delta = sum(item.amount for item in request.success_modifiers)
     successes = max(0, rolled_successes + success_delta)
-    applied_rule_ids = tuple(
-        modifier.rule_id
-        for modifiers in (
-            request.dice_modifiers,
-            request.quality_modifiers,
-            request.success_modifiers,
-            request.reroll_locks,
-        )
-        for modifier in modifiers
-    )
+    applied_rule_ids = test_applied_rule_ids(request)
     if (
         trace.rolled_successes != rolled_successes
         or type(trace.rolled_successes) is not type(rolled_successes)
@@ -301,6 +293,7 @@ def _validate_completed_test(
         or trace.successes != successes
         or type(trace.successes) is not type(successes)
         or trace.applied_rule_ids != applied_rule_ids
+        or trace.luckstone != request.luckstone
     ):
         raise ValueError("Unmitigated Success Test result has stale provenance")
 

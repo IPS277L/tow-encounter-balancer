@@ -19,6 +19,9 @@ class PcSingleCombatPair:
 
 def single_combat_active(state,actor,target):
     """Observe a complete isolated duel or an uninterrupted explicit GM pair."""
+    from towr.domain.pc_gauntlet_models import gauntlet_pair_active
+    if gauntlet_pair_active(state,actor,target):
+        return True
     from towr.domain.pc_actor_models import pc_active_actor_ids
     live=set(pc_active_actor_ids(state))
     pair={actor,target}

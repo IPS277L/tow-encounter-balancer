@@ -49,6 +49,29 @@ class QualityModifierSource(str, Enum):
 
 
 FATE_GLORIOUS_RULE_ID = "RULE-FATE-002:glorious-test"
+LUCKSTONE_RULE_ID = "RULE-MAGIC-ITEM-005:luckstone"
+
+
+class LuckstoneTiming(str, Enum):
+    BEFORE = "before"
+    AFTER = "after"
+
+
+@dataclass(frozen=True, slots=True)
+class LuckstoneUse:
+    """The declared lucky dice added to this actual Test (GM1.1 VI86)."""
+
+    count: int
+    timing: LuckstoneTiming
+    actor_id: str | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if type(self.count) is not int or not 1 <= self.count <= 3:
+            raise ValueError("a Luckstone use adds one to three lucky dice")
+        if type(self.timing) is not LuckstoneTiming:
+            raise TypeError("Luckstone requires its actual declared roll timing")
+        if self.actor_id is not None and (type(self.actor_id) is not str or not self.actor_id.strip()):
+            raise TypeError("native Luckstone use requires its actual owner identity")
 
 
 class BasicOutcome(str, Enum):
@@ -217,6 +240,7 @@ class TestRequest:
     success_modifiers: tuple[SuccessModifier, ...] = field(default_factory=tuple)
     reroll_locks: tuple[RerollLock, ...] = field(default_factory=tuple)
     automatic_failure_rule_id: str | None = field(default=None, kw_only=True)
+    luckstone: LuckstoneUse | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str):
@@ -225,6 +249,10 @@ class TestRequest:
             raise ValueError("test request id must not be empty")
         if self.automatic_failure_rule_id is not None:
             _validate_rule_id(self.automatic_failure_rule_id)
+        if self.luckstone is not None:
+            if type(self.luckstone) is not LuckstoneUse:
+                raise TypeError("Luckstone use must retain its typed declaration")
+            self.luckstone.__post_init__()
         object.__setattr__(self, "dice_modifiers", tuple(self.dice_modifiers))
         object.__setattr__(self, "quality_modifiers", tuple(self.quality_modifiers))
         object.__setattr__(self, "success_modifiers", tuple(self.success_modifiers))
@@ -343,6 +371,19 @@ class RollTrace:
     success_delta: int
     successes: int
     applied_rule_ids: tuple[str, ...]
+    luckstone: LuckstoneUse | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.luckstone is not None:
+            if type(self.luckstone) is not LuckstoneUse:
+                raise TypeError("lucky dice trace requires its actual typed declaration")
+            self.luckstone.__post_init__()
+
+    @property
+    def lucky_indices(self) -> tuple[int, ...]:
+        if self.luckstone is None:
+            return ()
+        return tuple(range(self.rolled_dice - self.luckstone.count, self.rolled_dice))
 
 
 @dataclass(frozen=True, slots=True)
@@ -452,6 +493,10 @@ def _expected_initial_roll_parameters(
     minimum_die_rule_applied = dice_before_minimum < 1
     rolled_dice = max(1, dice_before_minimum)
     threshold = 1 if minimum_die_rule_applied else request.profile.threshold
+    if request.luckstone is not None:
+        rolled_dice += request.luckstone.count
+        if rolled_dice > request.profile.maximum_dice:
+            raise ValueError("Luckstone dice exceed the actual Test pool cap")
     return (
         request.profile.base_dice,
         request.profile.maximum_dice,
@@ -462,6 +507,23 @@ def _expected_initial_roll_parameters(
         threshold,
         minimum_die_rule_applied,
     )
+
+
+def rolled_test_successes(request: TestRequest, values: tuple[int, ...], threshold: int) -> int:
+    """The final lucky face can spoil the pool without rewriting any die."""
+    if request.luckstone is not None and 10 in values[-request.luckstone.count:]:
+        return 0
+    return sum(value <= threshold for value in values)
+
+
+def test_applied_rule_ids(request: TestRequest) -> tuple[str, ...]:
+    rules = tuple(modifier.rule_id for modifiers in (
+        request.dice_modifiers, request.quality_modifiers,
+        request.success_modifiers, request.reroll_locks,
+    ) for modifier in modifiers)
+    if request.luckstone is not None:
+        return (*rules, LUCKSTONE_RULE_ID)
+    return rules
 
 
 def _validate_threshold(value: int) -> None:

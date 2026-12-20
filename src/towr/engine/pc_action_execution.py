@@ -160,6 +160,13 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
         from towr.engine.pc_apparition_execution import execute_apparition_reassurance
         return execute_apparition_reassurance(state,rng,decisions)
     if declaration.kind is CombatActionKind.RECOVER:
+        from towr.domain.pc_enchanted_drinks_models import selected_whisper_use, build_whisper_recover
+        if selected_whisper_use(state) is not None:
+            return build_whisper_recover(state)
+        from towr.domain.pc_gauntlet_models import selected_gauntlet_pickup,build_gauntlet_pickup
+        if selected_gauntlet_pickup(state) is not None:
+            return build_gauntlet_pickup(state)
+    if declaration.kind is CombatActionKind.RECOVER:
         from towr.domain.pc_vitae_models import build_vitae, selected_vitae
         if selected_vitae(state) is not None:
             return build_vitae(state)
@@ -178,6 +185,9 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     from towr.domain.pc_earth_spirit_models import EARTH_SPIRIT_COMMAND
     if turn.action_slots[-1].declaration == EARTH_SPIRIT_COMMAND:
         from towr.engine.pc_earth_spirit_execution import execute_earth_spirit_order
+        from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+        exhale=expected_whisper_speech_exhale(state,'spirit_paid')
+        if exhale is not None:return exhale
         return execute_earth_spirit_order(state,rng,decisions)
     from towr.domain.pc_pit_of_despair_models import PIT_DIG, PIT_ESCAPE, PcPitRelease, pit_release_source
     if turn.action_slots[-1].declaration in (PIT_DIG,PIT_ESCAPE):
@@ -223,6 +233,9 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if medical_intent is not None and medical_intent.choice.kind is MedicalActionKind.SURGERY:
         return _resolve_medical_step(state, rng, decisions, medical_intent)
     from towr.domain.pc_golden_voice_models import build_pc_golden_voice
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    exhale=expected_whisper_speech_exhale(state,'golden_paid')
+    if exhale is not None:return exhale
     voice=build_pc_golden_voice(state)
     if voice is not None:return voice
     from towr.engine.pc_scrutiny_execution import execute_pc_scrutiny
@@ -235,6 +248,14 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     distract = execute_pc_distract(state, rng, decisions)
     if distract is not None:
         return distract
+    from towr.domain.pc_crystal_ball_models import CRYSTAL_BALL_ACTION
+    from towr.domain.pc_silver_horn_models import SILVER_HORN_ACTION
+    if declaration == SILVER_HORN_ACTION:
+        from towr.engine.pc_silver_horn_execution import execute_silver_horn_action
+        return execute_silver_horn_action(state,rng,decisions)
+    if declaration == CRYSTAL_BALL_ACTION:
+        from towr.engine.pc_crystal_ball_execution import execute_crystal_ball_study
+        return execute_crystal_ball_study(state,rng,decisions)
     from towr.engine.pc_investigation_execution import execute_pc_investigation
     investigation = execute_pc_investigation(state,rng,decisions,incidental=False)
     if investigation is not None:
@@ -460,6 +481,10 @@ def _resolve_reload_step(state, rng, decisions):
 
 def resolve_condition_recover(state, request, rng, decisions):
     from towr.domain.pc_condition_recover_models import PcConditionRecoverProof
+    if request.choice.test_skill is Skill.LEADERSHIP:
+        from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+        exhale=expected_whisper_speech_exhale(state,'rally')
+        if exhale is not None:return exhale
     test = request.choice.test
     decline = glorious = None
     if request.actor_id in state.source.pc_activation_order:
@@ -514,7 +539,7 @@ def _resolve_recover_step(state, rng, decisions):
         result = _expected_recover_execution(replace(request, choice=choice), _complete_condition_removal_after_test(choice, test))
         bindings = tuple((item for item in state.briarroot_bindings if item.id != briarroot.id))
         return PcBriarrootReleaseProof(request, result, briarroot.id, state.briarroot_bindings, bindings if result.resolution.removed else state.briarroot_bindings, decline, glorious)
-    if actor in scenario.npc_activation_order and weapon_recovery is not None and can_pickup_briarroot_weapon(state, actor, weapon_recovery.weapon_id):
+    if actor not in scenario.pc_activation_order and weapon_recovery is not None and can_pickup_briarroot_weapon(state, actor, weapon_recovery.weapon_id):
         request = build_briarroot_weapon_pickup(state, actor, weapon_recovery.weapon_id)
         actual = execute_recover_action(request, rng)
         return complete_briarroot_weapon_pickup(state, request, actual, weapon_recovery.weapon_id)
@@ -544,6 +569,9 @@ def _resolve_recover_step(state, rng, decisions):
             result = execute_recover_action(request, rng, decisions=decisions)
             after, battlefield = weighted_net_pickup_item(state, item.item_id)
             return PcNetPickupProof(request, result, item.item_id, item, after, state.battlefield, battlefield)
+    from towr.domain.pc_npc_potion_models import selected_npc_potion, build_npc_potion_recover
+    if selected_npc_potion(state) is not None:
+        return build_npc_potion_recover(state)
     if selected_pc_potion(state) is not None:
         return build_pc_potion_recover(state)
     if natural_wolf is not None:
@@ -588,6 +616,9 @@ def _resolve_extinguish(state,rng,decisions):
 
 
 def _resolve_bilocation_recover(state,rng,decisions):
+    from towr.domain.pc_enchanted_drinks_models import selected_whisper_use, build_whisper_recover
+    if selected_whisper_use(state) is not None:
+        return build_whisper_recover(state)
     from towr.domain.pc_condition_recover_models import build_condition_recover
     from towr.domain.pc_extinguish_models import pc_extinguish_selected
     from towr.domain.pc_medical_tactics import committed_medical_intent
@@ -602,7 +633,12 @@ def _resolve_bilocation_recover(state,rng,decisions):
     condition = build_condition_recover(state)
     if condition is not None:
         return resolve_condition_recover(state,condition,rng,decisions)
+    from towr.domain.pc_npc_potion_models import selected_npc_potion, build_npc_potion_recover
+    if selected_npc_potion(state) is not None:
+        return build_npc_potion_recover(state)
     if state.round_state.active_turn.actor_id in state.source.pc_activation_order:
+        if selected_pc_potion(state) is not None:
+            return build_pc_potion_recover(state)
         return PcRecoverProof(execute_recover_action(build_pc_melee_recover(state),rng,decisions=decisions))
     proof = _resolve_npc_body_recover(state,rng)
     if proof is None:
@@ -677,6 +713,10 @@ def _resolve_attack_step(state, rng, decisions):
     from towr.domain.pc_weapon_intent_models import build_pc_attack_weapon_intent
     weapon_intent = build_pc_attack_weapon_intent(state)
     request, protection_request = build_pc_melee_attack(state, weapon_intent=weapon_intent)
+    from towr.domain.pc_glamourweave_models import attack_glamourweave, GlamourAttackKind
+    glamour = attack_glamourweave(state,weapon_intent,GlamourAttackKind.ORDINARY)
+    if glamour is not None:
+        return glamour
     from towr.domain.pc_mount_attack_models import pc_uses_mount_attack, build_pc_mounted_attack_intent
     mount_attack = build_pc_mounted_attack_intent(state, actor, request.target_id) if pc_uses_mount_attack(state, actor) else None
     protection = prepare_protection(protection_request)
@@ -720,6 +760,8 @@ def _resolve_attack_step(state, rng, decisions):
     from towr.domain.pc_throwing_inventory_models import prepare_throwing_inventory
     from towr.domain.pc_weapon_area_models import weapon_area_snapshot
     proof = replace(proof, throwing_inventory=prepare_throwing_inventory(state, request, execution, weapon_intent.attack_use), weapon_area=weapon_area_snapshot(state, request, execution, weapon_intent.attack_use))
+    from towr.domain.pc_hail_arrow_models import build_hail_arrow_shot
+    proof=replace(proof,hail_arrow=build_hail_arrow_shot(state,request,execution,weapon_intent.attack_use))
     from towr.domain.pc_magic_weapon_models import prepare_magic_weapon_attack
     proof = replace(proof, magic_weapon=prepare_magic_weapon_attack(state, request, execution, weapon_intent))
     from towr.domain.pc_armour_bane_models import build_armour_bane_application

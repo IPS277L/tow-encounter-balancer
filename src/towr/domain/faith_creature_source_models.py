@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, replace
 
+from towr.domain.talisman_models import TalismanSource, validate_talisman
+from towr.domain.potion_models import ConsumableItem
+from towr.domain.enchanted_item_models import EnchantedItems, validate_enchanted_items
 from towr.domain.armour_models import (
     ArmourLoadout, armour_burden_sources, body_resilience_bonus, helmet_resilience_bonus,
 )
@@ -135,14 +138,21 @@ class FullCreatureSource:
     usable_hands: tuple[WeaponGrip,...]=field(kw_only=True)
     ranged: CreatureRangedFacts|None=field(default=None,kw_only=True)
     white_wolf_abilities: WhiteWolfAbilities|None=field(default=None,kw_only=True)
+    talisman: TalismanSource | None = field(default=None, kw_only=True)
+    enchanted_items: EnchantedItems = field(default_factory=EnchantedItems,kw_only=True)
+    consumables: tuple[ConsumableItem,...] = field(default=(),kw_only=True)
 
     def __post_init__(self):
+        validate_talisman(self.talisman)
+        validate_enchanted_items(self.enchanted_items)
         _id(self.gm_confirmation_id,'complete creature GM source')
         for value,kind in ((self.characteristics,CreatureCharacteristics),(self.skills,CreatureSkills),
                 (self.definition,NpcDefinition),(self.armour,ArmourLoadout)):
             if type(value) is not kind or not _same(value,replace(value)):
                 raise TypeError('creature retains exact complete Characteristics, Skills, combat and armour sources')
         _readmit_children(self.definition)
+        from towr.domain.enchanted_item_models import validate_silver_horn_owner
+        validate_silver_horn_owner(self.enchanted_items,self.definition.talent_facts,self.characteristics.fellowship,self.skills.leadership)
         from towr.domain.talent_catalog import TalentId
         from towr.domain.talent_models import TalentOwnerFacts,validate_acquired_talents
         requirements={TalentId.HOLD_THE_LINE:'fellowship',TalentId.INTENSE_SCRUTINY:'initiative',
@@ -190,6 +200,10 @@ class FullCreatureSource:
             if type(collection) is not tuple or any(type(row) is not kind for row in collection):
                 raise TypeError('creature equipment retains immutable complete physical sources')
             for row in collection:_readmit_children(row)
+        from towr.domain.enchanted_item_models import validate_consumable_sources
+        validate_consumable_sources(self.consumables, (item.id for item in (*self.weapons,*self.tools)))
+        from towr.domain.enchanted_item_models import validate_enchanted_equipment
+        validate_enchanted_equipment(self.enchanted_items,self.weapons,barding=self.armour.barding)
         if self.shield_hand is not None and self.shield_hand not in (WeaponGrip.LEFT,WeaponGrip.RIGHT):
             raise TypeError('creature Shield hand is its actual individual WeaponGrip or None')
         if self.shield_hand is not None and type(self.shield_hand) is not WeaponGrip:
@@ -229,7 +243,7 @@ class FullCreatureSource:
                     or not _same(self.definition,white_wolf_definition())
                     or not _same(self.characteristics,expected_characteristics)
                     or not _same(self.skills,expected_skills) or self.speed is not MovementSpeed.FAST
-                    or self.weapons or self.tools or self.armour!=ArmourLoadout()
+                    or self.weapons or self.tools or self.armour!=ArmourLoadout() or self.talisman is not None
                     or self.shield_hand is not None or self.undead or self.can_fly or self.usable_hands):
                 raise ValueError('White Wolf abilities require its complete canonical GM136 creature source')
         # Admission verifies real finite stacks, hand occupancy and tools

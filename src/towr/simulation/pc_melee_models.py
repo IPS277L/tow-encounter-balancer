@@ -587,12 +587,16 @@ def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
         has_wizard=source_actor_wizard(scenario,row.actor_id) is not None
         has_petty=has_talent(talents,TalentId.TOUCHED_BY_THE_WINDS) and scenario.battlefield is not None and any(
             spell.actor_id == row.actor_id for spell in scenario.battlefield.improvised_spells)
-        can_cast=has_wizard or has_petty
+        from towr.domain.pc_taal_ring_models import source_ring
+        description=(scenario.participant(row.actor_id) if row.actor_id in scenario.pc_activation_order
+            else scenario.enemy(row.actor_id).definition.generated_components)
+        has_ring=source_ring(description) is not None
+        can_cast=has_wizard or has_petty or has_ring
         has_dispeller=has_talent(talents,TalentId.DISPELLER)
         can_dispel=has_dispeller and any(row.actor_id in spell.accessible_actor_ids for spell in scenario.ongoing_spells)
         own_magic_slots=(2 if row.actor_id in scenario.pc_activation_order else 1) if can_dispel else int(can_cast)
         channels=bilocation_channel_budget(scenario,row.actor_id,started_rounds,trials=trials)
-        miscast_budget=budget*(own_magic_slots+int(has_dispeller))+channels
+        miscast_budget=budget*(own_magic_slots+int(has_dispeller)+int(has_ring and (has_wizard or has_petty)))+channels
         scene = scenario.battlefield
         if can_cast and scene is not None:
             # A declared voluntary Miscast occurs before an ordinary action.
@@ -600,7 +604,7 @@ def validate_magic_counts(counts, scenario, *, trials: int, actions: int,
             miscast_budget += sum(trials if choice.round_number == 1
                 else min(trials, max(0, started_rounds - trials) // (choice.round_number - 1))
                 for choice in scene.casting_abandonments if choice.actor_id == row.actor_id)
-        if has_wizard and any(spell.instance.caster_id==row.actor_id for spell in scenario.ongoing_spells):
+        if (has_wizard or has_ring) and any(spell.instance.caster_id==row.actor_id for spell in scenario.ongoing_spells):
             # Maintaining is not once/round: each other actor's actual paid
             # ability can be opposed. Automatic PC slots are at most2 (Fate),
             # NPC slots1; the aggregate bound also retains actual action count.
@@ -629,11 +633,17 @@ class PcPotionUseCount:
             raise ValueError('potion use count cannot be negative')
 
 
+def scenario_potion_inventory(scenario):
+    return (*((member.actor_id,item) for member in scenario.party for item in member.consumables),
+        *((npc.state.actor_id,item) for npc in scenario.npc_sources
+            for item in getattr(npc.definition.generated_components,'consumables',())))
+
+
 def validate_potion_use_counts(counts, scenario, *, trials: int, actions: int,
                               started_rounds: int) -> None:
     from towr.domain.pc_melee_models import PcMeleePolicy
     from towr.domain.potion_models import ConsumableKind
-    inventory = tuple((member, item) for member in scenario.party for item in member.consumables)
+    inventory = scenario_potion_inventory(scenario)
     if not inventory:
         if counts is not None:
             raise ValueError('potion observations require a source inventory')
@@ -643,23 +653,28 @@ def validate_potion_use_counts(counts, scenario, *, trials: int, actions: int,
     for row in counts:
         replace(row)
     if tuple((row.actor_id, row.item_id) for row in counts) != tuple(
-            (member.actor_id, item.id) for member, item in inventory):
+            (actor, item.id) for actor, item in inventory):
         raise ValueError('potion observations must cover every source item in party/inventory order')
     if sum(row.count for row in counts) > actions:
         raise ValueError('each potion use requires its own executed Recover action')
     by_actor = Counter()
     enhancements = Counter()
-    for (member, item), row in zip(inventory, counts, strict=True):
+    for (actor, item), row in zip(inventory, counts, strict=True):
         if row.count > item.quantity * trials:
             raise ValueError('potion use exceeds the actual source stock')
-        if row.count and member.policy is not PcMeleePolicy.AUTOMATIC_COMBAT:
+        if row.count and actor in scenario.pc_activation_order and scenario.participant(actor).policy is not PcMeleePolicy.AUTOMATIC_COMBAT:
             raise ValueError('potion use requires an automatic potion-capable policy')
-        by_actor[member.actor_id] += row.count
+        by_actor[actor] += row.count
         if item.kind is ConsumableKind.ENHANCEMENT:
-            enhancements[member.actor_id, item.characteristic] += row.count
-    if any(count > trials for count in enhancements.values()):
-        raise ValueError('automatic tactics use enhancement at most once per Characteristic per encounter')
-    if any(count > min(started_rounds, trials * scenario.max_rounds) for count in by_actor.values()):
+            enhancements[actor, item.characteristic] += row.count
+    from towr.domain.pc_elemental_weather_models import EnvironmentMoment
+    boundaries = {row.round_number for row in scenario.battlefield.environment_boundaries
+        if row.moment is EnvironmentMoment.SUNSET and 1 < row.round_number <= scenario.max_rounds} if scenario.battlefield else set()
+    if any(count > trials * (1+len(boundaries)) for count in enhancements.values()):
+        raise ValueError('automatic tactics use enhancement at most once per Characteristic between sunsets')
+    from towr.simulation.pc_bilocation_statistics import bilocation_channel_budget
+    if any(count > min(started_rounds, trials * scenario.max_rounds)
+            + bilocation_channel_budget(scenario,actor,started_rounds,trials=trials) for actor,count in by_actor.items()):
         raise ValueError('potion use exceeds the actor turn budget')
 
 
@@ -693,12 +708,12 @@ def validate_automatic_action_budget(help_counts,recover_counts,scenario,*,start
         # A Duellist pair consumes the standard Attack and the only second
         # action. It cannot share that source turn with Aim/Help/Recover/Cast.
         counted=standard+extras.get(actor,0)+aims
-        if pc_extra_counts is not None and counted>budget+min(channels,casts+aims)+support_seconds:
+        if pc_extra_counts is not None and counted>budget+min(channels,casts+aims+potions[actor])+support_seconds:
             raise ValueError('Duellist pairs and other standard actions exceed the same actor turn budget')
         if (member.policy is PcMeleePolicy.AUTOMATIC_COMBAT
-                and standard>started_rounds+min(channels,casts)+support_seconds):
+                and standard>started_rounds+min(channels,casts+potions[actor])+support_seconds):
             raise ValueError('automatic Help, ally Recover, potions and Casting exceed the same actor turn budget')
-        allowance=min(channels,casts+aims+reloaded.get(actor,0))
+        allowance=min(channels,casts+aims+reloaded.get(actor,0)+potions[actor])
         if counted+ranged.get(actor,0)>budget+seconds.get(actor,0)+allowance:
             raise ValueError('PC observed actions exceed the same actor standard and actual second-action budget')
 
@@ -940,7 +955,7 @@ class PcMeleeTrialRecord:
             rapid_reload_counts=self.rapid_reload_counts,npc_aim_counts=self.npc_aim_counts,
             music_counts=self.music_counts,oath_counts=self.oath_counts)
         if sum(item.count for item in (*self.help_action_counts,*self.ally_recover_action_counts,
-                *self.npc_help_action_counts,*self.npc_recover_action_counts,*(self.potion_use_counts or ())))+2*(extras+pc_extras)+(self.aim.total_action_count if self.aim is not None else 0)+sum(row.count for row in self.npc_aim_counts or ())+sum(row.casting_actions for row in self.magic_counts or ())+sum(row.shots+row.reload_actions for row in self.npc_ranged_counts or ())+sum(row.shots+row.reload_actions for row in self.pc_ranged_counts or ())+sum(row.actions+row.pickups for row in self.music_counts or ())+sum(row.prayers for row in self.oath_counts or ())>self.executed_actions:
+                *self.npc_help_action_counts,*self.npc_recover_action_counts,*(row for row in self.potion_use_counts or () if row.actor_id in self.source_scenario.pc_activation_order)))+2*(extras+pc_extras)+(self.aim.total_action_count if self.aim is not None else 0)+sum(row.count for row in self.npc_aim_counts or ())+sum(row.casting_actions for row in self.magic_counts or ())+sum(row.shots+row.reload_actions for row in self.npc_ranged_counts or ())+sum(row.shots+row.reload_actions for row in self.pc_ranged_counts or ())+sum(row.actions+row.pickups for row in self.music_counts or ())+sum(row.prayers for row in self.oath_counts or ())>self.executed_actions:
             raise ValueError('Help, ally Recover and primary/extra Attacks cannot consume the same action')
         validate_npc_exit_counts(self.npc_exit_counts,self.source_scenario,trials=1,exit_trials=None)
         if sum(item.count for item in self.npc_exit_counts)>npc_injury_budget:

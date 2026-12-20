@@ -14,25 +14,27 @@ from towr.domain.weapon_inventory_models import WeaponGrip
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_potion_models import PcPotionRecoverProof
+    from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
     from towr.domain.pc_scarab_recover_models import PcScarabHealingProof
     from towr.domain.pc_weighted_net_models import PcNetPickupProof,PcNetReleaseProof
     from towr.domain.pc_briarroot_weapon_models import PcBriarrootWeaponPickupProof
     from towr.domain.pc_briarroot_models import PcBriarrootReleaseProof
     from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
     from towr.domain.pc_back_in_saddle_models import PcBackInSaddleRecoverProof
-    InventoryRecoverProof=(PcPotionRecoverProof|PcScarabHealingProof|PcNetPickupProof|PcNetReleaseProof
+    InventoryRecoverProof=(PcPotionRecoverProof|PcNpcPotionRecoverProof|PcScarabHealingProof|PcNetPickupProof|PcNetReleaseProof
         |PcBriarrootWeaponPickupProof|PcBriarrootReleaseProof|PcHammerRetrievalProof|PcBackInSaddleRecoverProof)
 
 
 def inventory_recover_types():
     from towr.domain.pc_potion_models import PcPotionRecoverProof
+    from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
     from towr.domain.pc_scarab_recover_models import PcScarabHealingProof
     from towr.domain.pc_weighted_net_models import PcNetPickupProof,PcNetReleaseProof
     from towr.domain.pc_briarroot_weapon_models import PcBriarrootWeaponPickupProof
     from towr.domain.pc_briarroot_models import PcBriarrootReleaseProof
     from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
     from towr.domain.pc_back_in_saddle_models import PcBackInSaddleRecoverProof
-    return (PcPotionRecoverProof,PcScarabHealingProof,PcNetPickupProof,PcNetReleaseProof,
+    return (PcPotionRecoverProof,PcNpcPotionRecoverProof,PcScarabHealingProof,PcNetPickupProof,PcNetReleaseProof,
         PcBriarrootWeaponPickupProof,PcBriarrootReleaseProof,PcHammerRetrievalProof,PcBackInSaddleRecoverProof)
 
 
@@ -70,6 +72,7 @@ class MorrInventoryRecover:
         from towr.domain.pc_morr_body_models import MorrPhysicalView
         from towr.domain.faith_prayer_test_models import _same
         from towr.domain.pc_potion_models import PcPotionRecoverProof
+        from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
         from towr.domain.pc_scarab_recover_models import PcScarabHealingProof
         if type(self.source) is not PcMeleeState or type(self.proof) not in inventory_recover_types():
             raise TypeError('Morr inventory Recover requires its exact source and finite paid physical proof')
@@ -82,9 +85,9 @@ class MorrInventoryRecover:
         view=MorrPhysicalView(self.source,updates)
         before=self.previous_state;after=pc_actor_injury(view,self.target_id)
         if type(after) is not type(before):raise TypeError('inventory Recover cannot change the actual body type')
-        healing=(type(self.proof) in (PcPotionRecoverProof,PcScarabHealingProof)
+        healing=(type(self.proof) in (PcPotionRecoverProof,PcNpcPotionRecoverProof,PcScarabHealingProof)
             and self.target_id==self.actor_id)
-        sequence=self.proof.selection.wound_sequence if healing else None
+        sequence=self.proof.selection.wound_sequence if healing and type(before) is CharacterInjuryState else None
         if type(before) is CharacterInjuryState:
             if len(after.wounds)!=len(before.wounds) or after.dead!=before.dead:
                 raise ValueError('inventory Recover cannot create Wounds or confirm/reverse death')
@@ -92,10 +95,10 @@ class MorrInventoryRecover:
             if any(wound!=sequence for wound in changed):
                 raise ValueError('only the actually selected Potion or Scarab Wound can heal')
         elif after.wounds!=before.wounds and not (healing and after.wounds==before.wounds-1):
-            raise ValueError('only actual Scarab healing can remove one Profile Wound')
+            raise ValueError('only actual potion or Scarab healing can remove one Profile Wound')
         hands=set()
         if self.target_id==self.actor_id:
-            if type(self.proof) is PcPotionRecoverProof:hands.add(WeaponGrip(self.proof.selection.hand.value))
+            if type(self.proof) in (PcPotionRecoverProof,PcNpcPotionRecoverProof):hands.add(WeaponGrip(self.proof.selection.hand.value))
             elif type(self.proof) is PcScarabHealingProof:
                 grip=pc_actor_inventory(self.source,self.actor_id).item(self.proof.selection.item_id).grip
                 hands.update((WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,))

@@ -109,7 +109,7 @@ class PcHazardStaggerProof:
             raise ValueError('Hazard Stagger changed its actual pending source, completed body or price')
         canonical_faith_stagger_impact(self.request, self.result)
         from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
-        validate_pc_martyr_hazard_interception(self.source, self.result)
+        validate_pc_martyr_hazard_interception(self.source, self.result,self.request.target_id)
         if self.result.profile_wound is not None:
             from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_companion
             from towr.domain.pc_faith_casting_models import validate_faith_magic_profile_aftermath

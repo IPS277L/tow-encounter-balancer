@@ -24,7 +24,9 @@ def source_actor_wizard(source,actor):
 
 
 def source_actor_magic_capable(source,actor):
-    if source_actor_wizard(source,actor) is not None:return True
+    from towr.domain.pc_taal_ring_models import source_ring
+    description=source.participant(actor) if actor in source.pc_activation_order else source.enemy(actor).definition.generated_components
+    if source_ring(description) is not None or source_actor_wizard(source,actor) is not None:return True
     from towr.domain.talent_catalog import TalentId
     talents=(source.participant(actor).talents if actor in source.pc_activation_order else source.enemy(actor).definition.talents)
     return any(row.id in (TalentId.DISPELLER, TalentId.TOUCHED_BY_THE_WINDS) for row in talents)
@@ -34,7 +36,7 @@ def initial_npc_magic(source):
     return tuple(row for npc in source.npc_sources if (row:=initial_npc_magic_for_source(npc)) is not None)
 
 
-def initial_npc_magic_for_source(snapshot)->PcNpcMagicState|None:
+def initial_npc_magic_for_source(snapshot, *, creature_source=None)->PcNpcMagicState|None:
     """One actual Wizard/Dispeller source; an ordinary NPC gets no pool."""
     from towr.domain.npc_roster_models import NpcParticipantSnapshot
     from towr.domain.pc_actor_models import _readmit_actor_snapshot
@@ -42,16 +44,17 @@ def initial_npc_magic_for_source(snapshot)->PcNpcMagicState|None:
     if type(snapshot) is not NpcParticipantSnapshot:
         raise TypeError('NPC magic initialization requires its exact actual source snapshot')
     _readmit_actor_snapshot(snapshot)
-    components=snapshot.definition.generated_components
-    capable=(components is not None and components.wizard is not None
+    components=snapshot.definition.generated_components if creature_source is None else creature_source
+    from towr.domain.pc_taal_ring_models import source_ring
+    capable=(source_ring(components) is not None or components is not None and getattr(components,'wizard',None) is not None
         or any(row.id in (TalentId.DISPELLER, TalentId.TOUCHED_BY_THE_WINDS) for row in snapshot.definition.talents))
     return PcNpcMagicState(snapshot.state.actor_id,WizardMagicState()) if capable else None
 
 
 def validate_npc_magic(state):
-    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots,pc_npc_creature_source
     expected=tuple(row.actor_id for snapshot in pc_npc_source_snapshots(state)
-        if (row:=initial_npc_magic_for_source(snapshot)) is not None)
+        if (row:=initial_npc_magic_for_source(snapshot,creature_source=pc_npc_creature_source(state,snapshot.state.actor_id))) is not None)
     if type(state.npc_magic) is not tuple or any(type(row) is not PcNpcMagicState for row in state.npc_magic):
         raise TypeError('NPC magic bank needs exact typed ordered rows')
     if tuple(row.actor_id for row in state.npc_magic)!=expected:raise ValueError('NPC magic bank changed complete source membership')
@@ -68,7 +71,8 @@ def actor_wizard(state,actor):
 
 
 def actor_magic_capable(state,actor):
-    if actor_wizard(state,actor) is not None:return True
+    from towr.domain.pc_taal_ring_models import actor_ring
+    if actor_ring(state,actor) is not None or actor_wizard(state,actor) is not None:return True
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot
     from towr.domain.talent_catalog import TalentId
     talents=(state.source.participant(actor).talents if actor in state.source.pc_activation_order
@@ -129,17 +133,19 @@ def actor_magic_hand(state,actor):
 
 
 def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction=False,magical_purpose=None,
-        focus_actor_id=None):
+        focus_actor_id=None,ring=False):
     from towr.domain.pc_familiar_magic_models import pc_familiar_dispel_modifiers
-    familiar_dice=pc_familiar_dispel_modifiers(state,actor,magical_purpose)
+    from towr.domain.pc_taal_ring_models import TAAL_RING_PROFILE
+    familiar_dice=pc_familiar_dispel_modifiers(state,actor,magical_purpose) if not ring else ()
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
         test = _pc_test(state,actor,identifier,Skill.WILLPOWER,familiar_dice,casting=casting,
-            magical_reaction=magical_reaction,focus_actor_id=focus_actor_id)
-        if casting:
+            magical_reaction=magical_reaction,focus_actor_id=focus_actor_id,profile_override=TAAL_RING_PROFILE if ring else None)
+        if casting and not ring:
             from towr.domain.pc_casting_choice_models import apply_mixing_winds
             test = apply_mixing_winds(state, actor, test)
-        return test
+        from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        return prepare_luckstone_test(state,actor,test)
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
     source=pc_npc_creature_source(state,actor)
@@ -148,7 +154,7 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
         willpower=source.skill_rating(Skill.WILLPOWER)
     else:
         reason=getattr(source,'reason',None);willpower=getattr(source,'willpower',None)
-    if reason is None or willpower is None:
+    if not ring and (reason is None or willpower is None):
         raise ValueError('NPC Willpower needs its real common Reason/Willpower')
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
     from towr.domain.pc_armour_models import actor_armour, actor_armour_test_modifiers
@@ -169,13 +175,18 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     if effective_medical_injury(state,actor).conditions.has(Condition.DRAINED):
         dice=tuple(mod for mod in dice if mod.amount<=0)
         qualities=tuple(mod for mod in qualities if mod.quality is not TestQuality.GLORIOUS)
-    test = filter_honour_test(TestRequest(identifier,TestProfile(reason,willpower),dice,qualities))
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    test = filter_honour_test(TestRequest(identifier,TAAL_RING_PROFILE if ring else npc_enhanced_profile(state,actor,Skill.WILLPOWER,TestProfile(reason,willpower)),dice,qualities))
+    from towr.domain.pc_gauntlet_models import gauntlet_interference_test
+    test=gauntlet_interference_test(state,actor,() if focus_actor_id is None else (focus_actor_id,),test)
     if casting:
         from towr.domain.pc_casting_help_models import apply_casting_help
         test = apply_casting_help(state, actor, test)
-        from towr.domain.pc_casting_choice_models import apply_mixing_winds
-        test = apply_mixing_winds(state, actor, test)
-    return test
+        if not ring:
+            from towr.domain.pc_casting_choice_models import apply_mixing_winds
+            test = apply_mixing_winds(state, actor, test)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,test)
 
 
 def npc_magic_tactic(state,actor,*,with_utility=False):
@@ -185,7 +196,8 @@ def npc_magic_tactic(state,actor,*,with_utility=False):
     from towr.domain.injury_models import injury_is_defeated
     wizard=actor_wizard(state,actor)
     from towr.domain.pc_improvised_spell_models import actor_improvised_spells, casting_spells
-    if wizard is None and not actor_improvised_spells(state,actor) or actor in state.source.pc_activation_order:
+    from towr.domain.pc_taal_ring_models import actor_ring
+    if wizard is None and not actor_improvised_spells(state,actor) and actor_ring(state,actor) is None or actor in state.source.pc_activation_order:
         if with_utility:
             from towr.domain.pc_npc_weapon_inventory import _utility
             from towr.domain.pc_npc_normal_help_models import npc_normal_help_choice

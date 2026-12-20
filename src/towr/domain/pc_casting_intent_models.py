@@ -19,10 +19,13 @@ class PcCastingIntent:
     target_priority:tuple[str,...]
     zone_id:str|None=field(default=None,kw_only=True)
     wind_zones:tuple[str,...]=field(default=(),kw_only=True)
+    use_ashur:bool=field(default=False,kw_only=True)
 
     def __post_init__(self):
         if type(self.spell_id) not in (PcSpellId, PcImprovisedSpell):
             raise TypeError('Casting intent requires its exact learned spell')
+        if type(self.use_ashur) is not bool or self.use_ashur and type(self.spell_id) is not PcImprovisedSpell:
+            raise ValueError('Book of Ashur commitment requires an actual Improvised Spell')
         if (type(self.target_priority) is not tuple
                 or not self.target_priority and not (type(self.spell_id) is PcImprovisedSpell and self.spell_id.standing_hazard)
                 or any(type(actor) is not str or not actor.strip() for actor in self.target_priority)
@@ -95,13 +98,15 @@ def committed_spell_plan(state,actor,potency,intent,*,available_successes=None,m
                 if target in present and state.battlefield.spatial.placement_for(target).zone_id==intent.zone_id)
     return spell_plan(state,actor,potency,only_spell=intent.spell_id,wind_zones=intent.wind_zones,
         target_priority=targets,available_successes=available_successes,
-        maximum_targets=maximum_targets,lore_id=pc_spell_definition(intent.spell_id).lore_id,preparable=preparable)
+        maximum_targets=maximum_targets,lore_id=pc_spell_definition(intent.spell_id).lore_id,preparable=preparable,use_ashur=intent.use_ashur)
 
 
 def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
     """Return the same deterministic intent and pre-roll quality for advice/execution."""
     sources=_ward_sources(state)
-    from towr.domain.pc_grimoire_models import grimoire_unfamiliar_grim
+    from towr.domain.pc_arcane_casting_models import apply_wyrdstone
+    test=apply_wyrdstone(state,actor,test)
+    from towr.domain.pc_grimoire_models import grimoire_unfamiliar_grim,ashur_readable
     spells=casting_spells(state,actor,preparable=preparable)
     # Reading needs a pre-roll commitment: the actual book hand and foreign
     # Grim cannot be decided after the dice or imposed on memorised options.
@@ -110,13 +115,18 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
     reading=wizard is not None and any(type(spell) is PcSpellId and spell not in wizard.memorised_spells for spell in spells)
     smash = PcSpellId.SMASH in spells and state.battlefield is not None and any(
         row.caster_id == actor for row in state.source.battlefield.smash_objects)
-    if not sources and not reading and not smash:return None,test
+    ashur=any(type(spell) is PcImprovisedSpell for spell in spells) and ashur_readable(state,actor,preparable=preparable)
+    from towr.domain.pc_gauntlet_models import active_gauntlet_duels,gauntlet_interference_test
+    duel_present=bool(active_gauntlet_duels(state))
+    if not sources and not reading and not smash and not ashur and not duel_present:return None,test
     from towr.domain.pc_magic_models import spell_plan
     from towr.domain.pc_actor_models import pc_active_actor_ids
     from towr.domain.pc_tactical_models import _distribution
     from towr.rules.miscast_pool_resolution import rule_of_nine_reroll_lock
     best=None;best_test=test;best_value=-1.
-    for spell in spells:
+    candidates = ((spell,use_ashur) for spell in spells
+        for use_ashur in ((False,True) if ashur and type(spell) is PcImprovisedSpell else (False,)))
+    for spell,use_ashur in candidates:
         if pc_spell_definition(spell).lore_id!=lore:continue
         probe_potency = max(1,len(pc_active_actor_ids(state)))
         if spell in (PcSpellId.DESTROY_UNDEAD, PcSpellId.VANHELS_DANSE_MACABRE) and state.battlefield is not None:
@@ -134,7 +144,7 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
             probe_potency = max((threshold.minimum_potency for row in state.source.battlefield.smash_objects
                 if row.caster_id == actor for threshold in row.thresholds), default=1)
         plan=spell_plan(state,actor,probe_potency,
-            only_spell=spell,lore_id=lore,preparable=preparable)
+            only_spell=spell,lore_id=lore,preparable=preparable,use_ashur=use_ashur)
         if plan.spell is None:continue
         targets=plan.targets
         affected=targets
@@ -182,12 +192,18 @@ def prepare_casting_intent(state,actor,lore,test,*,preparable=False):
                 type(spell) is PcImprovisedSpell and spell.area_effect):
             anchor = spell.target_id if type(spell) is PcImprovisedSpell else targets[0]
             zone = state.battlefield.spatial.placement_for(anchor).zone_id
-        intent=PcCastingIntent(spell,targets,zone_id=zone,wind_zones=wind_zones)
+        intent=PcCastingIntent(spell,targets,zone_id=zone,wind_zones=wind_zones,use_ashur=use_ashur)
         qualities=_traits(state,actor,lore,test,affected,sources) if affected else ()
         if grimoire_unfamiliar_grim(state,actor,spell):
             from towr.domain.test_models import QualityModifier,TestQuality
             qualities=(*qualities,QualityModifier('RULE-GRIMOIRE:unfamiliar',TestQuality.GRIM))
         prepared=replace(test,quality_modifiers=(*test.quality_modifiers,*qualities))
+        if duel_present:
+            prepared=gauntlet_interference_test(state,actor,affected,prepared)
+        if use_ashur:
+            from towr.domain.magic_models import BOOK_OF_ASHUR_RULE_ID
+            from towr.domain.test_models import RerollLock
+            prepared=replace(prepared,reroll_locks=(*prepared.reroll_locks,RerollLock(BOOK_OF_ASHUR_RULE_ID,10)))
         locked=replace(prepared,reroll_locks=(*prepared.reroll_locks,rule_of_nine_reroll_lock()))
         distribution=_distribution(locked)
         value=casting_choice_value(state,actor,distribution,lore,intent=intent,preparable=preparable)
@@ -201,7 +217,7 @@ def casting_choice_value(state,actor,distribution,lore,*,intent=None,preparable=
     from towr.domain.pc_magic_actor_models import actor_magic_state
     from towr.domain.pc_magic_models import spell_choice
     accumulated=actor_magic_state(state,actor).casting_successes
-    minimum=(spatial_illusion_definition(state,actor,intent.spell_id).casting_value if intent is not None else
+    minimum=(spatial_illusion_definition(state,actor,intent.spell_id,use_ashur=intent.use_ashur).casting_value if intent is not None else
         min(spatial_illusion_definition(state,actor,spell).casting_value for spell in casting_spells(state,actor,preparable=preparable)
             if pc_spell_definition(spell).lore_id==lore))
     def utility(potency,total):

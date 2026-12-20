@@ -1,5 +1,7 @@
 """Immutable authored input for the first PC melee encounter (ADR-0065)."""
 from dataclasses import dataclass, field, replace
+from towr.domain.talisman_models import TalismanSource, validate_talisman
+from towr.domain.enchanted_item_models import EnchantedItems, validate_enchanted_items
 from towr.domain.oath_context_models import OathBattleContext, validate_oath_context
 from towr.domain.faith_battle_source_models import FaithBattleSource
 from towr.domain.hatred_models import GroupMembership, validate_group_catalog, validate_group_memberships
@@ -375,8 +377,6 @@ class PcMeleeDefinition:
             if self.ballistic_skill is None:
                 raise ValueError('Throwing requires its explicit Ballistic Skill')
             self.throwing_profile
-        elif self.ballistic_skill is not None:
-            raise ValueError('separate Ballistic Skill belongs to the Throwing source')
         if self.weapon in PC_THROWING_WEAPONS and self.throwing is None:
             raise ValueError('Throwing weapons require explicit BS and Throwing')
         if self.weapon in (PcMeleeWeapon.UNARMED,PcMeleeWeapon.KNUCKLEDUSTERS,PcMeleeWeapon.GROTARGGS_HAMMER) and self.brawn is None:
@@ -550,6 +550,8 @@ class PcMeleeParticipant:
     armour: ArmourLoadout | None = field(default=None,kw_only=True)
     rider_kind: RiderKind | None = field(default=None,kw_only=True)
     agilulf_code_confirmed: bool | None = field(default=None,kw_only=True)
+    talisman: TalismanSource | None = field(default=None, kw_only=True)
+    enchanted_items: EnchantedItems = field(default_factory=EnchantedItems,kw_only=True)
 
     @property
     def characteristic_maxima(self):
@@ -559,12 +561,18 @@ class PcMeleeParticipant:
         return characteristic_maxima(pc_talent_owner_facts(self).origin,self.talents)
 
     def __post_init__(self) -> None:
+        validate_talisman(self.talisman)
+        validate_enchanted_items(self.enchanted_items)
         _identifier(self.actor_id, "PC actor")
         validate_group_memberships(self.groups)
+        if self.enchanted_items.flying_carpet and self.mount is not None:
+            raise ValueError('Flying Carpet cannot share an ordinary mount')
         if self.mount is not None:
             _typed(self.mount,CombatMount,'trained mount component')
         _typed(self.pc, PcMeleeDefinition, "PC definition")
         replace(self.pc)
+        from towr.domain.enchanted_item_models import validate_silver_horn_owner
+        validate_silver_horn_owner(self.enchanted_items,self.talent_facts,self.pc.fellowship,self.pc.leadership)
         if self.armour is not None:
             from towr.domain.armour_models import (ArmourLoadout,body_resilience_bonus,
                 helmet_resilience_bonus,armour_is_worn,active_agilulf)
@@ -617,12 +625,13 @@ class PcMeleeParticipant:
             raise TypeError('PC consumables require an ordered tuple of typed items')
         for item in self.consumables:
             replace(item)
-            if (item.kind is ConsumableKind.ENHANCEMENT and item.characteristic not in
-                    ('weapon_skill', 'strength', 'toughness', 'agility')):
-                raise ValueError('this simulator supports Enhancement for WS/Strength/Toughness/Agility only')
+            from towr.domain.pc_potion_models import pc_enhancement_available
+            if item.kind is ConsumableKind.ENHANCEMENT and not pc_enhancement_available(self.pc,item.characteristic):
+                raise ValueError('Enhancement Potion requires its actual authored Characteristic')
         if len({item.id for item in self.consumables}) != len(self.consumables):
             raise ValueError('PC consumable instance IDs must be unique')
-        if self.consumables and self.policy is not PcMeleePolicy.AUTOMATIC_COMBAT:
+        if (self.consumables or self.enchanted_items.events or self.enchanted_items.carpet_mount_rounds
+                or self.enchanted_items.carpet_dismount_rounds) and self.policy is not PcMeleePolicy.AUTOMATIC_COMBAT:
             raise ValueError('potion use currently requires automatic melee tactics')
         if self.close_shooting_protection_skill is not None:
             _typed(self.close_shooting_protection_skill, Skill, "PC Close Shooting Protection skill")
@@ -728,6 +737,10 @@ class PcMeleeParticipant:
         object.__setattr__(self, "defeat_decisions", decisions)
         from towr.domain.pc_combat_equipment_models import validate_pc_combat_equipment
         validate_pc_combat_equipment(self)
+        if self.enchanted_items.hail_arrows:
+            from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
+            from towr.domain.enchanted_item_models import validate_enchanted_equipment
+            validate_enchanted_equipment(self.enchanted_items,initial_pc_weapon_inventory(self).items)
         if self.pc.tools:
             from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
             weapons = initial_pc_weapon_inventory(self)
@@ -1082,7 +1095,9 @@ class PcMeleeScenario:
                     **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}},
                 {**{row.actor_id:row.talents for row in party},
                     **{row.state.actor_id:row.definition.talents for row in allies}},
-                self.max_rounds,music_acoustics=self.music_acoustics)
+                self.max_rounds,music_acoustics=self.music_acoustics,
+                wizard_sources={**{row.actor_id:row.wizard for row in party},
+                    **{row.state.actor_id:getattr(row.definition.generated_components,'wizard',None) for row in (*allies,*enemies)}})
         if self.battlefield is not None and self.battlefield.aftermath:
             from towr.domain.pc_aftermath_models import validate_aftermath_actors
             validate_aftermath_actors(self.battlefield, all_ids,
@@ -1195,14 +1210,14 @@ class PcMeleeScenario:
             initial_field=build_pc_battlefield(self.battlefield,player_ids,enemy_ids,self.facts.zone_id)
             mounts=initial_pc_mounts(self)
             known=tuple(dict.fromkeys((*all_ids,
-                *(mount_companion_actor_id(row.actor_id) for row in mounts),
+                *(mount_companion_actor_id(row.actor_id) for row in mounts if type(row.mount) is CombatMount),
                 *(() if context.world is None else context.world.actor_ids))))
             context.portal_scene.validate_scene(context.gm_confirmation_id,known,initial_field.spatial.graph)
             initial_zones={row.entity_id:row.zone_id for row in initial_field.spatial.placements}
             # An attached animal references its rider's physical position; this
             # check does not create a second placement or an independent turn.
             initial_zones.update((mount_companion_actor_id(row.actor_id),initial_zones[row.actor_id])
-                for row in mounts)
+                for row in mounts if type(row.mount) is CombatMount)
             if any(row.actor_id in initial_zones and row.zone_id!=initial_zones[row.actor_id]
                     for row in context.portal_scene.initial_sides):
                 raise ValueError('Portal initial side changed its actual body initial Zone')
@@ -1343,6 +1358,12 @@ def validate_pc_melee_scenario_admission(scenario: PcMeleeScenario) -> None:
 
 def validate_pc_melee_scenario_execution_scope(scenario: PcMeleeScenario) -> None:
     """Require effect coverage after a boundary readmitted the complete source."""
+    from towr.domain.pc_luckstone_models import validate_scenario_luckstone_dawns
+    validate_scenario_luckstone_dawns(scenario)
+    from towr.domain.arcane_item_models import validate_arcane_scenario
+    validate_arcane_scenario(scenario)
+    from towr.domain.enchanted_item_models import validate_enchanted_scenario
+    validate_enchanted_scenario(scenario)
     from towr.domain.pc_bilocation_models import validate_bound_initial_bodies
     validate_bound_initial_bodies(scenario)
     if scenario.battlefield is not None and any(

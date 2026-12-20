@@ -8,6 +8,10 @@ def faith_oath_tests(proof):
     a departed caster is a new roll of a frozen profile, without an Oath use.
     No before-frame graph or descriptive future source is traversed.
     """
+    from towr.domain.pc_silver_horn_models import PcSilverHornActionProof,PcSilverHornTerrainProof
+    if type(proof) in (PcSilverHornActionProof,PcSilverHornTerrainProof):
+        row=proof.fate.result
+        return ((row.source.actor_id,row.source.test,row.test),)
     from towr.domain.pc_perception_models import PcPerceptionProof,perception_test_participants
     from towr.domain.pc_apparition_models import PcApparitionDiscovery, PcApparitionReassurance
     if type(proof) in (PcApparitionDiscovery,PcApparitionReassurance):

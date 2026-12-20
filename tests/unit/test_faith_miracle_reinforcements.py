@@ -68,6 +68,17 @@ def authored():
 
 
 class MiracleReinforcementTests(TestCase):
+    def test_full_creature_enchanted_sources_roundtrip(self):
+        from towr.adapters._faith_reinforcement_json import _npc, _npc_document
+        from towr.adapters.dynamic_encounter_json import DynamicEncounterInputError
+        from towr.domain.enchanted_item_models import EnchantedItems, WhisperUse
+        from towr.domain.potion_models import ConsumableItem, ConsumableKind
+        from towr.domain.weapon_inventory_models import WeaponGrip
+        creature=replace(authored(),usable_hands=(WeaponGrip.LEFT,),
+            consumables=(ConsumableItem('dose',ConsumableKind.HEALING,1,None),),
+            enchanted_items=EnchantedItems(whisper_uses=(WhisperUse('bottle',1),)))
+        self.assertEqual(_npc(_npc_document(creature),path='/npc',error_type=DynamicEncounterInputError),creature)
+
     def test_complete_white_wolf_adapter_retains_full_book_source(self):
         source=white_wolf_creature_source('gm:body')
         self.assertEqual(source.characteristics,CreatureCharacteristics(3,0,5,5,4,4,2,1))

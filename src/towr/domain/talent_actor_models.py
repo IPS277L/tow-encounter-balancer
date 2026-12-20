@@ -149,6 +149,12 @@ def validate_pc_talent_source(member) -> None:
     validate_familiar_battle_source(member.talents,facts,member.familiar)
     from towr.domain.pc_familiar_models import validate_initial_familiar_tools
     validate_initial_familiar_tools(member.familiar,member.pc.tools)
+    if wizard is not None and wizard.arcane_items.crystal_ball:
+        member.pc.awareness_profile
+    if wizard is not None and (wizard.arcane_items.book_of_ashur is not None or wizard.arcane_items.staff_of_power is not None):
+        from towr.domain.arcane_item_models import validate_arcane_inventory
+        from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
+        validate_arcane_inventory(wizard,member.pc.tools,initial_pc_weapon_inventory(member).items)
     if wizard is not None and wizard.grimoire is not None:
         from towr.domain.grimoire_models import validate_grimoire_tool
         validate_grimoire_tool(wizard.grimoire,member.pc.tools)
@@ -197,6 +203,11 @@ def validate_generated_talent_source(npc) -> None:
     validate_familiar_battle_source(npc.talents,facts,npc.familiar)
     from towr.domain.pc_familiar_models import validate_initial_familiar_tools
     validate_initial_familiar_tools(npc.familiar,npc.tools)
+    if npc.wizard is not None:
+        from towr.domain.arcane_item_models import validate_arcane_inventory
+        validate_arcane_inventory(npc.wizard,npc.tools,npc.weapons)
+        if npc.wizard.arcane_items.crystal_ball:
+            npc.awareness_profile
     if npc.wizard is not None and npc.wizard.grimoire is not None:
         from towr.domain.grimoire_models import validate_grimoire_tool
         validate_grimoire_tool(npc.wizard.grimoire,npc.tools)

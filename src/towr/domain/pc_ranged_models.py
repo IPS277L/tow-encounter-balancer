@@ -206,12 +206,14 @@ def pc_repeater_attack_modifiers(state: PcMeleeState, actor: str) -> tuple[DiceM
 
 
 def pc_ranged_profile_modifiers(state: PcMeleeState, actor: str, target: str,
-        *, require_loaded: bool = True) -> tuple[DiceModifier, ...]:
+        *, require_loaded: bool = True, prospective_strength: int | None = None) -> tuple[DiceModifier, ...]:
     weapon = _held_pc_ranged(state,actor,loaded=True) if require_loaded else state.participant(actor).ranged
     profile = ranged_weapon_combat_profile(weapon.weapon_id)
     distance = pc_enemy_range(state,actor,target)
     modifiers = []
-    if not _within_optimum(profile,distance, strength=state.source.participant(actor).pc.strength):
+    from towr.domain.pc_potion_models import pc_effective_definition
+    strength = pc_effective_definition(state,actor).strength if prospective_strength is None else prospective_strength
+    if not _within_optimum(profile,distance, strength=strength):
         modifiers.append(DiceModifier(OUTSIDE_OPTIMUM_RANGE_RULE_ID,-1))
     if distance is RangedWeaponRange.SHORT and profile.short_range_shooting_bonus_dice:
         modifiers.append(DiceModifier(SHORT_RANGE_SHOOTING_BONUS_RULE_ID,profile.short_range_shooting_bonus_dice))
@@ -238,7 +240,8 @@ def prepare_pc_ranged_shot(
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     actor = request.actor_id
     weapon = _held_pc_ranged(state, actor, loaded=True)
-    source = state.source.participant(actor).pc
+    from towr.domain.pc_potion_models import pc_effective_definition
+    source = pc_effective_definition(state,actor)
     profile = ranged_weapon_combat_profile(weapon.weapon_id)
     bonus = pc_repeater_bonus_selected(state, actor)
     consumes = profile.reload.trigger is RangedReloadTrigger.AFTER_EVERY_SHOT or bonus

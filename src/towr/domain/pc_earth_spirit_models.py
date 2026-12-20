@@ -146,6 +146,9 @@ def has_earth_spirit_hazard(scene):
 def earth_spirit_hazard_exposure(state,spirit,actor,event,exposed,*,body=None):
     from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind
     from towr.domain.pc_magic_models import PcPettyHazardExposure, spell_effect_potency
+    from towr.domain.pc_platter_models import platter_prevents_body_harm
+    if platter_prevents_body_harm(state,spirit.caster_id,actor,body=body):
+        return None
     subject = actor if body is None else body.body_id
     identifier = f'{spirit.instance_id}:hazard:{spirit.zone_since}:{event}:{len(subject)}:{subject}'
     if identifier in exposed:
@@ -265,7 +268,10 @@ def selected_earth_spirit_order(state, *, paid):
     if order.kind is EarthSpiritOrderKind.MOVE and not graph.are_adjacent(
             spirit.zone_id,ground_zone_id(state,order.destination_zone)):
         return None
+    from towr.domain.pc_platter_models import platter_prevents_violence
     if order.kind is EarthSpiritOrderKind.KNOCK_PRONE:
+        if platter_prevents_violence(state,actor,order.target_id):
+            return None
         if order.target_id not in pc_active_actor_ids(state) or not any(
                 row.entity_id == order.target_id for row in state.battlefield.spatial.placements_in(spirit.zone_id)):
             return None

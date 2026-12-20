@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_platter_models import PlatterOfPeace
     from towr.domain.pc_sunlight_blindness_models import PcZoneIllumination
     from towr.domain.pc_arcane_spill_models import PcArcaneSpill
     from towr.domain.pc_feared_foe_models import PcFearedFoe
@@ -164,6 +165,7 @@ class PcBattlefieldSpec:
     faith_context: FaithSceneContext|None = field(default=None,kw_only=True)
     water: WaterScene|None = field(default=None,kw_only=True)
     toxin_exposures: tuple[ToxinExposure,...] = field(default=(),kw_only=True)
+    platter_of_peace: PlatterOfPeace | None = field(default=None,kw_only=True)
     ambushing_side: CombatSide | None = field(default=None, kw_only=True)
     short_size_passages: tuple[ShortSizePassage, ...] = field(default=(), kw_only=True)
     short_size_hiding: tuple[ShortSizeHidingSpot, ...] = field(default=(), kw_only=True)
@@ -270,6 +272,11 @@ class PcBattlefieldSpec:
             raise ValueError('social encounter refers to an undeclared Quick Change')
         if self.ambushing_side is not None and type(self.ambushing_side) is not CombatSide:
             raise TypeError('Ambush requires its actual side')
+        if self.platter_of_peace is not None:
+            from towr.domain.pc_platter_models import PlatterOfPeace
+            if type(self.platter_of_peace) is not PlatterOfPeace:
+                raise TypeError('Platter of Peace needs its exact scene source')
+            replace(self.platter_of_peace)
         if type(self.toxin_exposures) is not tuple:
             raise TypeError('toxin exposures retain their exact immutable GM source bank')
         if self.toxin_exposures:

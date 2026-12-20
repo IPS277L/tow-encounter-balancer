@@ -76,9 +76,11 @@ def _project_profile_equipment(view,target,injury,usable):
         source=before.definition.generated_components
         if source is None:
             raise ValueError('returned Profile Carrying requires its actual generated Strength source')
+        from towr.domain.pc_morr_body_models import morr_strength
+        strength=morr_strength(view,target)
         injury=replace(injury,conditions=carrying_conditions_after_change(injury.conditions,
-            previously_overloaded=bool(carrying_burden_rule_ids(old_inventory,source.strength,talents=source.talents)),
-            overloaded=bool(carrying_burden_rule_ids(inventory,source.strength,talents=source.talents)),
+            previously_overloaded=bool(carrying_burden_rule_ids(old_inventory,strength,talents=source.talents)),
+            overloaded=bool(carrying_burden_rule_ids(inventory,strength,talents=source.talents)),
             independent_burdened=_independent_burden(view,target)))
     physical=dict(injury=injury,tool_inventory=tools)
     if inventory is not None:

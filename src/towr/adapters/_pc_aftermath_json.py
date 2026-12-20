@@ -11,7 +11,7 @@ from towr.domain.pc_aftermath_models import PcAftermathOpportunity
 
 def _parse_opportunity(raw):
     fields = dict(raw)
-    for key in ('raise_dead_failure_condition', 'vitae_failure_condition'):
+    for key in ('raise_dead_failure_condition', 'vitae_failure_condition', 'wyrdstone_failure_condition'):
         if key in fields:
             fields[key] = Condition(fields[key])
     if 'target_source' in fields:

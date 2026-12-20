@@ -97,6 +97,22 @@ class _SufferWoundDecision:
 
 
 def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
+    from towr.domain.talisman_protection_models import protection_receipt
+    if state is not None:
+        from towr.domain.pc_talisman_protection import validate_native_protection
+        validate_native_protection(state,result,kernel.target_id)
+    if protection_receipt(result) is not None:
+        from towr.rules.kernel import _resolve_kernel_attack_after_test, _RecordedProfileImpactChoices
+        from towr.domain.pc_magic_models import _ReplayD10
+        choices = _RecordedProfileImpactChoices(result)
+        if state is not None:
+            from towr.domain.pc_give_ground_models import pc_attack_decisions
+            choices = pc_attack_decisions(state,action_request,choices)
+        dice = _ReplayD10(result.character_wound.table_roll.values if result.character_wound else ())
+        canonical = _resolve_kernel_attack_after_test(kernel,result.attack,dice,decisions=choices)
+        dice.exhausted()
+        _same(result,canonical,'Attack changed its actual Talisman protection and consequences')
+        return
     if result.bilocation_reveal is not None or kernel.bilocation_target is not None:
         from towr.rules.kernel import _resolve_kernel_attack_after_test, _RecordedProfileImpactChoices
         from towr.domain.pc_martyr_models import _NoNewDice
@@ -257,6 +273,16 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
             else:updates.update(pc_actor_npc_update(state, expected.target_id, injury=result.target_state))
         return updates
     before,_ = pc_pre_stagger_target(expected.kernel_request,result.attack.outcome)
+    from towr.domain.talisman_protection_models import protection_receipt
+    if protection_receipt(result) is not None:
+        _ordinary_resolution(expected.kernel_request,result,state=state,action_request=expected)
+        hit_sources=((*member.hit_condition_sources,*hit_condition_sources_from_attack(expected,result))
+            if member is not None and expected.target_id==pc_actor else None)
+        net_sources=((*member.net_condition_sources,*net_condition_sources_from_attack(expected,result))
+            if member is not None and expected.target_id==pc_actor else None)
+        return dict(**target_updates(hit_sources=hit_sources,net_sources=net_sources),pending=result.follow_ups,
+            pending_wound=result.pending_character_wound,pending_actor_id=pending_owner
+                if result.follow_ups or result.pending_character_wound else None)
     if result.bilocation_reveal is not None:
         hit_sources = ((*member.hit_condition_sources, *hit_condition_sources_from_attack(expected, result))
             if member is not None and expected.target_id == pc_actor else None)

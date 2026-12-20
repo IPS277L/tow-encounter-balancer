@@ -5,7 +5,7 @@ from towr.domain.magic_models import (
     SpellCastExecutionResult,
     SpellCastTargetResult,
     SpellEffectApplicationRequest,
-    SpellPotencyRequest,
+    SpellPotencyRequest, STAFF_OF_POWER_RULE_ID,
 )
 from towr.rules.spell_potency_resolution import resolve_spell_potency
 
@@ -62,6 +62,7 @@ def resolve_spell_cast_targets(
             dict.fromkeys(
                 (
                     request.rule_id,
+                    *((STAFF_OF_POWER_RULE_ID,) if request.source.potency_bonus else ()),
                     *(
                         rule_id
                         for result in target_results

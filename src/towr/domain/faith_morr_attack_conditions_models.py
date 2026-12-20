@@ -54,7 +54,7 @@ def _character_wound_source(kernel,result):
     applications=(replacement.application,) if replacement is not None else ()
     base=ResolutionResult(kernel.id,result.attack,replacement,pending.wound_result.state,result.stagger,
         pending.wound_result,None,None,None,followups,applied_secondary_rule_ids=first,
-        condition_applications=applications,pending_character_wound=pending,
+        condition_applications=applications,pending_character_wound=pending,talisman_protection=result.talisman_protection,
         deferred_wound_conditions=deferred,deferred_wound_condition_immunities=immunities)
     expected=_apply_post_hit_secondary(prepared,base,early)
     if result!=expected:raise ValueError('Morr attack Conditions changed the actual completed Character impact')

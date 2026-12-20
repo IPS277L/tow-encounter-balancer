@@ -8,6 +8,7 @@ from unittest.mock import patch
 from tests.support.pc_melee_fixtures import make_pc_melee_scenario, make_pc_melee_party_scenario, replace_pc_melee_member
 from towr.domain.attack_models import DamageProfile, ResilienceProfile
 from towr.domain.condition_models import Condition, ConditionState
+from towr.domain.enchanted_item_models import EnchantedItems
 from towr.domain.fate_models import FATE_GLORIOUS_RULE_ID, FateBurnKind, FateBurnRecord, FateSessionState, FateSpendKind, FateSpendRecord
 from towr.domain.injury_models import ProfileInjuryState
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
@@ -50,7 +51,7 @@ class PcMeleeModelTests(unittest.TestCase):
                  'help_policy', 'ally_recover_policy', 'backup_weapon_policy'),
                 ('shield', 'close_shooting_protection_skill', 'aim_second_action_policy', 'wizard', 'armour_worn',
                  'talent_facts', 'oath_context', 'faith', 'familiar', 'voice', 'scrutiny', 'perception',
-                 'combat_equipment', 'mount', 'armour', 'rider_kind', 'agilulf_code_confirmed'),
+                 'combat_equipment', 'mount', 'armour', 'rider_kind', 'agilulf_code_confirmed', 'talisman'),
                 ('consumables', 'talents', 'groups')),
             (PcMeleeScenario,
                 ('id', 'party', 'day_id', 'enemies', 'facts', 'pc_activation_order', 'enemy_activation_order',
@@ -64,8 +65,13 @@ class PcMeleeModelTests(unittest.TestCase):
         )
         for cls, required, optional_none, optional_empty in cases:
             with self.subTest(model=cls.__name__):
-                self.assertEqual(set(field.name for field in fields(cls)), set(required + optional_none + optional_empty))
-                self.assertEqual(tuple(field.name for field in fields(cls) if field.default is MISSING), required)
+                factories = {'enchanted_items': EnchantedItems} if cls is PcMeleeParticipant else {}
+                self.assertEqual(set(field.name for field in fields(cls)), set(required + optional_none + optional_empty) | factories.keys())
+                self.assertEqual(tuple(field.name for field in fields(cls) if field.default is MISSING and field.default_factory is MISSING), required)
+                for name, factory in factories.items():
+                    field = cls.__dataclass_fields__[name]
+                    self.assertIs(field.default_factory, factory)
+                    self.assertTrue(field.kw_only)
                 for name in required:
                     field = cls.__dataclass_fields__[name]
                     self.assertIs(field.default_factory, MISSING)

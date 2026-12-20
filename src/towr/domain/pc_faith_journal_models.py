@@ -237,6 +237,8 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     from towr.domain.pc_morr_observation_models import _observe_morr_contacts
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     preceding_values=dict(values)
+    from towr.domain.pc_glamourweave_models import validate_glamourweave_order
+    validate_glamourweave_order(MorrPhysicalView(physical_source,preceding_values),proof)
     from towr.domain.pc_familiar_lifecycle_models import PcFamiliarReturnProof
     if type(proof) is PcFamiliarReturnProof:
         # PG75 return is immediate component placement, not another actor
@@ -270,6 +272,8 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
         raise ValueError('actual medical treatment, surgeon Recall or surgery risk must finish before Faith continuation')
     from towr.domain.pc_oath_models import validate_oath_proof_access,expected_oath_negation_ack,PcOathNegationAckProof
     oath_before=MorrPhysicalView(physical_source,preceding_values)
+    from towr.domain.pc_luckstone_models import validate_luckstone_step
+    validate_luckstone_step(oath_before,proof)
     validate_oath_proof_access(oath_before,proof)
     acknowledgement=expected_oath_negation_ack(oath_before)
     from towr.domain.pc_martyr_models import PcMartyrNegationAck

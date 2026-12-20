@@ -43,10 +43,8 @@ def _terminal_strength(state,member):
     if member.actor_id in state.source.pc_activation_order:
         from towr.domain.pc_potion_models import pc_effective_definition
         return pc_effective_definition(state,member.actor_id).strength
-    components=state.source.enemy(member.actor_id).definition.generated_components
-    if components is None:
-        raise ValueError('Champion terminal equipment requires its actual generated Strength')
-    return components.strength
+    from towr.domain.pc_morr_body_models import morr_strength
+    return morr_strength(state,member.actor_id)
 
 
 def _independent_burden(state,member):
@@ -59,8 +57,9 @@ def _independent_burden(state,member):
     from towr.domain.pc_magic_models import external_magic_conditions
     from towr.domain.pc_briarroot_models import external_briarroot_conditions
     from towr.domain.pc_weighted_net_models import PcNetLocation
-    source=state.source.enemy(member.actor_id).definition.generated_components
-    present=(armour_burden_sources(source.armour,source.strength)
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    source=pc_npc_creature_source(state,member.actor_id)
+    present=(armour_burden_sources(source.armour,_terminal_strength(state,member))
         or has_ongoing_condition(member.injury,Condition.BURDENED)
         or any(net.location is PcNetLocation.BOUND and net.bound_target_id==member.actor_id
             for net in state.weighted_nets)

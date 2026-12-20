@@ -98,7 +98,8 @@ def _assisted_athletics(state, actor, base, identifier):
     from towr.domain.condition_models import Condition
     from towr.domain.pc_actor_models import pc_actor_injury
     drained = pc_actor_injury(state, actor).conditions.has(Condition.DRAINED)
-    return apply_skill_help(state, actor, Skill.ATHLETICS, replace(base, id=identifier), drained=drained)
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    return prepare_luckstone_test(state,actor,apply_skill_help(state, actor, Skill.ATHLETICS, replace(base, id=identifier), drained=drained))
 
 
 def mounted_control_test(state, actor: str, control: ControlCheck, base: TestRequest,

@@ -93,7 +93,7 @@ def pc_test_distribution(state,actor: str,skill: Skill,request: TestRequest,*,in
     combat_source=any(value.id in (TalentId.DEFENSIVE_STANCE,TalentId.WILD_ATTACK)
         for value in source.talents)
     if ((not combat_source and not include_policy) or source.fate_policy is not PcFatePolicy.CONFIGURED
-            or policy is None or skill not in policy.skills or request.reroll_locks
+            or policy is None or skill not in policy.skills or request.reroll_locks or request.luckstone is not None
             or any(item.quality is TestQuality.GLORIOUS for item in request.quality_modifiers)):
         return _distribution(request)
     cost=0 if member.fate.lucky_free_spend_available else 1

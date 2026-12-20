@@ -68,7 +68,8 @@ def available_pc_attack_mount(state, actor):
     if not oath_allows_attack(state,actor,Skill.MELEE):
         return None
     mount = next((item for item in state.mounts if item.actor_id == actor and item.mounted), None)
-    if mount is None:
+    from towr.domain.pc_mount_models import CarpetMount
+    if mount is None or mount.mount is CarpetMount.FLYING_CARPET:
         return None
     from towr.domain.pc_actor_models import pc_actor_injury
     injury = pc_actor_injury(state,actor)
@@ -259,6 +260,10 @@ def pc_mounted_attack_test(state, actor, target, identifier, *, extra_qualities=
     if attack_skill is Skill.MELEE:
         from towr.domain.pc_necromancy_models import vanhel_melee_test
         test = vanhel_melee_test(state, body.snapshot.state.actor_id, test)
+    from towr.domain.pc_gauntlet_models import gauntlet_attack_test
+    test=gauntlet_attack_test(state,actor,target,test)
+    from towr.domain.pc_platter_models import platter_attack_test
+    test = platter_attack_test(state,actor,target,test)
     test = filter_honour_test(test)
     return prepare_pc_honour_test(state, actor, test) if actor in state.source.pc_activation_order else test
 
@@ -310,6 +315,8 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
     from towr.domain.pc_distraction_talent_models import snake_charmer_alternative, taunter_attack_test
     if retained:
         attacker = taunter_attack_test(state,actor,target,attacker)
+    from towr.domain.pc_crystal_ball_models import crystal_ball_attack_test
+    attacker=crystal_ball_attack_test(state,actor,target,attacker)
     snake = None if weapon_intent is None else weapon_intent.snake_charmer
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_companion
     from towr.domain.pc_opening_models import pc_attack_surprises, pc_reflex_athletics
@@ -396,6 +403,9 @@ def prepare_pc_mounted_attack(state, actor, target, identifier, *, extra_qualiti
         policy, minion_defeat, first_stagger, permission = TargetInjuryPolicy.PLAYER, None, None, None
     body=own if retained else _mounted_body(state,actor)[0]
     actor_injury = body.snapshot.state.injury
+    if defender is not None:
+        from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        defender = prepare_luckstone_test(state,target,defender)
     from towr.domain.pc_musician_effect_models import pc_attack_tie_break
     if retained:
         from towr.domain.pc_frightening_models import pc_actor_fearsome
@@ -516,7 +526,8 @@ def pc_npc_mount_primary_selected(state, actor):
         *pc_npc_distraction_test_modifiers(state, actor, target), *pc_ongoing_test_modifiers(state, actor, profile.skill)[0])
     if enemy.state.injury.conditions.has(Condition.DRAINED):
         modifiers = tuple(item for item in modifiers if item.amount <= 0)
-    prepared = TestRequest('tactics:rider:'+actor, profile.test_profile, modifiers,
+    from towr.domain.pc_npc_potion_models import npc_enhanced_profile
+    prepared = TestRequest('tactics:rider:'+actor, npc_enhanced_profile(state,actor,profile.skill,profile.test_profile), modifiers,
         pc_ongoing_test_modifiers(state, actor, profile.skill)[1])
     impact = DamageImpactSpec(profile.damage, kernel.attack.impact_spec.resilience,
         ignores_armour=profile.ignores_armour,

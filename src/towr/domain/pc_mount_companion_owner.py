@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from towr.domain.pc_companion_models import PcMountCompanionState,mount_companion_actor_id
 from towr.domain.pc_mount_companion_sources import initial_mount_companion_snapshot
-from towr.domain.pc_mount_models import initial_pc_mounts
+from towr.domain.pc_mount_models import initial_pc_mounts,CarpetMount
 from towr.domain.turn_models import CombatSide
 
 
@@ -30,6 +30,7 @@ def initial_pc_companions(source):
     actors=(*source.pc_activation_order,*source.npc_activation_order)
     rows=[]
     for mount in mounts:
+        if mount.mount is CarpetMount.FLYING_CARPET:continue
         rider=mount.actor_id
         actor=mount_companion_actor_id(rider)
         if actor in actors:
@@ -55,7 +56,8 @@ def initial_pc_actor_companions(state):
     from towr.domain.pc_reinforcement_models import pc_reinforcement_bank
     initial=(*initial,*(initial_npc_mount_companion_for_source(row.source.initial_snapshot,mount)
         for row in pc_reinforcement_bank(state)
-        if (mount:=initial_npc_mount_for_source(row.source.initial_snapshot)) is not None))
+        if (mount:=initial_npc_mount_for_source(row.source.initial_snapshot,creature_source=row.source.npc)) is not None
+        and mount.mount is not CarpetMount.FLYING_CARPET))
     from towr.domain.pc_spectral_steed_models import spectral_arrivals
     return (*initial, *(arrival.companion for arrival in spectral_arrivals(state)))
 

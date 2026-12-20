@@ -487,6 +487,9 @@ def defender_won_attack_opposition(request: AttackRequest, result: AttackResult)
         raise TypeError('defensive victory requires exact Attack source and result')
     if result.request_id != request.id:
         raise ValueError('defensive victory belongs to another Attack')
+    from towr.domain.pc_platter_models import PLATTER_RULE_ID
+    if request.attacker_test.automatic_failure_rule_id == PLATTER_RULE_ID:
+        return False
     if request.defender_test is None or result.defender_test is None or result.outcome is not AttackOutcome.MISS:
         return False
     if (result.attacker_test.trace.request_id != request.attacker_test.id

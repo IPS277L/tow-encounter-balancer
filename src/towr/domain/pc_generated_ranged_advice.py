@@ -25,7 +25,7 @@ def pc_shooting_protection(state, target_id, attacker_id, test_id, *,
     from towr.domain.pc_heavy_wound_models import usable_weapon_hand
     from towr.domain.pc_help_models import build_pc_test_help
     from towr.domain.pc_melee_result_models import _pc_test
-    from towr.domain.pc_potion_models import pc_effective_definition
+    from towr.domain.pc_potion_models import pc_effective_definition, enhance_pc_definition
     from towr.domain.pc_shield_models import pc_has_working_shield
     from towr.domain.pc_talent_advice import pc_test_distribution
     from towr.domain.pc_weapon_models import pc_weapon_test_modifiers
@@ -62,13 +62,15 @@ def pc_shooting_protection(state, target_id, attacker_id, test_id, *,
             request = replace(request, dice_modifiers=tuple(m for m in request.dice_modifiers if m.amount <= 0))
         if enhancement is not None:
             pc = pc_effective_definition(state, target_id)
-            pc = replace(pc, **{enhancement: getattr(pc, enhancement)+1})
+            pc = enhance_pc_definition(pc, enhancement)
             from towr.domain.pc_armour_models import pc_effective_armour_ratings
             pc=pc_effective_armour_ratings(state.source.participant(target_id),pc)
             profile = {Skill.DEFENCE: pc.defence_profile, Skill.MELEE: pc.melee_profile,
                 Skill.ATHLETICS: pc.athletics_profile}[skill]
             request = replace(request, profile=profile)
         request, _ = build_pc_test_help(state, target_id, skill, request)
+        from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        request = prepare_luckstone_test(state,target_id,request)
         distribution = pc_test_distribution(state, target_id, skill, request, include_policy=True)
         mean = sum(successes*chance for successes, chance in enumerate(distribution))
         candidates.append((mean, skill, request))
@@ -182,6 +184,8 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
     else:
         strength=components.strength
         can_aim=components.awareness is not None
+    from towr.domain.pc_npc_potion_models import npc_potion_bonus
+    strength+=npc_potion_bonus(state,actor_id,'strength')
     from towr.domain.pc_npc_ranged_models import pc_npc_ranged_weapon
     actual=pc_npc_ranged_weapon(state,actor_id)
     if actual is None:return False
@@ -194,6 +198,9 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
     bonus_dice = reload_profile.optional_shooting_bonus_dice
     boosted = replace(attacker,dice_modifiers=(*attacker.dice_modifiers,
         DiceModifier(REPEATER_SHOOTING_BONUS_RULE_ID,bonus_dice)))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    attacker = prepare_luckstone_test(state,actor_id,attacker)
+    boosted = prepare_luckstone_test(state,actor_id,boosted)
     is_pc=target_id in state.source.pc_activation_order
     from towr.domain.pc_actor_models import pc_actor_injury
     conditions = pc_actor_injury(state,target_id).conditions if target_conditions is None else target_conditions
@@ -241,9 +248,9 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
     aim_required=profile.requires_aim_before_attack or pc_enemy_range(state,actor_id,target_id) is RangedWeaponRange.EXTREME
     from towr.domain.aim_models import AIM_FOLLOW_UP_RULE_ID
     future_attacker=replace(attacker,dice_modifiers=tuple(modifier for modifier in attacker.dice_modifiers
-        if modifier.rule_id!=AIM_FOLLOW_UP_RULE_ID))
+        if modifier.rule_id!=AIM_FOLLOW_UP_RULE_ID),luckstone=None)
     future_boosted=replace(boosted,dice_modifiers=tuple(modifier for modifier in boosted.dice_modifiers
-        if modifier.rule_id!=AIM_FOLLOW_UP_RULE_ID))
+        if modifier.rule_id!=AIM_FOLLOW_UP_RULE_ID),luckstone=None)
     return _repeater_choice(utility(attacker),utility(boosted),_distribution(reload),horizon,
         reload_profile.required_successes,rapid,utility(future_attacker),utility(future_boosted),
         aim_required,can_aim)
