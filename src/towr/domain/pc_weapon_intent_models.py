@@ -6,6 +6,7 @@ after paying a price; a price never licenses selecting different implements.
 from towr.domain.injury_models import injury_is_defeated
 from towr.domain.distraction_models import SnakeCharmerProtection
 from dataclasses import dataclass, replace, field
+from towr.domain.pc_mount_attack_models import PcMountAttackAbility
 
 from towr.domain.npc_roster_models import NpcProtectionProfile
 from towr.domain.npc_attack_preparation_models import NpcAttackProfile
@@ -14,7 +15,7 @@ from towr.domain.weapon_use_models import WeaponUse, WeaponProtectionUse
 from towr.domain.weapon_quality_preparation import WeaponAttackQualityContext
 from towr.domain.brawn_impact_models import BrawnAttackEffect
 from towr.domain.magic_models import SpellEffectApplicationRequest
-from towr.domain.enchanted_item_models import HailArrowUse
+from towr.domain.enchanted_item_models import HailArrowUse,HailArrowWindow
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +36,9 @@ class PcAttackWeaponIntent:
     natural_attack: NpcAttackProfile | None = field(default=None,kw_only=True)
     snake_charmer: SnakeCharmerProtection | None = field(default=None,kw_only=True)
     hail_arrow: HailArrowUse | None = field(default=None,kw_only=True)
+    mount_weapon: PcMountAttackAbility | None = field(default=None,kw_only=True)
+    vehicle_ram: str | None = field(default=None,kw_only=True)
+    vehicle_animal: 'PcVehicleAnimalAttack|None' = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip()
@@ -44,6 +48,27 @@ class PcAttackWeaponIntent:
             raise ValueError('Attack cannot target its own actor')
         if type(self.attack_skill) is not Skill or type(self.mount_attack) is not bool:
             raise TypeError('weapon intent requires an exact Skill and mount choice')
+        if self.vehicle_ram is not None:
+            if (type(self.vehicle_ram) is not str or not self.vehicle_ram.strip() or self.attack_skill is not Skill.DEXTERITY
+                    or self.attack_use is not None or self.mount_attack or self.natural_attack is not None or self.magic_context is not None):
+                raise ValueError('Ram requires its actual vehicle without a fabricated held weapon')
+        elif self.attack_skill is Skill.DEXTERITY:
+            raise ValueError('Dexterity Attack requires its actual vehicle Ram')
+        if self.vehicle_animal is not None:
+            from towr.domain.pc_vehicle_traction_models import PcVehicleAnimalAttack
+            row=self.vehicle_animal
+            if (type(row) is not PcVehicleAnimalAttack or row.driver_id!=self.actor_id or row.target_id!=self.target_id
+                    or self.attack_skill is not Skill.MELEE or self.attack_use is not None or self.mount_attack
+                    or self.natural_attack is None or self.vehicle_ram is not None):
+                raise ValueError('traction Attack requires one actual declared animal and its own natural profile')
+            replace(row)
+        if self.mount_attack:
+            from towr.domain.pc_mount_attack_models import pc_mount_weapon_skill
+            if type(self.mount_weapon) is not PcMountAttackAbility or pc_mount_weapon_skill(
+                    self.mount_weapon) is not self.attack_skill:
+                raise ValueError('mount Attack intent requires its exact natural weapon and Skill')
+        elif self.mount_weapon is not None:
+            raise ValueError('only a mount Attack intent retains a mount weapon')
         if self.protection_skill is not None and type(self.protection_skill) is not Skill:
             raise TypeError('Protection choice requires its exact Skill')
         for use, expected, actor in ((self.attack_use, WeaponUse, self.actor_id),
@@ -73,9 +98,9 @@ class PcAttackWeaponIntent:
                 raise ValueError('Snake Charmer Protection belongs to its actual distracting Skill')
         if self.natural_attack is not None:
             from towr.domain.npc_attack_preparation_models import NpcAttackProfile
-            if (type(self.natural_attack) is not NpcAttackProfile or self.natural_attack.skill is not Skill.MELEE
+            if (type(self.natural_attack) is not NpcAttackProfile or self.natural_attack.skill not in (Skill.MELEE,Skill.BRAWN) or self.natural_attack.skill is not self.attack_skill
                     or self.natural_attack.hands is not None or self.attack_use is not None or self.mount_attack):
-                raise ValueError('an explicit natural Melee intent retains its genuine unarmed NPC profile')
+                raise ValueError('an explicit natural intent retains its genuine NPC profile')
             replace(self.natural_attack)
         from towr.domain.weapon_catalog import MAGIC_WEAPON_KINDS, WeaponKind
         magical = self.attack_use is not None and any(
@@ -124,6 +149,12 @@ def pc_attack_selection(state):
     from towr.domain.pc_battlefield_movement_models import pc_battlefield_attack_available
     turn = state.round_state.active_turn
     actor = turn.actor_id
+    from towr.domain.pc_gullet_models import gullet_containment
+    swallowed=gullet_containment(state,actor)
+    if swallowed is not None:return actor,swallowed.captor_id,False
+    from towr.domain.pc_giant_models import giant_selected_target
+    giant_target=giant_selected_target(state,actor)
+    if giant_target is not None:return actor,giant_target,False
     from towr.domain.pc_quick_throw_models import pending_quick_throw
     quick_throw = pending_quick_throw(state)
     if quick_throw is not None:
@@ -140,6 +171,9 @@ def pc_attack_selection(state):
     rapid = pending_rapid_reload(state)
     if rapid is not None:
         return actor, rapid.target_id, False
+    furious = turn.action_slots[-1].furious_charge if turn.action_slots else None
+    if furious is not None:
+        return actor,furious.target_id,furious.mount_attack
     charge = current_pc_charge(state, actor)
     mounted = pc_uses_mount_attack(state, actor)
     pc_attacks = actor in state.source.pc_activation_order
@@ -170,7 +204,7 @@ def pc_attack_selection(state):
         target = grant.target_id if grant is not None else next(iter(candidates))
         if state.battlefield is not None and grant is None and charge is None:
             target = next((a for a in candidates if pc_battlefield_attack_available(state, actor, a)), target)
-    if charge is None:
+    if charge is None and grant is None:
         from towr.domain.pc_battlefield_movement_models import _enemies
         from towr.domain.pc_shallya_target_models import pc_shallya_preferred_targets
         legal=tuple(candidate for candidate in _enemies(state,actor)
@@ -178,14 +212,32 @@ def pc_attack_selection(state):
         if target in legal:
             preferred=pc_shallya_preferred_targets(state,actor,legal)
             if target not in preferred:target=preferred[0]
-    return actor, charge.target_id if charge is not None else target, mounted
+    from towr.domain.pc_mounted_monster_target_models import declared_mounted_monster_target,declared_mounted_monster_rider
+    declared=declared_mounted_monster_rider(state,actor)
+    if charge is None and grant is None and declared is not None and pc_battlefield_attack_available(state,actor,declared):
+        from towr.domain.pc_shallya_target_models import pc_shallya_preferred_targets
+        if declared in pc_shallya_preferred_targets(state,actor,legal):
+            target=declared
+    target = declared_mounted_monster_target(state,actor,charge.target_id if charge is not None else target)
+    return actor, target, mounted
 
 
 def build_pc_attack_weapon_intent(state):
+    from towr.domain.pc_vehicle_models import current_vehicle_ram,build_vehicle_ram_intent
+    turn=state.round_state.active_turn
+    if turn is not None and current_vehicle_ram(state,turn.actor_id) is not None:
+        return build_vehicle_ram_intent(state,turn.actor_id)
     from towr.domain.pc_glamourweave_models import pending_glamourweave, GlamourAttackKind
     glamour = pending_glamourweave(state)
     if glamour is not None and glamour.kind is GlamourAttackKind.ORDINARY:
         return glamour.intent
+    from towr.domain.pc_vehicle_traction_models import build_vehicle_animal_intent,selected_vehicle_animal_attack
+    animal=selected_vehicle_animal_attack(state,paid=bool(turn and turn.action_slots))
+    if animal is not None:return build_vehicle_animal_intent(state,animal)
+    from towr.domain.pc_waaagh_models import pending_waaagh
+    cry = pending_waaagh(state)
+    if cry is not None:
+        return cry.attack_intent
     from towr.domain.pc_generated_talents import pending_wild_attack
     paid = pending_wild_attack(state)
     if paid is not None and paid.attack_weapon_intent is not None:
@@ -198,20 +250,27 @@ def build_pc_attack_weapon_intent(state):
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     slot = len(state.round_state.active_turn.action_slots) or 1
     action_id = pc_melee_action_id(state, actor) + (f':attack{slot}' if slot>1 else '')
+    from towr.domain.pc_ogre_combat_models import OgreChargeGrant
+    turn=state.round_state.active_turn
+    ogre=turn.action_slots[-1].furious_charge if turn.action_slots else None
+    if type(ogre) is OgreChargeGrant:
+        return build_pc_explicit_attack_weapon_intent(state,actor,target,action_id,weapon_use=ogre.weapon)
     from towr.domain.pc_quick_throw_models import pending_quick_throw
     quick_throw = pending_quick_throw(state)
     if quick_throw is not None:
         from towr.domain.pc_magic_weapon_models import actor_inventory
         use = replace(quick_throw.selection.use, inventory=actor_inventory(state, actor))
         return build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, weapon_use=use)
-    return build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, mount_attack=mounted)
+    from towr.domain.pc_monstrosity_attack_models import selected_natural_primary
+    natural = None if mounted or actor in state.source.pc_activation_order else selected_natural_primary(state,actor)
+    return build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, mount_attack=mounted,natural_attack=natural)
 
 
 _SELECT_EXPLICIT_USE = object()
 
 
 def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, mount_attack=False,
-        weapon_use=_SELECT_EXPLICIT_USE,natural_attack=None):
+        weapon_use=_SELECT_EXPLICIT_USE,natural_attack=None,mount_weapon=None,hail_window=None):
     """Prepare one already chosen attack, also used by natural follow-ups."""
     from towr.domain.pc_glamourweave_models import committed_glamour_intent
     committed = committed_glamour_intent(state,actor,target,action_id)
@@ -227,10 +286,17 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     mounted = mount_attack
     pc_attacks = actor in state.source.pc_activation_order
     from towr.domain.pc_mount_attack_models import selected_pc_mount_weapon,pc_mount_weapon_skill
-    skill = (pc_mount_weapon_skill(selected_pc_mount_weapon(state,actor,target)) if mounted else pc_attack_skill(state, actor) if pc_attacks
+    if mounted:
+        mount_weapon = mount_weapon or selected_pc_mount_weapon(state,actor,target)
+    elif mount_weapon is not None:
+        raise ValueError('only a mount Attack may select a mount weapon')
+    skill = (pc_mount_weapon_skill(mount_weapon) if mounted else pc_attack_skill(state, actor) if pc_attacks
         else pc_selected_npc_attack_profile(state, actor).skill)
     from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_summon_registry_models import pc_summon
+    companion = pc_companion(state,actor)
+    if natural_attack is None and not mounted and companion is not None and companion.snapshot.definition.monstrosity is not None:
+        natural_attack=pc_selected_npc_attack_profile(state,actor)
     use = (None if mounted or pc_companion(state,actor) is not None or pc_summon(state,actor) is not None
         else pc_attack_weapon_use(state, actor, target) if pc_attacks
         else npc_attack_weapon_use(state, actor, target)
@@ -245,15 +311,18 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
         use,skill=weapon_use,weapon_use.skill
     if natural_attack is not None:
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        from towr.domain.pc_monstrosity_attack_models import monster_attack_enabled
         if (pc_attacks or mounted or type(natural_attack) is not NpcAttackProfile
-                or natural_attack.skill is not Skill.MELEE or natural_attack.hands is not None
+                or natural_attack.skill not in (Skill.MELEE,Skill.BRAWN) or natural_attack.hands is not None
                 or natural_attack not in pc_actor_npc_snapshot(state,actor).definition.attacks
+                or not monster_attack_enabled(state,actor,natural_attack)
                 or weapon_use is not _SELECT_EXPLICIT_USE):
-            raise ValueError('explicit natural strike requires its actual creature-owned ready Melee profile')
+            raise ValueError('explicit natural strike requires its actual creature-owned ready profile')
         replace(natural_attack)
-        use,skill=None,Skill.MELEE
+        use,skill=None,natural_attack.skill
     from towr.domain.pc_hail_arrow_models import selected_hail_arrow
-    hail = selected_hail_arrow(state,actor,target,use) if weapon_use is _SELECT_EXPLICIT_USE else None
+    hail = selected_hail_arrow(state,actor,target,use,window=hail_window or HailArrowWindow.ORDINARY) if (
+        weapon_use is _SELECT_EXPLICIT_USE or hail_window is not None) else None
     if hail is not None:
         from towr.domain.pc_magic_weapon_models import magic_weapon_intent_facts
         context,_=magic_weapon_intent_facts(state,actor,target,use)
@@ -262,12 +331,21 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     from towr.domain.pc_opening_models import pc_attack_surprises, pc_reflex_athletics
     from towr.domain.pc_actor_models import pc_actor_injury
     body = pc_actor_injury(state, target)
+    from towr.domain.swarm_models import swarm_paid_attack
+    from towr.domain.weapon_catalog import WeaponDamageKind,weapon_profile
+    from towr.domain.pc_hammerhand_models import selected_hammerhand_effect
+    swarm_unopposed = swarm_paid_attack(state,actor,target,action_id) and (
+        mounted or use is not None and (weapon_profile(use.kind).damage_kind is not WeaponDamageKind.NONE
+            or selected_hammerhand_effect(state,actor,use) is not None)
+        or use is None and not pc_attacks and pc_selected_npc_attack_profile(state,actor).damage is not None)
     surprised = pc_attack_surprises(state, actor, target)
     reflex = pc_reflex_athletics(state, target, body.conditions)
     profile = None
     from towr.domain.pc_pit_of_despair_models import pit_burial
     burial = pit_burial(state,target)
-    if (body.conditions.has(Condition.DEFENCELESS) or surprised and not reflex
+    from towr.domain.pc_gullet_models import gullet_inward_attack
+    if (swarm_unopposed or gullet_inward_attack(state,actor,target)
+            or body.conditions.has(Condition.DEFENCELESS) or surprised and not reflex
             or burial is not None and not burial.monstrosity):
         protection_skill, protection_use = None, None
     elif target not in state.source.pc_activation_order:
@@ -308,7 +386,8 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
         protection_use = pc_protection_weapon_use(member, protection_skill, skill)
     from towr.domain.pc_distraction_talent_models import (snake_charmer_permission,
         snake_charmer_alternative, preferred_snake_charmer_test)
-    snake = snake_charmer_permission(state,actor,target) if not surprised and not mounted else None
+    snake = snake_charmer_permission(state,actor,target) if (
+        not surprised and not mounted and not swarm_unopposed and not gullet_inward_attack(state,actor,target)) else None
     if snake is not None:
         identifier = action_id+':protection'
         if target in state.source.pc_activation_order:
@@ -332,7 +411,7 @@ def build_pc_explicit_attack_weapon_intent(state, actor, target, action_id, *, m
     return PcAttackWeaponIntent(action_id, actor, target, skill, use,
         protection_skill, protection_use, profile, mounted,
         magic_context=context,dragon_fire=dragon_fire,brawn_effect=brawn,hammerhand_effect=hammerhand,
-        natural_attack=natural_attack,snake_charmer=snake)
+        natural_attack=natural_attack,snake_charmer=snake,mount_weapon=mount_weapon)
 
 
 def weapon_use_hand(use):

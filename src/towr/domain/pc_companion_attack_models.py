@@ -15,7 +15,8 @@ def kernel_condition_actor(state, attack):
     if type(attack) not in pc_kernel_attack_types():
         raise TypeError('attack Condition owner requires its exact physical kernel receipt')
     actor = attack.request.actor_id
-    if type(attack) is PcDemigryphStrikeProof or getattr(attack, 'mount_attack', None) is not None:
+    if (type(attack) is PcDemigryphStrikeProof or getattr(attack, 'mount_attack', None) is not None
+            or getattr(getattr(attack,'weapon_intent',None),'mount_attack',False)):
         body = mount_companion_actor_id(actor)
         if pc_companion(state, body) is None:
             raise ValueError('natural mount Test lacks its actual source body')
@@ -38,8 +39,10 @@ def companion_attack_pending_owner(state):
     npc_ids=pc_npc_actor_ids(state)
     npc_pair=(attack.request.actor_id in npc_ids and target in npc_ids)
     from towr.domain.pc_summon_registry_models import pc_summon
+    from towr.domain.pc_reinforcement_models import pc_reinforcement
     if (not npc_pair and pc_companion(state, target) is None and pc_companion(state, owner) is None
-            and pc_summon(state,target) is None and pc_summon(state,owner) is None):
+            and pc_summon(state,target) is None and pc_summon(state,owner) is None
+            and pc_reinforcement(state,target) is None and pc_reinforcement(state,owner) is None):
         return None
     if owner != state.pending_actor_id:
         return None

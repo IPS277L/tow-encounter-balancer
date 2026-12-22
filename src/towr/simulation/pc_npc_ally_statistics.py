@@ -63,7 +63,12 @@ def validate_npc_ally_counts(counts,scenario,*,trials,started_rounds,actions):
         stand_and_shoot=has_talent(npc_definition_acquired_talents(source.definition),TalentId.STAND_AND_SHOOT)
         # A paired mount strike belongs to each real Attack action, including
         # a legal second action; it is not limited to one per round.
-        free_budget=int(mounted)*row.actions+(int(bash)+int(interceptor)+int(stand_and_shoot))*started_rounds
+        from towr.domain.pc_monstrosity_attack_models import monstrosity_extra_attack_budget,mounted_monstrosity_extra_attack_budget
+        from towr.simulation.pc_immediate_attack_statistics import series_target_capacity
+        opponents = series_target_capacity(scenario,actions)
+        series = (monstrosity_extra_attack_budget(source.definition,row.actions,opponents)
+            + mounted_monstrosity_extra_attack_budget(getattr(components,'mount',None),row.actions,opponents))
+        free_budget=series+int(mounted)*row.actions+(int(bash)+int(interceptor)+int(stand_and_shoot))*started_rounds
         if row.attacks+row.recover_actions>row.actions+free_budget:
             raise ValueError('NPC ally attacks require actual action or free-strike capacity')
         if type(source.state.injury) is not CharacterInjuryState and row.wounds>source.state.injury.wound_limit*trials:

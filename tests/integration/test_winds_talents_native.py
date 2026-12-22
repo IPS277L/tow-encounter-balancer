@@ -8,6 +8,7 @@ from tests.support.magic_weapon_fixtures import native, request
 from tests.support.pc_melee_fixtures import make_pc_melee_scenario
 from tests.support.pc_melee_scripted import ScriptedD10
 from tests.support.talent_sources import free_talent, paid_talent
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind
 from towr.adapters.dynamic_encounter_json import (
     encode_dynamic_encounter_result, execute_dynamic_encounter, parse_dynamic_encounter_request,
 )
@@ -473,6 +474,7 @@ class WindsTalentTests(TestCase):
         offer = replace(offer,reinforcements=(wolf,replace(minion,npc=resistant)))
         original, = make_pc_melee_scenario().enemies
         monster = replace(original,definition=replace(original.definition,injury_policy=TargetInjuryPolicy.MONSTROSITY,
+            monstrosity=MonstrositySource(2,MonstrosityReactionKind.UNDEAD,'gm:fixture-monster'),
             wound_limit=5),state=replace(original.state,injury=replace(original.state.injury,wound_limit=5)))
         scene = replace(scene,enemies=(monster,),battlefield=replace(scene.battlefield,
             faith_context=replace(context,miracle_offers=(offer,))))

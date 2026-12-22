@@ -59,8 +59,20 @@ def _execute_free_strike(state, request, protection_request, rng, decisions, *, 
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
     from towr.domain.pc_magic_weapon_models import prepare_magic_weapon_attack
     from towr.domain.pc_armour_bane_models import build_armour_bane_application
-    proof = PcImmediateStrikeProof(request, protection, resolution, decline, glorious, help_applications=pc_attack_help_applications(state, request.kernel_request.attack, weapon_intent=weapon_intent), npc_help_applications=pc_npc_attack_help_applications(state, request.kernel_request.attack,actor_id=request.actor_id))
+    proof = PcImmediateStrikeProof(request, protection, resolution, decline, glorious,
+        help_applications=pc_attack_help_applications(state,request.kernel_request.attack,
+            weapon_intent=weapon_intent,mount_attack=weapon_intent.mount_attack),
+        npc_help_applications=(() if weapon_intent.mount_attack else pc_npc_attack_help_applications(state,
+            request.kernel_request.attack,actor_id=request.actor_id)))
     from towr.domain.pc_blunderbuss_models import pc_blunderbuss_snapshot
+    from towr.domain.pc_throwing_inventory_models import prepare_throwing_inventory
+    from towr.domain.pc_weapon_area_models import weapon_area_snapshot
+    from towr.domain.pc_weighted_net_models import complete_weighted_net_throw
+    from towr.domain.pc_hail_arrow_models import build_hail_arrow_shot
     return replace(proof, magic_weapon=prepare_magic_weapon_attack(state, request, proof.execution, weapon_intent),
         armour_bane=build_armour_bane_application(state, request, proof.execution, weapon_intent.attack_use),
-        nearby_snapshot=pc_blunderbuss_snapshot(state, proof))
+        nearby_snapshot=pc_blunderbuss_snapshot(state, proof),
+        throwing_inventory=prepare_throwing_inventory(state,request,proof.execution,weapon_intent.attack_use),
+        weapon_area=weapon_area_snapshot(state,request,proof.execution,weapon_intent.attack_use),
+        weighted_net_landing=complete_weighted_net_throw(state,request,proof.execution),
+        hail_arrow=build_hail_arrow_shot(state,request,proof.execution,weapon_intent.attack_use))

@@ -29,6 +29,7 @@ def stand_and_shoot_ready_to_aim(state, actor):
     from towr.domain.pc_npc_aim_models import current_npc_aim, _target
     from towr.domain.pc_short_opening_models import pc_enemy_range
     from towr.domain.pc_battlefield_manoeuvre_models import _attack_skill, _speed
+    from towr.domain.pc_my_will_be_done_models import my_will_manoeuvre_speed
     from towr.domain.movement_models import MovementSpeed
     from towr.domain.pc_battlefield_movement_models import _has_close_enemy
     from towr.domain.pc_actor_models import pc_actor_injury
@@ -49,7 +50,9 @@ def stand_and_shoot_ready_to_aim(state, actor):
     return (target is not None and not _has_close_enemy(state, target)
         and pc_enemy_range(state, actor, target) in (
             RangedWeaponRange.SHORT, RangedWeaponRange.MEDIUM, RangedWeaponRange.LONG)
-        and _speed(state, target, None) is not MovementSpeed.SLOW
+        and (_speed(state,target,None) is not MovementSpeed.SLOW or state.battlefield is not None
+            and my_will_manoeuvre_speed(state,target,MovementSpeed.SLOW,
+                state.battlefield.spatial.placement_for(actor).zone_id) is not MovementSpeed.SLOW)
         and _attack_skill(state, target) in (Skill.MELEE, Skill.BRAWN, Skill.THROWING)
         and not any(pc_actor_injury(state, target).conditions.has(condition)
             for condition in (Condition.BURDENED, Condition.PRONE, Condition.DEFENCELESS, Condition.BROKEN)))
@@ -204,17 +207,22 @@ def build_stand_and_shoot(state):
     grant = StandAndShootGrant(charge, index, *source)
     from towr.domain.pc_melee_result_models import prepare_pc_weapon_kernel
     from towr.domain.pc_weapon_intent_models import build_pc_explicit_attack_weapon_intent
-    intent = build_pc_explicit_attack_weapon_intent(state, actor, target, grant.id, weapon_use=grant.use)
+    from towr.domain.enchanted_item_models import HailArrowWindow
+    intent = build_pc_explicit_attack_weapon_intent(state, actor, target, grant.id, weapon_use=grant.use,
+        hail_window=HailArrowWindow.STAND_AND_SHOOT)
     kernel, protection = prepare_pc_weapon_kernel(state, intent, grant.id)
     from towr.domain.ranged_weapon_attack_preparation_models import WOUNDS_TABLE_BONUS_RULE_ID
     from towr.domain.ranged_weapon_profiles import RangedWeaponId, ranged_weapon_combat_profile
     from towr.domain.resolution_models import TargetInjuryPolicy
-    from towr.domain.injury_models import WoundDiceModifier
+    from towr.domain.injury_models import AdditionalProfileWound, WoundDiceModifier
     profile = ranged_weapon_combat_profile(RangedWeaponId(grant.use.kind.value))
     if profile.wounds_table_bonus_dice and kernel.target_policy in (
             TargetInjuryPolicy.PLAYER, TargetInjuryPolicy.CHAMPION):
         modifier = WoundDiceModifier(WOUNDS_TABLE_BONUS_RULE_ID, profile.wounds_table_bonus_dice)
         kernel = replace(kernel, wound_dice_modifiers=tuple(dict.fromkeys((*kernel.wound_dice_modifiers, modifier))))
+    elif profile.wounds_table_bonus_dice and kernel.target_policy in (TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.MONSTROSITY):
+        modifier=AdditionalProfileWound(WOUNDS_TABLE_BONUS_RULE_ID,profile.wounds_table_bonus_dice)
+        kernel=replace(kernel,additional_profile_wounds=tuple(dict.fromkeys((*kernel.additional_profile_wounds,modifier))))
     return PcImmediateStrikeRequest(grant, state.round_state, kernel, intent), protection
 
 
@@ -273,12 +281,13 @@ def project_stand_and_shoot(state, proof):
         return updates
 
     return project_pc_attack_step(state, proof, finish, pc_actor=pc_actor, member=member,
-        selected_attack_intent=None, bash_strike=selected, demigryph_strike=None)
+        selected_attack_intent=None, immediate_strike=selected, demigryph_strike=None)
 
 
 def spent_stand_and_shoot_aim(proof):
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
-    if type(proof) is PcImmediateStrikeProof and type(proof.request.decision) is StandAndShootGrant:
+    from towr.domain.pc_detachment_models import DetachmentPermission
+    if type(proof) is PcImmediateStrikeProof and type(proof.request.grant) in (StandAndShootGrant,DetachmentPermission):
         return proof.request.grant.aim
     return None
 

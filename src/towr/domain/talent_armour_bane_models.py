@@ -67,11 +67,12 @@ def lower_armour_bane_resilience(before:ResilienceProfile)->ResilienceProfile:
     if type(before) is not ResilienceProfile:
         raise TypeError('Armour Bane requires the actual target ResilienceProfile')
     replace(before)
-    bonus=max(0,before.bonus-1)
+    reduction = min(1,before.bonus,max(0,before.total-before.toughness))
+    bonus=max(0,before.bonus-reduction)
     # C42: remove Armour first for an ignoring Attack, then apply the same
     # actual loss to the independent protection. Neither comparison goes
     # below Toughness; this does not assign damage to a physical item.
-    return replace(before,bonus=bonus,non_armour_bonus=max(0,before.non_armour_bonus-1),
+    return replace(before,bonus=bonus,non_armour_bonus=max(0,before.non_armour_bonus-reduction),
         armoured=False if bonus==0 else before.armoured)
 
 
@@ -124,7 +125,7 @@ class ArmourBaneApplication:
 
     @property
     def reduction(self)->int:
-        return min(1,self.before.bonus)
+        return min(1,self.before.bonus,max(0,self.before.total-self.before.toughness))
 
     @property
     def after(self)->ResilienceProfile:

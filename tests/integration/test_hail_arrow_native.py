@@ -215,3 +215,87 @@ class HailArrowNativeTests(PcPreparedAssertions, TestCase):
         self.assertEqual(state.participant('pc').daily_wounds.wound_count,1)
         self.assertEqual(state.participant('morr').daily_wounds.wound_count,1)
         self.assertFalse(ledger.dead)
+
+
+class HailArrowReactionTests(PcPreparedAssertions, TestCase):
+    def test_stand_and_shoot_uses_actual_arrow_once_at_charge(self):
+        from tests.support.talent_sources import paid_talent
+        from tests.support.magic_weapon_battles import run_native
+        from towr.domain.enchanted_item_models import HailArrowWindow
+        from towr.domain.talent_catalog import TalentId
+        from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+        from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant
+        from towr.domain.pc_aim_models import current_pc_aim
+        source=hail_source(count=2)
+        runner=source.party[0]
+        runner=replace(runner,pc=replace(runner.pc,initiative=4,awareness=5),
+            talents=(paid_talent(TalentId.STAND_AND_SHOOT),),talent_facts=None,
+            enchanted_items=replace(runner.enchanted_items,hail_arrows=(replace(runner.enchanted_items.hail_arrows[0],
+                window=HailArrowWindow.STAND_AND_SHOOT),)))
+        source=replace(source,party=(runner,))
+        result=run_native(self,source,Constant(1))
+        step,=tuple(step for step in result.steps if type(proof:=pc_melee_proof_event(step.proof)) is PcImmediateStrikeProof
+            and proof.hail_arrow is not None)
+        proof=pc_melee_proof_event(step.proof)
+        self.assertIs(type(proof.request.grant),StandAndShootGrant)
+        self.assertEqual(proof.resolution.attack.damage,6)
+        self.assertEqual(proof.protection.unopposed_reasons,(UnopposedReason.HAIL_ARROW,))
+        self.assertIsNone(current_pc_aim(step.state,runner.actor_id))
+        self.assertEqual(step.source.round_state,step.state.round_state)
+        self.assertTrue(all(row.hail_arrow is None for history in result.state.history if type(row:=pc_melee_proof_event(history)) is PcAttackProof))
+
+    def test_detachment_hail_fixed_damage_and_collateral_before_closing_parent(self):
+        from tests.integration.test_detachment_native import battle,strike_step,raw
+        from tests.support.magic_weapon_battles import run_native
+        from towr.domain.enchanted_item_models import HailArrowWindow
+        from towr.domain.weapon_catalog import WeaponKind
+        from towr.domain.pc_npc_ranged_source_models import pc_npc_ranged_policy_for_generated
+        from towr.domain.pc_interceptor_models import PcInterceptorEndProof
+        from towr.domain.pc_magic_models import PcMagicCleanupProof
+        from towr.domain.pc_hail_arrow_models import PcReactionChargeAbandonedProof
+        source=battle(WeaponKind.CROSSBOW)
+        trooper,militia=source.enemies
+        npc=militia.definition.generated_components
+        weapon=replace(npc.weapons[0],kind=WeaponKind.WARBOW,initially_loaded=None)
+        arrow=HailArrowUse('arrow',1,weapon.id,'ally:1',window=HailArrowWindow.DETACHMENT)
+        npc=replace(npc,weapons=(weapon,),ranged=replace(npc.ranged,has_blackpowder_kit=None,has_blackpowder_lore=None),
+            enchanted_items=EnchantedItems(hail_arrows=(arrow,)))
+        source=replace(source,enemies=(trooper,npc.participant(militia.state.actor_id)),
+            npc_ranged_policies=(pc_npc_ranged_policy_for_generated(npc,militia.state.actor_id),))
+        class ReactionDice:
+            rolls=0
+            def randint(self,a,b):
+                self.rolls+=1
+                return 10 if self.rolls<=4 else 1
+        result=run_native(self,source,ReactionDice())
+        step=strike_step(result)
+        proof=raw(step)
+        self.assertIsNotNone(proof.hail_arrow)
+        self.assertEqual(proof.resolution.attack.damage,6)
+        self.assertGreater(len(proof.hail_arrow.target_ids),1)
+        self.assertEqual(step.source.round_state,step.state.round_state)
+        tail=tuple(raw(row) for row in result.steps[result.steps.index(step)+1:])
+        cleanup=next(i for i,row in enumerate(tail) if type(row)is PcMagicCleanupProof and row.source_id==proof.hail_arrow.action_id)
+        end=next(i for i,row in enumerate(tail) if type(row)is PcInterceptorEndProof)
+        self.assertLess(cleanup,end)
+        self.assertTrue(any(type(row)is PcMagicEffectProof and row.task in proof.hail_arrow.tasks for row in tail[:cleanup]))
+        abandoned=next(i for i,row in enumerate(tail) if type(row)is PcReactionChargeAbandonedProof)
+        self.assertLess(end,abandoned)
+        abandonment=tail[abandoned]
+        self.assertEqual(abandonment.reaction_id,proof.hail_arrow.action_id)
+        self.assertEqual(abandonment.actor_id,'ally:1')
+        slot=abandonment.round_state.active_turn.action_slots[-1]
+        self.assertEqual(slot.abandonment,abandonment.abandonment)
+        self.assertIsNone(slot.execution)
+        self.assertFalse(any(type(row)is PcAttackProof and row.request.actor_id=='ally:1' for row in tail))
+        from towr.engine.pc_prepared import prepare_pc_melee_scenario,run_prepared_pc_melee
+        prepared_events=[]
+        prepared=run_prepared_pc_melee(prepare_pc_melee_scenario(source),ReactionDice(),
+            on_transition=lambda before,event,after:prepared_events.append(event))
+        try:
+            self.assertEqual(prepared.outcome,result.outcome)
+            self.assertEqual(prepared.executed_actions,result.executed_actions)
+            self.assertEqual(tuple(row.reaction_id for row in prepared_events
+                if type(row)is PcReactionChargeAbandonedProof),(abandonment.reaction_id,))
+        finally:
+            prepared.close()

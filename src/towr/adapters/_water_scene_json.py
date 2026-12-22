@@ -45,14 +45,16 @@ def _swimming(raw):
 
 
 def _zone(raw):
-    return WaterZoneFact(**_closed(raw,{'id','gm_confirmation_id','zone_id','open_water'}))
+    raw=_closed(raw,{'id','gm_confirmation_id','zone_id','open_water'},{'initial_dry_actor_ids'})
+    return WaterZoneFact(raw['id'],raw['gm_confirmation_id'],raw['zone_id'],raw['open_water'],
+        tuple(_array(raw.get('initial_dry_actor_ids',[]))))
 
 
 def _passage(raw):
     raw=_closed(raw,{'id','gm_confirmation_id','origin_zone_id','destination_zone_id','water_zone_id','swimmable'},
-        {'swimming_test'})
+        {'swimming_test','dry'})
     return WaterPassageFact(raw['id'],raw['gm_confirmation_id'],raw['origin_zone_id'],raw['destination_zone_id'],
-        raw['water_zone_id'],raw['swimmable'],_swimming(raw.get('swimming_test')))
+        raw['water_zone_id'],raw['swimmable'],_swimming(raw.get('swimming_test')),raw.get('dry',False))
 
 
 def _hazard(raw):
@@ -93,11 +95,13 @@ def water_scene_document(source:WaterScene|None)->dict|None:
         raise TypeError('water output requires its complete canonical typed scene source')
     from towr.adapters._faith_miracle_json import _patient_source_document
     zones=[dict(id=row.id,gm_confirmation_id=row.gm_confirmation_id,zone_id=row.zone_id,
-        open_water=row.open_water) for row in source.zones]
+        open_water=row.open_water,**({'initial_dry_actor_ids':list(row.initial_dry_actor_ids)}
+            if row.initial_dry_actor_ids else {})) for row in source.zones]
     passages=[dict(id=row.id,gm_confirmation_id=row.gm_confirmation_id,origin_zone_id=row.origin_zone_id,
         destination_zone_id=row.destination_zone_id,water_zone_id=row.water_zone_id,swimmable=row.swimmable,
         swimming_test=None if row.swimming_test is None else dict(required_successes=row.swimming_test.required_successes,
-            failure_destination_zone_id=row.swimming_test.failure_destination_zone_id)) for row in source.passages]
+            failure_destination_zone_id=row.swimming_test.failure_destination_zone_id),
+        **({'dry':True} if row.dry else {})) for row in source.passages]
     hazards=[dict(id=row.id,gm_confirmation_id=row.gm_confirmation_id,water_zone_id=row.water_zone_id,
         kind=row.kind.value,scope=row.scope.value,frequency=row.frequency.value,avoidance_skill=row.avoidance_skill.value,
         rating=row.rating,failure_causes_wound=row.failure_causes_wound,

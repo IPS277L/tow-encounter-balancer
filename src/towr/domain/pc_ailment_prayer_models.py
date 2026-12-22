@@ -11,7 +11,7 @@ from towr.domain.faith_ailment_prayer_models import (
 )
 from towr.domain.faith_healing_prayer_models import FaithHealingBoundary,FaithHealingMoment
 from towr.domain.faith_prayer_test_models import PrayerTestRequest,_same
-from towr.domain.injury_models import CharacterInjuryState,WoundConditionEffect
+from towr.domain.injury_models import CharacterInjuryState,ProfileInjuryState,WoundConditionEffect
 
 
 def _initial(source):
@@ -161,6 +161,7 @@ def _ordinary_application_conditions(state,actor,*,body=None):
     from towr.domain.pc_npc_shield_models import PcNpcShieldRecoverProof
     from towr.domain.pc_magic_models import PcNpcMagicRecoverProof
     from towr.domain.pc_sigmar_favour_models import PcSigmarRecoveryProof
+    from towr.domain.pc_innate_priest_models import PcInnateSigmarProof,PcInnateBeaconProof
     from towr.domain.pc_extinguish_models import PcExtinguishProof
     from towr.domain.pc_bitter_stagger_models import PcBitterStaggerProof
     from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof,validate_pc_drowned_ack
@@ -171,6 +172,7 @@ def _ordinary_application_conditions(state,actor,*,body=None):
     from towr.domain.pc_investigation_models import PcInvestigationProof, clue_restarted_attention
     from towr.domain.pc_bilocation_combat import bilocation_body_history
     from towr.domain.pc_condition_recover_models import PcConditionRecoverProof, transient_condition_application
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
     from towr.domain.pc_vitae_models import PcVitaeProof
     from towr.domain.pc_spectral_steed_models import PcSpectralMountProof
     active=set()
@@ -186,8 +188,11 @@ def _ordinary_application_conditions(state,actor,*,body=None):
         elif type(proof) is PcSpectralMountProof and proof.actor_id == actor:
             for change in proof.result.resolution.condition_changes:
                 active.difference_update(change.removed_conditions)
-        elif type(proof) is PcSigmarRecoveryProof and proof.actor_id==actor:
+        elif type(proof) in (PcSigmarRecoveryProof,PcInnateSigmarProof) and proof.actor_id==actor:
             active.discard(Condition.STAGGERED)
+        elif type(proof) is PcInnateBeaconProof:
+            if actor in proof.broken_removed:active.discard(Condition.BROKEN)
+            if actor in proof.staggered_removed:active.discard(Condition.STAGGERED)
         elif type(proof) is PcAttackProof:
             if proof.request.target_id==actor:
                 from towr.domain.pc_hit_condition_models import pc_pre_stagger_target
@@ -225,6 +230,8 @@ def _ordinary_application_conditions(state,actor,*,body=None):
             if proof.result.profile_wound is not None and proof.result.profile_wound.wounds_inflicted:active.discard(Condition.STAGGERED)
         elif type(proof) is PcExtinguishProof and proof.request.actor_id==actor:
             if proof.result.resolution.removed:active.discard(proof.result.resolution.source.condition)
+        elif type(proof) is PcCoolerHeadsActionProof and actor in proof.target_ids:
+            active.discard(Condition.DISTRACTED)
         elif type(proof) is PcConditionRecoverProof and proof.target_id == actor and proof.result.resolution.removed:
             active.discard(proof.request.choice.condition)
         elif type(proof) is PcInvestigationProof and clue_restarted_attention(state,proof,actor):
@@ -262,8 +269,14 @@ def pc_ailment_independent_conditions(state,actor,*,body=None):
         from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
         current|=companion_wound_band_injury(companion_profile(state,actor),
             replace(injury,conditions=ConditionState())).conditions.conditions
+    elif type(injury) is ProfileInjuryState and actor not in state.source.pc_activation_order:
+        from towr.domain.pc_npc_wound_models import pc_npc_wound_band_retains_drained
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        if pc_npc_wound_band_retains_drained(pc_actor_npc_snapshot(state,actor).definition,injury):
+            current |= frozenset((Condition.DRAINED,))
     from towr.domain.pc_distraction_models import active_distract_source
-    if active_distract_source(state,actor) is not None:
+    from towr.domain.pc_troll_stupidity_models import active_stupidity
+    if active_distract_source(state,actor) is not None or active_stupidity(state,actor):
         current|=frozenset((Condition.DISTRACTED,))
     if weighted_net_condition_sources(state,actor):current|=frozenset((Condition.BURDENED,))
     if actor in state.source.pc_activation_order and state.participant(actor).hit_condition_sources:

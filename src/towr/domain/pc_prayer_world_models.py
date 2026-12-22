@@ -94,22 +94,15 @@ def validate_pc_world_effect(before,action,effect,*,test_fates=()):
             raise ValueError('world Prayer replaced this action actual Willpower Test or actor profile')
     if type(result) is LordOfTheWildResult:
         order=result.order
+        from towr.domain.pc_beast_command_models import pc_beast_offer,validate_pc_beast_offer
+        from towr.domain.pc_actor_models import pc_active_actor_ids
         combatants=(*before.source.pc_activation_order,*before.source.npc_activation_order,
-            *(row.snapshot.state.actor_id for row in before.companions))
-        offers=tuple(row for row in world.beast_orders if actor in row.accessible_actor_ids
-            and (row.gm_confirmation_id,row.beast_id,row.intended_order_id,row.within_understanding,
-                 row.great_danger,row.far_from_hunting_grounds)==(
-                order.gm_confirmation_id,order.beast_id,order.intended_order_id,order.within_understanding,
-                order.great_danger,order.far_from_hunting_grounds))
-        if not offers:raise ValueError('Lord of the Wild requires the actual accessible GM beast-command offer')
-        offer=offers[0]
+            *(row.snapshot.state.actor_id for row in before.companions),*pc_active_actor_ids(before))
+        offer=pc_beast_offer(before,result)
         if order.beast_id in combatants and offer.combat_goal is None:
             raise ValueError('a combat beast command requires its actual typed combat goal')
         if offer.combat_goal is not None:
-            from towr.domain.pc_beast_command_models import validate_pc_beast_offer
-            from towr.domain.faith_beast_goal_models import BeastCommandBinding
             validate_pc_beast_offer(before,offer)
-            BeastCommandBinding(result,offer)
         if order.complication_applied and result.willpower.test.effective_successes!=1:
             raise ValueError('the actual marginal Willpower success must authorise this GM Complication')
     elif type(result) is RhyaShelterResult:
@@ -244,12 +237,13 @@ def _fold(state,*,extra=()):
     for row in effects:
         if type(row) is LordOfTheWildResult and row.accepted_order_id is not None:
             latest_commands[row.order.beast_id]=row
-    from towr.domain.pc_beast_command_models import pc_beast_commands
+    from towr.domain.pc_beast_command_models import pc_beast_commands,pc_beast_offer
     combat_commands={row.instance_id for row in pc_beast_commands(state)}
-    world=_world(state) if latest_commands else None
     def command_active(row):
-        offer=next(offer for offer in world.beast_orders if offer.beast_id==row.order.beast_id
-            and offer.intended_order_id==row.order.intended_order_id)
+        from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+        proof=next((proof for proof in state.history if type(proof) is PcPrayerEffectProof
+            and type(proof.effect) is PcWorldPrayerEffect and proof.effect.effect==row),None)
+        offer=pc_beast_offer(proof.action.source_request.source if proof is not None else state,row)
         return (row.source.activation.instance_id in combat_commands if offer.combat_goal is not None
             else _current(state,row.source).active)
     return dict(invocations=invocations,observations=tuple(observations),

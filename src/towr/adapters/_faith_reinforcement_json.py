@@ -124,7 +124,7 @@ def _effect(raw):
 
 
 def _attack(raw):
-    raw=_closed(raw,_ATTACK)
+    raw=_closed(raw,_ATTACK,{'gullet_impact','giant_throw_impact'})
     damage=raw['damage']
     if damage is not None:
         damage=_closed(damage,{'base','success_multiplier'})
@@ -135,19 +135,20 @@ def _attack(raw):
         None if raw['hands'] is None else _enum(raw['hands'],RangedWeaponHands),
         raw['ignores_armour'],tuple(_effect(value) for value in _array(raw['secondary_effects'])),
         condition_impact=None if raw['condition_impact'] is None else _condition(raw['condition_impact']),
-        hazard_impact=None if raw['hazard_impact'] is None else _hazard(raw['hazard_impact']))
+        hazard_impact=None if raw['hazard_impact'] is None else _hazard(raw['hazard_impact']),
+        gullet_impact=raw.get('gullet_impact',False),giant_throw_impact=raw.get('giant_throw_impact',False))
 
 
 def _definition(raw,*,path,error_type):
     from towr.adapters._talent_json import parse_acquired_talents,parse_talent_owner_facts
     raw=_closed(raw,{'kind'},{'id','source_rule_id','injury_policy','wound_limit','resilience',
-        'attacks','protection','talents','talent_facts','groups','scrutiny','perception'})
+        'attacks','protection','talents','talent_facts','groups','scrutiny','perception','monstrosity','brute_wounds','support','swarm','natural_combat'})
     if raw['kind']=='white_wolf':
         _closed(raw,{'kind'})
         return white_wolf_definition()
     if raw['kind']!='authored':raise ValueError('unknown finite creature definition kind')
     _closed(raw,{'kind','id','source_rule_id','injury_policy','wound_limit','resilience',
-        'attacks','protection','talents','talent_facts'},{'groups','scrutiny','perception'})
+        'attacks','protection','talents','talent_facts'},{'groups','scrutiny','perception','monstrosity','brute_wounds','support','swarm','natural_combat'})
     resilience=_closed(raw['resilience'],{'toughness','bonus'},
         {'armoured','mundane_armour_ward','non_armour_bonus'})
     protection=[]
@@ -157,9 +158,15 @@ def _definition(raw,*,path,error_type):
     from towr.adapters._hatred_json import parse_groups
     from towr.adapters._scrutiny_json import parse_scrutiny
     from towr.adapters._perception_json import parse_perception
+    from towr.adapters._pc_melee_scenario_json import parse_monstrosity,parse_brute_wounds,parse_npc_support,parse_swarm,parse_natural_combat
     return NpcDefinition(raw['id'],raw['source_rule_id'],_enum(raw['injury_policy'],TargetInjuryPolicy),
         raw['wound_limit'],ResilienceProfile(**resilience),tuple(_attack(value) for value in _array(raw['attacks'])),
-        tuple(protection),talents=parse_acquired_talents(raw['talents'],path=path+'/talents',error_type=error_type),
+        tuple(protection),monstrosity=parse_monstrosity(raw.get('monstrosity'),path_prefix=path+'/monstrosity',error_type=error_type),
+        brute_wounds=parse_brute_wounds(raw.get('brute_wounds'),path_prefix=path+'/brute_wounds',error_type=error_type),
+        support=parse_npc_support(raw.get('support'),path_prefix=path+'/support',error_type=error_type),
+        swarm=parse_swarm(raw.get('swarm'),path_prefix=path+'/swarm',error_type=error_type),
+        natural_combat=parse_natural_combat(raw.get('natural_combat'),path_prefix=path+'/natural_combat',error_type=error_type),
+        talents=parse_acquired_talents(raw['talents'],path=path+'/talents',error_type=error_type),
         talent_facts=None if raw['talent_facts'] is None else parse_talent_owner_facts(
             raw['talent_facts'],path=path+'/talent_facts',error_type=error_type),
         groups=parse_groups(raw.get('groups',[]),path=path+'/groups',error_type=error_type),
@@ -240,6 +247,8 @@ def _definition_document(definition):
     attacks=[]
     for attack in definition.attacks:
         row=_plain(asdict(attack));effects=[]
+        if not attack.gullet_impact:del row['gullet_impact']
+        if not attack.giant_throw_impact:del row['giant_throw_impact']
         for effect in attack.secondary_effects:
             kind=next((key for key,cls in _EFFECTS.items() if type(effect) is cls),None)
             if kind is None:raise TypeError('unsupported finite creature secondary effect')
@@ -255,7 +264,12 @@ def _definition_document(definition):
         talents=acquired_talents_document(definition.talents),
         talent_facts=None if definition.talent_facts is None else talent_owner_facts_document(definition.talent_facts),
         groups=groups_document(definition.groups),scrutiny=scrutiny_document(definition.scrutiny),
-        perception=perception_document(definition.perception))
+        perception=perception_document(definition.perception),
+        **({'brute_wounds':_plain(asdict(definition.brute_wounds))} if definition.brute_wounds is not None else {}),
+        **({'support':_plain(asdict(definition.support))} if definition.support is not None else {}),
+        **({'swarm':_plain(asdict(definition.swarm))} if definition.swarm is not None else {}),
+        **({'natural_combat':_plain(asdict(definition.natural_combat))} if definition.natural_combat is not None else {}),
+        **({'monstrosity':_plain(asdict(definition.monstrosity))} if definition.monstrosity is not None else {}))
 
 
 def _npc_document(source):

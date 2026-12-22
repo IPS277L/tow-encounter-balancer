@@ -47,6 +47,8 @@ class _BodySource:
     shallya_merciful: bool | None = None
     arrival:tuple[str,str]|None=None
     summoners:frozenset[str|None]=frozenset()
+    component_owner:str|None=None
+    component_kind:str|None=None
 
     @property
     def character(self):
@@ -59,11 +61,15 @@ def _pc_source(scenario, member, context):
         owner_facts=pc_talent_owner_facts(member), caster_capable=member.wizard is not None)
     actor = member.actor_id
     from towr.domain.pc_necromancy_models import scene_undead_creature
+    from towr.domain.pc_mount_models import RiderKind
+    immortal = getattr(member,'rider_kind',None) in (RiderKind.TOMB_KING,RiderKind.LICHE)
+    if immortal and context is not None and context.undead_status(actor) is False:
+        raise ValueError('Nehekharan Immortal cannot contradict its confirmed undeath')
     return _BodySource(actor, CombatSide.PLAYERS_AND_ALLIES, actor, pc=member,
         access=access, active=access is not None and member.faith.strictures_observed,
         conscious=None if context is None else next((row.conscious for row in context.consciousness
             if row.actor_id == actor), None),
-        undead=True if scene_undead_creature(scenario.battlefield, actor) is not None
+        undead=True if immortal or scene_undead_creature(scenario.battlefield, actor) is not None
             else None if context is None else context.undead_status(actor),
         shallya_merciful=(None if context is None or context.shallya_merciful_actor_ids is None
             else actor in context.shallya_merciful_actor_ids),
@@ -77,6 +83,17 @@ def _npc_source(label, side, actor, npc, definition, *, conscious=None, undead=N
     if type(npc) is GeneratedNpc:
         access = validate_faith_battle_source(npc.talents, npc.faith,
             owner_facts=generated_talent_owner_facts(npc), caster_capable=npc.wizard is not None)
+    bands = getattr(definition,'brute_wounds',None) or getattr(npc,'brute_wounds',None)
+    from towr.domain.npc_support_models import npc_support_source
+    from towr.domain.pc_mount_models import RiderKind
+    support = getattr(npc,'support',None) if definition is None else npc_support_source(definition)
+    from towr.domain.pc_vampire_models import vampire_source
+    if (vampire_source(support) or bands is not None and bands.undead_warlord
+            or any(getattr(support,flag,False) for flag in ('my_will_be_done','nehekharan_immortal','curse_of_necropolis'))
+            or getattr(npc,'rider_kind',None) in (RiderKind.TOMB_KING,RiderKind.LICHE)):
+        if undead is False:
+            raise ValueError('undead ruler cannot contradict its confirmed undeath')
+        undead = True
     return _BodySource(label, side, actor, npc=npc, definition=definition,
         access=access, active=access is not None and npc.faith.strictures_observed,
         conscious=conscious, undead=undead, terminal_entries=terminal_entries,shallya_merciful=shallya_merciful,
@@ -136,14 +153,61 @@ def _sources(scenario, context):
             from towr.domain.pc_mount_companion_sources import mount_companion_profile
             armour = rider.armour
             profile = mount_companion_profile(mount, barding=armour is not None and armour.barding)
-            component_sources.append(_npc_source('mount of '+owner.label, owner.side, None, profile,
-                profile.definition, undead=profile.undead,shallya_merciful=False))
+            component_sources.append(replace(_npc_source('mount of '+owner.label, owner.side, None, profile,
+                profile.definition, undead=profile.undead,shallya_merciful=False),
+                component_owner=owner.actor_id,component_kind='mount_companion'))
         if (context is not None and owner.active and PrayerId.HOWL_OF_THE_WOLF in owner.access.prayers
                 and context.summon_defeat_disposition is not None):
             from towr.domain.faith_creature_source_models import white_wolf_creature_source
             wolf = white_wolf_creature_source(context.gm_confirmation_id)
-            component_sources.append(_npc_source('Howl White Wolf of '+owner.label, owner.side, None,
-                wolf, wolf.definition, undead=wolf.undead,shallya_merciful=False))
+            component_sources.append(replace(_npc_source('Howl White Wolf of '+owner.label, owner.side, None,
+                wolf, wolf.definition, undead=wolf.undead,shallya_merciful=False),
+                component_owner=owner.actor_id,component_kind='prayer_summon'))
+    if context is not None and context.world is not None:
+        # A selector may also make a declared daemon the target or source of
+        # a lawful same-side command. Check that finite descriptor when its
+        # actual occurrence would matter; no actor ID is assigned here.
+        original={row.actor_id:row for row in bodies if row.actor_id is not None}
+        selectors=tuple(selector for offer in context.world.beast_orders for selector in
+            (offer.beast_arrival_source,*(goal.target_arrival_source for goal in
+                (offer.combat_goal,offer.misunderstood_goal) if goal is not None)) if selector is not None)
+        from towr.domain.pc_platter_models import PlatterArrivalKind
+        from towr.domain.miscast_effect_models import MiscastDaemonInitialCourse
+        for owner_id in {row.owner_id for row in selectors if row.kind is PlatterArrivalKind.DAEMON_RIFT}:
+            declaration=next((row for row in scenario.battlefield.daemon_rifts
+                if row.caster_id==owner_id),None)
+            if declaration is None or declaration.course is not MiscastDaemonInitialCourse.ACT_IMMEDIATELY:
+                continue
+            owner=original.get(owner_id)
+            if owner is None:continue
+            side=next(value for value in CombatSide if value is not owner.side)
+            creature=declaration.npc
+            component_sources.append(replace(_npc_source('Daemon of '+owner.label,side,None,creature,
+                creature.definition if type(creature) is FullCreatureSource else None,
+                undead=creature.undead if type(creature) is FullCreatureSource else None),active=False,
+                component_owner=owner_id,component_kind='daemon_rift'))
+        for owner_id,source_id in {(row.owner_id,row.source_id) for row in selectors
+                if row.kind is PlatterArrivalKind.RAISED_SKELETON}:
+            owner=original.get(owner_id)
+            corpse=next((row for row in scenario.battlefield.necromancy_corpses
+                if row.corpse_id==source_id and row.raising is not None),None)
+            if owner is None or corpse is None:continue
+            from towr.domain.pc_raise_dead_models import skeleton_warrior
+            creature=skeleton_warrior(corpse.raising.weapon)
+            component_sources.append(replace(_npc_source('Raised Skeleton of '+owner.label,owner.side,None,
+                creature,creature.definition,undead=True,shallya_merciful=False),
+                component_owner=owner_id,component_kind='raised_skeleton',arrival=(source_id,'')))
+        for owner_id,source_id in {(row.owner_id,row.source_id) for row in selectors
+                if row.kind is PlatterArrivalKind.SPECTRAL_STEED}:
+            steed=next((row for row in scenario.battlefield.spectral_steeds if row.id==source_id
+                and row.caster_id==owner_id),None)
+            rider=None if steed is None else original.get(steed.rider_id)
+            if rider is None:continue
+            from towr.domain.pc_mount_companion_sources import mount_companion_profile
+            profile=mount_companion_profile(steed.mount)
+            component_sources.append(replace(_npc_source('Spectral Steed of '+rider.label,rider.side,None,
+                profile,profile.definition,undead=profile.undead,shallya_merciful=False),
+                component_owner=owner_id,component_kind='spectral_steed',arrival=(source_id,'')))
     return (*bodies, *component_sources)
 
 
@@ -244,17 +308,25 @@ def _item_kinds(body):
 
 def _targets(body, bodies, world):
     targets = [row for row in bodies if row.side is not body.side]
-    if world is not None and body.actor_id is not None:
+    if world is not None:
         from towr.domain.faith_beast_goal_models import BeastGoalKind
+        from towr.domain.pc_platter_models import PlatterArrivalKind
+        def matches(row,actor,selector):
+            if selector is None:return row.actor_id is not None and row.actor_id==actor
+            if selector.kind is PlatterArrivalKind.MIRACLE_REINFORCEMENT:
+                return (row.arrival==(selector.source_id,selector.reinforcement_id)
+                    and selector.owner_id in row.summoners)
+            return (row.component_kind==selector.kind.value and row.component_owner==selector.owner_id
+                and (selector.source_id is None or row.arrival==(selector.source_id,'')))
         for offer in world.beast_orders:
-            if offer.beast_id != body.actor_id: continue
+            if not matches(body,offer.beast_id,offer.beast_arrival_source):continue
             if not offer.within_understanding or offer.great_danger or offer.far_from_hunting_grounds: continue
             if not any(row.active and row.access is not None and PrayerId.LORD_OF_THE_WILD in row.access.prayers
                     and row.actor_id in offer.accessible_actor_ids for row in bodies): continue
             for goal in (offer.combat_goal, offer.misunderstood_goal):
                 if goal is None or goal.kind is not BeastGoalKind.ATTACK: continue
                 for row in bodies:
-                    if row.actor_id == goal.target_id and not any(existing is row for existing in targets):
+                    if matches(row,goal.target_id,goal.target_arrival_source) and not any(existing is row for existing in targets):
                         targets.append(row)
     return tuple(targets)
 

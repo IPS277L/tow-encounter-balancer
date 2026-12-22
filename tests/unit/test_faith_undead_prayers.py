@@ -96,6 +96,35 @@ def crossed(request, *, creature_die=1, caster_die=10):
 
 
 class FaithUndeadPrayerTests(TestCase):
+    def test_skeletal_traction_crossing_binds_the_actual_carriage_and_animal(self):
+        from towr.domain.pc_mount_models import CombatMount
+        from towr.domain.pc_vehicle_portal_models import PortalVehicleTractionBody
+        from towr.domain.pc_vehicle_source_models import (
+            CombatVehicleKind, PcCombatVehicleSource, PcCombatVehicleState, VehicleTractionAnimal,
+        )
+
+        portal = threshold()
+        request = crossing(portal, sentient=False)
+        animal = VehicleTractionAnimal('skeletal-steed', CombatMount.SKELETAL_STEED)
+        vehicle = PcCombatVehicleSource('cart', 'gm:cart', CombatVehicleKind.TRADE_CART,
+            'npc', traction_present=1, traction_required=1, traction_animals=(animal,))
+        current = PcCombatVehicleState(vehicle, 'near', ('npc',), 'npc', 0, 0, 0,
+            staggered_traction_ids=(animal.id,))
+        conditions = ConditionState(frozenset((Condition.STAGGERED,)))
+        body = PortalVehicleTractionBody(current, 'npc', animal, 'enemies', conditions)
+        request = replace(request, creature=replace(request.creature, actor_id=animal.id),
+            geometry=replace(request.geometry, actor_id=animal.id),
+            creature_conditions=conditions, traction_subject=body)
+        result = PortalCrossingResult(request)
+        self.assertFalse(result.passed)
+        self.assertIsNone(result.creature_test)
+        self.assertEqual(request.physical_actor_id, animal.id)
+        for forged in (replace(body, side_id='allies'), replace(body, vehicle=replace(current, zone_id='adjacent'))):
+            with self.assertRaisesRegex(ValueError, 'actual carriage side and Zone'):
+                replace(request, traction_subject=forged)
+        with self.assertRaisesRegex(ValueError, 'actual undead animal and own Conditions'):
+            replace(request, creature_conditions=ConditionState())
+
     def test_same_physical_line_retains_every_invocation_with_one_actual_drained_application(self):
         from towr.domain.faith_portal_condition_models import PortalDrainedGroupApplication
         one=threshold()

@@ -37,11 +37,14 @@ def formal_buff_plan(state, actor, spell, potency, priority, maximum_targets, *,
     allies = (pc_active_actor_ids(state) if recast and spell is PcSpellId.FLEETFOOT
         else pc_active_actor_ids(state, pc_actor_side(state, actor)))
     from towr.domain.pc_bilocation_combat import physical_spell_targets, bilocation_targets_by_placement, bilocation_body_view
+    from towr.domain.pc_gullet_models import gullet_area_target_allowed
     allies = physical_spell_targets(state,allies)
     bodies = bilocation_targets_by_placement(state)
     candidates=[]
     for target in allies if priority is None else priority:
         if target not in allies:
+            continue
+        if target!=actor and not gullet_area_target_allowed(state,actor,target):
             continue
         distance=battlefield_range(state.battlefield,actor,target) if state.battlefield is not None else RangedWeaponRange.CLOSE
         body = bodies.get(target)

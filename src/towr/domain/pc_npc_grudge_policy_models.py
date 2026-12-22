@@ -1,7 +1,8 @@
-"""Caller-owned, named PC focus for the canonical Miner's encounter grudge."""
+"""Caller-owned, named opposing focus for a confirmed Miner encounter grudge."""
 from dataclasses import dataclass,replace
 
-from towr.domain.pc_npc_catalog import validate_pc_book_npc_definition
+from towr.domain.npc_support_models import npc_support_source
+from towr.domain.turn_models import CombatSide
 
 
 MINER_DEFINITION_ID='pc-book-npc:dwarf_miner_pickaxe'
@@ -21,6 +22,12 @@ class PcNpcGrudgePolicy:
             raise ValueError('NPC cannot select itself as its PC grudge focus')
 
 
+def npc_has_grudges(definition):
+    if definition.support is None and definition.id != MINER_DEFINITION_ID:return False
+    support=npc_support_source(definition)
+    return support is not None and support.grudges_to_settle
+
+
 def validate_pc_npc_grudge_policies(source) -> None:
     if type(source.npc_grudge_policies) is not tuple:
         raise TypeError('NPC grudge policies require a canonical tuple')
@@ -29,14 +36,13 @@ def validate_pc_npc_grudge_policies(source) -> None:
         if type(policy) is not PcNpcGrudgePolicy:
             raise TypeError('NPC grudge policy must be its exact typed pair')
         replace(policy)
-        if policy.actor_id not in source.npc_activation_order:
-            raise ValueError('NPC grudge actor must belong to the source opposition')
-        definition=source.enemy(policy.actor_id).definition
-        validate_pc_book_npc_definition(definition)
-        if definition.id!=MINER_DEFINITION_ID:
-            raise ValueError('NPC grudge requires the canonical Dwarf Miner Pickaxe')
-        if policy.focus_actor_id not in source.pc_activation_order:
-            raise ValueError('NPC grudge focus must belong to the source PC party')
+        actor=source.npc(policy.actor_id)
+        if not npc_has_grudges(actor.definition):
+            raise ValueError('NPC grudge requires its confirmed Dwarf Miner ability')
+        focus_side=(CombatSide.PLAYERS_AND_ALLIES if policy.focus_actor_id in source.pc_activation_order
+            else source.npc(policy.focus_actor_id).state.side)
+        if actor.state.side is focus_side:
+            raise ValueError('NPC grudge focus must belong to the opposing side')
         actors.append(policy.actor_id)
     if len(set(actors))!=len(actors):
         raise ValueError('each Miner requires at most one named grudge focus')

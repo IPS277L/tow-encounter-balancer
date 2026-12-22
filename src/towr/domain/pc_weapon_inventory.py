@@ -333,6 +333,25 @@ def pending_pc_weapon_swap(state,actor_id=None):
                 and proof.intent is not None)),None)
 
 
+def pc_can_use_acquired_weapon(state,actor,item):
+    if item.initial_actor_id==actor:return True
+    source=state.source.participant(actor).pc
+    if item.kind is WeaponKind.OGRE_PISTOL:return False
+    profile=weapon_profile(item.kind)
+    if profile.group is WeaponGroup.SHOOTING:
+        from towr.domain.weapon_capability_models import weapon_ranged_requirements
+        requirements=weapon_ranged_requirements((item.kind,))
+        ranged=source.ranged
+        return (ranged is not None and ranged.ammunition_supply_confirmed
+            and (not requirements.firearm or ranged.has_blackpowder_lore and ranged.has_blackpowder_kit)
+            and (not requirements.exacting or source.dexterity is not None)
+            and (not requirements.repeater or ranged.repeater_bonus_policy is not None))
+    if profile.group is WeaponGroup.THROWING:return source.throwing is not None
+    from towr.domain.test_models import Skill
+    if profile.skill is Skill.BRAWN:return source.brawn is not None
+    return True
+
+
 def pc_weapon_swap_hand(state,actor_id,item_id):
     """Prefer a healthy available hand; release a Shield before injured use."""
     from towr.domain.pc_heavy_wound_models import usable_hands,injured_hands
@@ -345,7 +364,7 @@ def pc_weapon_swap_hand(state,actor_id,item_id):
     if inventory is None:
         return None
     item=next((item for item in inventory.items if item.id==item_id),None)
-    if item is None:
+    if item is None or item.location is WeaponItemLocation.STOLEN or not pc_can_use_acquired_weapon(state,actor_id,item):
         return None
     hands=equipment_usable_hands(member)
     if pc_weapon_requires_two_hands(pc_item_weapon(item)):
@@ -386,7 +405,7 @@ def _swapped_member(state,actor_id,item_id,*,forecast,allow_dropped=False,for_re
             return None
         return replace_pc_member(raw_member,weapon_inventory=replace(inventory,active_item_id=None))
     target=next((item for item in inventory.items if item.id==item_id),None)
-    if (target is None or target.location in (WeaponItemLocation.DEPLOYED,WeaponItemLocation.SPENT)
+    if (target is None or target.location in (WeaponItemLocation.DEPLOYED,WeaponItemLocation.SPENT,WeaponItemLocation.STOLEN)
             or (target.location is WeaponItemLocation.DROPPED and not allow_dropped)):
         return None
     from towr.domain.pc_heavy_wound_models import usable_hands
@@ -424,7 +443,7 @@ def _swapped_member(state,actor_id,item_id,*,forecast,allow_dropped=False,for_re
         items.append(item)
     result=replace_pc_member(raw_member,weapon_inventory=WeaponInventoryState(tuple(items),item_id,
         None if shield is None or shield.hand is None else pc_grip(shield.hand)),shield=shield)
-    validate_pc_weapon_inventory(result,state.source.participant(actor_id))
+    validate_pc_weapon_inventory(result,state.source.participant(actor_id),state=state)
     return result
 
 
@@ -435,7 +454,10 @@ def pc_weapon_inventory_view(state,actor_id,item_id,*,for_reload=False,future_tu
     if inventory is None:
         return None
     if inventory.active_item_id==item_id and not for_reload:
-        return state
+        return None if inventory.active is not None and inventory.active.location is WeaponItemLocation.STOLEN else state
+    if item_id is not None:
+        item=next((row for row in inventory.items if row.id==item_id),None)
+        if item is None or not pc_can_use_acquired_weapon(state,actor_id,item):return None
     if item_id is not None and not future_turn and pc_weapon_swap_used(state,actor_id) and inventory.item(item_id).location is not WeaponItemLocation.HELD:
         return None
     view=_swapped_member(state,actor_id,item_id,forecast=True,for_reload=for_reload)

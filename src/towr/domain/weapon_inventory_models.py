@@ -47,6 +47,7 @@ class WeaponItemLocation(str, Enum):
     SPENT = 'spent'
     FAMILIAR_HELD = 'familiar_held'
     UNAVAILABLE = 'unavailable'
+    STOLEN = 'stolen'
 
 
 def _identifier(value, label):

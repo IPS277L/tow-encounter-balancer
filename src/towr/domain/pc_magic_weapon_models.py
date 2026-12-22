@@ -281,6 +281,24 @@ def expected_scarab_charge(state):
         use=attack.weapon_intent.attack_use
         if use is None or not any(use.inventory.item(item).kind is WeaponKind.SCARAB_KNIFE for item in use.item_ids):
             continue
+        from towr.domain.pc_monstrosity_models import PcMonstrosityReactionProof
+        from towr.rules.monstrosity_reaction_resolution import reaction_wound_request
+        reaction=next((row for row in state.history if type(row) is PcMonstrosityReactionProof
+            and row.request.source.resolution_id==attack.request.kernel_request.id
+            and row.result.profile_wound is not None),None)
+        if reaction is not None:
+            actor=attack.request.actor_id
+            transition=prepare_scarab_wound_charge(use,actor_inventory(state,actor),reaction.result.profile_wound,
+                profile_request=reaction_wound_request(reaction.request))
+            return PcScarabChargeProof(attack.request.id,actor,transition)
+        from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof,_refused_monstrosity_request
+        price=next((row for row in state.history if type(row) is PcPortalGiveGroundProof
+            and row.reaction_price is not None and row.request.pending.producer is attack),None)
+        if price is not None:
+            actor=attack.request.actor_id
+            transition=prepare_scarab_wound_charge(use,actor_inventory(state,actor),price.reaction_price.profile_wound,
+                profile_request=reaction_wound_request(_refused_monstrosity_request(price.request,price.segment)))
+            return PcScarabChargeProof(attack.request.id,actor,transition)
         pending=attack.execution.resolution.pending_character_wound
         marker=attack.execution.resolution.deferred_character_wound
         if marker is not None:
@@ -394,6 +412,7 @@ def magic_resource_history_step(inventory,proof,actor, *, sunset_rounds=frozense
     """Re-admit charges/Dragon use without treating location as a second bank."""
     from towr.domain.pc_screaming_skull_models import PcSkullBreakProof
     from towr.domain.pc_spatial_illusion_models import PcShimmeringBeastProof
+    from towr.domain.pc_vehicle_models import PcVehicleAttackProof
     if sunset_rounds:
         from towr.domain.pc_melee_result_models import pc_melee_proof_event
         from towr.domain.pc_ongoing_lifetime_models import PcSpellRoundAdvanceProof
@@ -402,7 +421,7 @@ def magic_resource_history_step(inventory,proof,actor, *, sunset_rounds=frozense
         advance = event.result if type(event) is PcSpellRoundAdvanceProof else event
         if type(advance) is CombatRoundAdvanceResult and advance.state.round_number in sunset_rounds:
             return expire_scarab_inventory(inventory)
-    if type(proof) in (PcShimmeringBeastProof, PcSkullBreakProof) and proof.actor_id == actor and proof.reload != proof.previous_reload:
+    if type(proof) in (PcShimmeringBeastProof, PcSkullBreakProof,PcVehicleAttackProof) and proof.actor_id == actor and proof.reload != proof.previous_reload:
         item = inventory.item(proof.weapon_id)
         if item.reload != proof.previous_reload:
             raise ValueError('illusion shot changed its actual reload prefix')
@@ -433,7 +452,8 @@ def pc_profile_wound_decision(state,attack):
     from towr.domain.minion_defeat_models import MinionDefeatDecision,NpcDefeatDisposition
     from towr.domain.pc_demigryph_models import pc_kernel_resolution
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_actor_side
-    target=attack.request.target_id
+    from towr.domain.pc_monstrosity_models import actual_profile_attack_target
+    target=actual_profile_attack_target(state,attack)
     pc_actor_npc_snapshot(state,target)
     pc_actor_side(state,attack.request.actor_id)
     result=pc_kernel_resolution(attack)
@@ -449,7 +469,9 @@ def pc_profile_wound_decision(state,attack):
     from towr.domain.pc_summon_defeat_models import summon_attack_pair,pc_summon_profile_defeat_decision
     from towr.domain.pc_raise_dead_models import raised_skeleton, skeleton_defeat_decision
     if raised_skeleton(state,target) is not None or raised_skeleton(state,attack.request.actor_id) is not None:
-        if result.profile_wound is None or not result.profile_wound.wounds_inflicted or not result.target_state.defeated:
+        from towr.domain.pc_monstrosity_models import actual_profile_attack_wound
+        wound=actual_profile_attack_wound(state,attack)
+        if wound is None or not wound.wounds_inflicted or not wound.state.defeated:
             return None
         return skeleton_defeat_decision(state,attack.request.actor_id,target)
     if summon_attack_pair(state,attack.request.actor_id,target):

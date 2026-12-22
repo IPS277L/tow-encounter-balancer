@@ -57,6 +57,8 @@ def _array(raw,path,error_type):
 
 
 def _row(raw,kind,path,error_type):
+    if kind is BeastCommandOffer and type(raw) is dict and 'beast_id' not in raw and 'beast_arrival_source' in raw:
+        raw=dict(raw,beast_id=None)
     _object(raw,kind,path,error_type)
     values=dict(raw)
     for name,enum in _ENUM_FIELDS.get(kind,{}).items():
@@ -77,11 +79,17 @@ def _row(raw,kind,path,error_type):
         for name in ('combat_goal','misunderstood_goal'):
             if name in values and values[name] is not None:
                 values[name]=_row(values[name],BeastCombatGoal,path+'/'+name,error_type)
-    elif kind is BeastCombatGoal and values.get('exit') is not None:
-        values['exit']=_row(values['exit'],BeastCommandExit,path+'/exit',error_type)
+    elif kind is BeastCombatGoal:
+        if values.get('exit') is not None:
+            values['exit']=_row(values['exit'],BeastCommandExit,path+'/exit',error_type)
     elif kind is ManannWaterFacts and values.get('body_source') is not None:
         from towr.adapters._faith_miracle_json import _patient_source
         values['body_source']=build_value(error_type,path+'/body_source',_patient_source,values['body_source'])
+    selector_name='beast_arrival_source' if kind is BeastCommandOffer else 'target_arrival_source' if kind is BeastCombatGoal else None
+    if selector_name is not None and values.get(selector_name) is not None:
+        from towr.adapters._enchanted_item_json import parse_platter_arrival_source
+        values[selector_name] = parse_platter_arrival_source(values[selector_name],
+            path=path+'/'+selector_name, error_type=error_type)
     return build_value(error_type,path,kind,**values)
 
 
@@ -107,6 +115,10 @@ def _document(value):
             if row.init and row.name!='body_source'}
         if value.body_source is not None:document['body_source']=_patient_source_document(value.body_source)
         return document
+    from towr.domain.pc_platter_models import PlatterArrivalSource
+    if type(value) is PlatterArrivalSource:
+        return {row.name:_document(getattr(value,row.name)) for row in fields(value)
+            if row.init and getattr(value,row.name) is not None}
     if is_dataclass(value):return {row.name:_document(getattr(value,row.name)) for row in fields(value) if row.init}
     if type(value) is tuple:return [_document(item) for item in value]
     return value

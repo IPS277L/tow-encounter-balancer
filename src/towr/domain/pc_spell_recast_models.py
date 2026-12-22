@@ -183,7 +183,8 @@ def _declared_spell_plan(state, declaration, spell, definition):
         targets = tuple(physical)
     zones = tuple(ground_zone_id(state, zone) for zone in declaration.zones)
     zone_spells = (PcSpellId.PLAGUE_OF_RUST, PcSpellId.PIT_OF_DESPAIR, PcSpellId.THE_DWELLERS_BELOW,
-        PcSpellId.WIND_BLAST, PcSpellId.SUMMON_EARTH_SPIRIT, PcSpellId.SHIMMERING_BEAST,
+        PcSpellId.WIND_BLAST, PcSpellId.SUMMON_EARTH_SPIRIT, PcSpellId.SHIMMERING_BEAST,PcSpellId.SHIMMERING_TWIN,
+        PcSpellId.NPC_THE_DWELLERS_BELOW,PcSpellId.DJAFS_INCANTATION_OF_CURSED_BLADES,PcSpellId.GAZE_OF_GORK,PcSpellId.MANTLE_OF_GHOROK,PcSpellId.VILETIDE,PcSpellId.FOETID_WHIRLPOOL,
         PcSpellId.CURSE_OF_COWARDLY_FLIGHT, *ENVIRONMENT_SPELLS)
     if spell in zone_spells:
         if not zones or (bool(targets) != (spell is PcSpellId.PLAGUE_OF_RUST)):
@@ -216,8 +217,8 @@ def _declared_spell_plan(state, declaration, spell, definition):
         if targets != (placement,):
             return SpellChoice()
         targets = (placement,)
-    priority = zones if spell in (PcSpellId.SUMMON_EARTH_SPIRIT, PcSpellId.SHIMMERING_BEAST,
-        *ENVIRONMENT_SPELLS) else targets
+    priority = zones if spell in (PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.SHIMMERING_BEAST,PcSpellId.SHIMMERING_TWIN,
+        PcSpellId.NPC_THE_DWELLERS_BELOW,PcSpellId.GAZE_OF_GORK,PcSpellId.MANTLE_OF_GHOROK,PcSpellId.VILETIDE,PcSpellId.FOETID_WHIRLPOOL,*ENVIRONMENT_SPELLS) else targets
     choice = spell_plan(state, declaration.caster_id, 1, only_spell=spell,
         lore_id=definition.lore_id, target_priority=priority, wind_zones=zones,
         zone_id=zones[0] if zones else None, recast=True)

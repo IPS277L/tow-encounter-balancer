@@ -132,7 +132,7 @@ class WeaponInventoryModelsTests(unittest.TestCase):
 
     def test_exacting_and_repeater_targets_belong_to_each_real_item(self):
         expected=((W.CROSSBOW,2),(W.PISTOL,3),(W.OGRE_PISTOL,3),(W.HANDGUN,3),
-            (W.BLUNDERBUSS,3),(W.HOCHLAND_LONG_RIFLE,4),(W.REPEATER_HANDBOW,3),
+            (W.BLUNDERBUSS,3),(W.HOCHLAND_LONG_RIFLE,4),(W.HOCHLAND_SHARPSHOOTER_RIFLE,3),(W.REPEATER_HANDBOW,3),
             (W.REPEATER_CROSSBOW,3),(W.REPEATER_PISTOL,3),(W.REPEATER_HANDGUN,5))
         for kind,target in expected:
             with self.subTest(kind=kind):

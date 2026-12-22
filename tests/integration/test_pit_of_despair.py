@@ -9,6 +9,7 @@ from tests.integration.test_pc_morr_combat import Constant
 from tests.support.magic_weapon_battles import native_document
 from tests.support.pc_magic_scenarios import magic_scenario
 from tests.support.pc_prepared_assertions import PcPreparedAssertions
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind
 from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
 from towr.domain.condition_models import Condition
 from towr.domain.npc_roster_models import NpcProtectionProfile
@@ -105,6 +106,7 @@ class PitOfDespairTests(PcPreparedAssertions, TestCase):
         original, = source.enemies
         profile = NpcProtectionProfile('RULE-TEST-002',Skill.ATHLETICS,InlineProfile(1,5))
         monster = replace(original,definition=replace(original.definition,injury_policy=TargetInjuryPolicy.MONSTROSITY,
+            monstrosity=MonstrositySource(2,MonstrosityReactionKind.UNDEAD,'gm:fixture-monster'),
             protection=(profile,)))
         source = replace(source,enemies=(monster,),battlefield=pit_scenario(deadline=1).battlefield,
             facts=replace(source.facts,all_opponents_close=False,can_leave_zone=True))

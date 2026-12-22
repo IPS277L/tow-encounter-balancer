@@ -11,8 +11,8 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from towr.domain.condition_models import Condition
-from towr.domain.talent_action_grant_models import RAPID_RELOAD_RULE_ID, RapidReloadGrant
-from towr.domain.talent_actor_models import actor_acquired_talents, actor_has_talent
+from towr.domain.talent_action_grant_models import RapidReloadGrant
+from towr.domain.talent_actor_models import actor_acquired_talents
 from towr.domain.talent_catalog import TalentId
 from towr.domain.turn_models import (
     ActionSlotGrant, CombatActionDeclaration, CombatActionKind, CombatActionSlotRequest,
@@ -77,8 +77,19 @@ def actor_moved_this_turn(state: PcMeleeState, actor: str) -> bool:
     raise ValueError('Rapid Reload requires its actual turn-start journal source')
 
 
+def rapid_reload_source(state,actor):
+    talent=next((row for row in actor_acquired_talents(state,actor) if row.id is TalentId.RAPID_RELOAD),None)
+    if talent is not None:return talent
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_current_source
+    from towr.domain.npc_support_models import npc_support_source
+    if actor in pc_npc_actor_ids(state):
+        source=npc_support_source(pc_npc_current_source(state,actor).definition)
+        if source is not None and source.rapid_reload:return source
+    return None
+
+
 def rapid_reload_current_turn_eligible(state: PcMeleeState, actor: str) -> bool:
-    if not actor_has_talent(state, actor, TalentId.RAPID_RELOAD):
+    if rapid_reload_source(state,actor) is None:
         return False
     from towr.domain.pc_magic_weapon_models import actor_injury
     injury = actor_injury(state, actor)
@@ -94,7 +105,7 @@ def rapid_reload_forecast_eligible(state: PcMeleeState, actor: str, *, future_tu
     if not future_turn:
         return rapid_reload_current_turn_eligible(state, actor)
     from towr.domain.pc_magic_weapon_models import actor_injury
-    return (actor_has_talent(state, actor, TalentId.RAPID_RELOAD)
+    return (rapid_reload_source(state,actor) is not None
         and not any(actor_injury(state, actor).conditions.has(value) for value in (
             Condition.STAGGERED, Condition.DEFENCELESS, Condition.BROKEN)))
 
@@ -107,7 +118,7 @@ def pending_rapid_reload(state: PcMeleeState) -> RapidReloadGrant | None:
     if grant is None:
         return None
     replace(grant)
-    if (grant.owned_talent not in actor_acquired_talents(state, turn.actor_id)
+    if (grant.owned_talent != rapid_reload_source(state,turn.actor_id)
             or not rapid_reload_current_turn_eligible(state, turn.actor_id)):
         raise ValueError('Rapid Reload changed its actual Talent or movement/Condition source')
     from towr.domain.pc_magic_weapon_models import actor_inventory
@@ -138,8 +149,10 @@ def _reload_source(state: PcMeleeState) -> ReloadActionExecutionResult | None:
             or turn.action_slots[0].declaration.kind is not CombatActionKind.IMPROVISE):
         return None
     receipt = turn.action_slots[0].execution
-    return next((proof.result for proof in reversed(state.history)
-        if type(proof) in (PcRangedReloadProof, PcNpcRangedReloadProof)
+    from towr.domain.pc_melee_result_models import pc_melee_proof_event
+    return next((proof.result for raw in reversed(state.history)
+        if (proof:=pc_melee_proof_event(raw)) is not None
+        and type(proof) in (PcRangedReloadProof, PcNpcRangedReloadProof)
         and proof.result.slot.execution == receipt), None)
 
 
@@ -200,7 +213,7 @@ def rapid_reload_options(state: PcMeleeState) -> tuple[CombatActionSlotRequest, 
     profile = ranged_weapon_combat_profile(reload.state.weapon_id)
     if profile.hands is RangedWeaponHands.TWO_HANDED and pc_has_close_enemy(state, actor):
         return ()
-    owned = next(t for t in actor_acquired_talents(state, actor) if t.id is TalentId.RAPID_RELOAD)
+    owned = rapid_reload_source(state,actor)
     from towr.domain.pc_magic_weapon_models import actor_injury
     bonus_available = (profile.reload.trigger is RangedReloadTrigger.AFTER_OPTIONAL_BONUS
         and not actor_injury(state, actor).conditions.has(Condition.DRAINED))
@@ -220,7 +233,7 @@ def rapid_reload_options(state: PcMeleeState) -> tuple[CombatActionSlotRequest, 
                 grant = RapidReloadGrant(actor, state.round_state.round_number, identifier,
                     reload, owned, target, kind, bonus)
                 result.append(CombatActionSlotRequest(identifier, state.round_state, actor,
-                    CombatActionDeclaration(kind), ActionSlotGrant.ABILITY, RAPID_RELOAD_RULE_ID,
+                    CombatActionDeclaration(kind), ActionSlotGrant.ABILITY, grant.rule_id,
                     rapid_reload=grant))
     return tuple(result)
 
@@ -274,7 +287,7 @@ def _npc_automatic_mode(state: PcMeleeState, actor: str, target: str) -> bool:
     profile = pc_selected_npc_attack_profile(state, actor)
     conditions, target_conditions = enemy.state.injury.conditions, member.injury.conditions
     modifiers = (*pc_npc_attack_modifiers(enemy.definition, conditions,
-        target_conditions=target_conditions, attacker_wounds=injury_wound_count(enemy.state.injury)),
+        target_conditions=target_conditions, attacker_wounds=injury_wound_count(enemy.state.injury),skill=profile.skill),
         *generated_attack_modifiers(enemy.definition, conditions, target_conditions,
             target_mounted=pc_is_mounted(state,target), weapon_use=intent.attack_use,
             actor_mounted=pc_is_mounted(state,actor)),

@@ -45,6 +45,10 @@ def _shove_battlefield(state, actor, target):
     before = state.battlefield
     if type(before) is not PcBattlefieldState:
         return None
+    # GM1.1 VII134/160: every creature sharing a Swarm's Zone remains Close.
+    # Shoving cannot create a genuine same-Zone Short relation.
+    if actor in before.swarm_actor_ids or target in before.swarm_actor_ids:
+        return None
     if (before.spatial.placement_for(actor).zone_id != before.spatial.placement_for(target).zone_id
             or battlefield_range(before, actor, target) is not RangedWeaponRange.CLOSE):
         return None
@@ -136,6 +140,10 @@ def selected_brawn_effect(state, actor, target, use):
         if components is None or components.brawn is None:
             return BrawnAttackEffect.STAGGER
     if not _alive(state, actor) or not _alive(state, target):
+        return BrawnAttackEffect.STAGGER
+    from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.swarm_models import is_swarm_injury
+    if is_swarm_injury(pc_actor_injury(state,target)):
         return BrawnAttackEffect.STAGGER
     from towr.domain.pc_bash_advice import bash_weapon_available
     if bash_weapon_available(state,actor,target) is not None:

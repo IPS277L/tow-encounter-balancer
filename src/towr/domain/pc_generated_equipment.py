@@ -105,6 +105,8 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
             from towr.domain.pc_actor_models import pc_actor_injury
             support=(() if summoned is not None else
                 deep_formation_modifiers(state,defender_id,attacker_id,attack_skill))
+            from towr.domain.pc_greenskin_magic_models import greenskin_protection_modifiers
+            test=replace(test,dice_modifiers=(*test.dice_modifiers,*greenskin_protection_modifiers(state,defender_id)))
             if not pc_actor_injury(state,defender_id).conditions.has(Condition.DRAINED):
                 test=replace(test,dice_modifiers=(*test.dice_modifiers,*support))
             prepared = NpcProtectionProfile(snapshot.definition.source_rule_id, candidate, test.profile)
@@ -129,7 +131,7 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         if creature is not None or reflex else enemy.definition.protection[:1])
     if attack_skill is Skill.BRAWN:
         profiles=tuple(option for option in (enemy.definition.protection if profile is None else (profile,))
-            if option.skill in (Skill.ATHLETICS,Skill.ENDURANCE))
+            if option.skill in (Skill.ATHLETICS,Skill.ENDURANCE,Skill.STEALTH))
     elif profile is None:
         profiles=tuple(option for option in profiles if option.skill is not Skill.ENDURANCE)
     if profile is None and components is not None and attack_skill in (Skill.SHOOTING,Skill.THROWING):
@@ -139,9 +141,9 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         weapon_skill,melee_rating,_=generated_npc_combat_ratings(components)
         melee=NpcProtectionProfile('RULE-EQUIPMENT-004:generated-close-melee',Skill.MELEE,
             InlineProfile(weapon_skill,melee_rating))
-        profiles=((*((enemy.definition.protection[0],) if working_shield else ()),
+        profiles=((*tuple(row for row in enemy.definition.protection if working_shield and row.skill is Skill.DEFENCE),
             *((melee,) if pc_enemy_range(state,attacker_id,defender_id) is RangedWeaponRange.CLOSE else ()),
-            enemy.definition.protection[1]))
+            *tuple(row for row in enemy.definition.protection if row.skill in (Skill.ATHLETICS,Skill.STEALTH))))
     elif profile is None and creature is not None and attack_skill in (Skill.SHOOTING,Skill.THROWING):
         from towr.domain.pc_short_opening_models import pc_enemy_range
         from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -166,8 +168,13 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
                 and not injury.conditions.has(Condition.DEFENCELESS)):
             continue
         modifiers = list(pc_npc_distraction_test_modifiers(state,defender_id,attacker_id))
+        from towr.domain.pc_greenskin_magic_models import greenskin_protection_modifiers
+        modifiers.extend(greenskin_protection_modifiers(state,defender_id))
         if option.skill is Skill.MELEE:
             modifiers.extend(pc_npc_grudge_melee_modifiers(state,defender_id,attacker_id))
+            from towr.domain.pc_npc_ability_models import pc_npc_wounded_melee_modifiers
+            from towr.domain.injury_models import injury_wound_count
+            modifiers.extend(pc_npc_wounded_melee_modifiers(enemy.definition,injury_wound_count(injury)))
             from towr.domain.pc_hatred_models import pc_hatred_melee_modifiers
             modifiers.extend(pc_hatred_melee_modifiers(state,defender_id,attacker_id,option.skill))
         if actual_use is not None:
@@ -179,6 +186,10 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         modifiers.extend(actor_armour_test_modifiers(state,defender_id,option.skill,oppose_attack=True))
         from towr.domain.pc_deep_formation_models import deep_formation_modifiers
         modifiers.extend(deep_formation_modifiers(state,defender_id,attacker_id,attack_skill))
+        from towr.domain.pc_npc_psychology_models import martial_prowess_modifiers
+        modifiers.extend(martial_prowess_modifiers(state,defender_id,attacker_id,attack_skill))
+        from towr.domain.pc_my_will_be_done_models import my_will_protection_modifiers
+        modifiers.extend(my_will_protection_modifiers(state,defender_id,attack_skill))
         if injury.conditions.has(Condition.DRAINED):
             modifiers = [item for item in modifiers if item.amount <= 0]
         from towr.domain.pc_help_models import build_pc_test_help
@@ -195,6 +206,8 @@ def npc_protection_test(state: PcMeleeState, defender_id: str, attacker_id: str,
         test,_=build_pc_test_help(state,defender_id,option.skill,test)
         from towr.domain.pc_illusion_spell_models import illusion_skill_test
         test = illusion_skill_test(state,defender_id,option.skill,test)
+        from towr.domain.pc_professional_pride_models import weapon_pride_test
+        test=weapon_pride_test(state,defender_id,test,actual_use)
         from towr.domain.pc_luckstone_models import prepare_luckstone_test
         tests.append((option,prepare_luckstone_test(state,defender_id,test)))
     if not tests:

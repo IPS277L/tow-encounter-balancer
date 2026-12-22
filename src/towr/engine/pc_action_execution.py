@@ -155,6 +155,23 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
             if proof is not None:
                 return proof
         raise ValueError('Bilocation action requires its actual non-interacting body')
+    from towr.domain.pc_vehicle_models import execute_vehicle_reserved
+    vehicle=execute_vehicle_reserved(state,rng,decisions)
+    if vehicle is not None:return vehicle
+    from towr.domain.pc_innate_priest_models import INNATE_BEACON_DECLARATION,resolve_innate_beacon
+    if declaration==INNATE_BEACON_DECLARATION:return resolve_innate_beacon(state,rng,decisions)
+    from towr.domain.pc_taal_priest_models import TAAL_INNATE_TANGLEFOOT_DECLARATION,build_innate_tanglefoot
+    if declaration==TAAL_INNATE_TANGLEFOOT_DECLARATION:return build_innate_tanglefoot(state)
+    from towr.domain.pc_charging_bull_models import CHARGING_BULL_DECLARATION,resolve_charging_bull
+    if declaration==CHARGING_BULL_DECLARATION:return resolve_charging_bull(state,rng,decisions)
+    from towr.domain.pc_swarm_environment_models import SWARM_ENVIRONMENT_DECLARATION,resolve_swarm_environment_test
+    if declaration==SWARM_ENVIRONMENT_DECLARATION:return resolve_swarm_environment_test(state,rng,decisions)
+    from towr.domain.pc_cooler_heads_models import COOLER_HEADS_DECLARATION, resolve_cooler_heads_action
+    if declaration == COOLER_HEADS_DECLARATION:
+        return resolve_cooler_heads_action(state,rng,decisions)
+    from towr.domain.pc_monster_breath_models import monster_breath_action,build_monster_breath
+    if declaration.kind is CombatActionKind.IMPROVISE and declaration==monster_breath_action(state):
+        return build_monster_breath(state)
     from towr.domain.pc_apparition_models import REASSURE
     if turn.action_slots[-1].declaration == REASSURE:
         from towr.engine.pc_apparition_execution import execute_apparition_reassurance
@@ -244,13 +261,17 @@ def resolve_reserved_pc_step(state: PcMeleeState, rng: RandomSource, decisions: 
     if perception is not None:return perception
     scrutiny=execute_pc_scrutiny(state,rng,decisions)
     if scrutiny is not None:return scrutiny
+    from towr.engine.pc_persuade_execution import execute_persuade
+    persuasion=execute_persuade(state,rng,decisions)
+    if persuasion is not None:return persuasion
     from towr.engine.pc_distraction_execution import execute_pc_distract
     distract = execute_pc_distract(state, rng, decisions)
     if distract is not None:
         return distract
     from towr.domain.pc_crystal_ball_models import CRYSTAL_BALL_ACTION
     from towr.domain.pc_silver_horn_models import SILVER_HORN_ACTION
-    if declaration == SILVER_HORN_ACTION:
+    from towr.domain.pc_brayhorn_models import BRAYHORN_ACTION
+    if declaration in (SILVER_HORN_ACTION,BRAYHORN_ACTION):
         from towr.engine.pc_silver_horn_execution import execute_silver_horn_action
         return execute_silver_horn_action(state,rng,decisions)
     if declaration == CRYSTAL_BALL_ACTION:
@@ -452,7 +473,7 @@ def _resolve_aim_step(state, rng, decisions):
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
     from towr.domain.talent_careful_aim_models import careful_aim_application
-    if actor in scenario.npc_activation_order:
+    if actor not in scenario.pc_activation_order:
         request = build_npc_aim(state)
         result = execute_aim_action(request, rng, decisions=decisions)
         return PcNpcAimProof(request, result, careful_aim=careful_aim_application(state, result))
@@ -468,7 +489,7 @@ def _resolve_reload_step(state, rng, decisions):
     """Resolve the selected Reload and retain PC Fate separately."""
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
-    if actor in scenario.npc_activation_order:
+    if actor not in scenario.pc_activation_order:
         request = build_pc_npc_ranged_reload(state)
         test = resolve_test(request.dexterity_test, rng, decisions=decisions)
         return PcNpcRangedReloadProof(request, _complete_reload_action_after_test(request, test))
@@ -502,6 +523,9 @@ def _resolve_recover_step(state, rng, decisions):
     """Resolve the selected Recover variant before projecting its proof."""
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_thieving_blighter_models import expected_stolen_item_pickup
+    stolen=expected_stolen_item_pickup(state,paid=True)
+    if stolen is not None:return stolen
     from towr.domain.pc_summoned_attack_models import pc_wolf_current_body
     natural_wolf=pc_wolf_current_body(state,actor)
     from towr.domain.pc_magic_weapon_models import pc_hammer_retrieval_selected
@@ -585,7 +609,8 @@ def _resolve_recover_step(state, rng, decisions):
         magical = _resolve_npc_body_recover(state,rng)
         if magical is not None:
             return magical
-        if pc_battlefield_npc_recover_selected(state):
+        from towr.domain.pc_flagellant_models import pc_flagellant_recover_selected
+        if not pc_flagellant_recover_selected(state,actor) and pc_battlefield_npc_recover_selected(state):
             request = build_pc_battlefield_npc_recover(state)
             before = state.enemy(actor).state.injury
             actual = execute_recover_action(request, rng)
@@ -702,6 +727,13 @@ def _resolve_help_step(state, rng, decisions):
 
 def _resolve_attack_step(state, rng, decisions):
     """Resolve the selected Attack or its next required preparation proof."""
+    from towr.domain.pc_giant_models import execute_giant_roll,expected_giant_jump,expected_giant_unavailable
+    giant_roll=execute_giant_roll(state,rng)
+    if giant_roll is not None:return giant_roll
+    jump=expected_giant_jump(state)
+    if jump is not None:return jump
+    unavailable=expected_giant_unavailable(state)
+    if unavailable is not None:return unavailable
     scenario = state.source
     actor = state.round_state.active_turn.actor_id
     blood_rage = expected_pc_npc_blood_rage(state)
@@ -717,18 +749,31 @@ def _resolve_attack_step(state, rng, decisions):
     glamour = attack_glamourweave(state,weapon_intent,GlamourAttackKind.ORDINARY)
     if glamour is not None:
         return glamour
+    from towr.domain.pc_waaagh_models import expected_waaagh
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    cry = expected_waaagh(state,intent=weapon_intent)
+    if cry is not None:
+        return expected_whisper_speech_exhale(state,'waaagh') or cry
     from towr.domain.pc_mount_attack_models import pc_uses_mount_attack, build_pc_mounted_attack_intent
-    mount_attack = build_pc_mounted_attack_intent(state, actor, request.target_id) if pc_uses_mount_attack(state, actor) else None
+    mount_attack = build_pc_mounted_attack_intent(state, actor, request.target_id,mount_weapon=weapon_intent.mount_weapon) if weapon_intent.mount_attack else None
     protection = prepare_protection(protection_request)
     _validate_attack_action_slot(request)
     pc_actor = actor if actor in scenario.pc_activation_order else request.target_id if request.target_id in scenario.pc_activation_order else None
+    traction_attack=weapon_intent.vehicle_animal is not None
     pc_test = None if pc_actor is None else request.kernel_request.attack.attacker_test if actor == pc_actor else request.kernel_request.attack.defender_test
     decline, glorious = (None, None)
     defender_decline=defender_glorious=None
     attack_request = request.kernel_request.attack
-    if actor == pc_actor:
+    if actor == pc_actor and traction_attack:
+        attacker=resolve_test(attack_request.attacker_test,rng,decisions=decisions)
+        if request.target_id in scenario.pc_activation_order and attack_request.defender_test is not None:
+            defender,defender_decline,defender_glorious,effective_defender=_resolve_pc_test(state,
+                request.target_id,protection.source_request.selected_skill,attack_request.defender_test,rng,decisions)
+            attack_request=replace(attack_request,defender_test=effective_defender)
+        else:defender=None if attack_request.defender_test is None else resolve_test(attack_request.defender_test,rng,decisions=decisions)
+    elif actor == pc_actor:
         from towr.domain.pc_oath_models import attack_has_area_followups
-        skill = Skill.MELEE if mount_attack is not None else weapon_intent.attack_skill
+        skill = weapon_intent.attack_skill
         attacker, decline, glorious, effective = _resolve_pc_test(state, pc_actor, skill, pc_test, rng, decisions, area_attack=attack_has_area_followups(attack_request))
         attack_request = replace(attack_request, attacker_test=effective)
         if request.target_id in scenario.pc_activation_order and attack_request.defender_test is not None:
@@ -737,7 +782,7 @@ def _resolve_attack_step(state, rng, decisions):
             attack_request=replace(attack_request,defender_test=effective_defender)
         else:defender = None if attack_request.defender_test is None else resolve_test(attack_request.defender_test, rng, decisions=decisions)
     else:
-        npc_glorious_source = pc_bestigor_glorious_source(state, actor)
+        npc_glorious_source = None if traction_attack else pc_bestigor_glorious_source(state, actor)
         attacker = resolve_test(attack_request.attacker_test, rng, decisions=RerollAllFailures() if npc_glorious_source is not None or pending_wild_attack(state) is not None else decisions)
         if pc_actor is None:
             defender = None if attack_request.defender_test is None else resolve_test(attack_request.defender_test, rng, decisions=decisions)
@@ -754,7 +799,8 @@ def _resolve_attack_step(state, rng, decisions):
     execution = _complete_attack_action(replace(request, kernel_request=effective_kernel), resolution)
     ranged_shot = complete_pc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor == pc_actor and weapon_intent.attack_skill is Skill.SHOOTING else None
     npc_ranged_shot = complete_pc_npc_ranged_shot(state, request, replace(request, kernel_request=effective_kernel), execution) if mount_attack is None and actor != pc_actor and (weapon_intent.attack_skill is Skill.SHOOTING) else None
-    proof = PcAttackProof(request, protection, execution, decline, glorious, pc_attack_help_applications(state, request.kernel_request.attack, mount_attack=mount_attack is not None, weapon_intent=weapon_intent), pc_npc_attack_help_applications(state, request.kernel_request.attack), npc_glorious_source=pc_bestigor_glorious_source(state, actor), ranged_shot=ranged_shot, npc_ranged_shot=npc_ranged_shot, mount_attack=mount_attack, weapon_intent=weapon_intent)
+    proof = PcAttackProof(request, protection, execution, decline, glorious, pc_attack_help_applications(state, request.kernel_request.attack, mount_attack=mount_attack is not None or traction_attack, weapon_intent=weapon_intent),
+        () if traction_attack else pc_npc_attack_help_applications(state, request.kernel_request.attack), npc_glorious_source=None if traction_attack else pc_bestigor_glorious_source(state, actor), ranged_shot=ranged_shot, npc_ranged_shot=npc_ranged_shot, mount_attack=mount_attack, weapon_intent=weapon_intent)
     proof=replace(proof,defender_fate_decline=defender_decline,defender_glorious=defender_glorious)
     proof = replace(proof, weighted_net_landing=complete_weighted_net_throw(state, request, execution))
     from towr.domain.pc_throwing_inventory_models import prepare_throwing_inventory

@@ -7,6 +7,8 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from towr.domain.condition_models import Condition, ConditionState
+from towr.domain.exacting_test_models import ExactingTestProgress
+from towr.domain.swarm_models import SwarmDefeatCause, SwarmDefeatKind, SWARM_RULE_ID
 
 if TYPE_CHECKING:
     from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
@@ -838,7 +840,8 @@ class ProfileInjuryState:
     wound_limit: int
     conditions: ConditionState = field(default_factory=ConditionState)
     defeated: bool = False
-    defeat_cause: MinionStaggerDefeatCause | ProfileDecapitationCause | ProfileDirectDeathCause | LastRitesMinionDestructionCause | ProfileMiracleLifeEndCause | ProfileCriticalDeathCause | None = None
+    defeat_cause: MinionStaggerDefeatCause | ProfileDecapitationCause | ProfileDirectDeathCause | LastRitesMinionDestructionCause | ProfileMiracleLifeEndCause | ProfileCriticalDeathCause | SwarmDefeatCause | None = None
+    swarm_progress: ExactingTestProgress | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_negative_int(self.wounds, "wounds")
@@ -848,6 +851,26 @@ class ProfileInjuryState:
         if not isinstance(self.conditions, ConditionState):
             raise TypeError("conditions must be a ConditionState")
         _validate_bool(self.defeated, "defeated")
+        if self.swarm_progress is not None:
+            if type(self.swarm_progress) is not ExactingTestProgress:
+                raise TypeError('Swarm injury requires its exact Exacting progress')
+            replace(self.swarm_progress)
+            if (self.wounds != 0 or self.wound_limit != 1 or self.conditions.conditions
+                    or {row.condition for row in self.conditions.immunities} != set(Condition)
+                    or any(row.source_swarm is None or row.source_swarm.extermination_successes != self.swarm_progress.required_successes
+                        for row in self.conditions.immunities)):
+                raise ValueError('Swarm injury retains all Condition immunities and no Wounds')
+            if self.defeated:
+                if type(self.defeat_cause) is not SwarmDefeatCause:
+                    raise ValueError('Swarm defeat requires its actual Extermination/Hazard/zone attack source')
+                replace(self.defeat_cause)
+                if self.swarm_progress.completed != (self.defeat_cause.kind is SwarmDefeatKind.EXTERMINATION):
+                    raise ValueError('Swarm defeat kind must match actual completed extermination progress')
+                if self.swarm_progress.completed and self.swarm_progress.contributions[-1].request_id != self.defeat_cause.source_id:
+                    raise ValueError('Swarm Extermination defeat requires its actual last contribution')
+            elif self.defeat_cause is not None or self.swarm_progress.completed:
+                raise ValueError('surviving Swarm must retain incomplete extermination progress')
+            return
         if self.defeat_cause is not None:
             if type(self.defeat_cause) not in (MinionStaggerDefeatCause, ProfileDecapitationCause, ProfileDirectDeathCause,
                     LastRitesMinionDestructionCause,ProfileMiracleLifeEndCause,ProfileCriticalDeathCause):
@@ -1011,6 +1034,11 @@ def _expected_profile_wound_result(request, negated_by_rule_id=None, familiar_de
             or negated_by_rule_id not in {option.rule_id for option in request.negation_options}):
         raise ValueError('profile Wound negation must select an actually offered Rule ID')
     requested = request.base_wounds + sum(item.count for item in request.additional_wounds)
+    if request.state.swarm_progress is not None:
+        if any(value is not None for value in (negated_by_rule_id,familiar_destruction,talisman_protection)):
+            raise ValueError('Swarm Wound immunity requires no additional offer or resource')
+        return ProfileWoundResult(request.id,request.state,requested,0,
+            ProfileStateChangeRequest(request.npc_type,0,0,False),(SWARM_RULE_ID+':wound-immunity',))
     prevented = 0
     if talisman_protection is not None:
         validate_talisman_protection(talisman_protection, request.id, request.target_id, requested)
@@ -1069,14 +1097,14 @@ def validate_profile_wound_result_provenance(request, result):
 @dataclass(frozen=True, slots=True)
 class MonstrosityImpactRequest:
     id: str
-    state: ProfileInjuryState
+    state: ProfileInjuryState | CharacterInjuryState
     damage: int
     resilience: int
 
     def __post_init__(self) -> None:
         _validate_request_id(self.id, "Monstrosity impact request")
-        if not isinstance(self.state, ProfileInjuryState):
-            raise TypeError("state must be a ProfileInjuryState")
+        if type(self.state) not in (ProfileInjuryState, CharacterInjuryState):
+            raise TypeError("state must be the actual profile or mounted rider injury")
         _validate_non_negative_int(self.damage, "damage")
         _validate_non_negative_int(self.resilience, "resilience")
 
@@ -1084,7 +1112,7 @@ class MonstrosityImpactRequest:
 @dataclass(frozen=True, slots=True)
 class MonstrosityImpactResult:
     request_id: str
-    state: ProfileInjuryState
+    state: ProfileInjuryState | CharacterInjuryState
     decision_owner: DecisionOwner | None
     selected_choice: MonstrosityImpactChoice | None
     wound_requested: bool

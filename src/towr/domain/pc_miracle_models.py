@@ -131,9 +131,10 @@ def _values(state,actor,offer):
     from towr.domain.pc_mount_models import expected_pc_dismount
     from towr.domain.pc_companion_departure_models import expected_companion_departure
     from towr.domain.pc_companion_landing_models import expected_companion_landing
+    from towr.domain.pc_monster_landing_models import expected_monster_landing
     from towr.domain.pc_falling_models import expected_pc_falling_request,falling_acknowledgement_source
     for query in (expected_briarroot_weapon_loss,expected_pc_shield_drop,expected_npc_shield_drop,expected_pc_dismount,
-            expected_companion_departure,expected_companion_landing,expected_pc_falling_request,falling_acknowledgement_source):
+            expected_companion_departure,expected_companion_landing,expected_monster_landing,expected_pc_falling_request,falling_acknowledgement_source):
         if query(state) is not None:
             raise MiracleUnavailable('settle the actual mandatory item or mount consequence before invoking a Miracle')
     from towr.domain.pc_justice_models import pc_justice_pending_effect,pc_justice_defeated_actor_ids

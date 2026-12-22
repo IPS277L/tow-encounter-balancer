@@ -423,14 +423,20 @@ def validate_initial_ongoing_spells(source):
 def initial_spell_potency_modifiers(source,actor):
     from towr.domain.pc_magic_models import talent_spell_potency_modifiers
     from towr.domain.talisman_models import talisman_potency_modifiers
+    from towr.domain.pc_brute_ability_models import brute_spell_potency_modifiers
+    innate = ()
     if actor in source.pc_activation_order:
         owner = source.participant(actor)
         talents = owner.talents
     else:
         owner = source.enemy(actor).definition.generated_components
         talents = source.enemy(actor).definition.talents
-    return (*talent_spell_potency_modifiers(talents),
-        *talisman_potency_modifiers(getattr(owner,'talisman',None)))
+        innate = brute_spell_potency_modifiers(source.enemy(actor).definition)
+    from towr.domain.npc_support_models import npc_support_source
+    from towr.domain.pc_npc_command_models import innate_magic_resistance
+    support = None if actor in source.pc_activation_order else npc_support_source(source.enemy(actor).definition)
+    resistance=tuple(dict.fromkeys((*talent_spell_potency_modifiers(talents),*innate_magic_resistance(support))))
+    return (*resistance,*talisman_potency_modifiers(getattr(owner,'talisman',None)),*innate)
 
 
 def _spell_ended_ids(source,history):
@@ -500,9 +506,9 @@ def ongoing_armour_resilience(state,actor_id,base):
         member = state.source.participant(actor_id)
         worn = member.armour_worn is True or member.pc.armour_bonus > 0
     else:
-        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids, pc_npc_source
+        from towr.domain.pc_npc_source_registry import pc_npc_actor_ids, pc_npc_current_source
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-        original = (pc_npc_source(state, actor_id) if actor_id in pc_npc_actor_ids(state)
+        original = (pc_npc_current_source(state, actor_id) if actor_id in pc_npc_actor_ids(state)
             else pc_actor_npc_snapshot(state, actor_id))
         profile = original.definition.resilience
         # A supplied numeric profile describes single-bonus Shield protection
@@ -696,7 +702,8 @@ def build_ongoing_dispel_test(state,instance_id):
     identifier=ongoing_dispel_test_id(state,actor,instance_id)
     from towr.domain.pc_dispel_scroll_models import available_dispel_scroll
     using_scroll=available_dispel_scroll(state,actor,identifier+':willpower',MagicWillpowerPurpose.DISPELLING)
-    if (actor not in pc_active_actor_ids(state) or not (using_scroll or actor_has_talent(state,actor,TalentId.DISPELLER))
+    from towr.domain.pc_bray_magic_models import devolved
+    if (actor not in pc_active_actor_ids(state) or devolved(state,actor) or not (using_scroll or actor_has_talent(state,actor,TalentId.DISPELLER))
             or actor not in ongoing_dispel_access(state,row)
             or pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):
         raise ValueError('Dispelling requires actual Talent, life, ability and access to the spell')
@@ -751,7 +758,8 @@ def _maintenance_candidate(state,row,dispeller,identifier):
     from towr.domain.condition_models import Condition
     from towr.domain.pc_magic_actor_models import actor_wizard_level,actor_magic_capable,actor_magic_state
     actor=row.instance.caster_id
-    if actor==dispeller or actor not in pc_active_actor_ids(state):return None
+    from towr.domain.pc_bray_magic_models import devolved
+    if actor==dispeller or actor not in pc_active_actor_ids(state) or devolved(state,actor):return None
     if pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS):return None
     within=_caster_within_long(state,actor,dispeller)
     from towr.domain.pc_taal_ring_models import ring_observed,ring_casting_test,release_from_ring
@@ -788,6 +796,13 @@ def _affected_by_dispel(state,row,actor,alive):
         spell = cast.spell_id
         effects = row.active_effects
         starting_index = row.creation_history_index
+    if spell is PcSpellId.DEVOLVE:
+        from towr.domain.pc_bray_magic_models import devolved_placements
+        from towr.domain.pc_bilocation_combat import bilocation_body_owners
+        owners=bilocation_body_owners(state)
+        return sum((owner:=owners.get(placement,placement)) in alive
+            and pc_actor_side(state,owner) is pc_actor_side(state,actor)
+            for placement in devolved_placements(state,row))
     from towr.domain.pc_initial_spell_models import BODY_SCOPED_INITIAL_SPELLS
     if spell in BODY_SCOPED_INITIAL_SPELLS:
         from towr.domain.pc_bilocation_combat import bilocation_body_owners
@@ -823,7 +838,7 @@ def _affected_by_dispel(state,row,actor,alive):
         return sum(owners.get(placement,placement) in alive
             for effect in effects for placement in social_illusion_placements(state,row,effect))
     if spell in (PcSpellId.COLUMN_OF_CRYSTAL,PcSpellId.GLAMOUR,PcSpellId.FOOLS_GOLD,
-            PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.SHIMMERING_BEAST):
+            PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.SHIMMERING_BEAST,PcSpellId.SHIMMERING_TWIN):
         return float(bool(effects) and pc_actor_side(state,row.instance.caster_id) is not pc_actor_side(state,actor))
     if spell is PcSpellId.BILOCATION:
         from towr.domain.pc_bilocation_combat import current_bilocation_target
@@ -875,7 +890,8 @@ def choose_ongoing_dispel(state,actor):
     from towr.domain.test_models import OpposedSide
     from towr.domain.pc_dispel_scroll_models import available_dispel_scroll, declared_dispel_scrolls
     from towr.domain.pc_magic_actor_models import actor_wizard, actor_wizard_level, actor_magic_state
-    if (actor not in pc_active_actor_ids(state)
+    from towr.domain.pc_bray_magic_models import devolved
+    if (actor not in pc_active_actor_ids(state) or devolved(state,actor)
             or pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS)):return None
     talent=actor_has_talent(state,actor,TalentId.DISPELLER)
     if not talent and not declared_dispel_scrolls(actor_wizard(state,actor)):return None
@@ -1108,8 +1124,9 @@ def expected_ongoing_battle_end(state):
         for spell in scene.improvised_spells)
     from towr.domain.pc_countercasting_models import completed_casting_proofs
     timed = timed or any(cast.spell_id in (PcSpellId.OAKEN_SHIELD,PcSpellId.FIERY_AEGIS,
-        PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.SHIMMERING_BEAST,PcSpellId.FOOLS_GOLD,PcSpellId.GLAMOUR,
-        PcSpellId.BILOCATION,PcSpellId.VANHELS_DANSE_MACABRE,PcSpellId.FACE_OF_DEATH,PcSpellId.SCREAMING_SKULL)
+        PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.SHIMMERING_BEAST,PcSpellId.SHIMMERING_TWIN,PcSpellId.FOOLS_GOLD,PcSpellId.GLAMOUR,
+        PcSpellId.BILOCATION,PcSpellId.VANHELS_DANSE_MACABRE,PcSpellId.NPC_VANHELS_DANSE_MACABRE,PcSpellId.DJAFS_INCANTATION_OF_CURSED_BLADES,
+        PcSpellId.USEKHPS_INCANTATION_OF_DESICCATION,PcSpellId.FOETID_WHIRLPOOL,PcSpellId.FACE_OF_DEATH,PcSpellId.SCREAMING_SKULL)
         for cast in completed_casting_proofs(state.history))
     from towr.domain.pc_curse_of_years_models import ageing_history
     ageing = scene is not None and not any(type(row) is PcOngoingBattleEndProof for row in state.history) and any(

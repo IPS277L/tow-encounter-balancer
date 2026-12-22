@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 
 
 def is_npc_champion(state,actor):
-    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_source
-    return actor in pc_npc_actor_ids(state) and pc_npc_source(state,actor).definition.injury_policy is TargetInjuryPolicy.CHAMPION
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_current_source
+    return actor in pc_npc_actor_ids(state) and pc_npc_current_source(state,actor).definition.injury_policy is TargetInjuryPolicy.CHAMPION
 
 
 @dataclass(frozen=True,slots=True)
@@ -293,8 +293,8 @@ def npc_champion_wound_completion(state):
 
 
 def validate_npc_champions(state):
-    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
-    expected=tuple(e.state.actor_id for e in pc_npc_source_snapshots(state) if e.definition.injury_policy is TargetInjuryPolicy.CHAMPION)
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    expected=tuple(actor for actor in pc_npc_actor_ids(state) if is_npc_champion(state,actor))
     if type(state.npc_champions) is not tuple or tuple(r.actor_id for r in state.npc_champions)!=expected:
         raise ValueError('Champion metadata bank must match the complete source order')
     for row in state.npc_champions:
@@ -471,7 +471,8 @@ def _npc_champion_aftermath_updates(state,after,proof):
         critical_for_action(body,action,used_hand=hand))
     from towr.domain.pc_oath_models import oath_step_evidence
     from towr.domain.test_models import TestResult
-    if any(type(value) is TestResult for value in oath_step_evidence(proof)):
+    if not (type(proof) is PcAttackProof and proof.weapon_intent.vehicle_animal is not None) and any(
+            type(value) is TestResult for value in oath_step_evidence(proof)):
         injury=npc_champion_after_test(after,actor,injury)
     return npc_champion_updates(after,actor,injury=injury)
 

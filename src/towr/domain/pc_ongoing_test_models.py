@@ -14,7 +14,10 @@ def pc_ongoing_test_modifiers(state,actor,skill):
     if skill is Skill.MELEE:
         from towr.domain.pc_generated_talents import generated_attack_quality
         qualities=(*qualities,*generated_attack_quality(state,actor))
-    dice=(*dice,*pc_ailment_test_modifiers(state,actor,skill))
+    from towr.domain.pc_troll_stupidity_models import stupidity_modifiers
+    from towr.domain.pc_troll_hag_models import troll_brainz_dice
+    distraction=troll_brainz_dice(state,actor) or stupidity_modifiers(state,actor)
+    dice=(*dice,*pc_ailment_test_modifiers(state,actor,skill),*distraction)
     ignored=pc_faith_ignored_penalties(state,actor)
     if ignored:
         dice=tuple(row for row in dice if row.amount>=0 or row.rule_id not in ignored)

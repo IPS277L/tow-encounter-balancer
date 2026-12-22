@@ -8,6 +8,7 @@ from towr.domain.faith_prayer_test_models import _same
 from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_interceptor_models import InterceptorEligibility, InterceptorPermission
 from towr.domain.test_models import Skill
+from towr.domain.pc_detachment_models import DetachmentTrigger,DetachmentPermission
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
@@ -85,9 +86,11 @@ def _ground(proof):
     from towr.domain.pc_bitter_stagger_models import PcBitterGiveGroundProof
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
     from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanRetreatProof
     if type(proof) in (PcGiveGroundProof,PcBitterGiveGroundProof): return proof.result
     if type(proof) is PcPortalGiveGroundProof: return proof.give_ground_result
     if type(proof) is PcFeignedFlightProof: return proof.ground
+    if type(proof) is PcCunningPlanRetreatProof: return proof.give_ground_result
     return None
 
 
@@ -119,7 +122,7 @@ def _facts(state,actor):
 
 
 def _used(state,actor):
-    return any(type(proof:=_event(row)) is PcInterceptorDecisionProof and proof.grant is not None
+    return any(type(proof:=_event(row)) is PcInterceptorDecisionProof and type(proof.grant) is InterceptorPermission
         and proof.actor_id==actor and proof.grant.round_number==state.round_state.round_number for row in state.history)
 
 
@@ -139,12 +142,13 @@ def _eligibility(state,trigger,actor):
             if battlefield_range(state.battlefield,actor,enemy) is RangedWeaponRange.CLOSE))
 
 
-def new_interceptor_trigger(state):
+def _new_give_ground_trigger(state):
     if state.battlefield is None or state.pending_wound is not None or state.magic_pending is not None:return None
     if not any(_talent(state,actor) is not None for actor in _actors(state)):return None
     from towr.domain.resolution_models import ConditionAfterGiveGroundRequest
     if state.pending and type(state.pending[0]) is ConditionAfterGiveGroundRequest:return None
-    used={row.trigger.history_index for entry in state.history if type(row:=_event(entry)) is PcInterceptorOpenProof}
+    used={row.trigger.history_index for entry in state.history if type(row:=_event(entry)) is PcInterceptorOpenProof
+        and type(row.trigger) is InterceptorTrigger}
     for index in range(len(state.history)-1,-1,-1):
         result=_ground(_event(state.history[index]))
         if result is None or result.origin_zone_id == result.destination_zone_id:continue
@@ -161,6 +165,11 @@ def new_interceptor_trigger(state):
                 or water_hazard_completion(state) is not None or pending_pc_water_route(state) is not None):return None
         return InterceptorTrigger(index,result)
     return None
+
+
+def new_interceptor_trigger(state):
+    from towr.domain.pc_detachment_models import new_detachment_trigger
+    return _new_give_ground_trigger(state) or new_detachment_trigger(state)
 
 
 def _history(state, identifier, kind):
@@ -190,7 +199,9 @@ def interceptor_aftermath_pending(state):
     if current_cleaving_wave(state) is not None or expected_cleaving_start(state) is not None:return True
     from towr.domain.pc_feigned_flight_models import feigned_flight_trigger
     from towr.domain.pc_riposte_models import pending_riposte
-    return feigned_flight_trigger(state) is not None or pending_riposte(state) is not None
+    from towr.domain.pc_weapon_area_models import current_weapon_area,weapon_hazard_completion
+    return (feigned_flight_trigger(state) is not None or pending_riposte(state) is not None
+        or current_weapon_area(state) is not None or weapon_hazard_completion(state) is not None)
 
 
 def interceptor_body_pending(state):
@@ -309,25 +320,33 @@ def interceptor_plan(state,trigger,actor):
 @dataclass(frozen=True,slots=True)
 class PcInterceptorOpenProof:
     source:PcMeleeState
-    trigger:InterceptorTrigger=field(init=False)
+    trigger:InterceptorTrigger|DetachmentTrigger=field(init=False)
     candidates:tuple[str,...]=field(init=False)
 
     def __post_init__(self):
         _source(self.source)
         trigger=new_interceptor_trigger(self.source)
-        if trigger is None:raise ValueError('Interceptor opening needs a new actual completed Give Ground')
+        if trigger is None:raise ValueError('Off-turn reaction opening needs an actual new movement trigger')
         object.__setattr__(self,'trigger',trigger)
-        object.__setattr__(self,'candidates',tuple(actor for actor in _actors(self.source)
-            if (context:=_eligibility(self.source,trigger,actor)) is not None and context.eligible))
+        if type(trigger) is DetachmentTrigger:
+            from towr.domain.pc_detachment_models import detachment_candidate
+            candidates=detachment_candidate(self.source,trigger,_actors(self.source))
+        else:
+            candidates=tuple(actor for actor in _actors(self.source)
+                if (context:=_eligibility(self.source,trigger,actor)) is not None and context.eligible)
+        object.__setattr__(self,'candidates',candidates)
 
     @property
-    def id(self):return self.source.source.id+':intercept:'+str(self.trigger.history_index)
+    def id(self):
+        if type(self.trigger) is DetachmentTrigger:
+            return self.source.source.id+':detachment:'+str(self.trigger.history_index)+':'+self.trigger.trooper_id
+        return self.source.source.id+':intercept:'+str(self.trigger.history_index)
 
 
 @dataclass(frozen=True,slots=True)
 class PcInterceptorDecisionProof:
     source:PcMeleeState
-    grant:InterceptorPermission|None=field(init=False)
+    grant:InterceptorPermission|DetachmentPermission|None=field(init=False)
     path:tuple[str,...]=field(init=False)
     use:WeaponUse|None=field(init=False)
     natural:NpcAttackProfile|None=field(init=False)
@@ -338,8 +357,20 @@ class PcInterceptorDecisionProof:
         window=self.source.interceptions[-1]
         if window.commit_id is not None or window.cursor>=len(window.candidates):raise ValueError('Interceptor decision is already closed')
         opening=interceptor_opening(self.source)
-        plan=interceptor_plan(self.source,opening.trigger,self.actor_id)
-        grant=(None if plan is None else InterceptorPermission(self.id,plan[0],self.source.round_state))
+        if type(opening.trigger) is DetachmentTrigger:
+            from towr.domain.pc_detachment_models import detachment_plan
+            chosen=detachment_plan(self.source,opening.trigger,self.actor_id)
+            aim=None
+            if chosen is not None and not chosen[2]:
+                from towr.domain.pc_npc_aim_models import current_npc_aim
+                actual=current_npc_aim(self.source,self.actor_id)
+                aim=actual if actual is not None and actual.bonus.target_id==opening.trigger.target_id else None
+            grant=(None if chosen is None else DetachmentPermission(self.id,opening.trigger,self.actor_id,
+                self.source.round_state,chosen[1].skill,chosen[2],aim))
+            plan=None if chosen is None else (None,chosen[0],chosen[1],None)
+        else:
+            plan=interceptor_plan(self.source,opening.trigger,self.actor_id)
+            grant=(None if plan is None else InterceptorPermission(self.id,plan[0],self.source.round_state))
         object.__setattr__(self,'grant',grant)
         object.__setattr__(self,'path',() if plan is None else plan[1])
         object.__setattr__(self,'use',None if plan is None else plan[2])
@@ -381,6 +412,19 @@ def interceptor_can_strike(state):
     if interceptor_route_pending(state) or interceptor_terrain_test(state) is not None:return False
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+    if type(commit.grant) is DetachmentPermission:
+        from towr.domain.pc_battlefield_movement_models import pc_battlefield_attack_available
+        from towr.domain.pc_actor_models import pc_actor_injury
+        if not (bool(state.live_party and state.live_enemies) and _can_intercept(state,commit.actor_id)
+                and _target_present(state,commit.grant.target_id) and interceptor_strike_use(state,commit) is not None):return False
+        if commit.grant.charge:
+            return (not pc_actor_injury(state,commit.actor_id).conditions.has(Condition.PRONE)
+                and battlefield_range(state.battlefield,commit.actor_id,commit.grant.target_id) is RangedWeaponRange.CLOSE)
+        if commit.grant.skill is Skill.SHOOTING:
+            from towr.domain.pc_npc_ranged_models import _held_npc_ranged
+            try:_held_npc_ranged(state,commit.actor_id,loaded=True)
+            except ValueError:return False
+        return pc_battlefield_attack_available(state,commit.actor_id,commit.grant.target_id)
     return (bool(state.live_party and state.live_enemies) and _can_intercept(state,commit.actor_id)
         and _target_present(state,commit.grant.target_id)
         and battlefield_range(state.battlefield,commit.actor_id,commit.grant.target_id) is RangedWeaponRange.CLOSE
@@ -427,13 +471,18 @@ def build_pc_interceptor_strike(state):
     from towr.domain.pc_weapon_intent_models import build_pc_explicit_attack_weapon_intent
     identifier=commit.id+':strike'
     if commit.use is not None:
+        from towr.domain.enchanted_item_models import HailArrowWindow
         intent=build_pc_explicit_attack_weapon_intent(state,commit.actor_id,commit.grant.target_id,identifier,
-            weapon_use=interceptor_strike_use(state,commit))
+            weapon_use=interceptor_strike_use(state,commit),
+            hail_window=HailArrowWindow.DETACHMENT if type(commit.grant) is DetachmentPermission else None)
     else:
         intent=build_pc_explicit_attack_weapon_intent(state,commit.actor_id,commit.grant.target_id,identifier,
             natural_attack=commit.natural)
     from towr.domain.pc_melee_result_models import prepare_pc_weapon_kernel
-    kernel,protection=prepare_pc_weapon_kernel(state,intent,identifier,charge=None,crown=None)
+    if type(commit.grant) is DetachmentPermission and commit.grant.charge:
+        kernel,protection=prepare_pc_weapon_kernel(state,intent,identifier,charge=None,crown=None,reaction_charge=commit.grant)
+    else:
+        kernel,protection=prepare_pc_weapon_kernel(state,intent,identifier,charge=None,crown=None)
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeRequest
     return PcImmediateStrikeRequest(commit,state.round_state,kernel,intent),protection
 
@@ -530,4 +579,4 @@ def project_interceptor_strike(state,proof):
             updates['pending_actor_id']=None
         return updates
     return project_pc_attack_step(state,proof,finish,pc_actor=pc_actor,member=member,
-        selected_attack_intent=None,bash_strike=selected,demigryph_strike=None)
+        selected_attack_intent=None,immediate_strike=selected,demigryph_strike=None)

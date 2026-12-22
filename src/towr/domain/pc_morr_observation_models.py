@@ -296,13 +296,13 @@ def _observe_morr_contacts(physical_state,proof,faith_actors,protections,*,battl
         # the committed pre-Wound anatomy plus actual on-hit Conditions;
         # provisional death/limb records cannot interrupt another patient's ward.
         committed=pending.source_request.wound.state
-        from towr.domain.pc_melee_result_models import PcAttackProof
-        attack=next((row for row in reversed(changes['history']) if type(row) is PcAttackProof
-            and row.execution.resolution.pending_character_wound==pending),None)
+        from towr.domain.pc_demigryph_models import pc_kernel_attack_types,pc_kernel_resolution
+        attack=next((row for row in reversed(changes['history']) if type(row) in pc_kernel_attack_types()
+            and pc_kernel_resolution(row).pending_character_wound==pending),None)
         if attack is not None:
             from towr.domain.pc_hit_condition_models import expected_pc_hit_target
             committed=expected_pc_hit_target(attack.request.kernel_request,
-                attack.execution.resolution.attack.outcome,committed)[0]
+                pc_kernel_resolution(attack).attack.outcome,committed)[0]
         if physical_pending_actor in physical_state.source.pc_activation_order:
             changes['party']=tuple(replace(row,injury=committed)
                 if row.actor_id==physical_pending_actor else row for row in changes['party'])

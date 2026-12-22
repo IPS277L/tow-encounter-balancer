@@ -278,7 +278,7 @@ def pit_plan(state,actor,potency,committed_zone,*,recast=False):
     field = state.battlefield
     spatial = field.spatial
     origin = spatial.placement_for(actor).zone_id
-    active = set(physical_spell_targets(state,pc_active_actor_ids(state)))
+    active = set(physical_spell_targets(state,pc_active_actor_ids(state),origin=actor,reachable=True))
     owners = bilocation_body_owners(state)
     trapped = {burial_placement(state,row) for row in active_pit_burials(state)}
     side = pc_actor_side(state,actor)

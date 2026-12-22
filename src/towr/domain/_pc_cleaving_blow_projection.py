@@ -72,7 +72,8 @@ def _project_cleaving_step(state,proof,materialize):
         same(pc_actor_npc_snapshot(state,actor).state.injury,
             pc_ailment_retained_injury(state,actor,target.result.state))
         enemy=pc_actor_npc_snapshot(state,actor)
-        dropped=replace(enemy,state=replace(enemy.state,wields_weapon=False,available_attack_ids=()))
+        from towr.domain.pc_minion_defeat_models import minion_defeat_equipment_snapshot
+        dropped=minion_defeat_equipment_snapshot(enemy)
         return finish(**pc_actor_npc_update(state,actor,snapshot=dropped),pending=(),
             round_state=_exclude(state.round_state,actor))
     if type(proof) is not PcCleavingProfileProof or target.result.profile_wound is None:
@@ -98,11 +99,11 @@ def _project_cleaving_step(state,proof,materialize):
             injury=apply(enemy.definition,injury,proof.source)
         from towr.domain.pc_npc_wound_models import pc_creature_stagger_wound_state
         injury=pc_creature_stagger_wound_state(state,actor,injury,target.request,target.result)
-        from towr.domain.pc_npc_distraction_models import cleaving_distraction_from_profile_wound,ordered_npc_distractions
+        from towr.domain.pc_npc_distraction_models import cleaving_distraction_from_profile_wound,replace_npc_distraction
         from towr.domain.condition_models import Condition
         cause=cleaving_distraction_from_profile_wound(state.source,wave,proof,state=state)
         if cause is not None:
             injury=replace(injury,conditions=injury.conditions.with_condition(Condition.DISTRACTED))
-            updates['npc_distractions']=ordered_npc_distractions(state.source,(*state.npc_distractions,cause),state=state)
+            updates['npc_distractions']=replace_npc_distraction(state,state.npc_distractions,cause)
         updates.update(pc_actor_npc_update(state,actor,injury=injury))
     return finish(**updates)

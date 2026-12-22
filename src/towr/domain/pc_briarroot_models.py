@@ -177,8 +177,10 @@ class PcBriarrootReleaseProof:
 def _actors(state):
     from towr.domain.pc_summon_registry_models import pc_summon_bank
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    from towr.domain.pc_actor_models import pc_attached_monstrosity
     return (*state.source.pc_activation_order,*pc_npc_actor_ids(state),
-        *(row.snapshot.state.actor_id for row in state.companions if row.retained_since_round is not None),
+        *(row.snapshot.state.actor_id for row in state.companions if row.retained_since_round is not None
+            or pc_attached_monstrosity(state,row.snapshot.state.actor_id) is not None),
         *(row.source.actor_id for row in pc_summon_bank(state)))
 
 
@@ -550,6 +552,8 @@ def build_briarroot_release(state,binding_id):
 def briarroot_recovery_options(state,actor):
     """Available source-bound targets before reserving an alternative Recover."""
     _known(state,actor)
+    from towr.domain.pc_actor_models import pc_companion
+    if pc_companion(state,actor) is not None:return ()
     if (not _alive(state,actor) or _injury(state,actor).conditions.has(Condition.DEFENCELESS)):
         return ()
     from towr.domain.pc_summon_registry_models import pc_summon,pc_summon_turn_eligible

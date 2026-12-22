@@ -1,8 +1,8 @@
-"""Shared trained mounts and forced dismounts (PG1.4 V124, GM1.1 VII135/175–176).
+"""Shared trained mounts and forced dismounts (PG1.4 V124, GM1.1 VII92/174–180).
 
-The rider and trained Horse are one combat entity while mounted. The scene's
-explicit GM policy sends the Horse away after a forced dismount; no independent
-mount turn is manufactured. Physical worn armour remains a separate source fact.
+The mounted rider owns the shared turn; Monstrosity mounts have separate
+physical injury and protection sources. Detachment preserves the admitted
+body and its own turn policy. Worn armour remains a separate source fact.
 """
 from __future__ import annotations
 
@@ -32,6 +32,10 @@ SKELETAL_STEED_FRIGHTENING_RULE_ID = 'BOOK-GM-GUIDE:1.1:p135:skeletal-steed:frig
 GREAT_STAG_KNIGHTS_RULE_ID = 'BOOK-GM-GUIDE:1.1:p176:great-stag-knights'
 GREAT_STAG_FEARSOME_RULE_ID = GREAT_STAG_KNIGHTS_RULE_ID + ':fearsome'
 GREAT_STAG_CROWN_RULE_ID = 'BOOK-GM-GUIDE:1.1:p176:great-stag:crown-of-antlers'
+GIANT_WOLF_RIDER_RULE_ID = 'BOOK-GM-GUIDE:1.1:p136:goblin-wolf-rider'
+GIANT_SPIDER_RIDER_RULE_ID = 'BOOK-GM-GUIDE:1.1:p137:goblin-spider-rider'
+GIANT_BOAR_RIDER_RULE_ID = 'BOOK-GM-GUIDE:1.1:p137:orc-boar-boyz'
+GIANT_BOAR_TUSKS_RULE_ID = 'BOOK-GM-GUIDE:1.1:p137:goring-tusks'
 
 
 class CombatMount(str, Enum):
@@ -42,6 +46,13 @@ class CombatMount(str, Enum):
     DEMIGRYPH = 'demigryph'
     PEGASUS = 'pegasus'
     GREAT_STAG = 'great_stag'
+    BONE_DRAGON = 'bone_dragon'
+    GRIFFON = 'griffon'
+    FOREST_DRAGON = 'forest_dragon'
+    WYVERN = 'wyvern'
+    GIANT_WOLF = 'giant_wolf'
+    GIANT_SPIDER = 'giant_spider'
+    GIANT_BOAR = 'giant_boar'
 
 
 class CarpetMount(str, Enum):
@@ -52,6 +63,45 @@ class RiderKind(str, Enum):
     HUMAN = 'human'
     ELF = 'elf'
     OTHER = 'other'
+    WOOD_ELF = 'wood_elf'
+    LICHE = 'liche'
+    TOMB_KING = 'tomb_king'
+    ORC_BOSS = 'orc_boss'
+    GOBLIN = 'goblin'
+    ORC = 'orc'
+
+
+MONSTROSITY_MOUNTS = (CombatMount.BONE_DRAGON, CombatMount.GRIFFON,
+    CombatMount.FOREST_DRAGON, CombatMount.WYVERN)
+GREENSKIN_MOUNTS=(CombatMount.GIANT_WOLF,CombatMount.GIANT_SPIDER,CombatMount.GIANT_BOAR)
+
+
+def mount_rider_kinds(mount):
+    return {
+        CombatMount.DEMIGRYPH: (RiderKind.HUMAN,),
+        CombatMount.PEGASUS: (RiderKind.HUMAN,RiderKind.ELF),
+        CombatMount.GREAT_STAG: (RiderKind.HUMAN,RiderKind.ELF),
+        CombatMount.GRIFFON: (RiderKind.HUMAN,RiderKind.ELF),
+        CombatMount.FOREST_DRAGON: (RiderKind.WOOD_ELF,),
+        CombatMount.WYVERN: (RiderKind.ORC_BOSS,),
+        CombatMount.BONE_DRAGON: (RiderKind.LICHE,RiderKind.TOMB_KING),
+        CombatMount.GIANT_WOLF: (RiderKind.GOBLIN,),
+        CombatMount.GIANT_SPIDER: (RiderKind.GOBLIN,),
+        CombatMount.GIANT_BOAR: (RiderKind.ORC,RiderKind.ORC_BOSS),
+    }.get(mount,(None,))
+
+
+def rider_origin_matches(kind, origin):
+    from towr.domain.talent_catalog import TalentOrigin
+    if kind is None or origin is None:return True
+    human = (TalentOrigin.HUMAN,TalentOrigin.EMPIRE_HUMAN,TalentOrigin.BRETONNIAN_HUMAN)
+    elf = (TalentOrigin.HIGH_ELF,TalentOrigin.WOOD_ELF)
+    if kind is RiderKind.WOOD_ELF:return origin is TalentOrigin.WOOD_ELF
+    if kind is RiderKind.HUMAN:return origin in human
+    if kind is RiderKind.ELF:return origin in elf
+    if kind is RiderKind.LICHE:return origin in human
+    if kind in (RiderKind.TOMB_KING,RiderKind.ORC_BOSS,RiderKind.GOBLIN,RiderKind.ORC):return False
+    return origin not in (*human,*elf)
 
 
 def validate_mount_rider(mount: CombatMount | None, rider_kind: RiderKind | None) -> None:
@@ -64,14 +114,8 @@ def validate_mount_rider(mount: CombatMount | None, rider_kind: RiderKind | None
         raise TypeError('mount requires its exact supported typed component or None')
     if rider_kind is not None and type(rider_kind) is not RiderKind:
         raise TypeError('rider kind requires its exact typed fact or None')
-    if mount not in (CombatMount.DEMIGRYPH, CombatMount.PEGASUS, CombatMount.GREAT_STAG):
-        if rider_kind is not None:
-            raise ValueError('rider kind belongs to the Demigryph/Pegasus/Great Stag source')
-        return
-    if mount is CombatMount.DEMIGRYPH and rider_kind is not RiderKind.HUMAN:
-        raise ValueError('Demigryph rider benefits require an explicit Human rider')
-    if mount in (CombatMount.PEGASUS, CombatMount.GREAT_STAG) and rider_kind not in (RiderKind.HUMAN, RiderKind.ELF):
-        raise ValueError('Pegasus/Great Stag rider benefits require an explicit Human or Elf rider')
+    if rider_kind not in mount_rider_kinds(mount):
+        raise ValueError('mount requires its explicit eligible rider kind')
 
 
 def mount_source_resilience_bonus(mount: CombatMount | None) -> int:
@@ -81,7 +125,9 @@ def mount_source_resilience_bonus(mount: CombatMount | None) -> int:
     """
     if mount is not None and type(mount) is not CombatMount:
         raise TypeError('mount requires its exact supported typed component or None')
-    return 0 if mount is None else 2 if mount in (CombatMount.DEMIGRYPH, CombatMount.GREAT_STAG) else 1
+    if mount is None:return 0
+    return {CombatMount.DEMIGRYPH:2,CombatMount.GREAT_STAG:2,CombatMount.GRIFFON:2,CombatMount.GIANT_BOAR:2,
+        CombatMount.BONE_DRAGON:3,CombatMount.FOREST_DRAGON:4,CombatMount.WYVERN:3}.get(mount,1)
 
 
 def _identifier(value, label):
@@ -122,6 +168,7 @@ class PcDismountProof:
     state: PcMountedState
     source_injury: CharacterInjuryState | ProfileInjuryState
     brawn_drag: BrawnDisplacementRequest | None = field(default=None, kw_only=True)
+    gullet_attack_id: str | None = field(default=None,kw_only=True)
     mount_injury: ProfileInjuryState | None = field(default=None, kw_only=True)
     spectral_field: PcBattlefieldState | None = field(default=None, kw_only=True)
     spectral_previous_field: PcBattlefieldState | None = field(default=None, kw_only=True)
@@ -151,7 +198,11 @@ class PcDismountProof:
         if type(self.source_injury) not in (CharacterInjuryState, ProfileInjuryState):
             raise TypeError('dismount requires its exact actual typed injury witness')
         replace(self.source_injury)
-        if self.mount_injury is not None:
+        if self.gullet_attack_id is not None:
+            _identifier(self.gullet_attack_id,'successful Swallow Whole Attack')
+            if self.mount_injury is not None or self.brawn_drag is not None:
+                raise ValueError('swallowing dismount requires its own independent actual Attack')
+        elif self.mount_injury is not None:
             if type(self.mount_injury) is not ProfileInjuryState:
                 raise TypeError('incapacitated mount requires its own exact profile injury witness')
             replace(self.mount_injury)
@@ -165,7 +216,8 @@ class PcDismountProof:
             replace(self.brawn_drag)
             if self.brawn_drag.kind is not BrawnAttackEffect.DISMOUNT or self.brawn_drag.target_id != self.actor_id:
                 raise ValueError('dragged dismount belongs to another actual target or alternative')
-        elif not self.source_injury.conditions.has(Condition.PRONE):
+        elif not self.source_injury.conditions.has(Condition.PRONE) and not (
+                self.previous.mount in MONSTROSITY_MOUNTS and injury_is_defeated(self.source_injury)):
             raise ValueError('forced dismount requires actual Prone after injury resolution')
 
 
@@ -177,6 +229,24 @@ def actor_source_mount(source):
             raise ValueError('Flying Carpet requires its own separate rider without another mount')
         return CarpetMount.FLYING_CARPET
     return mount
+
+
+def validate_monster_rider_source(source, origin):
+    mount = source.mount
+    if mount in GREENSKIN_MOUNTS:
+        from towr.domain.generated_npc_models import GeneratedNpc
+        if type(source) is not GeneratedNpc or origin is not None:
+            raise ValueError('Greenskin mount requires its actual eligible NPC rider')
+        support=source.support
+        from towr.domain.npc_support_models import npc_support_flag
+        if mount is CombatMount.GIANT_BOAR and npc_support_flag(support,'goblin') or mount in (CombatMount.GIANT_WOLF,CombatMount.GIANT_SPIDER) and npc_support_flag(support,'orc'):
+            raise ValueError('Greenskin mount conflicts with the confirmed rider species')
+        return
+    if mount not in MONSTROSITY_MOUNTS:return
+    if not rider_origin_matches(source.rider_kind,origin):
+        raise ValueError('Monstrosity rider requires its actual compatible origin')
+    if source.armour is not None and source.armour.barding:
+        raise ValueError('Barding is not available for these Monstrosity mounts')
 
 
 def initial_pc_mounts(source: PcMeleeScenario) -> tuple[PcMountedState, ...]:
@@ -255,6 +325,16 @@ def pc_is_mounted(state: PcMeleeState, actor: str) -> bool:
     return _active_mount(state, actor) is not None
 
 
+def mounted_monster_body(state, actor):
+    """The living creature underneath this actual rider, if it is a Monstrosity."""
+    mount = next((row for row in state.mounts if row.actor_id == actor and row.mounted),None)
+    if mount is None or mount.mount not in MONSTROSITY_MOUNTS:return None
+    body = next((row for row in state.companions if row.rider_id == actor),None)
+    if body is None:raise ValueError('mounted Monstrosity lost its actual body')
+    if body.snapshot.state.injury.defeated:return None
+    return body
+
+
 def mount_resilience_bonus(state: PcMeleeState, actor: str) -> int:
     """PG97: this bonus counts as armoured, but is not physically worn armour."""
     mount = _active_mount(state, actor)
@@ -314,6 +394,10 @@ def mounted_can_fly(state: PcMeleeState, actor: str) -> bool:
     spectral = spectral_rider(state,actor) if mount is not None else None
     if spectral is not None:
         return spectral_can_fly(state,spectral)
+    if mount in MONSTROSITY_MOUNTS:
+        body = mounted_monster_body(state,actor)
+        if body is None:return False
+        return actor_can_fly(state,body.snapshot.state.actor_id)
     if mount is not CombatMount.PEGASUS:
         return False
     from towr.domain.pc_actor_models import pc_companion
@@ -324,6 +408,21 @@ def mounted_can_fly(state: PcMeleeState, actor: str) -> bool:
 
 
 def actor_can_fly(state, actor):
+    from towr.domain.pc_monstrosity_models import actor_monstrosity
+    monster = actor_monstrosity(state, actor)
+    if monster is not None and monster.has_flight:
+        from towr.domain.pc_actor_models import pc_actor_injury
+        injury = pc_actor_injury(state, actor)
+        return (not injury_is_defeated(injury) and (monster.flight_lost_from_wounds is None
+            or injury.wounds < monster.flight_lost_from_wounds))
+    from towr.domain.brute_wound_models import brute_wound_source
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+    if actor not in state.source.pc_activation_order:
+        bands = brute_wound_source(pc_actor_npc_snapshot(state,actor).definition)
+        if bands is not None and bands.fly:
+            injury = pc_actor_npc_snapshot(state,actor).state.injury
+            return not injury_is_defeated(injury) and (bands.flight_lost_from_wounds is None
+                or injury.wounds < bands.flight_lost_from_wounds)
     from towr.domain.pc_actor_models import pc_companion
     row = pc_companion(state, actor)
     if row is None:
@@ -357,9 +456,21 @@ def pc_mount_speed(state: PcMeleeState, actor: str, base_speed: MovementSpeed) -
         raise TypeError('mount speed needs the exact current base speed')
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
-    if base_speed is MovementSpeed.NORMAL and actor in pc_npc_actor_ids(state):
-        source=pc_npc_creature_source(state,actor)
-        if type(source) is FullCreatureSource:base_speed=source.speed
+    if actor in pc_npc_actor_ids(state):
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+        snapshot = pc_actor_npc_snapshot(state, actor)
+        from towr.domain.brute_wound_models import brute_wound_source
+        bands = brute_wound_source(snapshot.definition)
+        if bands is not None and bands.speed is not None:
+            if base_speed is not MovementSpeed.SLOW:
+                base_speed = bands.current_speed(snapshot.state.injury.wounds)
+        elif base_speed is MovementSpeed.NORMAL:
+            source=pc_npc_creature_source(state,actor)
+            if type(source) is FullCreatureSource:base_speed=source.speed
+            else:
+                from towr.domain.npc_natural_combat_models import natural_combat_source
+                natural=natural_combat_source(snapshot.definition)
+                if natural is not None:base_speed=natural.speed
     mounted = pc_is_mounted(state, actor)
     # A current Slow restriction (for example an actual Wound) still applies.
     return MovementSpeed.FAST if mounted and base_speed is not MovementSpeed.SLOW else base_speed
@@ -382,6 +493,14 @@ def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
     mount = _active_mount(state, actor)
     if mount is None or mount is CarpetMount.FLYING_CARPET:
         return ()
+    if mount in GREENSKIN_MOUNTS:
+        from towr.domain.attack_models import ConditionOnHitSpec
+        from towr.domain.condition_models import EffectClassification
+        return ((ConditionOnHitSpec(Condition.DRAINED,GIANT_SPIDER_RIDER_RULE_ID,EffectClassification.UNCLASSIFIED),)
+            if mount is CombatMount.GIANT_SPIDER else ())
+    if mount in MONSTROSITY_MOUNTS:
+        from towr.domain.pc_monstrosity_models import terrifying_attack_effects
+        return terrifying_attack_effects(state,actor)
     after_ground = ()
     if mounted_give_ground_broken(state, actor, attack_skill) and not (
             using_mount_attack and mount is CombatMount.SKELETAL_STEED):
@@ -406,6 +525,34 @@ def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
         (PEGASUS_KNIGHTS_RULE_ID if mount is CombatMount.PEGASUS else
          GREAT_STAG_KNIGHTS_RULE_ID if mount is CombatMount.GREAT_STAG else HORSE_NOBLE_STEED_RULE_ID),
         affects_monstrosities=unrestricted_charge), *after_ground)
+
+
+def mounted_allows_give_ground(state,actor,skill):
+    return skill is not Skill.MELEE or not any(row.actor_id==actor and row.mount is CombatMount.GIANT_WOLF
+        and row.mounted for row in state.mounts) or _active_mount(state,actor) is not CombatMount.GIANT_WOLF
+
+
+def mounted_boar_charge(state,actor,*,charging):
+    return (charging and any(row.actor_id==actor and row.mount is CombatMount.GIANT_BOAR
+        and row.mounted for row in state.mounts) and _active_mount(state,actor) is CombatMount.GIANT_BOAR)
+
+
+def actor_has_scitter_scatter(state, actor):
+    from towr.domain.pc_actor_models import pc_companion,pc_actor_npc_snapshot
+    from towr.domain.pc_companion_effect_models import companion_profile
+    companion=pc_companion(state,actor)
+    if companion is not None:return companion_profile(state,actor).kind is CombatMount.GIANT_SPIDER
+    if pc_is_mounted(state,actor):
+        return _active_mount(state,actor) is CombatMount.GIANT_SPIDER
+    if actor in state.source.pc_activation_order:return False
+    definition=pc_actor_npc_snapshot(state,actor).definition
+    return definition.id=='pc-book-npc:giant_spider' or getattr(definition.support,'scitter_scatter',False)
+
+
+def actor_rider_kind(state,actor):
+    """Source species remains true even after forced dismount."""
+    source=_rider_source(state,actor)
+    return getattr(source,'rider_kind',None)
 
 
 def _spectral_dismount(state, proof):
@@ -456,12 +603,21 @@ def expected_pc_dismount(state: PcMeleeState) -> PcDismountProof | None:
             index, member, detached_mount(state,member), _injury(state, member.actor_id), brawn_drag=drag))
     if state.pending:
         return None
+    from towr.domain.pc_gullet_models import pending_gullet_capture
+    capture=pending_gullet_capture(state)
+    if capture is not None:
+        member=next((row for row in state.mounts if row.actor_id==capture.actor_id and row.mounted),None)
+        if member is not None and pc_is_mounted(state,capture.actor_id):
+            index=len(state.history)
+            return _spectral_dismount(state,PcDismountProof(member.actor_id,_source_id(state.source,member.actor_id,index),
+                index,member,detached_mount(state,member),_injury(state,member.actor_id),gullet_attack_id=capture.attack_id))
     for member in state.mounts:
         injury = _injury(state, member.actor_id)
         if member.mount is CarpetMount.FLYING_CARPET:
             from towr.domain.pc_carpet_models import carpet_body_has_access
             if not carpet_body_has_access(state,member):continue
-        if member.mounted and injury.conditions.has(Condition.PRONE):
+        if member.mounted and (injury.conditions.has(Condition.PRONE) or (
+                member.mount in MONSTROSITY_MOUNTS and injury_is_defeated(injury))):
             index = len(state.history)
             return _spectral_dismount(state, PcDismountProof(member.actor_id, _source_id(state.source, member.actor_id, index),
                 index, member, detached_mount(state,member), injury))
@@ -589,6 +745,10 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
             else ProfileInjuryState)
         if type(proof.source_injury) is not expected_injury_type:
             raise TypeError('dismount injury witness differs from the actual rider kind')
+        if proof.gullet_attack_id is not None:
+            from towr.domain.pc_gullet_models import valid_gullet_dismount_source
+            if not valid_gullet_dismount_source(state.history[:index],proof.gullet_attack_id,proof.actor_id):
+                raise ValueError('swallowing dismount history lacks its actual successful Attack')
         if proof.brawn_drag is not None:
             from towr.domain.pc_melee_result_models import PcAttackProof
             from towr.domain.pc_demigryph_models import pc_kernel_resolution
@@ -607,5 +767,5 @@ def validate_pc_mounts(state: PcMeleeState) -> None:
 
 
 def _npc_source_policy(state,actor):
-    from towr.domain.pc_npc_source_registry import pc_npc_source
-    return pc_npc_source(state,actor).definition.injury_policy
+    from towr.domain.pc_npc_source_registry import pc_npc_current_source
+    return pc_npc_current_source(state,actor).definition.injury_policy

@@ -58,7 +58,9 @@ def validate_pc_ranged_counts(counts,scenario,*,started_rounds,actions,help_coun
         from towr.domain.weapon_capability_models import weapon_ranged_requirements
         participant=scenario.participant(row.actor_id)
         validate_pc_combat_equipment(participant)
-        requirements=weapon_ranged_requirements(pc_initial_weapon_kinds(participant))
+        from towr.domain.pc_npc_ranged_source_models import possible_transferred_weapon_kinds
+        requirements=weapon_ranged_requirements((*pc_initial_weapon_kinds(participant),
+            *possible_transferred_weapon_kinds(scenario,row.actor_id)))
         if ((row.bonus_shots or row.bonus_help_tests)
                 and (requirements is None or not requirements.repeater)):
             raise ValueError('PC inventory has no optional Shooting Test bonus')

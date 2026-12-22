@@ -51,10 +51,16 @@ class WaterZoneFact:
     gm_confirmation_id:str
     zone_id:str
     open_water:bool
+    initial_dry_actor_ids:tuple[str,...]=()
 
     def __post_init__(self):
         for value in (self.id,self.gm_confirmation_id,self.zone_id):_id(value)
         if type(self.open_water) is not bool:raise TypeError('open water is an explicit GM fact')
+        if type(self.initial_dry_actor_ids) is not tuple:
+            raise TypeError('initial dry positions require actual immutable actor IDs')
+        for actor in self.initial_dry_actor_ids:_id(actor)
+        if len(set(self.initial_dry_actor_ids))!=len(self.initial_dry_actor_ids):
+            raise ValueError('initial dry positions cannot repeat an actor')
 
 
 @dataclass(frozen=True,slots=True)
@@ -77,6 +83,7 @@ class WaterPassageFact:
     water_zone_id:str
     swimmable:bool
     swimming_test:WaterSwimmingTest|None=None
+    dry:bool=False
 
     def __post_init__(self):
         for value in (self.id,self.gm_confirmation_id,self.origin_zone_id,
@@ -86,6 +93,9 @@ class WaterPassageFact:
         ends=(self.origin_zone_id,self.destination_zone_id)
         if self.water_zone_id not in ends:raise ValueError('the declared water Zone belongs to this edge')
         if type(self.swimmable) is not bool:raise TypeError('swimming permission is an explicit GM fact')
+        if type(self.dry) is not bool:raise TypeError('dry passage requires exact GM confirmation')
+        if self.dry and (self.swimmable or self.swimming_test is not None):
+            raise ValueError('one directed passage must describe either dry ground or water traversal')
         if self.swimming_test is not None:
             if type(self.swimming_test) is not WaterSwimmingTest or replace(self.swimming_test)!=self.swimming_test:
                 raise TypeError('water passage retains its exact concrete swimming Test')
@@ -183,6 +193,8 @@ class WaterScene:
         if len(set(ids))!=len(ids):raise ValueError('each concrete water source has one unique identity')
         water_ids=tuple(row.zone_id for row in self.zones)
         if len(set(water_ids))!=len(water_ids):raise ValueError('each water Zone has one concrete GM fact')
+        dry_actors=tuple(actor for row in self.zones for actor in row.initial_dry_actor_ids)
+        if len(set(dry_actors))!=len(dry_actors):raise ValueError('one initial dry Zone per actual actor')
         routes=tuple((row.origin_zone_id,row.destination_zone_id) for row in self.passages)
         if len(set(routes))!=len(routes):raise ValueError('each directed water edge has one GM permission')
         if any(row.water_zone_id not in water_ids for row in (*self.passages,*self.hazards)):
@@ -205,6 +217,8 @@ class WaterScene:
 
     def validate_actors(self,actual,offers=()):
         if replace(self)!=self:raise ValueError('water scene changed its complete canonical source')
+        if any(actor not in actual for row in self.zones for actor in row.initial_dry_actor_ids):
+            raise ValueError('initial dry position requires an actual initial actor')
         for row in self.rescues:
             if row.actor_id is not None:
                 if row.actor_id not in actual:raise ValueError('rescue initial actor must actually belong to this scenario')

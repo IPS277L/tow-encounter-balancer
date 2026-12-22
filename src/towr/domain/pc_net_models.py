@@ -49,7 +49,7 @@ def expected_net_resolution(kernel, attack):
     if (not is_net_impact(kernel.attack.impact_spec)
             or kernel.attack.impact_spec.condition is not Condition.BURDENED):
         raise ValueError('Net requires its exact Burdened impact')
-    from towr.domain.pc_hit_condition_models import pc_pre_stagger_target
+    from towr.domain.pc_hit_condition_models import pc_pre_stagger_target,expected_pc_hit_target
     target,early_rules = pc_pre_stagger_target(kernel,attack.outcome)
     applications = ()
     replacement = None
@@ -61,6 +61,8 @@ def expected_net_resolution(kernel, attack):
         applications = (application,)
         replacement = ConditionImpactResult(application)
         target = replace(target,conditions=conditions)
+        target,post,early_rules=expected_pc_hit_target(kernel,attack.outcome,target)
+        applications=(*applications,*post)
     elif attack.miss_consequence is MissConsequence.STAGGER_ATTACKER:
         followups = (AttackerStaggerRequest(kernel.attack.id),)
     return ResolutionResult(kernel.id,attack,replacement,target,None,None,None,None,None,

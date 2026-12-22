@@ -246,6 +246,8 @@ def pc_aim_awareness_test(state, actor, target, *, assisted=True):
         raise ValueError('Aim Awareness requires the actual ranged weapon')
     identifier = aim_test_id(state,actor,target,use.primary_item_id)
     test = _pc_test(state,actor,identifier,Skill.AWARENESS,focus_actor_id=target,aim_help=assisted)
+    from towr.domain.pc_professional_pride_models import weapon_pride_test
+    test=weapon_pride_test(state,actor,test,use)
     from towr.domain.miscast_effect_models import MiscastArcaneSightTestContext
     from towr.domain.pc_arcane_sight_models import pc_arcane_sight_test
     from towr.domain.pc_luckstone_models import prepare_luckstone_test

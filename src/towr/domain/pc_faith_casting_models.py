@@ -12,7 +12,6 @@ from towr.domain.injury_models import CharacterInjuryState,ProfileInjuryState
 from towr.domain.faith_prayer_test_models import _same
 
 if TYPE_CHECKING:
-    from towr.domain.npc_roster_models import NpcDefinition
     from towr.domain.injury_models import ProfileWoundResult
 
 
@@ -76,11 +75,12 @@ def faith_magic_pending_actor(state):
             completion=proof.completion
             if (completion.source_request.roll.source_request.target_id==state.pending_actor_id
                     and faith_magic_wound_source(state,completion.source_request.roll) is not None):
-                followups=completion.follow_ups
+                followups=() if completion.wound_effect is None else completion.wound_effect.follow_ups
             else:continue
         elif type(proof) is PcMagicEffectProof and proof.task.target_id==state.pending_actor_id:
             result=proof.result
             followups=((result,) if type(result) is DeferredCharacterWound else
+                proof.monstrosity_reaction.follow_ups if proof.monstrosity_reaction is not None else
                 result.follow_ups if type(result) is StaggerImpactResult else
                 result.wound_effect.follow_ups if type(result) is FixedCharacterWoundLifecycleCompletionResult else ())
         else:continue
@@ -115,36 +115,11 @@ def validate_faith_casting_scope(state,proof):
     if type(proof) not in faith_casting_proof_types():return
     if type(proof) is PcMagicEffectProof:
         from towr.domain.resolution_models import StaggerImpactResult
-        from towr.domain.injury_models import ProfileWoundResult
         result=proof.result
         if type(result) is StaggerImpactResult and result.minion_stagger_defeat is not None:
             from towr.domain.faith_morr_magic_models import MorrMagicMinionDefeat
             from towr.domain.pc_magic_models import magic_effect_stagger_request
             MorrMagicMinionDefeat(state.source.id,magic_effect_stagger_request(state,proof.task),proof)
-        profile=(result.profile_wound if type(result) is StaggerImpactResult else
-            result if type(result) is ProfileWoundResult else None)
-        if profile is not None:
-            from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-            from towr.domain.pc_npc_wound_models import _first_wound
-            definition=pc_actor_npc_snapshot(state,proof.task.target_id).definition
-            if _first_wound(profile.state_change) and definition.id in (
-                    'pc-book-npc:dwarf_brewguard_warhammer','pc-book-npc:bestigor_massive_axe'):
-                raise ValueError('Faith magic W1 requires its actual non-Attack focus/Glorious source owner')
-            validate_faith_magic_profile_aftermath(definition,profile)
-
-
-def validate_faith_magic_profile_aftermath(definition:NpcDefinition,profile:ProfileWoundResult)->None:
-    """Existing authored aftermath must have its actual source-bound consumer."""
-    from towr.domain.pc_npc_wound_models import (
-        official_profile_wound_state,elf_merchant_profile_wound_state,
-        pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state,
-    )
-    expected=profile.state
-    for apply in (official_profile_wound_state,elf_merchant_profile_wound_state,
-            pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state):
-        expected=apply(definition,expected,profile.state_change)
-    if not _same(expected,profile.state):
-        raise ValueError('Faith magic Profile Wound requires its actual non-Attack aftermath consumer')
 
 
 def project_faith_casting_mortality(state,proof,updates,protection):
@@ -173,9 +148,9 @@ def project_faith_casting_mortality(state,proof,updates,protection):
     from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
     from towr.domain.pc_magic_models import PcMagicEffectProof
     if type(proof) is PcMagicEffectProof and proof.task.kind is PcMagicTaskKind.RECAST_SMASH_RESISTANCE:
-        from towr.domain.pc_smash_models import recast_smash_holder_test
+        from towr.domain.pc_smash_models import recast_smash_holder_test,_current_holder
         holder, request = recast_smash_holder_test(state, proof.task)
-        actual = (holder.owner_id, request, proof.result, proof.glorious, False)
+        actual = (_current_holder(state,holder), request, proof.result, proof.glorious, False)
     if actual is not None and actual[0]==target and type(protection.state) is CharacterInjuryState:
         actor,request,test,glorious,casting=actual
         if casting:
@@ -225,10 +200,30 @@ def project_faith_casting_mortality(state,proof,updates,protection):
         request = magic_condition_request(state, proof.task, protection.state.conditions)
         return append_morr_mortality(protection, MorrMagicConditions(state.source.id, proof.task,
             protection.state, request, result.application, MorrMagicConditionPhase.WITHOUT_WOUND))
+    if proof.task.kind is PcMagicTaskKind.NPC_NECROMANCY_HEAL:
+        from towr.domain.faith_morr_magic_models import MorrNecromancyHeal
+        if not result.revived and result.state != result.before:
+            return append_morr_mortality(protection,MorrNecromancyHeal(state.source.id,proof.task,result))
+        return protection
+    if proof.task.kind is PcMagicTaskKind.BIG_SMARTZ and result is not None:
+        from towr.domain.faith_morr_magic_models import MorrBigSmartz
+        from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+        if result.before!=result.after:
+            return append_morr_mortality(protection,MorrBigSmartz(canonical_pc_bound_frame(state),proof))
+        return protection
     if proof.task.kind is PcMagicTaskKind.STAUNCH:
         from towr.domain.faith_morr_magic_models import MorrStaunchWound
         if result.state != result.before:
             return append_morr_mortality(protection, MorrStaunchWound(state.source.id, proof.task, result))
+        return protection
+    if proof.task.kind is PcMagicTaskKind.DEVOLVE_RESISTANCE and result is not None:
+        from towr.domain.pc_bray_magic_models import devolve_test
+        from towr.domain.injury_models import WoundRestriction,WoundRestrictionEffect
+        if type(protection.state) is CharacterInjuryState and any(type(effect) is WoundRestrictionEffect
+                and effect.restriction is WoundRestriction.NEXT_TEST_IS_GRIM for effect in protection.state.active_wound_effects):
+            from towr.domain.faith_morr_test_models import MorrTestConsumption
+            request=proof.glorious.test if proof.glorious is not None else devolve_test(state,proof.task)
+            return append_morr_mortality(protection,MorrTestConsumption(target,protection.state,request,result))
         return protection
     if proof.task.kind in (PcMagicTaskKind.RALLY, PcMagicTaskKind.CURSE_RESISTANCE,
             PcMagicTaskKind.MIND_RAZOR_RESISTANCE) and result is not None:
@@ -288,10 +283,12 @@ def project_faith_casting_mortality(state,proof,updates,protection):
                 protection.state,request,result,phase))
         if result.profile_wound is not None:
             protection=append_morr_mortality(protection,MorrMagicProfileWound(
-                state.source.id,proof,wound,result.profile_wound))
+                state.source.id,proof,wound,result.profile_wound,source=state))
     elif type(result) is ProfileWoundResult:
+        from towr.rules.monstrosity_reaction_resolution import reaction_wound_request
         protection=append_morr_mortality(protection,MorrMagicProfileWound(state.source.id,proof,
-            magic_effect_profile_wound_request(state,proof.task),result))
+            magic_effect_profile_wound_request(state,proof.task) if proof.monstrosity_request is None else
+            reaction_wound_request(proof.monstrosity_request),result,source=state))
     elif type(result) is FixedCharacterWoundLifecycleCompletionResult:
         protection=append_morr_mortality(protection,MorrFixedCharacterWound(result))
     elif type(result) is ConditionApplicationResult:

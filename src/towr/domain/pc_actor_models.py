@@ -131,8 +131,8 @@ def _original_npc(state, actor):
     from towr.domain._pc_runtime_frame import owned_pc_runtime_frame
     if owned_pc_runtime_frame(state) is None:
         _readmit_actor_snapshot(snapshot)
-    from towr.domain.pc_npc_source_registry import pc_npc_source
-    source = pc_npc_source(state,actor)
+    from towr.domain.pc_npc_source_registry import pc_npc_current_source
+    source = pc_npc_current_source(state,actor)
     if snapshot.definition != source.definition or snapshot.state.side is not source.state.side:
         raise ValueError('NPC actor changed its static definition or source side')
     return snapshot
@@ -149,6 +149,9 @@ def pc_actor_npc_snapshot(state, actor: str):
     row = pc_companion(state, actor)
     if row is not None:
         return row.snapshot
+    from towr.domain.pc_trained_pet_models import pc_pet
+    pet=pc_pet(state,actor)
+    if pet is not None:return pet.snapshot
     from towr.domain.pc_summon_registry_models import pc_summon
     summoned = pc_summon(state, actor)
     if summoned is not None:
@@ -177,6 +180,9 @@ def pc_actor_side(state, actor: str) -> CombatSide:
     row = pc_companion(state, actor)
     if row is not None:
         return row.snapshot.state.side
+    from towr.domain.pc_trained_pet_models import pc_pet
+    pet=pc_pet(state,actor)
+    if pet is not None:return pet.snapshot.state.side
     from towr.domain.pc_summon_registry_models import pc_summon
     summoned = pc_summon(state, actor)
     if summoned is not None:
@@ -306,10 +312,11 @@ def _pc_actor_activation_order(state, side, retained_ids=None) -> tuple[str, ...
             injury = pc_actor_injury(state, actor)
             from towr.domain.pc_beast_command_models import pc_beast_departed_actor_ids
             from towr.domain.pc_fascinating_rift_models import rift_departed_actor_ids
+            from towr.domain.pc_group_retreat_models import retreat_departed_pc_ids
             from towr.domain.pc_profile_critical_models import pc_critical_kept_alive
             alive = ((not injury_is_defeated(injury) or pc_critical_kept_alive(state,actor)) and actor not in state.exited_npc_ids
                 and actor not in pc_beast_departed_actor_ids(state)
-                and actor not in rift_departed_actor_ids(state)
+                and actor not in rift_departed_actor_ids(state) and actor not in retreat_departed_pc_ids(state)
                 and (arrival is None or not arrival.departed))
             if alive:
                 ordered.append(actor)
@@ -345,6 +352,38 @@ def pc_opponent_ids(state, actor: str) -> tuple[str, ...]:
         CombatSide.OPPOSITION if side is CombatSide.PLAYERS_AND_ALLIES else CombatSide.PLAYERS_AND_ALLIES)
 
 
+def pc_attached_monstrosity(state, actor: str) -> PcMountCompanionState | None:
+    """Actual Monstrosity body sharing the physical position of its rider."""
+    _actor_id(actor)
+    if not any(row.snapshot.state.actor_id == actor and row.snapshot.definition.monstrosity is not None
+            for row in state.companions):
+        return None
+    body = pc_companion(state, actor)
+    mounted = next((row for row in state.mounts if row.actor_id == body.rider_id), None)
+    if mounted is None or not mounted.mounted or body.retained_since_round is not None:
+        return None
+    replace(mounted)
+    return body
+
+
+def pc_spatial_actor_id(state, actor: str) -> str:
+    """Resolve a ridden Monstrosity to the one actual movement entity."""
+    body = pc_attached_monstrosity(state, actor)
+    return actor if body is None else body.rider_id
+
+
+def pc_attack_target_ids(state, actor: str) -> tuple[str, ...]:
+    """Separate direct target eligibility from round/formation membership."""
+    from towr.domain.pc_gullet_models import gullet_target_allowed
+    opponents = tuple(target for target in pc_opponent_ids(state, actor)
+        if gullet_target_allowed(state,actor,target))
+    attached = tuple(row.snapshot.state.actor_id for row in state.companions
+        if row.rider_id in opponents and row.snapshot.definition.monstrosity is not None
+        and not injury_is_defeated(row.snapshot.state.injury)
+        and pc_attached_monstrosity(state, row.snapshot.state.actor_id) is not None)
+    return (*opponents, *attached)
+
+
 def pc_combatant_actor_ids(state, side: CombatSide | None = None) -> tuple[str,...]:
     """Voluntary action/target candidates, separate from physically living bodies.
 
@@ -377,6 +416,9 @@ def pc_actor_npc_update(state, actor: str, *, injury=None, snapshot=None) -> dic
     if companion is not None:
         return dict(companions=tuple(replace(row, snapshot=after) if row.rider_id == companion.rider_id else row
             for row in state.companions))
+    from towr.domain.pc_trained_pet_models import pc_pet
+    if pc_pet(state,actor) is not None:
+        return dict(pets=tuple(replace(row,snapshot=after) if row.actor_id==actor else row for row in state.pets))
     from towr.domain.pc_summon_registry_models import pc_summon
     summoned = pc_summon(state, actor)
     if summoned is not None:

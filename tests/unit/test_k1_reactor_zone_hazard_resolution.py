@@ -130,7 +130,7 @@ class K1ReactorZoneHazardResolutionTests(unittest.TestCase):
                     ),
                     effect_immunities=(immunity,),
                 ),
-                target("giant"),
+                target("other"),
                 hazard_source=source(
                     failure_conditions=(Condition.BROKEN,),
                     classification=EffectClassification.PSYCHOLOGICAL,
@@ -140,7 +140,7 @@ class K1ReactorZoneHazardResolutionTests(unittest.TestCase):
             test_decisions=test_decisions,
         )
 
-        undead, giant = result.targets
+        undead, other = result.targets
         self.assertTrue(undead.application.blocked)
         self.assertEqual(undead.application.blocked_by_rule_id, immunity.rule_id)
         self.assertIsNone(undead.avoidance_test)
@@ -149,29 +149,32 @@ class K1ReactorZoneHazardResolutionTests(unittest.TestCase):
             undead.exposure.classification,
             EffectClassification.PSYCHOLOGICAL,
         )
-        self.assertFalse(giant.application.blocked)
-        assert giant.avoidance_test is not None
-        assert giant.hazard is not None
-        self.assertEqual(giant.avoidance_test.trace.final_values, (1, 2, 3))
-        self.assertTrue(giant.hazard.avoided)
+        self.assertFalse(other.application.blocked)
+        assert other.avoidance_test is not None
+        assert other.hazard is not None
+        self.assertEqual(other.avoidance_test.trace.final_values, (1, 2, 3))
+        self.assertTrue(other.hazard.avoided)
         self.assertEqual(test_decisions.request_ids, [])
         self.assertEqual(
             result.applied_rule_ids,
             (immunity.rule_id, "RULE-NPC:giant-unsteady"),
         )
 
-    def test_targets_must_include_reactor_and_have_unique_ids(self) -> None:
+    def test_targets_must_exclude_reactor_and_have_unique_ids(self) -> None:
         with self.assertRaises(ValueError):
-            batch()
+            batch(target("giant"))
         with self.assertRaises(ValueError):
-            batch(target("other"))
-        with self.assertRaises(ValueError):
-            batch(target("giant"), target("giant", test_id="other-test"))
+            batch(target("other"), target("other", test_id="other-test"))
         with self.assertRaises(ValueError):
             batch(
-                target("giant", test_id="shared-test"),
+                target("player", test_id="shared-test"),
                 target("other", test_id="shared-test"),
             )
+
+    def test_reactor_alone_has_no_exposure_or_roll(self) -> None:
+        result = resolve_reactor_zone_hazard(batch(), SequenceRandom([]))
+        self.assertEqual(result.targets, ())
+        self.assertEqual(result.reactor_target_id, "giant")
 
     def test_target_validates_injury_policy_before_execution(self) -> None:
         with self.assertRaises(TypeError):
@@ -193,7 +196,7 @@ class K1ReactorZoneHazardResolutionTests(unittest.TestCase):
             batch(
                 target("player"),
                 target(
-                    "giant",
+                    "other-monstrosity",
                     policy=TargetInjuryPolicy.MONSTROSITY,
                     state=ProfileInjuryState(
                         wounds=0,
@@ -207,17 +210,17 @@ class K1ReactorZoneHazardResolutionTests(unittest.TestCase):
 
         self.assertEqual(
             tuple(item.target_id for item in result.targets),
-            ("player", "giant"),
+            ("player", "other-monstrosity"),
         )
-        player, giant = result.targets
+        player, other = result.targets
         self.assertEqual(player.avoidance_test.trace.final_values, (1, 2, 10))
         self.assertEqual(player.hazard.shortfall, 1)
         assert player.hazard.character_wound is not None
         self.assertEqual(player.hazard.character_wound.table_roll.values, (4,))
-        self.assertEqual(giant.avoidance_test.trace.final_values, (10, 10, 10))
-        self.assertEqual(giant.hazard.shortfall, 3)
-        self.assertEqual(giant.hazard.state.wounds, 3)
-        self.assertTrue(giant.hazard.state.conditions.has(Condition.PRONE))
+        self.assertEqual(other.avoidance_test.trace.final_values, (10, 10, 10))
+        self.assertEqual(other.hazard.shortfall, 3)
+        self.assertEqual(other.hazard.state.wounds, 3)
+        self.assertTrue(other.hazard.state.conditions.has(Condition.PRONE))
         self.assertEqual(result.reactor_target_id, "giant")
         self.assertEqual(result.source_resolution_id, "giant-reaction")
         self.assertEqual(
@@ -232,7 +235,7 @@ class K1ReactorZoneHazardResolutionTests(unittest.TestCase):
         result = resolve_reactor_zone_hazard(
             batch(
                 target(
-                    "giant",
+                    "other-monstrosity",
                     policy=TargetInjuryPolicy.MONSTROSITY,
                     state=ProfileInjuryState(wounds=0, wound_limit=6),
                 ),
@@ -269,7 +272,7 @@ class K1ReactorZoneHazardResolutionTests(unittest.TestCase):
         result = resolve_reactor_zone_hazard(
             batch(
                 target(
-                    "giant",
+                    "other-monstrosity",
                     policy=TargetInjuryPolicy.MONSTROSITY,
                     state=ProfileInjuryState(wounds=0, wound_limit=6),
                 ),

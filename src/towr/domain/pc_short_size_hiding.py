@@ -10,6 +10,9 @@ from towr.domain.move_quietly_models import (
     MoveQuietlyHidingChoice, MoveQuietlyObserver,
 )
 from towr.domain.short_size_models import ShortSizeHidingPermission
+from towr.domain.pc_skulking_models import (SkulkingMenacePermission,available_skulking,potential_skulking,skulking_source)
+from towr.domain.pc_thieving_blighter_models import (ThievingBlighterPermission,available_thieving_blighter,
+    potential_thieving_blighter,thieving_blighter_source)
 from towr.domain.talent_catalog import TalentId
 from towr.domain.test_models import OpposedSide, OpposedTestRequest, Skill, TieBreak
 from towr.domain.turn_models import CombatActionDeclaration, CombatActionKind, ManoeuvreKind
@@ -34,7 +37,7 @@ def selected_short_size_hiding(state):
 
 def attainable_short_size_hiding(state, actor):
     scene = state.source.battlefield
-    if (scene is None or not (scene.short_size_hiding or scene.zone_features)
+    if (scene is None or not (scene.short_size_hiding or scene.zone_features or potential_skulking(state) or potential_thieving_blighter(state))
             or state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.casting_window is not None or state.ongoing_dispel_window is not None):
         return None
@@ -53,32 +56,45 @@ def attainable_short_size_hiding(state, actor):
     from towr.domain.pc_actor_models import pc_companion
     from towr.domain.pc_summon_registry_models import pc_summon
     has_cover = any(row.cover or row.concealment for row in scene.zone_features)
-    if ((talent is None and not has_cover) or not _available_body(state,actor)
+    skulker = skulking_source(state,actor)
+    thief=thieving_blighter_source(state,actor)
+    if ((talent is None and not has_cover and skulker is None and thief is None) or not _available_body(state,actor)
             or pc_is_mounted(state,actor) or pc_companion(state,actor) is not None
             or pc_summon(state,actor) is not None):
         return None
     description = (state.source.participant(actor).pc if actor in state.source.pc_activation_order
         else pc_npc_creature_source(state, actor))
     try:
+        if description is None:
+            from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+            description=pc_actor_npc_snapshot(state,actor).definition
         declared_perception_stealth_profile(description)
     except ValueError:
         return None
     speed = pc_battlefield_actor_speed(state,actor)
+    from towr.domain.pc_my_will_be_done_models import my_will_manoeuvre_zones
+    commanded_slow = speed is MovementSpeed.SLOW and bool(my_will_manoeuvre_zones(state,actor))
     if (actor in state.battlefield.spatial.free_move_used_entity_ids
-            or speed is MovementSpeed.SLOW
+            or speed is MovementSpeed.SLOW and not commanded_slow
             or any(pc_actor_injury(state, actor).conditions.has(condition)
                 for condition in (Condition.BURDENED, Condition.PRONE, Condition.BROKEN))):
         return None
+    if thief is not None and speed is not MovementSpeed.SLOW:
+        quiet=available_thieving_blighter(state,actor,thief)
+        if quiet is not None:return quiet
+    if skulker is not None and speed is not MovementSpeed.SLOW:
+        quiet=available_skulking(state,actor,skulker)
+        if quiet is not None:return quiet
     zone = state.battlefield.spatial.placement_for(actor).zone_id
     bilocated = current_bilocation_target(state,actor) is not None
     used = {row.request.hiding_position_id for _,row in bilocation_body_history(state,actor,since_creation=True)
         if type(row) is PcShortSizeHidingProof and row.actor_id == actor
         and (row.request.short_size_hiding is not None or row.result.hidden_attack_opportunity is not None)}
     if has_cover:
-        quiet = covered_hiding(state,actor,speed,used,ordinary_cover=bilocated)
+        quiet = covered_hiding(state,actor,speed,used,ordinary_cover=bilocated or commanded_slow)
         if quiet is not None:
             return quiet
-    if talent is None:
+    if talent is None or speed is MovementSpeed.SLOW:
         return None
     opponents = pc_opponent_ids(state, actor)
     return next((ShortSizeHidingPermission(actor, talent, spot) for spot in scene.short_size_hiding
@@ -95,7 +111,7 @@ def move_quietly_id(state, permission):
     from towr.domain.pc_bilocation_combat import current_bilocation_target
     actor = permission.actor_id
     return (pc_melee_action_id(state,actor)+':move-quietly:'+permission.position_id
-        if type(permission) is CoveredHiding or current_bilocation_target(state,actor) is not None
+        if type(permission) in (CoveredHiding,SkulkingMenacePermission,ThievingBlighterPermission) or current_bilocation_target(state,actor) is not None
         else state.source.id+':short-size:'+actor+':'+permission.position_id)
 
 
@@ -104,18 +120,29 @@ def move_quietly_opposition(state, permission):
     from towr.domain.pc_tactical_models import _distribution
     from towr.domain.pc_vanguard_models import CoveredHiding
     actor = permission.actor_id
-    covered = type(permission) is CoveredHiding
+    covered = type(permission) in (CoveredHiding,SkulkingMenacePermission,ThievingBlighterPermission)
     identifier = move_quietly_id(state,permission)
     candidates = permission.observer_ids if covered else (permission.larger_observer_id,)
-    tests = tuple((enemy,_social_test(state,enemy,identifier+':awareness'+(':'+enemy if covered else ''),Skill.AWARENESS,actor))
-        for enemy in candidates)
-    observer,awareness = max(tests,key=lambda row: sum(number*chance
-        for number,chance in enumerate(_distribution(row[1]))))
+    from towr.domain.pc_aim_source_models import actor_awareness_profile
+    from towr.domain.pc_trained_pet_models import hunting_bird_observation
+    def value(test):return sum(number*chance for number,chance in enumerate(_distribution(test)))
+    tests=[]
+    for enemy in candidates:
+        test_id=identifier+':awareness'+(':'+enemy if covered else '')
+        bird=hunting_bird_observation(state,enemy,actor,test_id)
+        from towr.domain.pc_scene_feature_models import scene_sight_clear
+        normal_profile=actor_awareness_profile(state,enemy)
+        normal=(_social_test(state,enemy,test_id,Skill.AWARENESS,actor,
+            profile_override=normal_profile if type(permission) in (SkulkingMenacePermission,ThievingBlighterPermission) else None)
+            if normal_profile is not None and (bird is None or scene_sight_clear(state,enemy,actor)) else None)
+        if bird is not None and (normal is None or value(bird[1])>value(normal)):tests.append((enemy,bird[1],bird[0]))
+        else:tests.append((enemy,normal,None))
+    observer,awareness,pet = max(tests,key=lambda row:value(row[1]))
     from towr.domain.pc_distraction_talent_models import select_snake_charmer_test
-    snake,awareness = select_snake_charmer_test(state,actor,observer,awareness)
+    snake,awareness = (None,awareness) if pet is not None else select_snake_charmer_test(state,actor,observer,awareness)
     resistance = Skill.AWARENESS if snake is None else snake.opportunity.skill
-    observers = tuple(MoveQuietlyObserver(enemy,awareness,1,resistance,snake_charmer=snake) if enemy==observer
-        else MoveQuietlyObserver(enemy,test,0) for enemy,test in tests)
+    observers = tuple(MoveQuietlyObserver(enemy,awareness,1,resistance,snake_charmer=snake,hunting_bird=bird) if enemy==observer
+        else MoveQuietlyObserver(enemy,test,0,hunting_bird=bird) for enemy,test,bird in tests)
     return observer, awareness, observers
 
 
@@ -136,11 +163,21 @@ def build_short_size_hiding(state):
     conditions = pc_actor_injury(state,actor).conditions
     speed = pc_battlefield_actor_speed(state,actor)
     covered = type(permission) is CoveredHiding
+    skulking = type(permission) is SkulkingMenacePermission
+    thieving = type(permission) is ThievingBlighterPermission
     route = permission.route if covered else ()
+    if route:
+        from towr.domain.pc_my_will_be_done_models import my_will_manoeuvre_speed
+        speed = my_will_manoeuvre_speed(state,actor,speed,route[-1])
     identifier = move_quietly_id(state,permission)
     observer, awareness, observers = move_quietly_opposition(state,permission)
     stealth = _social_test(state,actor,move_quietly_help_test_id(state,permission,observer),
         Skill.STEALTH,observer,sight_required=False,assisted=True)
+    from towr.domain.pc_taal_priest_models import taal_wilderness_test,wilderness_zone
+    from towr.domain.faith_favour_models import FaithFavourTestPurpose
+    origin=state.battlefield.spatial.placement_for(actor).zone_id
+    if all((zone:=wilderness_zone(state,zone_id)) is not None and zone.wilderness for zone_id in (origin,*route)):
+        stealth=taal_wilderness_test(state,actor,stealth,FaithFavourTestPurpose.WILDERNESS_STEALTH,origin)
     terrain = bool(route) and terrain_test_required_for_route(state,actor,route)
     movement = (FreeMovementRequest(identifier+':movement',state.round_state,state.battlefield.spatial,actor,
         speed,conditions,route,vanguard=permission.movement,acrobatic=actor_acrobatic_source(state,actor),
@@ -150,7 +187,8 @@ def build_short_size_hiding(state):
         OpposedTestRequest(identifier+':opposed', stealth, awareness, TieBreak(MOVE_QUIETLY_TIE_RULE_ID, OpposedSide.INITIATOR)),
         state.round_state,state.battlefield.spatial,covered,
         MoveQuietlyHidingChoice.HIDE_ALONG_ROUTE if route else MoveQuietlyHidingChoice.HIDE_IN_CURRENT_ZONE,
-        free_movement=movement,hiding_position_id=permission.position_id,short_size_hiding=None if covered else permission)
+        free_movement=movement,hiding_position_id=permission.position_id,short_size_hiding=None if covered or skulking or thieving else permission,
+        skulking_menace=permission if skulking else None,thieving_blighter=permission if thieving else None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,13 +211,15 @@ class PcShortSizeHidingProof:
     def tests(self):
         source = self.result.source_request
         opposed = self.result.opposed_test_result
+        selected=source.selected_observer
         return ((self.actor_id, source.opposed_test.initiator, opposed.initiator),
-            (source.selected_observer.entity_id, source.opposed_test.opponent, opposed.opponent))
+            (selected.entity_id if selected.hunting_bird is None else selected.hunting_bird.actor_id,
+                source.opposed_test.opponent, opposed.opponent))
 
 
 def hidden_from_short_size(state, attacker, defender):
     if state.source.battlefield is None or not (state.source.battlefield.short_size_hiding
-            or any(row.cover or row.concealment for row in state.source.battlefield.zone_features)):
+            or any(row.cover or row.concealment for row in state.source.battlefield.zone_features) or potential_skulking(state) or potential_thieving_blighter(state)):
         return False
     from towr.domain.pc_terrain_models import PcTerrainTraversalProof
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types
@@ -287,10 +327,12 @@ def project_short_size_hiding(state, proof):
     party = {member.actor_id: member for member in state.party}
     opposed = proof.result.opposed_test_result
     effective = []
+    selected=expected.selected_observer
+    observer_id=selected.entity_id if selected.hunting_bird is None else selected.hunting_bird.actor_id
     for actor, skill, test, result, decline, glorious in (
             (proof.actor_id, Skill.STEALTH, expected.opposed_test.initiator, opposed.initiator,
                 proof.decline, proof.glorious),
-            (expected.selected_observer.entity_id, expected.selected_observer.awareness_skill, expected.opposed_test.opponent, opposed.opponent,
+            (observer_id, selected.awareness_skill, expected.opposed_test.opponent, opposed.opponent,
                 proof.opposition_decline, proof.opposition_glorious)):
         if actor in party:
             test, fate = validate_pc_test_fate(state, actor, skill, test, result, decline, glorious)

@@ -150,9 +150,8 @@ def apparition_plan(state,caster,targets,potency):
     from towr.domain.pc_actor_models import pc_active_actor_ids
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.pc_magic_models import SpellChoice, spell_effect_potency
-    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-    from towr.domain.undead_minion_models import undead_minion_effect_immunities
+    from towr.domain.pc_undead_minion_models import pc_undead_psychological_immunities
 
     scene = state.source.battlefield
     if scene is None:
@@ -163,7 +162,9 @@ def apparition_plan(state,caster,targets,potency):
     owner = fact.target_id
     target = apparition_target_placement(state,caster)
     from towr.domain.pc_platter_models import platter_prevents_violence
-    if target is None or platter_prevents_violence(state,caster,target) or (targets is not None and target not in targets):
+    from towr.domain.pc_gullet_models import gullet_area_target_allowed
+    if (target is None or not gullet_area_target_allowed(state,caster,target)
+            or platter_prevents_violence(state,caster,target) or (targets is not None and target not in targets)):
         return SpellChoice()
     if owner not in pc_active_actor_ids(state) or active_apparitions(state,target):
         return SpellChoice()
@@ -171,7 +172,7 @@ def apparition_plan(state,caster,targets,potency):
         return SpellChoice()
     from towr.domain.pc_social_illusion_models import confirmed_skeleton
     if confirmed_skeleton(scene,owner) or any(immunity.classification is EffectClassification.PSYCHOLOGICAL
-            for immunity in undead_minion_effect_immunities(pc_undead_minion_source(state,owner),owner)):
+            for immunity in pc_undead_psychological_immunities(state,owner)):
         return SpellChoice()
     value = spell_effect_potency(state,owner,pc_spell_definition(APPARITION),potency)
     return SpellChoice(APPARITION,(target,),.45+.25*value) if value else SpellChoice()

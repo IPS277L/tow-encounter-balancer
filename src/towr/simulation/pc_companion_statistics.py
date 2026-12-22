@@ -117,6 +117,10 @@ def companion_observations(result):
     from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldRunProof
     from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
+    from towr.domain.pc_monster_landing_models import PcMonsterLandingProof
+    from towr.domain.pc_monster_breath_models import PcMonsterBreathProof
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.pc_monstrosity_attack_models import MonstrosityStrikeGrant
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types
     from towr.domain.pc_melee_result_models import PcAttackProof,PcHelpProof,PcNpcHelpProof,validate_pc_melee_source_types
     sources = companion_count_sources(result.source)
@@ -156,15 +160,18 @@ def companion_observations(result):
         from towr.domain.pc_actor_models import pc_companion
         from towr.domain.talent_fight_as_one_models import MountedCrownGrant
         actor=proof.request.actor_id
+        monster=by_actor[actor].snapshot.definition.monstrosity is not None
         record=bound.get(index)
-        if (record is None or not _same(record.proof,proof)
+        if not monster and (record is None or not _same(record.proof,proof)
                 or not _same(record.source.source,result.source)):
             raise ValueError('companion Attack lost its actual paid native before-frame')
-        before=record.source
-        body=pc_companion(before,actor)
-        if (body is None or body.retained_since_round is None
+        before=None if record is None else record.source
+        body=None if before is None else pc_companion(before,actor)
+        if not monster and (body is None or body.retained_since_round is None
                 or body.snapshot.definition!=by_actor[actor].snapshot.definition):
             raise ValueError('companion Attack changed its actual retained body source')
+        if monster and not totals[actor]['retentions']:
+            raise ValueError('Monstrosity Attack requires its actual preceding retention')
         round_number=proof.request.state.round_number
         key=(round_number,actor)
         if key not in started:
@@ -180,8 +187,8 @@ def companion_observations(result):
             raise ValueError('companion Attack requires its actual executed action slot')
         replace(slot)
         if slot.index==1 and slot.grant is ActionSlotGrant.STANDARD:
-            command=pc_beast_command(before,actor)
-            if (command is None or command.goal.kind is not BeastGoalKind.ATTACK
+            command=None if monster else pc_beast_command(before,actor)
+            if not monster and (command is None or command.goal.kind is not BeastGoalKind.ATTACK
                     or command.goal.target_id!=proof.request.target_id or _fulfilled(before,command)):
                 raise ValueError('a passive companion cannot invent an Attack without its actual current command')
             completed_body_turn(actor,round_number)
@@ -300,8 +307,21 @@ def companion_observations(result):
             if proof.history_index != index:
                 raise ValueError('companion landing observation changed its actual history position')
             add_once('landings',proof.body_id,(proof.wound_receipt_index,proof.turn_start_index))
+        elif type(proof) is PcMonsterLandingProof and proof.loss.actor_id in totals:
+            add_once('landings',proof.loss.actor_id,(proof.loss.wound_index,proof.history_index))
+        elif type(proof) is PcMonsterBreathProof and proof.actor_id in totals:
+            actor=proof.actor_id
+            if (by_actor[actor].snapshot.definition.monstrosity is None
+                    or not totals[actor]['retentions'] or proof.receipt.actor_id!=actor):
+                raise ValueError('companion breath requires its actual retained Dragon')
+            completed_body_turn(actor,proof.previous_round.round_number)
         elif type(proof) is PcAttackProof and proof.request.actor_id in totals:
             observe_attack(proof,index)
+        elif (type(proof) is PcImmediateStrikeProof and proof.request.actor_id in totals
+                and type(proof.request.grant) is MonstrosityStrikeGrant):
+            actor=proof.request.actor_id
+            if attacks.get((proof.request.state.round_number,actor))!=proof.request.grant.source_execution:
+                raise ValueError('retained Monstrosity strike requires its actual paid Attack')
         elif type(proof) in (*pc_kernel_attack_types(),PcHelpProof,PcNpcHelpProof) and proof.request.actor_id in totals:
             raise ValueError('the passive companion policy cannot observe an Attack or Help action')
     if tuple(clocks) != tuple(range(1,result.started_rounds+1)):

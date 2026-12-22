@@ -43,27 +43,68 @@ def validate_native_tools(state):
     from towr.domain.pc_morr_hand_models import PcMorrHandPreparationProof
     from towr.domain.pc_grimoire_models import PcGrimoireEquipmentProof,PcGrimoireRecoverProof
     from towr.domain.pc_familiar_lifecycle_models import PcFamiliarObservationProof,PcFamiliarDestructionProof
+    from towr.domain.pc_thieving_blighter_models import physical_theft_proof_receipt,ThievablePhysicalKind,PcStolenItemDropProof
+    from towr.domain.pc_melee_result_models import pc_melee_proof_event
+    scene=state.source.battlefield
+    physical_tool_theft=scene is not None and any(item.physical is not None and item.physical.kind is ThievablePhysicalKind.TOOL
+        for item in scene.thievable_items)
     if any(row.snapshot.state.tool_inventory != ToolInventoryState() for row in state.companions):
         raise ValueError('passive mount bodies cannot acquire tool items outside their actual source')
     initial={member.actor_id:initial_tool_inventory(member.actor_id,
         state.source.participant(member.actor_id).pc.tools) for member in state.party}
     initial.update({enemy.state.actor_id:initial_tool_inventory(enemy.state.actor_id,
         () if enemy.definition.generated_components is None else enemy.definition.generated_components.tools)
-        for enemy in state.enemies})
+        for enemy in state.source.npc_sources})
     bank=dict(initial)
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
-    from towr.domain.pc_raise_dead_models import raised_skeleton_arrival
-    from towr.domain.pc_daemon_rift_models import daemon_arrival_from_proof
+    from towr.domain.pc_reinforcement_models import reinforcement_arrivals_for_proof
     for index,proof in enumerate(state.history):
-        from towr.domain.pc_miracle_models import PcMiracleProof
-        arrival=raised_skeleton_arrival(proof) or daemon_arrival_from_proof(proof)
-        arrivals=proof.reinforcements if type(proof) is PcMiracleProof else (() if arrival is None else (arrival,))
-        for arrival in arrivals:
+        for arrival in reinforcement_arrivals_for_proof(proof):
             actor=arrival.actor_id
             if actor in bank:raise ValueError('tool arrival cannot replace another actual inventory owner')
             initial[actor]=arrival.initial_snapshot.state.tool_inventory
             bank[actor]=initial[actor]
+        from towr.domain.pc_changeling_models import ChangelingTransformationProof
+        if type(proof) is ChangelingTransformationProof:
+            actor=proof.actor_id
+            if proof.tools_before!=bank.get(actor):raise ValueError('Changeling changed actual tool history')
+            _tool_origins(proof.tools_after,bank[actor])
+            expected=bank[actor]
+            from towr.domain.pc_battlefield_models import battlefield_ground_below
+            zone=battlefield_ground_below(proof.battlefield_before,proof.battlefield_before.spatial.placement_for(actor).zone_id)
+            for item in expected.items:
+                if item.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED):
+                    expected=expected.with_item(replace(item,location=WeaponItemLocation.DROPPED,grip=None,dropped_zone_id=zone))
+            if expected!=proof.tools_after:raise ValueError('Changeling changed its actual tool drops')
+            bank[actor]=expected
+        event=pc_melee_proof_event(proof) if physical_tool_theft else None
+        if type(event) is PcStolenItemDropProof and event.item.physical.kind is ThievablePhysicalKind.TOOL:
+            actor=event.actor_id
+            if actor not in bank or event.before!=bank[actor]:
+                raise ValueError('stolen tool drop changed its actual custody bank prefix')
+            unit=event.before.item(event.item.physical.unit_id)
+            if event.battlefield is None:
+                zone=state.source.facts.zone_id
+            else:
+                from towr.domain.pc_battlefield_models import battlefield_ground_below
+                zone=battlefield_ground_below(event.battlefield,event.battlefield.spatial.placement_for(actor).zone_id)
+            expected=event.before.with_item(replace(unit,location=WeaponItemLocation.DROPPED,
+                grip=None,dropped_zone_id=zone))
+            if (unit.location not in (WeaponItemLocation.CARRIED,WeaponItemLocation.HELD)
+                    or event.ground is not None or event.net_before is not None or event.net_after is not None
+                    or event.after!=expected):
+                raise ValueError('stolen tool drop must retain its actual unit and ground Zone')
+            bank[actor]=event.after
+        theft=physical_theft_proof_receipt(proof) if physical_tool_theft else None
+        if theft is not None and theft.item.physical.kind is ThievablePhysicalKind.TOOL:
+            donor,recipient=theft.previous_owner_id,theft.owner_id
+            if (donor not in bank or recipient not in bank or theft.before!=bank[donor]
+                    or theft.recipient_before!=bank[recipient]):
+                raise ValueError('tool theft changed the actual donor or recipient bank prefix')
+            replace(theft)
+            bank[donor]=theft.after
+            bank[recipient]=theft.recipient_after
         equipment=(proof.equipment if type(proof) in (PcMusicianRecoverProof,PcMedicalEquipmentProof,PcMedicalToolRecoverProof,
                 PcBoundWeaponPreparationProof,PcBitterHandPreparationProof,PcMorrHandPreparationProof,
                 PcGrimoireEquipmentProof,PcGrimoireRecoverProof) else
@@ -75,17 +116,26 @@ def validate_native_tools(state):
             if (actor not in bank or equipment.history_index!=index
                     or equipment.previous_tools!=bank[actor]):
                 raise ValueError('tool equipment lost its actual source-owned journal prefix')
-            _tool_origins(equipment.tools,initial[actor])
+            _tool_origins(equipment.tools,bank[actor])
             bank[actor]=equipment.tools
             if type(proof) in (PcGrimoireEquipmentProof,PcGrimoireRecoverProof):
-                _tool_origins(proof.tools,initial[actor])
+                _tool_origins(proof.tools,bank[actor])
                 bank[actor]=proof.tools
+        from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+        if type(proof) is PcWyvernStenchProof and proof.drop is not None and proof.drop.tool is not None:
+            drop = proof.drop.tool
+            replace(drop)
+            actor = drop.actor_id
+            if actor not in bank or drop.before != bank[actor]:
+                raise ValueError('Foul Stench tool release changed its physical prefix')
+            _tool_origins(drop.after,bank[actor])
+            bank[actor] = drop.after
         if type(proof) in (PcHandDropProof,PcBodyConsequenceProof):
             for drop in _readmit_tool_drops(proof.tool_drops):
                 actor=drop.actor_id
                 if actor not in bank or drop.before!=bank[actor]:
                     raise ValueError('tool drop changed its actual owner or previous physical inventory')
-                _tool_origins(drop.after,initial[actor])
+                _tool_origins(drop.after,bank[actor])
                 bank[actor]=drop.after
         if type(proof) in (PcFamiliarObservationProof,PcFamiliarDestructionProof) and proof.grimoire_drop is not None:
             replace(proof)
@@ -94,7 +144,7 @@ def validate_native_tools(state):
             actor=drop.actor_id
             if drop.kind is not ToolInventoryTransitionKind.FAMILIAR_DROP or actor not in bank or drop.before!=bank[actor]:
                 raise ValueError('Familiar grimoire loss changed its actual source-owned physical prefix')
-            _tool_origins(drop.after,initial[actor])
+            _tool_origins(drop.after,bank[actor])
             bank[actor]=drop.after
         if type(proof) is not PcFamiliarDestructionProof:
             for destruction in getattr(state,'familiar_destructions',()):
@@ -108,18 +158,18 @@ def validate_native_tools(state):
                 actor=drop.actor_id
                 if drop.kind is not ToolInventoryTransitionKind.FAMILIAR_DROP or actor not in bank or drop.before!=bank[actor]:
                     raise ValueError('Combatant book loss changed its actual physical inventory prefix')
-                _tool_origins(drop.after,initial[actor])
+                _tool_origins(drop.after,bank[actor])
                 bank[actor]=drop.after
         if index in terminal:
             for drop in _readmit_tool_drops(tuple(drop for _,equipment in terminal[index] for drop in equipment.tool_drops)):
                 actor=drop.actor_id
                 if actor not in bank or drop.before!=bank[actor]:
                     raise ValueError('terminal tool loss changed its actual physical prefix')
-                _tool_origins(drop.after,initial[actor])
+                _tool_origins(drop.after,bank[actor])
                 bank[actor]=drop.after
     for body in (*state.party,*(enemy.state for enemy in state.enemies),
             *(row.snapshot.state for row in state.reinforcements)):
-        _tool_origins(body.tool_inventory,initial[body.actor_id])
+        _tool_origins(body.tool_inventory,bank[body.actor_id])
         if body.tool_inventory!=bank[body.actor_id]:
             raise ValueError('tool positions differ from the actual source and physical receipt history')
         for item in body.tool_inventory.items:
@@ -145,6 +195,21 @@ def _tool_origins(actual, expected):
         return item.id, item.source, item.initial_actor_id, item.source_item_id
     if tuple(map(origin, actual.items)) != tuple(map(origin, expected.items)):
         raise ValueError('native tools changed their complete immutable source membership')
+
+
+def tool_custody_membership(state,actor,initial):
+    """Keep the source membership of the most recent accepted custody receipt."""
+    scene=state.source.battlefield
+    if scene is None or not scene.thievable_items:return initial
+    from towr.domain.pc_thieving_blighter_models import physical_theft_proof_receipt,ThievablePhysicalKind
+    if not any(row.physical is not None and row.physical.kind is ThievablePhysicalKind.TOOL
+            for row in scene.thievable_items):return initial
+    for proof in reversed(state.history):
+        receipt=physical_theft_proof_receipt(proof)
+        if receipt is None or receipt.item.physical.kind is not ThievablePhysicalKind.TOOL:continue
+        if receipt.previous_owner_id==actor:return receipt.after
+        if receipt.owner_id==actor:return receipt.recipient_after
+    return initial
 
 
 def _readmit_tool_drops(drops):

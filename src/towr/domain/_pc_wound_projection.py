@@ -27,7 +27,7 @@ from towr.domain.pc_melee_result_models import (
     _ready, build_pc_wound_completion, pc_after_test,
 )
 from towr.domain.pc_npc_distraction_models import (
-    distraction_from_profile_wound, ordered_npc_distractions,
+    distraction_from_profile_wound, replace_npc_distraction,
 )
 from towr.domain.pc_npc_wound_models import (
     elf_merchant_profile_wound_state, official_profile_wound_state,
@@ -271,7 +271,8 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
             raise ValueError('fleeing defeat lacks its actual Attack/target/cause')
         target = proof.source.target_id
         enemy = pc_actor_npc_snapshot(state,target)
-        dropped = replace(enemy,state=replace(enemy.state,wields_weapon=False,available_attack_ids=()))
+        from towr.domain.pc_minion_defeat_models import minion_defeat_equipment_snapshot
+        dropped=minion_defeat_equipment_snapshot(enemy)
         updated = combat
         if (target in tuple(p.entity_id for p in combat.participants)
                 and (combat.active_turn is None or combat.active_turn.actor_id != target)
@@ -289,8 +290,9 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
         if state.pending_wound is not None or not state.pending or state.pending[0] != proof.source:
             raise ValueError('defeat disposition is detached from its pending profile change')
         attack = latest_pc_kernel_attack(state)
-        target = attack.request.target_id
-        profile_wound=pc_kernel_resolution(attack).profile_wound
+        from towr.domain.pc_monstrosity_models import actual_profile_attack_wound,actual_profile_attack_target
+        target = actual_profile_attack_target(state,attack)
+        profile_wound=actual_profile_attack_wound(state,attack)
         if target == pc_actor or profile_wound is None or proof.source != profile_wound.state_change:
             raise ValueError('profile Wound acknowledgement requires its actual NPC Attack')
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_actor_npc_update, pc_companion
@@ -306,7 +308,11 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
                 'creature defeat must retain its actual GM outcome')
             from towr.rules.kernel import profile_wound_request_for_kernel
             resolution=pc_kernel_resolution(attack)
-            wound=profile_wound_request_for_kernel(attack.request.kernel_request,resolution)
+            from towr.domain.pc_monstrosity_models import current_monstrosity_reaction
+            from towr.rules.monstrosity_reaction_resolution import reaction_wound_request
+            reaction=current_monstrosity_reaction(state)
+            wound=(profile_wound_request_for_kernel(attack.request.kernel_request,resolution) if reaction is None
+                else reaction_wound_request(reaction.request))
             injury=pc_creature_profile_wound_state(creature.source,
                 creature.snapshot.state.injury,wound,profile_wound)
             distractions=state.npc_distractions
@@ -322,7 +328,7 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
                     target_source=pc_npc_source(state,target),state=state)
                 if cause is not None:
                     injury=replace(injury,conditions=injury.conditions.with_condition(Condition.DISTRACTED))
-                    distractions=ordered_npc_distractions(scenario,(*distractions,cause),state=state)
+                    distractions=replace_npc_distraction(state,distractions,cause)
             updated=combat
             if (proof.source.defeated and target in tuple(row.entity_id for row in combat.participants)
                     and (combat.active_turn is None or combat.active_turn.actor_id != target)
@@ -357,7 +363,7 @@ def project_pc_wound_step(state,proof,finish,*,pc_actor,member,draw_hand):
             distractions=state.npc_distractions
             if cause is not None:
                 injury=replace(injury,conditions=injury.conditions.with_condition(Condition.DISTRACTED))
-                distractions=ordered_npc_distractions(scenario,(*distractions,cause),state=state)
+                distractions=replace_npc_distraction(state,distractions,cause)
             return finish(**pc_actor_npc_update(state,target,injury=injury),pending=state.pending[1:],
                 npc_distractions=distractions)
         if not isinstance(proof.decision,MinionDefeatDecision):

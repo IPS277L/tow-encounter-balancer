@@ -244,9 +244,8 @@
         "gm_confirmation_id": {
           "$ref": "#/$defs/identifier"
         },
-        "beast_id": {
-          "$ref": "#/$defs/identifier"
-        },
+        "beast_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+        "beast_arrival_source": {"anyOf": [{"$ref": "urn:towr:pc-melee:common:1#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"}, {"type": "null"}]},
         "intended_order_id": {
           "$ref": "#/$defs/identifier"
         },
@@ -275,12 +274,15 @@
       },
       "required": [
         "gm_confirmation_id",
-        "beast_id",
         "intended_order_id",
         "within_understanding",
         "great_danger",
         "far_from_hunting_grounds",
         "accessible_actor_ids"
+      ],
+      "oneOf": [
+        {"required": ["beast_id"], "properties": {"beast_id": {"$ref": "#/$defs/identifier"}, "beast_arrival_source": {"type": "null"}}},
+        {"required": ["beast_arrival_source", "combat_goal"], "properties": {"beast_id": {"type": "null"}, "beast_arrival_source": {"$ref": "urn:towr:pc-melee:common:1#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"}, "combat_goal": {"$ref": "#/$defs/BeastCombatGoal"}}}
       ],
       "additionalProperties": false
     },
@@ -300,6 +302,7 @@
       "properties": {
         "kind": {"enum": ["attack", "move", "follow", "hold", "cease", "leave"]},
         "target_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+        "target_arrival_source": {"anyOf": [{"$ref": "urn:towr:pc-melee:common:1#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"}, {"type": "null"}]},
         "zone_id": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
         "exit": {"anyOf": [{"$ref": "#/$defs/BeastCommandExit"}, {"type": "null"}]}
       },
@@ -308,8 +311,11 @@
       "allOf": [
         {
           "if": {"properties": {"kind": {"enum": ["attack", "follow"]}}},
-          "then": {"required": ["target_id"], "properties": {"target_id": {"$ref": "#/$defs/identifier"}}},
-          "else": {"properties": {"target_id": {"type": "null"}}}
+          "then": {"oneOf": [
+            {"required": ["target_id"], "properties": {"target_id": {"$ref": "#/$defs/identifier"}, "target_arrival_source": {"type": "null"}}},
+            {"required": ["target_arrival_source"], "properties": {"target_id": {"type": "null"}, "target_arrival_source": {"$ref": "urn:towr:pc-melee:common:1#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"}}}
+          ]},
+          "else": {"properties": {"target_id": {"type": "null"}, "target_arrival_source": {"type": "null"}}}
         },
         {
           "if": {"properties": {"kind": {"const": "move"}}},

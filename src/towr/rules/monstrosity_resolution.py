@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Protocol
+from dataclasses import replace
 
 from towr.domain.condition_models import Condition
 from towr.domain.injury_models import (
@@ -8,7 +9,7 @@ from towr.domain.injury_models import (
     MonstrosityImpactChoice,
     MonstrosityImpactRequest,
     MonstrosityImpactResult,
-    ProfileInjuryState,
+    injury_is_defeated,
 )
 
 
@@ -41,18 +42,13 @@ def resolve_monstrosity_impact(
     *,
     decisions: MonstrosityDecisionProvider | None = None,
 ) -> MonstrosityImpactResult:
-    if request.state.defeated:
+    if injury_is_defeated(request.state):
         raise ValueError("a defeated Monstrosity cannot suffer Damage")
 
     damage_exceeds_resilience = request.damage > request.resilience
     is_staggered = request.state.conditions.has(Condition.STAGGERED)
     if not damage_exceeds_resilience and not is_staggered:
-        state = ProfileInjuryState(
-            wounds=request.state.wounds,
-            wound_limit=request.state.wound_limit,
-            conditions=request.state.conditions.with_condition(Condition.STAGGERED),
-            defeated=False,
-        )
+        state = replace(request.state,conditions=request.state.conditions.with_condition(Condition.STAGGERED))
         return MonstrosityImpactResult(
             request_id=request.id,
             state=state,

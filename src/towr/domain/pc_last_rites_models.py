@@ -278,10 +278,10 @@ def prepare_pc_last_rites(before,action):
     options=pc_oath_wound_options(view,target)
     if type(injury) is CharacterInjuryState:
         from towr.domain.talent_actor_models import actor_acquired_talents
-        from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+        from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
         wound=CharacterWoundRequest(identifier,injury,
             CharacterWoundType.PLAYER if policy is TargetInjuryPolicy.PLAYER else CharacterWoundType.CHAMPION,
-            dice_modifiers=hardy_wound_dice_modifiers(actor_acquired_talents(view,target)),
+            dice_modifiers=actor_wound_dice_modifiers(view,target,actor_acquired_talents(view,target)),
             negation_options=options)
     else:
         permission=None

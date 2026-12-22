@@ -8,7 +8,7 @@ from towr.domain.pc_mount_attack_models import (
     PcMountedAttackMode, PcMountAttackAbility, build_pc_mounted_attack_intent,
     pc_mount_attack_profile, pc_mounted_attack_test, prepare_pc_mounted_attack,
 )
-from towr.domain.pc_mount_models import CombatMount
+from towr.domain.pc_mount_models import CombatMount,MONSTROSITY_MOUNTS
 from towr.domain.test_models import InlineProfile
 
 
@@ -106,7 +106,15 @@ class PcMountedAttackTests(unittest.TestCase):
         for mount in CombatMount:
             with self.subTest(mount=mount):
                 ability, profile, damage = pc_mount_attack_profile(mount)
-                if mount is CombatMount.DEMIGRYPH:
+                if mount in MONSTROSITY_MOUNTS:
+                    from towr.domain.pc_mount_attack_models import pc_mount_attack_abilities,pc_mount_weapon_skill
+                    from towr.domain.pc_mount_companion_sources import mount_companion_profile
+                    printed = mount_companion_profile(mount).definition.attacks
+                    self.assertEqual(tuple(row.value for row in pc_mount_attack_abilities(mount)),tuple(row.id for row in printed))
+                    for weapon, attack in zip(pc_mount_attack_abilities(mount),printed,strict=True):
+                        self.assertEqual(pc_mount_attack_profile(mount,weapon),(weapon,attack.test_profile,attack.damage))
+                        self.assertIs(pc_mount_weapon_skill(weapon),attack.skill)
+                elif mount is CombatMount.DEMIGRYPH:
                     self.assertEqual((ability, profile, damage.base),
                         (PcMountAttackAbility.WICKED_CLAWS, InlineProfile(4, 4, 8), 5))
                 elif mount is CombatMount.GREAT_STAG:

@@ -16,9 +16,11 @@ if TYPE_CHECKING:
 
 COLUMN = PcSpellId.COLUMN_OF_CRYSTAL
 BEAST = PcSpellId.SHIMMERING_BEAST
-SPATIAL_ILLUSIONS = (COLUMN,BEAST)
+TWIN = PcSpellId.SHIMMERING_TWIN
+SPATIAL_ILLUSIONS = (COLUMN,BEAST,TWIN)
 COLUMN_RULE_ID = pc_spell_definition(COLUMN).rule_id
 BEAST_RULE_ID = pc_spell_definition(BEAST).rule_id
+TWIN_RULE_ID = pc_spell_definition(TWIN).rule_id
 
 
 def _id(value):
@@ -80,6 +82,18 @@ class PcShimmeringBeast:
             raise TypeError('Shimmering Beast requires its exact Zone and size')
 
 
+@dataclass(frozen=True, slots=True)
+class PcShimmeringTwin:
+    caster_id: str
+    zone: int
+    gm_confirmation_id: str
+
+    def __post_init__(self):
+        for value in (self.caster_id,self.gm_confirmation_id):_id(value)
+        if type(self.zone) is not int:
+            raise TypeError('Shimmering Twin requires its exact Zone')
+
+
 class BeastSceneAction(str, Enum):
     MOVE = 'move'
     INSPECT = 'inspect'
@@ -111,19 +125,20 @@ class PcShimmeringBeastAction:
 
 def validate_spatial_illusions(scene,maximum_zone):
     for rows, value_type in ((scene.crystal_columns,PcCrystalColumn),
-            (scene.shimmering_beasts,PcShimmeringBeast),(scene.shimmering_beast_actions,PcShimmeringBeastAction)):
+            (scene.shimmering_beasts,PcShimmeringBeast),(scene.shimmering_twins,PcShimmeringTwin),
+            (scene.shimmering_beast_actions,PcShimmeringBeastAction)):
         if type(rows) is not tuple or any(type(row) is not value_type for row in rows):
             raise TypeError('spatial illusions require immutable typed scene facts')
         for row in rows:
             replace(row)
-    for rows in (scene.crystal_columns,scene.shimmering_beasts):
+    for rows in (scene.crystal_columns,(*scene.shimmering_beasts,*scene.shimmering_twins)):
         if len({row.caster_id for row in rows}) != len(rows):
             raise ValueError('one declared spatial illusion of each kind per caster')
     if any(not -3 <= row.first_zone < row.second_zone <= maximum_zone for row in scene.crystal_columns):
         raise ValueError('Crystal Column edge must be part of the battlefield')
-    if any(not -3 <= row.zone <= maximum_zone for row in scene.shimmering_beasts):
-        raise ValueError('Shimmering Beast must start in a real ground Zone')
-    casters = {row.caster_id for row in scene.shimmering_beasts}
+    if any(not -3 <= row.zone <= maximum_zone for row in (*scene.shimmering_beasts,*scene.shimmering_twins)):
+        raise ValueError('Shimmering illusion must start in a real ground Zone')
+    casters = {row.caster_id for row in (*scene.shimmering_beasts,*scene.shimmering_twins)}
     actions = scene.shimmering_beast_actions
     if any(row.caster_id not in casters or row.destination_zone is not None
             and not -3 <= row.destination_zone <= maximum_zone for row in actions):
@@ -139,9 +154,20 @@ def validate_spatial_illusion_actors(scene,actors,max_rounds):
     for row in scene.crystal_columns:
         if not {row.caster_id,*row.informed_actor_ids,*(actor for pair in row.known_shots for actor in pair)} <= known:
             raise ValueError('Crystal Column facts require actual scene actors')
-    if any(row.caster_id not in known for row in scene.shimmering_beasts) or any(
+    if any(row.caster_id not in known for row in (*scene.shimmering_beasts,*scene.shimmering_twins)) or any(
             row.actor_id not in known or row.round_number > max_rounds for row in scene.shimmering_beast_actions):
         raise ValueError('Shimmering Beast facts require actual actors and rounds')
+
+
+def validate_shimmering_twin_source(source):
+    scene=source.battlefield
+    if scene is None or not scene.shimmering_twins:
+        return
+    from towr.domain.pc_magic_actor_models import source_actor_wizard
+    from towr.domain.pc_magic_source_models import wizard_knows_spell
+    for row in scene.shimmering_twins:
+        if not wizard_knows_spell(source_actor_wizard(source,row.caster_id),TWIN):
+            raise ValueError('Shimmering Twin requires its actual Hermit Witch source')
 
 
 def validate_beast_observers(scene,profiles):
@@ -157,6 +183,10 @@ def validate_beast_observers(scene,profiles):
 def shimmering_beast_declaration(scene, actor):
     return None if scene is None else next(
         (row for row in scene.shimmering_beasts if row.caster_id == actor), None)
+
+
+def shimmering_twin_declaration(scene, actor):
+    return None if scene is None else next((row for row in scene.shimmering_twins if row.caster_id==actor),None)
 
 
 def shimmering_beast_definition(size):
@@ -201,11 +231,15 @@ def spatial_illusion_plan(state,actor,spell,targets):
         if row is not None and (targets is None or actor in targets) and origin in column_edge(state,row):
             return SpellChoice(spell,(actor,),.9)
     else:
-        row = shimmering_beast_declaration(scene, actor)
+        row = (shimmering_twin_declaration(scene,actor) if spell is TWIN else shimmering_beast_declaration(scene, actor))
         if row is not None:
             zone = ground_zone_id(state,row.zone)
             if (targets is None or zone in targets) and _zone_distance(spatial.graph,origin,zone) <= 2:
-                return SpellChoice(spell,(zone,),.85)
+                value=.85
+                if spell is TWIN and any(action.caster_id==actor and action.kind is BeastSceneAction.ATTACK
+                        and action.round_number>=state.round_state.round_number for action in scene.shimmering_beast_actions):
+                    value=1.5
+                return SpellChoice(spell,(zone,),value)
     return SpellChoice()
 
 
@@ -265,15 +299,13 @@ def expected_column_crossing(state):
     columns = live_columns(state)
     if not columns:
         return None
-    from towr.domain.pc_battlefield_models import build_pc_battlefield
+    from towr.domain.pc_battlefield_models import build_pc_initial_battlefield
     from towr.domain.pc_battlefield_movement_models import pc_battlefield_after_history_entry
     from towr.domain.pc_petty_hazard_models import _entered_zones_for_proof
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
 
-    scene = state.source.battlefield
-    field = build_pc_battlefield(scene,state.source.player_activation_order,state.source.enemy_activation_order,
-        state.source.facts.zone_id)
+    field = build_pc_initial_battlefield(state.source)
     terminal = native_terminal_equipment_changes(state)
     for index, proof in enumerate(state.history):
         after = pc_battlefield_after_history_entry(state,field,index,proof,terminal.get(index,()))
@@ -297,6 +329,11 @@ class LiveShimmeringBeast:
     potency: int
     appearance: str
     recognized_by: frozenset[str] = frozenset()
+    spell: PcSpellId = BEAST
+
+    @property
+    def rule_id(self):
+        return TWIN_RULE_ID if self.spell is TWIN else BEAST_RULE_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,12 +362,17 @@ class PcShimmeringBeastProof:
 
 def live_shimmering_beasts(state):
     scene = state.source.battlefield
-    if scene is None or not scene.shimmering_beasts:
+    if scene is None or not (scene.shimmering_beasts or scene.shimmering_twins):
         return ()
     facts = {row.caster_id:row for row in scene.shimmering_beasts}
     live = {row.instance.id:LiveShimmeringBeast(row.instance.id,row.instance.caster_id,effect.target_id,
         effect.potency,facts[row.instance.caster_id].appearance)
         for row in spatial_illusion_lifetimes(state,BEAST) for effect in row.instance.execution.follow_ups}
+    twins={row.caster_id:row for row in scene.shimmering_twins}
+    live.update({row.instance.id:LiveShimmeringBeast(row.instance.id,row.instance.caster_id,effect.target_id,
+        effect.potency,'mirror-image:'+row.instance.caster_id,spell=TWIN)
+        for row in spatial_illusion_lifetimes(state,TWIN) for effect in row.instance.execution.follow_ups
+        if row.instance.caster_id in twins})
     for proof in state.history:
         if type(proof) is not PcShimmeringBeastProof or proof.beast.instance_id not in live:
             continue
@@ -432,6 +474,10 @@ def selected_beast_action(state,*,paid):
     beasts = {row.caster_id:row for row in live_shimmering_beasts(state)}
     for offer in offers:
         beast = beasts.get(offer.caster_id)
+        from towr.domain.pc_actor_models import pc_actor_side
+        if (beast is not None and beast.spell is TWIN and offer.kind is not BeastSceneAction.MOVE
+                and pc_actor_side(state,actor) is pc_actor_side(state,beast.caster_id)):
+            continue
         if beast is None or actor in beast.recognized_by or any(
                 type(proof) is PcShimmeringBeastProof and proof.offer == offer for proof in state.history):
             continue
@@ -455,9 +501,11 @@ def beast_action_test(state,offer,beast,use):
         from towr.domain.pc_actor_models import pc_actor_injury
         from towr.domain.talent_actor_models import actor_has_talent
         from towr.domain.talent_catalog import TalentId
-        if not pc_actor_injury(state,offer.actor_id).conditions.has(Condition.DRAINED) and any(
-                actor_has_talent(state,offer.actor_id,talent) for talent in (TalentId.WIZARD,TalentId.TOUCHED_BY_THE_WINDS)):
-            test = replace(test,quality_modifiers=(*test.quality_modifiers,QualityModifier(BEAST_RULE_ID,TestQuality.GLORIOUS)))
+        from towr.domain.pc_magic_actor_models import actor_wizard
+        perceives=actor_wizard(state,offer.actor_id) is not None or any(
+            actor_has_talent(state,offer.actor_id,talent) for talent in (TalentId.WIZARD,TalentId.TOUCHED_BY_THE_WINDS))
+        if not pc_actor_injury(state,offer.actor_id).conditions.has(Condition.DRAINED) and perceives:
+            test = replace(test,quality_modifiers=(*test.quality_modifiers,QualityModifier(beast.rule_id,TestQuality.GLORIOUS)))
         return test
     return scene_target_attack_test(state,offer.actor_id,beast,use,identifier+':attack')
 
@@ -492,17 +540,28 @@ def scene_target_attack_test(state,actor,beast,use,identifier):
     if use.skill is Skill.SHOOTING:
         from towr.domain.pc_ranged_models import pc_repeater_attack_modifiers
         profile = ranged_weapon_combat_profile(RangedWeaponId(use.kind.value))
+        if profile.unaimed_attack_grim:
+            from towr.domain.pc_npc_aim_models import current_npc_aim
+            from towr.domain.ranged_weapon_attack_preparation_models import SHARPSHOOTER_UNAIMED_RULE_ID
+            from towr.domain.test_models import QualityModifier, TestQuality
+            if current_npc_aim(state, actor) is None:
+                test = replace(test, quality_modifiers=(*test.quality_modifiers,
+                    QualityModifier(SHARPSHOOTER_UNAIMED_RULE_ID, TestQuality.GRIM)))
         distance = scene_target_distance(state,actor,beast)
         modifiers.extend(_scene_target_shot_range(state,actor,beast,use).dice_modifiers)
         if distance is RangedWeaponRange.SHORT and profile.short_range_shooting_bonus_dice:
             modifiers.append(DiceModifier(SHORT_RANGE_SHOOTING_BONUS_RULE_ID,profile.short_range_shooting_bonus_dice))
         if pc:
             modifiers.extend(pc_repeater_attack_modifiers(state,actor))
+    from towr.domain.pc_daemonologist_magic_models import daemon_vessel_attack_quality
+    test=replace(test,quality_modifiers=(*test.quality_modifiers,*daemon_vessel_attack_quality(state,actor,use.skill)))
     dice = (*test.dice_modifiers,*modifiers)
     if conditions.has(Condition.DRAINED):
         dice = tuple(row for row in dice if row.amount <= 0)
+    from towr.domain.pc_professional_pride_models import weapon_pride_test
+    test=weapon_pride_test(state,actor,replace(test,dice_modifiers=dice),use)
     from towr.domain.pc_luckstone_models import prepare_luckstone_test
-    return prepare_luckstone_test(state,actor,filter_honour_test(replace(test,dice_modifiers=dice)))
+    return prepare_luckstone_test(state,actor,filter_honour_test(test))
 
 
 def complete_beast_action(state,offer,beast,use,test,result,decline=None,glorious=None):
@@ -513,7 +572,7 @@ def complete_beast_action(state,offer,beast,use,test,result,decline=None,gloriou
         return PcShimmeringBeastProof(offer,beast,beast.zone_id,test,result,decline,glorious)
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     previous,current,receipt,ammunition = scene_target_attack_resources(state,offer.actor_id,use,test,
-        BEAST_RULE_ID,pc_melee_action_id(state,offer.actor_id)+':shimmering-beast:execute')
+        beast.rule_id,pc_melee_action_id(state,offer.actor_id)+':shimmering-beast:execute')
     return PcShimmeringBeastProof(offer,beast,beast.zone_id,test,result,decline,glorious,use.primary_item_id,
         previous,current,receipt,ammunition)
 

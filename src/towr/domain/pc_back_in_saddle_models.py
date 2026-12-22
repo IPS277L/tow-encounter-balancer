@@ -27,6 +27,8 @@ def available_remount(state, actor):
     source = actor_back_in_saddle_source(state, actor)
     if source is None or state.battlefield is None:
         return None
+    from towr.domain.pc_gullet_models import gullet_containment
+    if gullet_containment(state,actor) is not None:return None
     row = next(row for row in state.companions if row.rider_id == actor)
     mount = next(mount for mount in state.mounts if mount.actor_id == actor)
     if mount.mounted or row.retained_since_round is None:
@@ -71,7 +73,7 @@ def configure_back_in_saddle_recover(state, actor, action_id, choice):
             rule_id=BACK_IN_SADDLE_RULE_ID), back_in_saddle_source=source if prone else None)
 
 
-def _mounted_battlefield(before, actor, companion, *, spend_free_move):
+def _mounted_battlefield(before, actor, companion, *, spend_free_move, monstrosity=False):
     spatial = before.spatial
     free = tuple(entity for entity in spatial.free_move_used_entity_ids if entity != companion)
     if spend_free_move:
@@ -82,8 +84,11 @@ def _mounted_battlefield(before, actor, companion, *, spend_free_move):
         if companion in (first, second) and actor not in (first, second))
     pairs = tuple(pair for pair in before.close_pairs if companion not in pair and actor not in pair)
     pairs = (*pairs, *(_close_key(actor, other) for other in neighbours))
+    from towr.domain.spatial_models import AttachedEntityAlias
+    aliases = (*spatial.attached_aliases, AttachedEntityAlias(companion,actor)) if monstrosity else spatial.attached_aliases
     return replace(before, spatial=replace(spatial,
         placements=tuple(row for row in spatial.placements if row.entity_id != companion),
+        attached_aliases=aliases,
         free_move_used_entity_ids=free,
         gave_ground_entity_ids=tuple(entity for entity in spatial.gave_ground_entity_ids if entity != companion),
         difficult_terrain_tested_entity_ids=tuple(entity for entity in spatial.difficult_terrain_tested_entity_ids
@@ -133,7 +138,8 @@ class PcBackInSaddleMoveProof:
                 or self.body != _remounted_body(self.previous_body, self.previous_battlefield)):
             raise ValueError('stand/remount may neither create nor heal or replace a mount')
         if self.battlefield != _mounted_battlefield(self.previous_battlefield,
-                self.actor_id, self.source.mount_id, spend_free_move=True):
+                self.actor_id, self.source.mount_id, spend_free_move=True,
+                monstrosity=self.previous_body.snapshot.definition.monstrosity is not None):
             raise ValueError('stand/remount must spend one free move in place')
         if (self.stand_request is None) != (self.stand_result is None):
             raise ValueError('stand/remount must preserve the actual standing request and result together')
@@ -178,7 +184,8 @@ def expected_back_in_saddle_move(state):
             injury = add_critical(injury, restriction_sources(before, WoundRestriction.REMOVING_PRONE_CAUSES_CRITICAL))
     return PcBackInSaddleMoveProof(source, state.round_state, len(state.history), mount,
         replace(mount, mounted=True), row, _remounted_body(row, state.battlefield), state.battlefield,
-        _mounted_battlefield(state.battlefield, actor, source.mount_id, spend_free_move=True),
+        _mounted_battlefield(state.battlefield, actor, source.mount_id, spend_free_move=True,
+            monstrosity=row.snapshot.definition.monstrosity is not None),
         before, injury, request, result)
 
 
@@ -241,7 +248,8 @@ class PcBackInSaddleRecoverProof:
                 or self.body != _remounted_body(self.previous_body, self.previous_battlefield)):
             raise ValueError('Recover remount must consume its actual mount follow-up without healing the body')
         if self.battlefield != _mounted_battlefield(self.previous_battlefield,
-                self.actor_id, self.source.mount_id, spend_free_move=False):
+                self.actor_id, self.source.mount_id, spend_free_move=False,
+                monstrosity=self.previous_body.snapshot.definition.monstrosity is not None):
             raise ValueError('Recover remount cannot spend movement or change the physical scene')
 
 
@@ -267,7 +275,8 @@ def expected_back_in_saddle_recover(state):
     source, row, mount = available
     return PcBackInSaddleRecoverProof(source, recovery, len(state.history), mount,
         replace(mount, mounted=True), row, _remounted_body(row, state.battlefield), state.battlefield,
-        _mounted_battlefield(state.battlefield, actor, source.mount_id, spend_free_move=False))
+        _mounted_battlefield(state.battlefield, actor, source.mount_id, spend_free_move=False,
+            monstrosity=row.snapshot.definition.monstrosity is not None))
 
 
 def project_back_in_saddle_recover(state, proof):

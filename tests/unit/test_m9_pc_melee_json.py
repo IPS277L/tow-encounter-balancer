@@ -651,6 +651,7 @@ class PcMeleeJsonTests(unittest.TestCase):
         self.assertEqual(caught.exception.path,'/scenario/enemies/1/definition')
         self.assertIn('generated_components',str(caught.exception))
         definition['injury_policy']='monstrosity'
+        definition['monstrosity']=dict(size=2,reaction='undead_monstrosity',gm_confirmation_id='gm:fixture-monster')
         scenario=wire.parse_pc_melee_simulation_request(json.dumps(raw)).request.scenario
         self.assertEqual(scenario.enemies[1].definition.injury_policy.value,'monstrosity')
         self.assertEqual(scenario.enemies[1].state.injury.wound_limit,definition['wound_limit'])

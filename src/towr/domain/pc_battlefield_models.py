@@ -13,6 +13,24 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from towr.domain.pc_group_retreat_models import PcGroupRetreatDeclaration
+    from towr.domain.pc_trained_pet_models import TrainedPet
+    from towr.domain.pc_professional_pride_models import PcProfessionalPridePurchase
+    from towr.domain.pc_vehicle_models import PcCombatVehicleSource,PcVehicleDrive,PcVehicleAttack,PcVehicleLuggageFact
+    from towr.domain.pc_vehicle_boarding_models import PcVehicleBoarding,PcVehicleDouse
+    from towr.domain.pc_vehicle_traction_models import PcVehicleAnimalAttack,PcVehicleTractionLoss,PcVehicleSkittish,PcVehicleTractionRecovery
+    from towr.domain.pc_prebattle_people_models import PcPrebattleSpot,PcPrebattlePickpocket,PcPrebattleBarter
+    from towr.domain.pc_persuade_models import PcPersuadeOpportunity
+    from towr.domain.pc_thieving_blighter_models import PcThievableItem,PcThievingBlighterAttempt,PcStolenItemPickup
+    from towr.domain.pc_npc_grudge_policy_models import PcNpcGrudgePolicy
+    from towr.domain.pc_taal_priest_models import PcWildernessZone,PcInnateTanglefoot
+    from towr.domain.pc_npc_dwellers_models import NpcDwellersHazard
+    from towr.domain.pc_vampire_weakness_models import VampireSunlight,VampireWeaknessExposure,VampireDarkMasterChoice
+    from towr.domain.pc_charging_bull_models import ChargingBullDeclaration
+    from towr.domain.pc_brayhorn_models import BrayhornUse
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalTest
+    from towr.domain.pc_monster_breath_models import MonsterBreathDeclaration
+    from towr.domain.pc_wyvern_stench_models import PcWyvernStenchDrop
     from towr.domain.pc_platter_models import PlatterOfPeace
     from towr.domain.pc_sunlight_blindness_models import PcZoneIllumination
     from towr.domain.pc_arcane_spill_models import PcArcaneSpill
@@ -52,7 +70,7 @@ if TYPE_CHECKING:
         PcEnvironmentZone, PcEnvironmentBoundary, PcWeatherHazard, PcSpringSite, PcWaterNeed,
     )
     from towr.domain.pc_earth_spirit_models import PcEarthSpiritOrder
-    from towr.domain.pc_spatial_illusion_models import PcCrystalColumn, PcShimmeringBeast, PcShimmeringBeastAction
+    from towr.domain.pc_spatial_illusion_models import PcCrystalColumn, PcShimmeringBeast, PcShimmeringBeastAction,PcShimmeringTwin
     from towr.domain.pc_apparition_models import PcApparition, PcApparitionHelp
     from towr.domain.pc_pit_of_despair_models import PcInitialPitFact
     from towr.domain.pc_throw_voice_models import PcThrowVoice
@@ -76,11 +94,23 @@ from towr.domain.pc_chariot_models import ChariotCrossing
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.turn_models import CombatSide
 from towr.domain.short_size_models import ShortSizePassage, ShortSizeHidingSpot
+from towr.domain.npc_support_models import NobleServiceLink
+from towr.domain.pc_cooler_heads_models import CoolerHeadsUse
+from towr.domain.pc_whistleblower_models import WhistleblowerCall
+from towr.domain.pc_battle_howl_models import BattleHowlDeclaration
+from towr.domain.pc_cunning_plan_models import CunningPlanDeclaration
+from towr.domain.giant_models import GiantThrowDeclaration
+from towr.domain.ogre_models import OgreThrowDeclaration
+from towr.domain.pc_changeling_models import ChangelingDisguise
 from towr.domain.distraction_models import DistractOpportunity, GroupDistractOpportunity
 from towr.domain.pc_companion_policy_models import DismountedMountPolicy
-from towr.domain.pc_scene_feature_models import (PcZoneFeatures,PcVisibilityFact,validate_scene_feature_source)
+from towr.domain.pc_scene_feature_models import (
+    PcPhysicalObstacle, PcZoneFeatures, PcVisibilityFact, validate_physical_obstacles,
+    validate_scene_feature_source,
+)
 from towr.domain.faith_scene_models import FaithSceneContext
 from towr.domain.spatial_models import (
+    AttachedEntityAlias,
     SpatialBattleState,
     SpatialEntityPlacement,
     ZoneConnection,
@@ -156,6 +186,9 @@ class PcBattlefieldSpec:
     two_handed_max_range: RangedWeaponRange
     airspace: PcAirspaceSpec | None = field(default=None, kw_only=True)
     zone_features: tuple[PcZoneFeatures,...] = field(default=(),kw_only=True)
+    physical_obstacles: tuple[PcPhysicalObstacle, ...] = field(default=(), kw_only=True)
+    monster_breaths: tuple[MonsterBreathDeclaration, ...] = field(default=(), kw_only=True)
+    wyvern_stench_drops: tuple[PcWyvernStenchDrop, ...] = field(default=(), kw_only=True)
     visibility: tuple[PcVisibilityFact,...] = field(default=(),kw_only=True)
     darkness: bool = field(default=False,kw_only=True)
     illumination: tuple[PcZoneIllumination, ...] = field(default=(), kw_only=True)
@@ -169,6 +202,44 @@ class PcBattlefieldSpec:
     ambushing_side: CombatSide | None = field(default=None, kw_only=True)
     short_size_passages: tuple[ShortSizePassage, ...] = field(default=(), kw_only=True)
     short_size_hiding: tuple[ShortSizeHidingSpot, ...] = field(default=(), kw_only=True)
+    wilderness_zones: tuple[PcWildernessZone,...] = field(default=(),kw_only=True)
+    innate_tanglefoot: tuple[PcInnateTanglefoot,...] = field(default=(),kw_only=True)
+    npc_dwellers_hazards: tuple[NpcDwellersHazard,...] = field(default=(),kw_only=True)
+    vampire_sunlight: tuple[VampireSunlight,...] = field(default=(),kw_only=True)
+    vampire_weaknesses: tuple[VampireWeaknessExposure,...] = field(default=(),kw_only=True)
+    vampire_dark_master_choices: tuple[VampireDarkMasterChoice,...] = field(default=(),kw_only=True)
+    swarm_environmental_tests: tuple[PcSwarmEnvironmentalTest,...] = field(default=(),kw_only=True)
+    trained_pets: tuple[TrainedPet,...] = field(default=(),kw_only=True)
+    prebattle_spots: tuple[PcPrebattleSpot,...] = field(default=(),kw_only=True)
+    prebattle_pickpockets: tuple[PcPrebattlePickpocket,...] = field(default=(),kw_only=True)
+    prebattle_barters: tuple[PcPrebattleBarter,...] = field(default=(),kw_only=True)
+    persuade_opportunities: tuple[PcPersuadeOpportunity,...] = field(default=(),kw_only=True)
+    professional_pride_purchases: tuple[PcProfessionalPridePurchase,...] = field(default=(),kw_only=True)
+    combat_vehicles: tuple[PcCombatVehicleSource,...] = field(default=(),kw_only=True)
+    vehicle_drives: tuple[PcVehicleDrive,...] = field(default=(),kw_only=True)
+    vehicle_attacks: tuple[PcVehicleAttack,...] = field(default=(),kw_only=True)
+    vehicle_luggage: tuple[PcVehicleLuggageFact,...] = field(default=(),kw_only=True)
+    vehicle_boardings: tuple[PcVehicleBoarding,...] = field(default=(),kw_only=True)
+    vehicle_douses: tuple[PcVehicleDouse,...] = field(default=(),kw_only=True)
+    vehicle_animal_attacks: tuple[PcVehicleAnimalAttack,...] = field(default=(),kw_only=True)
+    vehicle_traction_losses: tuple[PcVehicleTractionLoss,...] = field(default=(),kw_only=True)
+    vehicle_skittish: tuple[PcVehicleSkittish,...] = field(default=(),kw_only=True)
+    vehicle_traction_recoveries: tuple[PcVehicleTractionRecovery,...] = field(default=(),kw_only=True)
+    thievable_items: tuple[PcThievableItem,...] = field(default=(),kw_only=True)
+    thieving_blighter_attempts: tuple[PcThievingBlighterAttempt,...] = field(default=(),kw_only=True)
+    stolen_item_pickups: tuple[PcStolenItemPickup,...] = field(default=(),kw_only=True)
+    npc_grudge_policies: tuple[PcNpcGrudgePolicy,...] = field(default=(),kw_only=True)
+    group_retreat: PcGroupRetreatDeclaration|None = field(default=None,kw_only=True)
+    ogre_throws: tuple[OgreThrowDeclaration,...] = field(default=(),kw_only=True)
+    giant_throws: tuple[GiantThrowDeclaration,...] = field(default=(),kw_only=True)
+    changelings: tuple[ChangelingDisguise,...] = field(default=(),kw_only=True)
+    charging_bulls: tuple[ChargingBullDeclaration,...] = field(default=(),kw_only=True)
+    brayhorn_uses: tuple[BrayhornUse,...] = field(default=(),kw_only=True)
+    cunning_plans: tuple[CunningPlanDeclaration,...] = field(default=(),kw_only=True)
+    battle_howls: tuple[BattleHowlDeclaration,...] = field(default=(), kw_only=True)
+    whistleblower_calls: tuple[WhistleblowerCall, ...] = field(default=(), kw_only=True)
+    cooler_heads_uses: tuple[CoolerHeadsUse, ...] = field(default=(), kw_only=True)
+    noble_service_links: tuple[NobleServiceLink, ...] = field(default=(), kw_only=True)
     distract_opportunities: tuple[DistractOpportunity | GroupDistractOpportunity, ...] = field(default=(), kw_only=True)
     beasts_and_monsters: tuple[str, ...] = field(default=(), kw_only=True)
     chariot_crossings: tuple[ChariotCrossing, ...] = field(default=(),kw_only=True)
@@ -223,6 +294,7 @@ class PcBattlefieldSpec:
     social_illusion_checks: tuple[PcSocialIllusionCheck, ...] = field(default=(), kw_only=True)
     social_illusion_inspections: tuple[PcSocialIllusionInspection, ...] = field(default=(), kw_only=True)
     shimmering_beasts: tuple[PcShimmeringBeast, ...] = field(default=(), kw_only=True)
+    shimmering_twins: tuple[PcShimmeringTwin, ...] = field(default=(), kw_only=True)
     shimmering_beast_actions: tuple[PcShimmeringBeastAction, ...] = field(default=(), kw_only=True)
     spring_sites: tuple[PcSpringSite, ...] = field(default=(), kw_only=True)
     water_needs: tuple[PcWaterNeed, ...] = field(default=(), kw_only=True)
@@ -310,6 +382,12 @@ class PcBattlefieldSpec:
         if self.two_handed_max_range is RangedWeaponRange.CLOSE:
             raise ValueError('two-handed shooting maximum must be Short or further')
         validate_scene_feature_source(self.zone_features,self.visibility,self.darkness,self.initial_range)
+        if (type(self.noble_service_links) is not tuple
+                or any(type(row) is not NobleServiceLink for row in self.noble_service_links)
+                or len({row.helper_id for row in self.noble_service_links}) != len(self.noble_service_links)):
+            raise ValueError('Noble Service requires distinct confirmed squire links')
+        for row in self.noble_service_links:
+            replace(row)
         if type(self.distract_opportunities) is not tuple or any(
                 type(row) not in (DistractOpportunity, GroupDistractOpportunity) for row in self.distract_opportunities):
             raise TypeError('Distract needs exact immutable opportunities')
@@ -335,6 +413,15 @@ class PcBattlefieldSpec:
         if len(keys) != len(self.chariot_crossings) or len({row.id for row in self.chariot_crossings}) != len(keys):
             raise ValueError('one declared chariot crossing per driver and round')
         offset = _INITIAL_ZONE_OFFSETS[self.initial_range]
+        validate_physical_obstacles(self.physical_obstacles, offset + 3)
+        from towr.domain.pc_monster_breath_models import validate_monster_breath_declarations
+        from towr.domain.pc_wyvern_stench_models import PcWyvernStenchDrop
+        validate_monster_breath_declarations(self.monster_breaths,self.initial_range)
+        if type(self.wyvern_stench_drops) is not tuple or any(type(row) is not PcWyvernStenchDrop for row in self.wyvern_stench_drops):
+            raise TypeError('Foul Stench drops require immutable declarations')
+        for row in self.wyvern_stench_drops:replace(row)
+        if len({(row.round_number,row.wyvern_id,row.target_id) for row in self.wyvern_stench_drops})!=len(self.wyvern_stench_drops):
+            raise ValueError('one Foul Stench drop per Wyvern, target and round')
         from towr.domain.pc_sunlight_blindness_models import validate_zone_illumination
         validate_zone_illumination(self.illumination, offset + 3)
         from towr.domain.pc_formal_spell_scene_models import validate_formal_spell_scene
@@ -352,6 +439,8 @@ class PcBattlefieldSpec:
         validate_earth_spirit_orders(self,offset+3)
         from towr.domain.pc_spatial_illusion_models import validate_spatial_illusions
         validate_spatial_illusions(self,offset+3)
+        from towr.domain.pc_trained_pet_models import validate_trained_pet_scene
+        validate_trained_pet_scene(self,offset+3)
         from towr.domain.pc_bilocation_models import PcBilocation
         if type(self.bilocations) is not tuple or any(type(row) is not PcBilocation for row in self.bilocations):
             raise TypeError('Bilocation requires exact immutable scene declarations')
@@ -466,12 +555,24 @@ class PcBattlefieldState:
     spatial: SpatialBattleState
     close_pairs: tuple[tuple[str, str], ...]
     air_to_ground: tuple[tuple[str, str], ...] = field(default=(), kw_only=True)
+    swarm_actor_ids: tuple[str, ...] = field(default=(),kw_only=True)
+    vehicle_swarm_actor_ids: tuple[str,...] = field(default=(),kw_only=True)
+    dry_water_positions: tuple[tuple[str,str],...] = field(default=(),kw_only=True)
 
     def __post_init__(self) -> None:
         if type(self.spatial) is not SpatialBattleState:
             raise TypeError('battlefield requires a SpatialBattleState')
         # Keep the K1 placement/round/usage contract even for readmitted facts.
         replace(self.spatial)
+        if (type(self.dry_water_positions) is not tuple or any(type(row) is not tuple or len(row)!=2
+                or any(type(value) is not str or not value.strip() for value in row)
+                or not self.spatial.graph.contains(row[1]) for row in self.dry_water_positions)
+                or len({actor for actor,_ in self.dry_water_positions})!=len(self.dry_water_positions)):
+            raise ValueError('dry water positions retain actual distinct body and Zone identities')
+        _identifiers(self.swarm_actor_ids,'Swarm movement owners')
+        _identifiers(self.vehicle_swarm_actor_ids,'Embarked Swarm movement owners')
+        if not set(self.vehicle_swarm_actor_ids)<=set(self.swarm_actor_ids):
+            raise ValueError('only an actual Swarm can embark as a vehicle crew')
         if type(self.air_to_ground) is not tuple:
             raise TypeError('airspace mapping must retain its source-ordered tuple')
         air_ids, ground_ids = [], []
@@ -496,6 +597,9 @@ class PcBattlefieldState:
             first, second = pair
             _identifier(first, 'Close actor ID')
             _identifier(second, 'Close actor ID')
+            if (self.spatial.placement_owner(first) != first
+                    or self.spatial.placement_owner(second) != second):
+                raise ValueError('Close relations require their actual movement owners')
             if first == second:
                 raise ValueError('a Close pair must name two different actors')
             first_placement = self.spatial.placement_for(first)
@@ -512,8 +616,30 @@ class PcBattlefieldState:
         object.__setattr__(self, 'close_pairs', tuple(sorted(normalised)))
 
 
+def initial_mounted_monster_aliases(source) -> tuple[AttachedEntityAlias,...]:
+    from towr.domain.pc_mount_models import initial_pc_mounts, MONSTROSITY_MOUNTS
+    from towr.domain.pc_companion_models import mount_companion_actor_id
+    return tuple(AttachedEntityAlias(mount_companion_actor_id(row.actor_id),row.actor_id)
+        for row in initial_pc_mounts(source) if row.mount in MONSTROSITY_MOUNTS)
+
+
+def add_arriving_mount_aliases(field, actor, creature_source):
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    swarm=creature_source.definition.swarm if type(creature_source) is FullCreatureSource else creature_source.swarm
+    if swarm is not None:
+        field=replace(field,swarm_actor_ids=(*field.swarm_actor_ids,actor))
+    from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS, actor_source_mount
+    from towr.domain.pc_companion_models import mount_companion_actor_id
+    if actor_source_mount(creature_source) not in MONSTROSITY_MOUNTS:
+        return field
+    alias = AttachedEntityAlias(mount_companion_actor_id(actor),actor)
+    return replace(field,spatial=replace(field.spatial,attached_aliases=(
+        *field.spatial.attached_aliases,alias)))
+
+
 def build_pc_battlefield(spec: PcBattlefieldSpec, party_ids: tuple[str, ...],
-        enemy_ids: tuple[str, ...], arena_id: str) -> PcBattlefieldState:
+        enemy_ids: tuple[str, ...], arena_id: str, *,
+        attached_aliases: tuple[AttachedEntityAlias,...]=()) -> PcBattlefieldState:
     """Place two explicitly clustered sides in one configured open line arena.
 
     Party starts at index0 and the opposition at0/1/2/3, with three Zones of
@@ -553,10 +679,32 @@ def build_pc_battlefield(spec: PcBattlefieldSpec, party_ids: tuple[str, ...],
         for actor_id in party_ids) + tuple(
         SpatialEntityPlacement(actor_id, 'opposition', f'{arena_id}:zone:{offset}')
         for actor_id in enemy_ids)
+    dry=() if spec.water is None else tuple((actor,row.zone_id) for row in spec.water.zones
+        for actor in row.initial_dry_actor_ids)
+    if not set(dry)<={(row.entity_id,row.zone_id) for row in placements}:
+        raise ValueError('initial dry position must match its actual initial battlefield Zone')
     groups = ((party_ids + enemy_ids,) if spec.initial_range is RangedWeaponRange.CLOSE
         else (party_ids, enemy_ids))
     close_pairs = tuple(pair for group in groups for pair in combinations(group, 2))
-    return PcBattlefieldState(SpatialBattleState(graph, placements), close_pairs, air_to_ground=mapping)
+    return PcBattlefieldState(SpatialBattleState(graph, placements, attached_aliases=attached_aliases),
+        close_pairs, air_to_ground=mapping,dry_water_positions=dry)
+
+
+def detach_battlefield_alias(field, rider):
+    aliases = tuple(row for row in field.spatial.attached_aliases if row.owner_id != rider)
+    return field if aliases == field.spatial.attached_aliases else replace(
+        field,spatial=replace(field.spatial,attached_aliases=aliases))
+
+
+def build_pc_initial_battlefield(source):
+    """Canonical initial geometry, including all actual exceptional bodies."""
+    field = build_pc_battlefield(source.battlefield,source.player_activation_order,
+        source.enemy_activation_order,source.facts.zone_id,
+        attached_aliases=initial_mounted_monster_aliases(source))
+    from towr.domain.pc_vehicle_models import CombatVehicleKind
+    return replace(field,swarm_actor_ids=tuple(row.state.actor_id for row in source.npc_sources
+        if row.definition.swarm is not None),vehicle_swarm_actor_ids=tuple(row.driver_id for row in
+        getattr(source.battlefield,'combat_vehicles',()) if row.kind is CombatVehicleKind.PUMP_WAGON))
 
 
 def _state(value: PcBattlefieldState) -> None:
@@ -574,7 +722,8 @@ def battlefield_is_midair(state: PcBattlefieldState, entity_or_zone: str, *, zon
         if not state.spatial.graph.contains(zone_id):
             raise ValueError('airspace query requires an actual battlefield Zone')
     else:
-        placement = next((item for item in state.spatial.placements if item.entity_id == entity_or_zone), None)
+        owner_id = state.spatial.placement_owner(entity_or_zone)
+        placement = next((item for item in state.spatial.placements if item.entity_id == owner_id), None)
         if placement is not None:
             zone_id = placement.zone_id
         elif state.spatial.graph.contains(entity_or_zone):
@@ -597,9 +746,14 @@ def battlefield_range(state: PcBattlefieldState, first_id: str,
     _state(state)
     _identifier(first_id, 'first actor ID')
     _identifier(second_id, 'second actor ID')
+    first_id = state.spatial.placement_owner(first_id)
+    second_id = state.spatial.placement_owner(second_id)
     first = state.spatial.placement_for(first_id)
     second = state.spatial.placement_for(second_id)
     if first_id == second_id or _close_key(first_id, second_id) in state.close_pairs:
+        return RangedWeaponRange.CLOSE
+    if first.zone_id == second.zone_id and any(actor in state.swarm_actor_ids and actor not in state.vehicle_swarm_actor_ids
+            for actor in (first_id,second_id)):
         return RangedWeaponRange.CLOSE
     distance = _zone_distance(state.spatial.graph, first.zone_id, second.zone_id)
     if distance == 0:
@@ -621,11 +775,12 @@ def battlefield_nearby(state: PcBattlefieldState, actor_id: str,
     _state(state)
     _identifier(actor_id, 'nearby anchor ID')
     state.spatial.placement_for(actor_id)
+    actor_id = state.spatial.placement_owner(actor_id)
     _identifiers(living_ids, 'living actor IDs')
     for living_id in living_ids:
         state.spatial.placement_for(living_id)
-    return tuple(living_id for living_id in living_ids if living_id != actor_id
-        and _close_key(actor_id, living_id) in state.close_pairs)
+    return tuple(living_id for living_id in living_ids if state.spatial.placement_owner(living_id) != actor_id
+        and battlefield_range(state,actor_id,living_id) is RangedWeaponRange.CLOSE)
 
 
 def with_actor_placement(state: PcBattlefieldState, actor_id: str, zone_id: str,
@@ -639,10 +794,13 @@ def with_actor_placement(state: PcBattlefieldState, actor_id: str, zone_id: str,
     _state(state)
     _identifier(actor_id, 'moving actor ID')
     _identifier(zone_id, 'destination Zone ID')
+    if actor_id != state.spatial.placement_owner(actor_id):
+        raise ValueError('attached body cannot move separately from its movement owner')
     state.spatial.placement_for(actor_id)
     if not state.spatial.graph.contains(zone_id):
         raise ValueError('destination is not a battlefield Zone')
     _identifiers(close_to_ids, 'new Close actor IDs')
+    close_to_ids = tuple(dict.fromkeys(state.spatial.placement_owner(row) for row in close_to_ids))
     if actor_id in close_to_ids:
         raise ValueError('an actor cannot be Close to itself through a pair')
     for other_id in close_to_ids:

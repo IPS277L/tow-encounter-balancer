@@ -27,6 +27,7 @@ class FoulStenchOutcome(str, Enum):
 
 class TrollStupidityOutcome(str, Enum):
     DISTRACTED_ACTIVE = "distracted_active"
+    IMMUNE = "immune"
     REMOVED_BY_WOUND = "removed_by_wound"
     REMOVED_BY_LEADERSHIP = "removed_by_leadership"
     REMOVED_EXTERNALLY = "removed_externally"

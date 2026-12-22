@@ -13,6 +13,41 @@ from towr.domain.faith_undead_prayer_models import PortalThresholdShape,PortalSh
 
 
 class PortalJsonTests(TestCase):
+    def test_vehicle_traction_uses_its_actual_source_and_shared_initial_side(self):
+        from tests.integration.test_combat_vehicle_native import cart_battle
+        from towr.domain.pc_mount_models import CombatMount
+        from towr.domain.pc_vehicle_source_models import VehicleTractionAnimal
+        from towr.domain.pc_melee_result_models import prepare_pc_melee_state
+
+        base = cart_battle(attack=False)
+        vehicle = replace(base.battlefield.combat_vehicles[0],
+            traction_animals=(VehicleTractionAnimal('skeletal-steed', CombatMount.SKELETAL_STEED),))
+        zone = base.facts.zone_id + ':zone:0'
+        boundary = PortalBoundaryOffer(PortalThresholdShape('line', 'gm:line', PortalShapeKind.LINE,
+            (zone,)), ('pc',), ())
+        side = PortalActorSideFact('traction-side', 'gm:side', 'line', 'skeletal-steed', zone, PortalSide.FIRST)
+        mind = FaithUndeadCreatureFact('gm:mind', 'skeletal-steed', UndeadMind.MINDLESS)
+        portal = FaithPortalScene('gm:vehicle', (boundary,), (mind,), (side,))
+        context = FaithSceneContext('gm:vehicle', (), (), portal_scene=portal)
+
+        def scenario(value):
+            return replace(base, battlefield=replace(base.battlefield,
+                combat_vehicles=(vehicle,), faith_context=replace(context, portal_scene=value)))
+
+        actual = scenario(portal)
+        field = prepare_pc_melee_state(actual).battlefield
+        self.assertNotIn('skeletal-steed', tuple(row.entity_id for row in field.spatial.placements))
+        self.assertEqual(parse_faith_scene_context(faith_scene_context_document(context)), context)
+        with self.assertRaisesRegex(ValueError, 'actual body initial Zone'):
+            scenario(replace(portal, initial_sides=(replace(side, zone_id=zone[:-1] + '1'),)))
+        with self.assertRaisesRegex(ValueError, 'contradictory Portal sides'):
+            scenario(replace(portal, initial_sides=(side, replace(side, id='passenger-side',
+                actor_id='ally:1', side=PortalSide.SECOND))))
+        with self.assertRaisesRegex(ValueError, 'canonical traction animal'):
+            scenario(replace(portal, undead_minds=(replace(mind, mind=UndeadMind.SENTIENT),)))
+        with self.assertRaisesRegex(ValueError, 'cannot invoke'):
+            scenario(replace(portal, boundaries=(replace(boundary, accessible_actor_ids=('skeletal-steed',)),)))
+
     def test_attached_mount_side_references_rider_zone_without_a_second_placement(self):
         from tests.unit.test_pc_mount import scene
         from towr.domain.pc_battlefield_models import build_pc_battlefield

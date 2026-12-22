@@ -68,9 +68,9 @@ EXPECTED_CORE = {
 
 class K1RangedWeaponCombatProfileTests(unittest.TestCase):
     def test_catalog_covers_all_page_95_rows_with_exact_core_values(self) -> None:
-        self.assertEqual(len(RANGED_WEAPON_COMBAT_PROFILES), 15)
+        self.assertEqual(len(RANGED_WEAPON_COMBAT_PROFILES), 16)
         self.assertEqual(len(EXPECTED_CORE),13)
-        self.assertEqual(set(EXPECTED_CORE),set(RangedWeaponId)-{RangedWeaponId.OGRE_PISTOL,RangedWeaponId.DRAGON_BOW})
+        self.assertEqual(set(EXPECTED_CORE),set(RangedWeaponId)-{RangedWeaponId.OGRE_PISTOL,RangedWeaponId.DRAGON_BOW,RangedWeaponId.HOCHLAND_SHARPSHOOTER_RIFLE})
         self.assertEqual(
             {profile.weapon_id for profile in RANGED_WEAPON_COMBAT_PROFILES},
             set(RangedWeaponId),
@@ -123,6 +123,7 @@ class K1RangedWeaponCombatProfileTests(unittest.TestCase):
             RangedWeaponId.CROSSBOW: (0, 1, 0),
             RangedWeaponId.BLUNDERBUSS: (2, 0, 0),
             RangedWeaponId.HOCHLAND_LONG_RIFLE: (0, 0, 1),
+            RangedWeaponId.HOCHLAND_SHARPSHOOTER_RIFLE: (0, 0, 1),
         }
         for weapon_id in RangedWeaponId:
             with self.subTest(weapon_id=weapon_id):
@@ -142,6 +143,7 @@ class K1RangedWeaponCombatProfileTests(unittest.TestCase):
             RangedWeaponId.OGRE_PISTOL,
             RangedWeaponId.HANDGUN,
             RangedWeaponId.HOCHLAND_LONG_RIFLE,
+            RangedWeaponId.HOCHLAND_SHARPSHOOTER_RIFLE,
             RangedWeaponId.REPEATER_PISTOL,
             RangedWeaponId.REPEATER_HANDGUN,
         }

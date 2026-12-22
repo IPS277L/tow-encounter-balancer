@@ -24,6 +24,34 @@ def conditional_context(actor='pc'):
 
 
 class DynamicFaithContextTests(TestCase):
+    def test_dynamic_vehicle_portal_facts_retain_actual_traction_without_actor_slot(self):
+        from tests.integration.test_dynamic_npc_special_sources import document
+        from towr.adapters.dynamic_encounter_json import parse_dynamic_encounter_request
+        from towr.adapters._faith_json import faith_scene_context_document
+        from towr.domain.faith_portal_scene_models import FaithPortalScene, PortalBoundaryOffer, PortalActorSideFact
+        from towr.domain.faith_undead_prayer_models import PortalThresholdShape, PortalShapeKind, PortalSide, FaithUndeadCreatureFact, UndeadMind
+
+        raw = document()
+        raw['scene']['range'] = 'close'
+        raw['scene']['combat_vehicles'] = [dict(id='cart', driver_id='generated-npc:1',
+            kind='trade_cart', gm_confirmation_id='gm:cart', traction_required=1, traction_present=1,
+            traction_animals=[dict(id='horse', kind='skeletal_steed')])]
+        zone = 'arena:zone:0'
+        portal = FaithPortalScene('gm:cart', (PortalBoundaryOffer(
+            PortalThresholdShape('line', 'gm:shape', PortalShapeKind.LINE, (zone,)), ('pc',), ()),),
+            (FaithUndeadCreatureFact('gm:mind', 'horse', UndeadMind.MINDLESS),),
+            (PortalActorSideFact('traction-side', 'gm:side', 'line', 'horse', zone, PortalSide.FIRST),))
+        context = FaithSceneContext('gm:cart', (), (), portal_scene=portal)
+        raw['scene']['faith_context'] = faith_scene_context_document(context)
+        import json
+        description = parse_dynamic_encounter_request(json.dumps(raw)).request
+        actual = description.scenario((description.sample_npc(Random(7)),), 'cart')
+        self.assertEqual(actual.battlefield.faith_context.portal_scene, portal)
+        self.assertNotIn('horse', actual.npc_activation_order)
+        self.assertNotIn('horse', actual.pc_activation_order)
+        with self.assertRaisesRegex(ValueError, 'present in every candidate'):
+            validate_dynamic_faith_context(context, actual.pc_activation_order, actual.pc_activation_order)
+
     def test_only_actual_bodies_receive_their_unchanged_initial_facts(self):
         context = conditional_context()
         guaranteed = ('pc', 'generated-npc:1')

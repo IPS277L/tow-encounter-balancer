@@ -118,7 +118,10 @@ def expected_bilocation_appearance(state):
     from towr.domain.pc_magic_source_models import PcSpellId, pc_spell_definition
 
     from towr.domain.pc_ranald_luck_models import PcRanaldLuckPreludeProof
-    if not state.history or type(state.history[-1]) in (PcRanaldLuckPreludeProof, PcBilocationAppearance):
+    from towr.domain.pc_troll_stupidity_models import PcTrollStupidityProof
+    from towr.domain.pc_npc_grudge_models import PcNpcGrudgeEncounterProof
+    if not state.history or type(state.history[-1]) in (PcRanaldLuckPreludeProof, PcBilocationAppearance,
+            PcTrollStupidityProof,PcNpcGrudgeEncounterProof):
         opened = {row.cast_id for row in state.history if type(row) is PcBilocationAppearance}
         definition = pc_spell_definition(PcSpellId.BILOCATION)
         for row in state.source.ongoing_spells:
@@ -178,7 +181,8 @@ def _swap_body_positions(field, caster, parked):
         free_move_used_entity_ids=tuple(map(swapped, spatial.free_move_used_entity_ids)),
         gave_ground_entity_ids=tuple(map(swapped, spatial.gave_ground_entity_ids)),
         difficult_terrain_tested_entity_ids=tuple(map(swapped, spatial.difficult_terrain_tested_entity_ids))),
-        close_pairs=tuple((swapped(a), swapped(b)) for a, b in field.close_pairs))
+        close_pairs=tuple((swapped(a), swapped(b)) for a, b in field.close_pairs),
+        dry_water_positions=tuple((swapped(actor),zone) for actor,zone in field.dry_water_positions))
 
 
 def _focused_label(focus):
@@ -217,12 +221,18 @@ def _parked_condition_sources(state, appearance, focus):
     from towr.domain.pc_medical_models import PcMedicalTreatmentApplicationProof, PcMedicalSuppressionProof
     from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.pc_staunch_models import PcStaunchWound
+    from towr.domain.pc_npc_necromancy_models import PcNecromancyHeal
     from towr.domain.pc_vitae_models import PcVitaeProof
     from towr.domain.pc_smash_models import PcSmashEffect
     from towr.domain.pc_rust_models import destroyed_rust_object, RustObjectKind
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
+    from towr.domain.pc_troll_stupidity_models import PcTrollStupidityProof
+    from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
+    from towr.domain.pc_melee_result_models import pc_melee_proof_event
     initial_conditions = None
     from towr.domain.injury_models import CharacterInjuryState, WoundConditionEffect
-    for row in reversed(state.history):
+    for raw in reversed(state.history):
+        row=pc_melee_proof_event(raw)
         if row is (appearance if focus is None else focus) or (
                 focus is not None and type(row) in (PcBilocationChannelStart,PcBilocationChannelEnd) and row.focus is focus):
             break
@@ -234,18 +244,25 @@ def _parked_condition_sources(state, appearance, focus):
             result = next((result for target,result in row.falls if target == body),None)
             if result is not None:
                 initial_conditions = result.state
+        if initial_conditions is None and type(row) is PcCoolerHeadsActionProof:
+            effect=next((effect for effect in row.effects if effect.target.body==body),None)
+            if effect is not None:initial_conditions=effect.injury.conditions
+        if initial_conditions is None and type(row) is PcTrollStupidityProof and row.body==body:
+            initial_conditions=row.result.state.conditions
+        if initial_conditions is None and type(row) is PcNpcDistractionExpiredProof and row.body==body:
+            initial_conditions=row.injury.conditions
         if type(row) is PcMedicalTreatmentApplicationProof and row.result.target_id == caster:
             retired.update(effect.condition for effect in row.result.removed_effects if type(effect) is WoundConditionEffect)
         if type(row) is PcMedicalSuppressionProof and row.result.suppression is not None:
             suppression = row.result.suppression
             if suppression.target_id == caster:
                 retired.update(effect.condition for effect in suppression.suppressed_effects if type(effect) is WoundConditionEffect)
-        if type(row) is PcMagicEffectProof and type(row.result) is PcStaunchWound and row.result.target_id == caster:
+        if type(row) is PcMagicEffectProof and type(row.result) in (PcStaunchWound,PcNecromancyHeal) and row.result.target_id == caster:
             treatment = row.result
             if type(treatment.before) is CharacterInjuryState:
                 retired.update(effect.condition for effect in treatment.before.active_wound_effects
                     if type(effect) is WoundConditionEffect and effect not in treatment.state.active_wound_effects)
-            elif treatment.healed and treatment.profile_drained_before and not treatment.profile_drained_after:
+            elif treatment.profile_drained_before and not treatment.profile_drained_after:
                 retired.add(Condition.DRAINED)
         if type(row) is PcVitaeProof and row.item.caster_id == caster and type(row.before) is CharacterInjuryState:
             retired.update(effect.condition for effect in row.before.active_wound_effects
@@ -470,18 +487,23 @@ def portal_sides_after_bilocation(sides, proof, placements):
     return sides
 
 
-def physical_spell_targets(state, actor_ids):
-    """Keep normal target order and include the actual other body of each target."""
+def physical_spell_targets(state, actor_ids, *, origin=None, reachable=False):
+    """Keep actual body order; explicit physical targeting respects containment."""
     parked = {owner: body for body, owner in bilocation_body_owners(state).items()}
-    return tuple(body for actor in actor_ids for body in (
+    placements=tuple(body for actor in actor_ids for body in (
         (actor, parked[actor]) if actor in parked else (actor,)))
+    if not reachable:return placements
+    from towr.domain.pc_gullet_models import gullet_area_target_allowed
+    return tuple(body for body in placements if gullet_area_target_allowed(state,origin,body))
 
 
 def shared_spell_target_placements(state, caster, owner, ranges):
     """Reach a shared wound or inventory item at an actual body placement."""
     from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.pc_gullet_models import gullet_area_target_allowed
 
     return tuple(placement for placement in physical_spell_targets(state,(owner,))
+        if (owner==caster or gullet_area_target_allowed(state,caster,placement))
         if state.battlefield is None or battlefield_range(state.battlefield,caster,placement) in ranges)
 
 
@@ -649,6 +671,9 @@ def bilocation_body_history(state, actor, *, body=None, start=0, since_creation=
     from towr.domain.pc_turn_start_models import pc_turn_start_evidence
     from towr.domain.pc_curse_of_years_models import PcInitialAgeing
     from towr.domain.pc_initial_material_models import PcInitialCombustion
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
+    from towr.domain.pc_troll_stupidity_models import PcTrollStupidityProof
+    from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
     if not hasattr(state,'source') or _fact(state,actor) is None:
         for index, row in enumerate(state.history[start:],start):
             yield index,pc_melee_proof_event(row)
@@ -692,6 +717,19 @@ def bilocation_body_history(state, actor, *, body=None, start=0, since_creation=
                 if target.body_id == bodies[appearance.cast_id]:
                     yield index,proof
                 continue
+        if appearance is not None and type(proof) is PcCoolerHeadsActionProof:
+            affected=tuple(effect.target.body for effect in proof.effects if effect.target.actor_id==actor)
+            if affected:
+                if any(body is not None and body.body_id==bodies[appearance.cast_id] for body in affected):yield index,proof
+                continue
+        if (appearance is not None and type(proof) is PcTrollStupidityProof and proof.actor_id==actor
+                and proof.body is not None):
+            if proof.body.body_id==bodies[appearance.cast_id]:yield index,proof
+            continue
+        if (appearance is not None and type(proof) is PcNpcDistractionExpiredProof
+                and proof.source.actor_id==actor and proof.body is not None):
+            if proof.body.body_id==bodies[appearance.cast_id]:yield index,proof
+            continue
         if appearance is not None and pc_turn_start_evidence(proof) is None:
             focused_body = actor if _focused_label(focus) is BilocationBody.FIRST else appearance.bodies.second.placement.entity_id
             if focused_body != bodies[appearance.cast_id]:
@@ -830,8 +868,11 @@ def bilocation_channel_declaration(state: PcMeleeState) -> CombatActionDeclarati
         return None
     from towr.domain.turn_models import CombatActionDeclaration, CombatActionKind, ImproviseKind, ManoeuvreKind
     actor = channel.focus.turn_actor_id
+    from towr.domain.pc_bray_magic_models import devolved
+    if devolved(state,actor):return None
     from towr.domain.pc_pit_of_despair_models import pit_burial
-    if pit_burial(state,actor) is not None:
+    from towr.domain.pc_gullet_models import gullet_containment
+    if pit_burial(state,actor) is not None or gullet_containment(state,actor) is not None:
         return None
     from towr.domain.pc_fascinating_rift_models import rift_run_selected
     if rift_run_selected(state):
@@ -952,8 +993,11 @@ def expected_channel_medical_preparation(state):
     from towr.domain.pc_medical_equipment_models import expected_medical_preparation
     turn = state.round_state.active_turn
     from towr.domain.pc_pit_of_despair_models import pit_burial
-    if turn is None or turn.action_slots or pit_burial(state,turn.actor_id) is not None:
+    from towr.domain.pc_gullet_models import gullet_containment
+    if turn is None or turn.action_slots or pit_burial(state,turn.actor_id) is not None or gullet_containment(state,turn.actor_id) is not None:
         return None
+    from towr.domain.pc_bray_magic_models import devolved
+    if devolved(state,turn.actor_id):return None
     from towr.domain.pc_golden_voice_models import _available_body
     if not _available_body(state,turn.actor_id):
         return None
@@ -974,7 +1018,9 @@ def expected_channel_movement(state):
     from towr.domain.turn_models import ManoeuvreKind
     turn=state.round_state.active_turn
     from towr.domain.pc_pit_of_despair_models import pit_burial
-    if turn is None or turn.action_slots or pit_burial(state,turn.actor_id) is not None:
+    from towr.domain.pc_gullet_models import gullet_containment
+    if (turn is None or turn.action_slots or pit_burial(state,turn.actor_id) is not None
+            or gullet_containment(state,turn.actor_id) is not None):
         return None
     from towr.domain.pc_fascinating_rift_models import active_fascinating_rift, expected_rift_free_move
     if (rift := active_fascinating_rift(state, turn.actor_id)) is not None:
@@ -1094,7 +1140,9 @@ def expected_channel_boundary(state, *, check_apparition=True):
                 return PcBilocationChannelEnd(channel.cast_id,state.round_state.round_number,focused)
         return PcBilocationChannelEnd(channel.cast_id,state.round_state.round_number,None)
     from towr.domain.turn_models import CombatTurnStartResult
-    if turn.action_slots or type(state.history[-1]) not in (CombatTurnStartResult, PcBilocationFocus):
+    from towr.domain.pc_gullet_models import gullet_start_phase_history
+    if turn.action_slots or (type(state.history[-1]) not in (CombatTurnStartResult, PcBilocationFocus)
+            and not gullet_start_phase_history(state,actor)):
         return None
     for appearance, focus in pairs:
         source = appearance.bodies.source
@@ -1134,6 +1182,7 @@ def expected_bilocation_reveal(state):
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof
     from towr.domain.pc_riposte_models import PcRiposteProof
     from towr.domain.pc_blunderbuss_models import PcBlunderbussTargetProof
+    from towr.domain.pc_warped_form_models import PcWarpedFormTargetProof
     last = state.history[-1]
     if type(last) in pc_kernel_attack_types():
         impact = pc_kernel_resolution(last).bilocation_reveal
@@ -1141,7 +1190,7 @@ def expected_bilocation_reveal(state):
         result = last.result
         impact = result if type(result) is BilocationImpactReveal else getattr(result, 'bilocation_reveal', None)
     elif type(last) in (PcWeaponHazardProof, PcFallingProof, PcWaterHazardProof, PcRiposteProof,
-            PcBlunderbussTargetProof):
+            PcBlunderbussTargetProof,PcWarpedFormTargetProof):
         impact = None if last.result is None else last.result.bilocation_reveal
     elif type(last) in (PcTurnEndProof, PcIncapacitatedTurnEndProof) and last.critical is not None:
         from towr.domain.bilocation_impact_models import BilocationHarm
@@ -1211,6 +1260,7 @@ def expected_bilocation_step(state):
         return appearance
     from towr.domain.pc_weapon_area_models import expected_weapon_bilocation_focus
     from towr.domain.pc_blunderbuss_models import expected_blunderbuss_bilocation_focus
+    from towr.domain.pc_warped_form_models import expected_warped_form_bilocation_focus
     from towr.domain.pc_water_hazard_models import expected_water_bilocation_focus
     from towr.domain.pc_smash_models import expected_smash_bilocation_focus
     from towr.domain.pc_screaming_skull_models import expected_skull_bilocation_focus
@@ -1219,12 +1269,22 @@ def expected_bilocation_step(state):
     if fall is not None:
         return focus_for_bilocation_target(state,fall[1].falling_body)
     from towr.domain.pc_silver_horn_models import expected_silver_horn_focus
-    return (expected_bilocation_reveal(state)
-        or expected_bilocation_end(state) or expected_weapon_bilocation_focus(state)
-        or expected_blunderbuss_bilocation_focus(state) or expected_bilocation_magic_focus(state)
+    from towr.domain.pc_wyvern_stench_models import expected_wyvern_stench_focus
+    from towr.domain.pc_charging_bull_models import charging_bull_focus
+    from towr.domain.pc_gullet_models import due_gullet_capture,expected_gullet_focus
+    from towr.domain.pc_giant_models import expected_giant_jump_focus,expected_giant_throw_focus
+    first=expected_bilocation_reveal(state) or expected_bilocation_end(state)
+    if first is not None:return first
+    if due_gullet_capture(state) is not None:return expected_gullet_focus(state)
+    return (expected_weapon_bilocation_focus(state)
+        or expected_blunderbuss_bilocation_focus(state) or expected_warped_form_bilocation_focus(state) or expected_bilocation_magic_focus(state)
         or expected_smash_bilocation_focus(state)
         or expected_water_bilocation_focus(state)
         or expected_silver_horn_focus(state)
+        or expected_wyvern_stench_focus(state)
+        or charging_bull_focus(state)
+        or expected_giant_jump_focus(state)
+        or expected_giant_throw_focus(state)
         or _restore_acting_body_after_effects(state)
         or expected_channel_boundary(state) or expected_bilocation_focus(state)
         or expected_skull_bilocation_focus(state))
@@ -1233,6 +1293,18 @@ def expected_bilocation_step(state):
 def project_bilocation_step(state, proof):
     from towr.domain._pc_projection_common import _same
     expected = expected_bilocation_step(state)
+    from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof,expected_pc_npc_distraction_expiry
+    if type(proof) is PcNpcDistractionExpiredProof and proof==expected_pc_npc_distraction_expiry(state):
+        return None
+    if type(expected) is PcBilocationAppearance:
+        # A pre-existing NPC attention source precedes the new copy. The
+        # canonical appearance inherits the already settled body Conditions.
+        from towr.domain.pc_npc_grudge_models import PcNpcGrudgeEncounterProof,expected_pc_npc_grudge_encounter
+        from towr.domain.pc_troll_stupidity_models import PcTrollStupidityProof,expected_troll_stupidity
+        if type(proof) is PcNpcGrudgeEncounterProof and proof==expected_pc_npc_grudge_encounter(state):
+            return None
+        if type(proof) is PcTrollStupidityProof and proof==expected_troll_stupidity(state):
+            return None
     if expected is None and type(proof) not in BILOCATION_PROOFS:
         channel = active_bilocation_channel(state)
         if channel is not None:
@@ -1325,6 +1397,15 @@ def _focus_updates(state, proof, appearance, focus):
         else:
             changes.update(defeated=False,defeat_cause=None)
     _put_injury(state,updates,caster,replace(injury,**changes))
+    from towr.domain.pc_npc_distraction_models import ordered_npc_distractions,npc_distraction_for_body,_distracts_on_wound,npc_has_grudges
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+    if caster not in state.source.pc_activation_order and (
+            _distracts_on_wound(definition:=pc_actor_npc_snapshot(state,caster).definition) or npc_has_grudges(definition)):
+        body=_body_targets(appearance,focus)[appearance.bodies.second.placement.entity_id]
+        cause=npc_distraction_for_body(state,caster,body)
+        bank=tuple(row for row in state.npc_distractions if row.actor_id!=caster)
+        if cause is not None:bank=(*bank,cause)
+        updates['npc_distractions']=ordered_npc_distractions(state.source,bank,state=state)
     if incoming or any(modifier.target_id == caster for modifier in state.magic_modifiers):
         updates['magic_modifiers'] = (*tuple(modifier for modifier in state.magic_modifiers
             if modifier.target_id != caster or modifier.kind is PcMagicTaskKind.FELLOWSHIP_GRIM), *incoming)

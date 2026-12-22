@@ -68,7 +68,15 @@ def pc_summon_turn_eligible(state, actor: str) -> bool:
 
 def pc_creature_undead_status(state, actor: str) -> bool | None:
     """The paid full White Wolf source supplies its own creature nature."""
+    from towr.domain.pc_brute_ability_models import actor_is_undead_warlord
+    from towr.domain.pc_nehekharan_models import nehekharan_immortal
+    from towr.domain.pc_vampire_models import actor_vampire
+    if actor_is_undead_warlord(state,actor) or nehekharan_immortal(state,actor) or actor_vampire(state,actor):return True
     if pc_summon(state,actor) is not None:return False
+    from towr.domain.pc_actor_models import pc_companion
+    if pc_companion(state,actor) is not None:
+        from towr.domain.pc_companion_effect_models import companion_profile
+        return companion_profile(state,actor).undead
     from towr.domain.pc_reinforcement_models import pc_reinforcement
     from towr.domain.faith_creature_source_models import FullCreatureSource
     row=pc_reinforcement(state,actor)
@@ -77,7 +85,8 @@ def pc_creature_undead_status(state, actor: str) -> bool | None:
         if type(npc) is FullCreatureSource:
             return npc.undead
         from towr.domain.pc_daemon_rift_models import PcDaemonArrival
-        if type(row.source.arrival) is PcDaemonArrival:
+        from towr.domain.pc_whistleblower_models import WhistleblowerArrival
+        if type(row.source.arrival) in (PcDaemonArrival,WhistleblowerArrival):
             return False
         return row.source.arrival.spec.undead
     from towr.domain.pc_necromancy_models import scene_undead_creature
@@ -85,6 +94,10 @@ def pc_creature_undead_status(state, actor: str) -> bool | None:
         return True
     original = next((row for row in state.source.npc_sources if row.state.actor_id == actor), None)
     if original is not None:
+        from towr.domain.monstrosity_models import MonstrosityReactionKind
+        monster=original.definition.monstrosity
+        if monster is not None and monster.reaction is MonstrosityReactionKind.UNDEAD:
+            return True
         source = original.definition.generated_components
         if type(source) is FullCreatureSource:
             return source.undead

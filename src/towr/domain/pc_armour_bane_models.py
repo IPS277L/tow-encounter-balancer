@@ -27,7 +27,8 @@ def build_armour_bane_application(state,request,execution,weapon_use)->ArmourBan
         return None
     before=impact.resilience
     sources=armour_bane_eligible_sources(weapon_use,before)
-    if not sources or (before.bonus==0 and not before.is_armoured):
+    if (not sources or (before.bonus==0 and not before.is_armoured)
+            or (before.sundering_loss and before.total <= before.toughness and before.bonus)):
         return None
     return ArmourBaneApplication(request.id,request.actor_id,request.target_id,talent,
         weapon_use,sources,before)
@@ -42,6 +43,7 @@ def armour_bane_attack_updates(state,application,updates):
     """
     if application is None or application.target_id in state.source.pc_activation_order:
         return updates
+    from towr.domain.pc_sundering_models import sundering_resilience
     from towr.domain.pc_npc_resilience_models import npc_base_equipment_resilience
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
@@ -58,7 +60,7 @@ def armour_bane_attack_updates(state,application,updates):
         current=pc_actor_npc_snapshot(view,actor)
         base=pc_prayer_resilience(view,actor,
             ongoing_armour_resilience(view,actor,pc_familiar_resilience(view,actor,npc_base_equipment_resilience(view,actor))))
-        resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
+        resilience=sundering_resilience(state,actor,armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application)))
         snapshot=replace(current,state=replace(current.state,current_resilience=resilience))
         return dict(updates,**pc_actor_npc_update(view,actor,snapshot=snapshot))
     companion=None if actor in state.source.npc_activation_order else pc_companion(state,actor)
@@ -73,7 +75,7 @@ def armour_bane_attack_updates(state,application,updates):
             raise ValueError('Armour Bane cannot replace the actual mount body, identity or side')
         base=pc_prayer_resilience(state,actor,
             ongoing_armour_resilience(state,actor,pc_familiar_resilience(state,actor,npc_base_equipment_resilience(state,actor))))
-        resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
+        resilience=sundering_resilience(state,actor,armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application)))
         body=replace(current,snapshot=replace(current.snapshot,
             state=replace(current.snapshot.state,current_resilience=resilience)))
         return dict(updates,companions=tuple(body if row.rider_id==body.rider_id else row for row in rows))
@@ -83,7 +85,7 @@ def armour_bane_attack_updates(state,application,updates):
     base=pc_prayer_resilience(state,actor,
         ongoing_armour_resilience(state,actor,pc_familiar_resilience(state,actor,
             npc_base_equipment_resilience(state,actor,shield_held=shield))))
-    resilience=armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application))
+    resilience=sundering_resilience(state,actor,armour_bane_resilience_from_sources(base,(*armour_bane_applications(state,actor),application)))
     return dict(updates,enemies=tuple(replace(enemy,state=replace(enemy.state,current_resilience=resilience))
         if enemy.state.actor_id==actor else enemy for enemy in enemies))
 
@@ -154,4 +156,5 @@ def armour_bane_applications(state,actor_id:str)->tuple[ArmourBaneApplication,..
 
 
 def armour_bane_resilience(state,actor_id:str,base:ResilienceProfile)->ResilienceProfile:
-    return armour_bane_resilience_from_sources(base,armour_bane_applications(state,actor_id))
+    from towr.domain.pc_sundering_models import sundering_resilience
+    return sundering_resilience(state,actor_id,armour_bane_resilience_from_sources(base,armour_bane_applications(state,actor_id)))

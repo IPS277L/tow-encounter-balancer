@@ -64,11 +64,6 @@ class PcBitterStaggerProof:
         validate_pc_martyr_interception(self.source,self.result,self.request.target_id)
         if self.result.minion_stagger_defeat is not None:
             raise ValueError('Bitter non-Wound authored Minion defeat needs its actual source-specific equipment owner')
-        if self.result.profile_wound is not None:
-            from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-            from towr.domain.pc_faith_casting_models import validate_faith_magic_profile_aftermath
-            validate_faith_magic_profile_aftermath(pc_actor_npc_snapshot(self.source,self.request.target_id).definition,
-                self.result.profile_wound)
 
     @property
     def id(self):return self.request.id+':actual-application'
@@ -128,7 +123,11 @@ def apply_pc_bitter_stagger(before,proof,updates):
             ledger=append_morr_mortality(ledger,MorrBitterProfileWound(proof))
         bank[index]=ledger
     updates['morr_protections']=tuple(bank)
-    _put_injury(before,updates,target,proof.result.state)
+    injury = proof.result.state
+    if proof.result.profile_wound is not None:
+        from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+        injury = actor_brute_profile_bands(before,target,injury,proof.result.profile_wound.state_change)
+    _put_injury(before,updates,target,injury)
     updates.update(pending=proof.result.follow_ups,pending_wound=proof.result.pending_character_wound,
         pending_actor_id=target if proof.result.follow_ups or proof.result.pending_character_wound is not None else None)
 
@@ -175,8 +174,6 @@ def expected_pc_bitter_profile_ack(state):
 def apply_pc_bitter_profile_ack(before,proof,updates):
     if type(proof) is not PcBitterProfileAck or not _same(proof.source,before) or not _same(proof,expected_pc_bitter_profile_ack(before)):
         raise ValueError('Bitter health ACK replaced its actual complete pending source')
-    # Every supported generated profile aftermath is already its literal K1
-    # health result. Authored aftermath is refused by the application owner.
     updates['pending']=before.pending[1:]
     if not updates['pending']:updates['pending_actor_id']=None
     target=before.pending_actor_id;clock=updates.get('round_state',before.round_state)

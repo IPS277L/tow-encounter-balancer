@@ -23,7 +23,7 @@ def validate_npc_ranged_counts(counts,scenario,*,started_rounds: int,actions: in
     from towr.simulation.pc_rapid_reload_statistics import rapid_reload_count_by_actor
     rapid=rapid_reload_count_by_actor(rapid_reload_counts,scenario)
     from towr.domain.pc_npc_ranged_source_models import (
-        pc_npc_ranged_profile,validate_pc_npc_ranged_policies,
+        pc_npc_ranged_profile,validate_pc_npc_ranged_policies,possible_transferred_weapon_kinds,
     )
     from towr.domain.weapon_capability_models import weapon_ranged_requirements
     from towr.domain.weapon_catalog import WeaponKind
@@ -52,7 +52,7 @@ def validate_npc_ranged_counts(counts,scenario,*,started_rounds: int,actions: in
         # Shooting profile. A carried Repeater remains a concrete capability.
         kinds=(tuple(item.kind for item in components.weapons) if components is not None
             else (WeaponKind(pc_npc_ranged_profile(definition).weapon_id.value),))
-        requirements=weapon_ranged_requirements(kinds)
+        requirements=weapon_ranged_requirements((*kinds,*possible_transferred_weapon_kinds(scenario,row.actor_id)))
         if row.bonus_shots and (requirements is None or not requirements.repeater):
             raise ValueError('NPC inventory has no optional bonus-shot weapon')
     if sum(row.shots+row.reload_actions for row in counts)>actions:

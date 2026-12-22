@@ -175,11 +175,14 @@ class M2NpcRoundExclusionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "both sides"):
             advance_combat_round(CombatRoundAdvanceRequest("next", source.round_state, fresh[:2]))
 
-    def test_retreat_does_not_mistake_exclusion_for_start_or_completed_enemy_turns(self):
-        for enemies_first in (False, True):
-            state = replace(retreat_round(enemies_first=enemies_first), excluded_turn_entity_ids=("enemy:1",))
-            with self.subTest(enemies_first=enemies_first), self.assertRaisesRegex(ValueError, "not supported"):
-                retreat_declaration(state=state)
+    def test_retreat_does_not_mistake_exclusion_for_completed_enemy_turns(self):
+        state=replace(retreat_round(),excluded_turn_entity_ids=("enemy:1",))
+        self.assertEqual(retreat_declaration(state=state).round_state,state)
+        state=replace(retreat_round(enemies_first=True),excluded_turn_entity_ids=("enemy:1",))
+        with self.assertRaises(ValueError):
+            retreat_declaration(state=state)
+        state=replace(state,completed_turn_entity_ids=("enemy:2",))
+        self.assertEqual(retreat_declaration(state=state).round_state,state)
 
     def test_typed_requests_and_results_reject_malformed_inputs(self):
         source = defeat(request(), 0)

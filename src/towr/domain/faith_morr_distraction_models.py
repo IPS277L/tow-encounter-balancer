@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
     from towr.domain.pc_distraction_models import PcDistractEnded, PcDistractProof, PcDistractRecovery
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
 
@@ -36,13 +37,15 @@ class MorrNpcDistractionExpiry:
     @property
     def battle_id(self):return self.source.source.id
     @property
-    def source_id(self):return self.battle_id+':distraction-expiry:'+self.target_id+':'+self.proof.death_source_id
+    def source_id(self):return self.battle_id+':distraction-expiry:'+self.target_id+':'+self.proof.death_source_id+(
+        '' if self.proof.body is None else ':'+self.proof.body.body_id)
     @property
     def previous_state(self):
         from towr.domain.pc_actor_models import pc_actor_injury
         return pc_actor_injury(self.source,self.target_id)
     @property
     def state(self):
+        if self.proof.injury is not None:return self.proof.injury
         return replace(self.previous_state,
             conditions=self.previous_state.conditions.without_condition(Condition.DISTRACTED))
 
@@ -50,7 +53,7 @@ class MorrNpcDistractionExpiry:
 @dataclass(frozen=True, slots=True)
 class MorrDistraction:
     source: PcMeleeState
-    proof: PcDistractEnded | PcDistractProof | PcGroupDistractProof | PcDistractRecovery | PcInvestigationProof | PcCrystalBallProof
+    proof: PcDistractEnded | PcDistractProof | PcGroupDistractProof | PcCoolerHeadsActionProof | PcDistractRecovery | PcInvestigationProof | PcCrystalBallProof
     target_id: str
     previous_state: CharacterInjuryState | ProfileInjuryState = field(init=False)
     state: CharacterInjuryState | ProfileInjuryState = field(init=False)

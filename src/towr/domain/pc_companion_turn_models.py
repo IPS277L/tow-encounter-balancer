@@ -51,10 +51,21 @@ def companion_uses_recovery_turn(state):
     if pending_mounted_extra(state,actor) is not None:return False
     from towr.domain.pc_beast_command_models import pc_beast_command,pc_beast_selected_action
     from towr.domain.turn_models import CombatActionKind
+    if pc_companion(state,actor).snapshot.definition.monstrosity is not None and pc_beast_command(state,actor) is None:
+        from towr.domain.pc_monster_breath_models import selected_monster_breath
+        if selected_monster_breath(state) is not None:return False
+        return (turn.action_slots[-1].declaration.kind is CombatActionKind.RECOVER if (turn:=state.round_state.active_turn).action_slots
+            else _monster_recover_selected(state,actor))
     if pc_beast_command(state,actor) is None:return True
     turn=state.round_state.active_turn
     return (turn.action_slots[-1].declaration.kind is CombatActionKind.RECOVER if turn.action_slots
         else pc_beast_selected_action(state) is CombatActionKind.RECOVER)
+
+
+def _monster_recover_selected(state,actor):
+    if pc_companion(state,actor).snapshot.definition.monstrosity is None:return False
+    from towr.domain.pc_battlefield_movement_models import pc_battlefield_npc_recover_selected
+    return companion_recover_needed(state,actor) or pc_battlefield_npc_recover_selected(state)
 
 
 def _command_selects_standard_recover(state,actor):
@@ -68,7 +79,7 @@ def _command_selects_standard_recover(state,actor):
 def build_companion_recover(state):
     from towr.domain.pc_necromancy_battlefield_models import dwellers_prone_target
     actor = _active_companion(state)
-    if actor is None or not (companion_recover_needed(state,actor) or _command_selects_standard_recover(state,actor)):
+    if actor is None or not (companion_recover_needed(state,actor) or _command_selects_standard_recover(state,actor) or _monster_recover_selected(state,actor)):
         raise ValueError('no actual companion standard Recover is selected')
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     conditions = pc_actor_injury(state, actor).conditions
@@ -97,6 +108,7 @@ def expected_companion_wait(state):
     actor = _active_companion(state)
     if actor is None or state.round_state.active_turn.action_slots or companion_recover_needed(state, actor):
         return None
+    if pc_companion(state,actor).snapshot.definition.monstrosity is not None:return None
     from towr.domain.pc_beast_command_models import pc_beast_command
     from towr.domain.pc_condition_recover_models import selected_transient_recover
     if pc_beast_command(state,actor) is not None or selected_transient_recover(state) is not None:return None
@@ -148,7 +160,8 @@ def _project_companion_turn(state,proof,materialize):
     elif type(proof) is CombatActionSlotResult:
         from towr.domain.pc_condition_recover_models import selected_transient_recover
         if turn.action_slots or not (companion_recover_needed(state,actor)
-                or _command_selects_standard_recover(state,actor) or selected_transient_recover(state) is not None):
+                or _command_selects_standard_recover(state,actor) or _monster_recover_selected(state,actor)
+                or selected_transient_recover(state) is not None):
             raise ValueError('passive companion may reserve only one necessary Recover')
         expected = reserve_combat_action_slot(CombatActionSlotRequest(pc_melee_action_id(state, actor)+':reserve',
             state.round_state, actor, CombatActionDeclaration(CombatActionKind.RECOVER), ActionSlotGrant.STANDARD))

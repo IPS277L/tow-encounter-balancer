@@ -8,6 +8,16 @@ def faith_oath_tests(proof):
     a departed caster is a new roll of a frozen profile, without an Oath use.
     No before-frame graph or descriptive future source is traversed.
     """
+    from towr.domain.pc_group_retreat_models import PcGroupRetreatProof,PcRetreatCoverProof
+    from towr.domain.pc_vehicle_models import PcVehicleDriveProof,PcVehicleAttackProof,PcVehicleFaultProof,PcVehicleDepartureProof,PcVehicleFireProof
+    if type(proof) in (PcVehicleDriveProof,PcVehicleAttackProof,PcVehicleFaultProof):return proof.tests
+    if type(proof) in (PcVehicleDepartureProof,PcVehicleFireProof):return ()
+    from towr.domain.pc_vehicle_traction_models import (PcVehicleTractionControlProof,PcVehicleTractionRecoveryProof,
+        PcVehicleTractionExposureProof,PcVehicleTractionStaggerProof)
+    if type(proof) is PcVehicleTractionControlProof:return proof.tests
+    if type(proof) in (PcVehicleTractionRecoveryProof,PcVehicleTractionExposureProof,PcVehicleTractionStaggerProof):return ()
+    if type(proof) is PcGroupRetreatProof:return proof.tests
+    if type(proof) is PcRetreatCoverProof:return ()
     from towr.domain.pc_silver_horn_models import PcSilverHornActionProof,PcSilverHornTerrainProof
     if type(proof) in (PcSilverHornActionProof,PcSilverHornTerrainProof):
         row=proof.fate.result
@@ -20,7 +30,12 @@ def faith_oath_tests(proof):
         return ((actor,request if glorious is None else glorious.test,result),)
     if type(proof) is PcPerceptionProof:return perception_test_participants(proof)
     from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
-    if type(proof) is PcShortSizeHidingProof:return proof.tests
+    from towr.domain.pc_thieving_blighter_models import PcThievingBlighterTheftProof
+    from towr.domain.pc_prebattle_people_models import PcPrebattlePeopleProof
+    from towr.domain.pc_persuade_models import PcPersuadeProof
+    if type(proof) in (PcShortSizeHidingProof,PcThievingBlighterTheftProof,PcPrebattlePeopleProof,PcPersuadeProof):return proof.tests
+    from towr.domain.pc_charging_bull_models import PcChargingBullProof
+    if type(proof) is PcChargingBullProof:return proof.tests
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.pc_prayer_test_fate_models import pc_prayer_effect_tests
     from towr.domain.pc_hoarfrost_models import PcHoarfrostReactionProof
@@ -70,6 +85,10 @@ def faith_oath_wounds(proof):
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.pc_drowned_prayer_models import PcDrownedPrayerEffect
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof
+    if type(proof) is PcRetreatCoverProof:
+        wound=None if proof.blood is None else proof.blood.character_wound
+        return () if wound is None else (wound,)
     impact=None
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof
     from towr.domain.pc_ingestion_models import PcIngestionProof

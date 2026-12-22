@@ -37,7 +37,7 @@ ABLAZE_HAZARD_RULE_ID = 'RULE-HEALTH-008:ablaze-hazard'
 
 
 def expected_area_primary_resolution(kernel, attack):
-    from towr.domain.pc_hit_condition_models import pc_pre_stagger_target
+    from towr.domain.pc_hit_condition_models import pc_pre_stagger_target,expected_pc_hit_target
     from towr.domain.resolution_models import ResolutionResult,ConditionImpactResult,AttackerStaggerRequest
     from towr.domain.attack_models import MissConsequence
     from towr.domain.weapon_impact_preparation import is_blast_impact,is_oil_impact
@@ -49,14 +49,16 @@ def expected_area_primary_resolution(kernel, attack):
     if is_blast_impact(kernel.attack.impact_spec):
         from towr.rules.kernel import _resolve_hazard_impact
         result=_resolve_hazard_impact(replace(kernel,target_state=target),attack,kernel.attack.impact_spec)
-        return replace(result,applied_secondary_rule_ids=rules)
+        after,applications,rules=expected_pc_hit_target(kernel,attack.outcome,result.target_state)
+        return replace(result,target_state=after,condition_applications=applications,applied_secondary_rule_ids=rules)
     if not is_oil_impact(kernel.attack.impact_spec):
         raise ValueError('area primary requires its exact Oil/Blast source')
     application=resolve_condition_application(ConditionApplicationRequest(kernel.id+':condition-impact',
         target.conditions,Condition.ABLAZE,OIL_IMPACT_RULE_ID,immunities=kernel.target_effect_immunities))
+    after,applications,rules=expected_pc_hit_target(kernel,attack.outcome,replace(target,conditions=application.state))
     return ResolutionResult(kernel.id,attack,ConditionImpactResult(application),
-        replace(target,conditions=application.state),None,None,None,None,None,(),
-        condition_applications=(application,),applied_secondary_rule_ids=rules)
+        after,None,None,None,None,None,(),
+        condition_applications=(application,*applications),applied_secondary_rule_ids=rules)
 
 
 def _same(actual, expected, message):
@@ -71,7 +73,9 @@ def _injury(state, actor):
 
 
 def _alive(state, actor):
-    return actor in pc_active_actor_ids(state)
+    from towr.domain.pc_trained_pet_models import pc_pet,physically_present_pets
+    pet=pc_pet(state,actor)
+    return actor in pc_active_actor_ids(state) if pet is None else pet in physically_present_pets(state)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,15 +97,15 @@ def weapon_area_snapshot(state, request, execution, use):
     centre = request.target_id if hit else request.actor_id
     from towr.domain.pc_bilocation_combat import bilocation_targets_by_placement
     from towr.domain.pc_platter_models import platter_violent_targets
-    targets = platter_violent_targets(state,request.actor_id,weapon_area_target_ids(state,use.kind,centre,hit=hit))
+    targets = platter_violent_targets(state,request.actor_id,weapon_area_target_ids(state,use.kind,centre,hit=hit,origin=request.actor_id))
     bodies = bilocation_targets_by_placement(state)
     return PcWeaponAreaSnapshot(request.id, request.actor_id, request.target_id,
         use.kind, hit, state.battlefield,targets,tuple((target,bodies[target]) for target in targets if target in bodies))
 
 
-def weapon_area_target_ids(state,kind,centre,*,hit=True):
-    from towr.domain.pc_bilocation_combat import physical_spell_targets
-    actors = physical_spell_targets(state,pc_active_actor_ids(state))
+def weapon_area_target_ids(state,kind,centre,*,hit=True,origin=None):
+    from towr.domain.pc_trained_pet_models import physical_area_targets,area_target_zone,area_target_range
+    actors = physical_area_targets(state,pc_active_actor_ids(state),origin=origin)
     targets = []
     for actor in actors:
         if kind is WeaponKind.OIL_FLASK and not hit:
@@ -109,9 +113,9 @@ def weapon_area_target_ids(state,kind,centre,*,hit=True):
         if state.battlefield is None:
             affected = True  # The explicit stationary source is one all-Close Zone.
         elif kind is WeaponKind.OIL_FLASK:
-            affected = actor == centre or battlefield_range(state.battlefield, centre, actor) is RangedWeaponRange.CLOSE
+            affected = actor == centre or area_target_range(state,centre,actor) is RangedWeaponRange.CLOSE
         else:
-            affected = state.battlefield.spatial.placement_for(actor).zone_id == state.battlefield.spatial.placement_for(centre).zone_id
+            affected = area_target_zone(state,actor)==area_target_zone(state,centre)
         if affected:
             targets.append(actor)
     return tuple(targets)
@@ -145,6 +149,9 @@ def throwing_special_value(state,actor,target,kind,attacker,defender):
         distribution=(pc_test_distribution(state,victim,Skill.ENDURANCE,request,include_policy=True)
             if victim in state.source.pc_activation_order else _distribution(request))
         body=_injury(state,victim)
+        from towr.domain.swarm_models import is_swarm_injury
+        if is_swarm_injury(body):
+            return 0.0 if kind is WeaponKind.OIL_FLASK else sum(distribution[:rating])
         if type(body) is ProfileInjuryState:
             return sum(chance*min(max(0,rating-successes),body.wound_limit-body.wounds)
                 for successes,chance in enumerate(distribution))
@@ -155,7 +162,7 @@ def throwing_special_value(state,actor,target,kind,attacker,defender):
     parked = {body:(owner,conditions) for owner,body,conditions in parked_bilocation_bodies(state)}
     def score(centre,hit):
         total=0.0
-        for placement in weapon_area_target_ids(state,kind,centre,hit=hit):
+        for placement in weapon_area_target_ids(state,kind,centre,hit=hit,origin=actor):
             victim, conditions = parked.get(placement,(placement,None))
             if conditions is None:
                 conditions = _injury(state,victim).conditions
@@ -231,10 +238,12 @@ class PcWeaponHazardCompletionProof:
 
 def current_weapon_area(state):
     from towr.domain.pc_melee_result_models import PcAttackProof
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.pc_vehicle_models import PcVehicleAttackProof
     from towr.domain.pc_interceptor_models import interceptor_suspends_phase
     closed = {proof.action_id for proof in state.history if type(proof) is PcWeaponAreaEndProof}
     for proof in state.history:
-        if type(proof) is PcAttackProof and proof.weapon_area is not None:
+        if type(proof) in (PcAttackProof,PcImmediateStrikeProof,PcVehicleAttackProof) and proof.weapon_area is not None:
             if proof.weapon_area.action_id not in closed and not interceptor_suspends_phase(state,proof):
                 return proof.weapon_area
     return None
@@ -248,7 +257,8 @@ def _remaining_area_targets(state, area):
         and proof.request.event_id == area.action_id)
     if area.weapon is WeaponKind.OIL_FLASK and area.hit:
         used.add(area.target_id)  # K1 already applied this exact primary condition.
-    live = frozenset(pc_active_actor_ids(state))
+    from towr.domain.pc_trained_pet_models import physically_present_pets
+    live = frozenset((*pc_active_actor_ids(state),*(row.actor_id for row in physically_present_pets(state))))
     bodies = dict(area.bodies)
     remaining = []
     for placement in area.target_ids:
@@ -260,17 +270,18 @@ def _remaining_area_targets(state, area):
     return tuple(remaining)
 
 
-def _hazard_request(state, actor, event, rating, rule, *, placement_id=None):
+def _hazard_request(state, actor, event, rating, rule, *, placement_id=None, skill=Skill.ENDURANCE,
+        failure_conditions=(), repeated_condition_replacements=()):
     from towr.domain.pc_falling_models import prepare_hazard_avoidance
     from towr.domain.pc_melee_result_models import pc_after_test
     subject = actor if placement_id is None else placement_id
     identifier = event + ':exposure:' + str(len(subject)) + ':' + subject
-    exposure = HazardExposureRequest(identifier, identifier + ':endurance', rating,
-        Skill.ENDURANCE, rule, True, ())
+    exposure = HazardExposureRequest(identifier, identifier + ':' + skill.value, rating,
+        skill, rule, True, failure_conditions,repeated_condition_replacements=repeated_condition_replacements)
     test = prepare_hazard_avoidance(state, actor, exposure,environmental=rule==ABLAZE_HAZARD_RULE_ID)
     injury = _injury(state, actor)
     pc = actor in state.source.pc_activation_order
-    from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+    from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
     from towr.domain.pc_oath_models import pc_oath_wound_options
     from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test
     from towr.domain.pc_bilocation_combat import current_bilocation_target
@@ -280,7 +291,7 @@ def _hazard_request(state, actor, event, rating, rule, *, placement_id=None):
     return PcWeaponHazardRequest(identifier, event, actor, exposure, test, injury,
         pc_after_test(state, actor) if pc else npc_champion_after_test(state,actor) if champion else injury,
         TargetInjuryPolicy.PLAYER if pc else pc_actor_npc_snapshot(state,actor).definition.injury_policy,
-        wound_dice_modifiers=hardy_wound_dice_modifiers(talents),
+        wound_dice_modifiers=actor_wound_dice_modifiers(state,actor,talents),
         wound_negation_options=pc_oath_wound_options(state,actor),
         bilocation_target=current_bilocation_target(state,actor),placement_id=placement_id)
 
@@ -297,11 +308,22 @@ def expected_weapon_bilocation_focus(state):
     from towr.domain.pc_bilocation_combat import focus_for_bilocation_target
     if weapon_hazard_completion(state) is not None:
         return None
+    from towr.domain.pc_necropolis_curse_models import current_necropolis_curse,expected_necropolis_focus
+    if current_necropolis_curse(state) is not None:
+        return expected_necropolis_focus(state)
     area = _ready_weapon_area(state)
     if area is not None and area.bodies:
         targets = _remaining_area_targets(state,area)
         if targets:
             return focus_for_bilocation_target(state,targets[0][2])
+    from towr.domain.pc_unsteady_models import next_unsteady_target, current_unsteady_fall
+    unsteady = next_unsteady_target(state)
+    if current_unsteady_fall(state) is not None:
+        return None if unsteady is None else focus_for_bilocation_target(state,unsteady[3])
+    from towr.domain.pc_monster_breath_models import current_monster_breath, next_monster_breath_target
+    if current_monster_breath(state) is not None:
+        target = next_monster_breath_target(state)
+        return None if target is None else focus_for_bilocation_target(state,target[3])
     _,_,_,body = _next_ablaze_exposure(state)
     return focus_for_bilocation_target(state,body)
 
@@ -337,6 +359,8 @@ def _next_ablaze_exposure(state):
     # still the rider's; the animal receives no extra action or Fate window.
     bodies = tuple(row.snapshot.state.actor_id for row in state.companions
         if row.rider_id == actor and any(mount.actor_id == actor and mount.mounted for mount in state.mounts))
+    from towr.domain.pc_trained_pet_models import physically_present_pets
+    bodies=(*bodies,*(row.actor_id for row in physically_present_pets(state) if row.source.owner_id==actor))
     placements = bilocation_body_targets(state,actor)
     parked = {placement:conditions for owner,placement,conditions in parked_bilocation_bodies(state)
         if owner == actor}
@@ -347,7 +371,10 @@ def _next_ablaze_exposure(state):
     else:
         subjects = ((actor,injury.conditions,surviving_bilocation_target(state,actor)),)
     subjects += tuple((victim,_injury(state,victim).conditions,None) for victim in bodies)
+    from towr.domain.pc_vampire_models import actor_vampire
     for victim, conditions, body in subjects:
+        if actor_vampire(state,victim):
+            continue
         if injury_is_defeated(_injury(state,victim)):
             continue
         if not conditions.has(Condition.ABLAZE):
@@ -367,11 +394,16 @@ def _next_ablaze_exposure(state):
 
 
 def expected_ablaze_hazard(state):
+    from towr.domain.pc_vampire_weakness_models import expected_vampire_weakness
+    vampire=expected_vampire_weakness(state)
+    if vampire is not None:
+        return vampire
     victim,event,rating,_ = _next_ablaze_exposure(state)
     if victim is None:
         return None
     request = _hazard_request(state,victim,event,rating,ABLAZE_HAZARD_RULE_ID)
-    return replace(request,periodic_clock=state.round_state) if pc_companion(state,victim) is not None else request
+    from towr.domain.pc_trained_pet_models import pc_pet
+    return replace(request,periodic_clock=state.round_state) if pc_companion(state,victim) is not None or pc_pet(state,victim) is not None else request
 
 
 def weapon_hazard_resolution_request(request, test):
@@ -405,6 +437,13 @@ def weapon_hazard_completion(state):
 def _canonical_hazard(request, test, result):
     if type(result) is not HazardResolutionResult:
         raise TypeError('weapon Hazard needs its actual typed result')
+    from towr.domain.swarm_models import is_swarm_injury
+    if is_swarm_injury(request.target_injury):
+        from towr.domain.pc_martyr_models import _NoNewDice
+        from towr.rules.hazard_resolution import resolve_hazard
+        expected = resolve_hazard(weapon_hazard_resolution_request(request,test),_NoNewDice())
+        _same(result,expected,'weapon Hazard changed the actual Swarm avoidance or defeat')
+        return
     from towr.domain.talisman_protection_models import protection_receipt, canonical_protected_hazard
     if protection_receipt(result) is not None:
         canonical_protected_hazard(weapon_hazard_resolution_request(request,test),result)
@@ -461,8 +500,13 @@ def _canonical_hazard(request, test, result):
         profile = _expected_profile_wound_result(source,selected)
         wounded = profile.state
         changes = (profile.state_change,) if profile.wounds_inflicted else ()
+        from towr.rules.hazard_resolution import _apply_failure_conditions
+        wounded,conditions,applications = _apply_failure_conditions(request.id,wounded,
+            request.exposure.failure_conditions,request.exposure.repeated_condition_replacements,
+            rule,request.exposure.classification)
+        rules = tuple(dict.fromkeys((rule,*(value for application in applications for value in application.applied_rule_ids))))
         expected = HazardResolutionResult(request.id, wounded, False, test.effective_successes, rating, shortfall,
-            None, None, profile, (), (*consumed,*changes), (rule,))
+            None, None, profile, conditions, (*consumed,*changes), rules, condition_applications=applications)
     _same(result, expected, 'weapon Hazard changed its actual Test/Wound/outcome')
 
 
@@ -480,8 +524,9 @@ def weapon_hazard_attack_wound_source(state, proof):
     if proof.request.exposure.rule_id != BLAST_IMPACT_RULE_ID:
         return None
     from towr.domain.pc_melee_result_models import PcAttackProof
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
     from towr.domain.pc_hit_condition_models import pc_attack_wound_condition_effects
-    attack = next((row for row in reversed(state.history) if type(row) is PcAttackProof
+    attack = next((row for row in reversed(state.history) if type(row) in (PcAttackProof,PcImmediateStrikeProof)
         and row.weapon_area is not None and row.weapon_area.hit
         and row.weapon_area.action_id == proof.request.event_id
         and row.request.target_id == (proof.request.placement_id or proof.request.actor_id)), None)
@@ -495,10 +540,19 @@ def project_weapon_area_step(state, proof):
     if type(proof) is PcWeaponHazardCompletionProof:
         expected = weapon_hazard_completion(state)
         _same(proof, expected, 'weapon Hazard completion was skipped, forged or repeated')
+        original = next(row for row in state.history if type(row) is PcWeaponHazardProof and row.request.id == proof.source_id)
+        if original.request.exposure.failure_conditions:
+            return _with_injury(state,original.request.actor_id,proof.result.state)
         return {}
-    expected = expected_weapon_area_step(state)
+    from towr.domain.pc_necropolis_curse_models import expected_necropolis_curse
+    from towr.domain.pc_gullet_models import expected_gullet_hazard
+    from towr.domain.pc_giant_models import expected_giant_hazard
+    from towr.domain.pc_vehicle_models import expected_vehicle_hazard,VEHICLE_FALL_RULE_ID
+    expected = expected_necropolis_curse(state) or expected_gullet_hazard(state) or expected_giant_hazard(state) or expected_vehicle_hazard(state) or expected_weapon_area_step(state)
     if expected is None:
-        expected = expected_ablaze_hazard(state)
+        from towr.domain.pc_unsteady_models import expected_unsteady_hazard
+        from towr.domain.pc_monster_breath_models import expected_monster_breath_hazard
+        expected = expected_unsteady_hazard(state) or expected_monster_breath_hazard(state) or expected_ablaze_hazard(state)
     if type(proof) in (PcWeaponAreaConditionProof, PcWeaponAreaEndProof):
         _same(proof, expected, 'weapon area changed its frozen victims/order/Condition')
         if type(proof) is PcWeaponAreaEndProof:
@@ -514,7 +568,7 @@ def project_weapon_area_step(state, proof):
     fate = None
     if pc:
         from towr.domain.pc_fate_test_models import validate_pc_test_fate
-        _, fate = validate_pc_test_fate(state, actor, Skill.ENDURANCE, request.avoidance_test,
+        _, fate = validate_pc_test_fate(state, actor, request.exposure.avoidance_skill, request.avoidance_test,
             proof.test, proof.fate_decline, proof.glorious)
         if proof.npc_disposition is not None:
             raise ValueError('PC Hazard cannot invent an NPC disposition')
@@ -524,6 +578,16 @@ def project_weapon_area_step(state, proof):
             raise ValueError('NPC Hazard cannot spend PC Fate')
         _test_result(request.avoidance_test, proof.test)
     _canonical_hazard(request, proof.test, proof.result)
+    from towr.domain.pc_unsteady_models import UNSTEADY_RULE_ID
+    from towr.domain.pc_monster_breath_models import MONSTER_BREATH_RULE_IDS
+    from towr.domain.pc_necropolis_curse_models import NECROPOLIS_CURSE_RULE_ID
+    from towr.domain.gullet_models import GULLET_HAZARD_RULE_ID
+    from towr.domain.giant_models import GIANT_JUMP_RULE_ID
+    from towr.domain.pc_vampire_weakness_models import LAHMIA_HAZARD_RULE_PREFIX
+    if (request.exposure.rule_id in (UNSTEADY_RULE_ID,NECROPOLIS_CURSE_RULE_ID,GULLET_HAZARD_RULE_ID,GIANT_JUMP_RULE_ID,VEHICLE_FALL_RULE_ID)
+            or request.exposure.rule_id in MONSTER_BREATH_RULE_IDS or request.exposure.rule_id.startswith(LAHMIA_HAZARD_RULE_PREFIX)):
+        from towr.domain.pc_talisman_protection import validate_native_protection
+        validate_native_protection(state,proof.result,actor)
     from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
     validate_pc_martyr_hazard_interception(state,proof.result,request.actor_id)
     injury = proof.result.state
@@ -535,6 +599,9 @@ def project_weapon_area_step(state, proof):
     if pc_companion(state, actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_profile, companion_wound_band_injury
         injury = companion_wound_band_injury(companion_profile(state, actor), injury)
+    elif proof.result.profile_wound is not None:
+        from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+        injury = actor_brute_profile_bands(state,actor,injury,proof.result.profile_wound.state_change)
     updates = _with_injury(state, actor, injury, fate=fate)
     updates['pending'] = tuple(item for item in state.pending if type(item) is not HazardExposureRequest)
     if proof.result.deferred_character_wound is not None:
@@ -550,9 +617,7 @@ def project_weapon_area_step(state, proof):
         updates['pending_wound']=proof.result.pending_character_wound
         if proof.result.pending_character_wound is not None:updates['pending_actor_id']=actor
     else:
-        from towr.domain.pc_falling_models import falling_npc_disposition
-        disposition = (falling_npc_disposition(state.source, actor)
-            if proof.result.profile_wound is not None and pc_companion(state,actor) is None else None)
+        disposition = weapon_hazard_disposition(state,request,proof.result)
         if proof.npc_disposition is not disposition:
             raise ValueError('NPC Hazard requires its actual agreed GM disposition')
         if proof.result.state.defeated:
@@ -565,6 +630,38 @@ def project_weapon_area_step(state, proof):
     from towr.domain.pc_magic_models import consume_magic_modifiers
     updates['magic_modifiers'] = consume_magic_modifiers(state.magic_modifiers, proof)
     return updates
+
+
+def weapon_hazard_disposition(state, request, result):
+    from towr.domain.pc_vehicle_models import VEHICLE_FALL_RULE_ID,vehicle_hazard_disposition
+    if request.exposure.rule_id==VEHICLE_FALL_RULE_ID:return vehicle_hazard_disposition(state,request,result)
+    from towr.domain.pc_trained_pet_models import pc_pet
+    if pc_pet(state,request.actor_id) is not None:return None
+    from towr.domain.pc_unsteady_models import UNSTEADY_RULE_ID, unsteady_hazard_disposition
+    from towr.domain.pc_falling_models import falling_npc_disposition
+    from towr.domain.pc_necropolis_curse_models import NECROPOLIS_CURSE_RULE_ID,necropolis_curse_disposition
+    from towr.domain.gullet_models import GULLET_HAZARD_RULE_ID
+    from towr.domain.giant_models import GIANT_JUMP_RULE_ID
+    if request.exposure.rule_id==GIANT_JUMP_RULE_ID:
+        from towr.domain.pc_giant_models import giant_hazard_disposition
+        return giant_hazard_disposition(state,request,result)
+    if request.exposure.rule_id==GULLET_HAZARD_RULE_ID:
+        from towr.domain.pc_gullet_models import gullet_hazard_disposition
+        return gullet_hazard_disposition(state,request,result)
+    if request.exposure.rule_id==NECROPOLIS_CURSE_RULE_ID:
+        return necropolis_curse_disposition(state,request,result)
+    if request.exposure.rule_id == UNSTEADY_RULE_ID:
+        return unsteady_hazard_disposition(state,request,result)
+    from towr.domain.pc_monster_breath_models import MONSTER_BREATH_RULE_IDS, monster_breath_disposition
+    if request.exposure.rule_id in MONSTER_BREATH_RULE_IDS:
+        return monster_breath_disposition(state,request,result)
+    if result.profile_wound is not None and pc_companion(state,request.actor_id) is None:
+        from towr.domain.pc_reinforcement_models import pc_reinforcement
+        if pc_reinforcement(state,request.actor_id) is not None:
+            from towr.domain.pc_summon_defeat_models import _outcome
+            return _outcome(state,request.actor_id,request.actor_id)
+        return falling_npc_disposition(state.source,request.actor_id)
+    return None
 
 
 WEAPON_AREA_PROOFS = (PcWeaponAreaConditionProof, PcWeaponAreaEndProof,

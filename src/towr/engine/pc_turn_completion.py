@@ -38,6 +38,10 @@ def resolve_pc_turn_end(state: PcMeleeState, rng: RandomSource, decisions: TestD
     activation = expected_pc_warped_form_activation(state)
     if activation is not None:
         return activation
+    from towr.domain.pc_monster_regeneration_models import resolve_pc_regeneration
+    regeneration = resolve_pc_regeneration(state)
+    if regeneration is not None:
+        return regeneration
     combat = state.round_state
     actor = combat.active_turn.actor_id
     action_id = pc_melee_action_id(state, actor)
@@ -82,9 +86,12 @@ def resolve_pc_turn_end(state: PcMeleeState, rng: RandomSource, decisions: TestD
         justice=actor in pc_justice_defeated_actor_ids(state)
         from towr.domain.pc_pit_of_despair_models import pit_burial
         burial = pit_burial(state,actor)
+        from towr.domain.pc_bray_magic_models import devolved
+        placid=devolved(state,actor)
         rule = ('RULE-FAITH-003:terminal-incapacity-turn' if terminal and not defenceless else
             'RULE-FAITH-003:justice-defeated-turn' if justice and not defenceless else
             'RULE-SPELL-002:pit-of-despair:buried-turn' if burial is not None and not defenceless else
+            'RULE-SPELL-NPC:devolve:placid-turn' if placid and not defenceless else
             'RULE-HEALTH-008:broken-blocked-turn' if pc_broken_turn_blocked(state) and not defenceless else
             'RULE-HEALTH-008:defenceless-turn')
         clock = replace(combat, active_turn=None, completed_turn_entity_ids=(*combat.completed_turn_entity_ids, actor))

@@ -149,6 +149,8 @@ class PcReinforcementEndReceipt:
 
 
 def expected_pc_reinforcement_battle_end(state):
+    from towr.domain.pc_unsteady_models import current_unsteady_fall
+    if current_unsteady_fall(state) is not None:return None
     if not getattr(state,'reinforcements',()) or not _miracle_bodies(state):return None
     if _ending(state.history) is not None:return None
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:return None

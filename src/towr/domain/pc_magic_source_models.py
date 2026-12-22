@@ -47,6 +47,10 @@ class PcSpellId(str, Enum):
     MIND_RAZOR = 'mind_razor'
     COLUMN_OF_CRYSTAL = 'column_of_crystal'
     SHIMMERING_BEAST = 'shimmering_beast'
+    SHIMMERING_TWIN = 'shimmering_twin'
+    THE_SUMMONING = 'the_summoning'
+    GATHERING_DARKNESS = 'gathering_darkness'
+    DAEMONIC_VESSEL = 'daemonic_vessel'
     FRIENDLY_FACE = 'friendly_face'
     FOOLS_GOLD = 'fools_gold'
     GLAMOUR = 'glamour'
@@ -64,6 +68,35 @@ class PcSpellId(str, Enum):
     CURSE_OF_YEARS = 'curse_of_years'
     SEANCE_OF_THE_STOLEN_VOICE = 'seance_of_the_stolen_voice'
     SPECTRAL_STEED = 'spectral_steed'
+    INVOCATION_OF_NEHEK = 'invocation_of_nehek'
+    ARISE = 'arise'
+    DJAFS_INCANTATION_OF_CURSED_BLADES = 'djafs_incantation_of_cursed_blades'
+    USEKHPS_INCANTATION_OF_DESICCATION = 'usekhps_incantation_of_desiccation'
+    NPC_VANHELS_DANSE_MACABRE = 'npc_vanhels_danse_macabre'
+    NPC_THE_DWELLERS_BELOW = 'npc_the_dwellers_below'
+    NIGHTS_DARK_MASTER = 'nights_dark_master'
+    MANTLE_OF_GHOROK = 'mantle_of_ghorok'
+    VILETIDE = 'viletide'
+    DEVOLVE = 'devolve'
+    FIST_OF_GORK = 'fist_of_gork'
+    EVIL_SUN_SHININ = 'evil_sun_shinin'
+    GAZE_OF_GORK = 'gaze_of_gork'
+    FIST_OF_MORK = 'fist_of_mork'
+    BAD_MOON_RIZIN = 'bad_moon_rizin'
+    MORKS_CURSE = 'morks_curse'
+    BIG_SMARTZ = 'big_smartz'
+    TROLL_BRAINZ = 'troll_brainz'
+    FOETID_WHIRLPOOL = 'foetid_whirlpool'
+
+
+NPC_ONLY_SPELLS = (PcSpellId.THE_SUMMONING,PcSpellId.GATHERING_DARKNESS,PcSpellId.DAEMONIC_VESSEL,
+    PcSpellId.SHIMMERING_TWIN,PcSpellId.INVOCATION_OF_NEHEK,PcSpellId.ARISE,
+    PcSpellId.DJAFS_INCANTATION_OF_CURSED_BLADES,PcSpellId.USEKHPS_INCANTATION_OF_DESICCATION,
+    PcSpellId.NPC_VANHELS_DANSE_MACABRE,PcSpellId.NPC_THE_DWELLERS_BELOW,PcSpellId.NIGHTS_DARK_MASTER,
+    PcSpellId.MANTLE_OF_GHOROK,PcSpellId.VILETIDE,PcSpellId.DEVOLVE,
+    PcSpellId.FIST_OF_GORK,PcSpellId.EVIL_SUN_SHININ,PcSpellId.GAZE_OF_GORK,
+    PcSpellId.FIST_OF_MORK,PcSpellId.BAD_MOON_RIZIN,PcSpellId.MORKS_CURSE,
+    PcSpellId.BIG_SMARTZ,PcSpellId.TROLL_BRAINZ,PcSpellId.FOETID_WHIRLPOOL)
 
 
 ENVIRONMENT_SPELLS = (PcSpellId.COMFORT,PcSpellId.CREATE_SPRING,PcSpellId.EYE_OF_THE_STORM)
@@ -107,6 +140,8 @@ class PcWizardProfile:
             raise ValueError('Wizard profile requires ordered memorised spells')
         for spell in self.memorised_spells:
             _spell(spell)
+            if spell in NPC_ONLY_SPELLS:
+                raise ValueError('intrinsic NPC spell cannot be acquired through the PG Wizard source')
             if pc_spell_definition(spell).lore_id not in self.lores:
                 raise ValueError('a memorised spell requires its known Magic Lore')
         if len(set(self.memorised_spells)) != len(self.memorised_spells):
@@ -121,6 +156,8 @@ class PcWizardProfile:
             from towr.domain.faith_prayer_test_models import _same
             if type(self.grimoire) is not GrimoireSource or not _same(self.grimoire,replace(self.grimoire)):
                 raise TypeError('Wizard grimoire requires its complete actual knowledge source')
+            if any(spell in NPC_ONLY_SPELLS for spell in self.grimoire.spells):
+                raise ValueError('intrinsic NPC spell cannot be acquired through the PG Wizard grimoire')
             if any(pc_spell_definition(spell).lore_id not in self.lores for spell in self.grimoire.spells):
                 raise ValueError('reading a formal spell still requires its actual known Magic Lore')
 
@@ -131,6 +168,9 @@ def pc_spell_definition(spell: PcSpellId) -> FormalSpellDefinition:
     if type(spell) is PcImprovisedSpell:
         return spell.casting_definition
     _spell(spell)
+    if spell in NPC_ONLY_SPELLS:
+        from towr.domain.npc_spellcasting_models import npc_spellcasting_definition
+        return npc_spellcasting_definition(spell)
     if spell is PcSpellId.THE_FINAL_ACT:
         return FormalSpellDefinition('RULE-SPELL-005:the-final-act', 'necromancy',
             2, SpellTargetKind.OBJECT, SpellRange.CLOSE, SpellDuration.INSTANT)
@@ -266,7 +306,15 @@ def pc_spell_damage(spell: PcSpellId, potency: int, armoured: bool) -> int:
     if type(spell) is PcImprovisedSpell and spell.effect is PettyEffect.DAMAGE:
         return spell.damage_base + potency
     _spell(spell)
-    if spell in (*ENVIRONMENT_SPELLS,PcSpellId.HAMMERHAND,PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.WIND_BLAST,
+    if spell is PcSpellId.THE_SUMMONING:
+        return 3+potency
+    if spell is PcSpellId.VILETIDE:
+        return potency
+    if spell is PcSpellId.THE_SUMMONING:
+        return 3+potency
+    if spell in (PcSpellId.FIST_OF_GORK,PcSpellId.FIST_OF_MORK,PcSpellId.GAZE_OF_GORK):
+        return 4+potency
+    if spell in (*NPC_ONLY_SPELLS,*ENVIRONMENT_SPELLS,PcSpellId.HAMMERHAND,PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.WIND_BLAST,
             PcSpellId.OAKEN_SHIELD,PcSpellId.FLEETFOOT,PcSpellId.RALLY,
             PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.STAUNCH,PcSpellId.IGNITE_MISSILES,PcSpellId.SMASH,
             PcSpellId.PIT_OF_DESPAIR,PcSpellId.FIERY_AEGIS,PcSpellId.FLAMING_SWORD,PcSpellId.PLAGUE_OF_RUST,

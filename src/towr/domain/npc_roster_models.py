@@ -11,6 +11,11 @@ from towr.domain.injury_models import CharacterInjuryState, ProfileInjuryState
 from towr.domain.npc_attack_preparation_models import NpcAttackProfile, NpcAttackSelectionSnapshot
 from towr.domain.protection_models import PROTECTION_SKILLS, ProtectionTestOption
 from towr.domain.resolution_models import TargetInjuryPolicy
+from towr.domain.monstrosity_models import MonstrositySource
+from towr.domain.brute_wound_models import BruteWoundSource
+from towr.domain.npc_support_models import NpcSupportSource
+from towr.domain.swarm_models import SwarmSource
+from towr.domain.npc_natural_combat_models import NpcNaturalCombatSource
 from towr.domain.test_models import InlineProfile, Skill, TestRequest
 from towr.domain.hatred_models import GroupMembership,validate_group_memberships
 from towr.domain.scrutiny_models import ScrutinySource
@@ -54,6 +59,11 @@ class NpcDefinition:
     groups: tuple[GroupMembership,...] = field(default=(),kw_only=True)
     scrutiny: ScrutinySource | None = field(default=None,kw_only=True)
     perception: PerceptionSource | None = field(default=None,kw_only=True)
+    monstrosity: MonstrositySource | None = field(default=None, kw_only=True)
+    brute_wounds: BruteWoundSource | None = field(default=None, kw_only=True)
+    support: NpcSupportSource | None = field(default=None, kw_only=True)
+    swarm: SwarmSource | None = field(default=None,kw_only=True)
+    natural_combat: NpcNaturalCombatSource | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _identifier(self.id, "NPC definition id")
@@ -71,6 +81,38 @@ class NpcDefinition:
             TargetInjuryPolicy.CHAMPION,
         ):
             raise ValueError("NPC roster supports Minion, Brute, Monstrosity and Champion only")
+        if self.monstrosity is not None:
+            if self.injury_policy is not TargetInjuryPolicy.MONSTROSITY or type(self.monstrosity) is not MonstrositySource:
+                raise ValueError('Monstrosity source requires its actual profile type')
+            replace(self.monstrosity)
+        if self.support is not None:
+            if type(self.support) is not NpcSupportSource:
+                raise TypeError('NPC support requires its exact source')
+            replace(self.support)
+            from towr.domain.pc_my_will_be_done_models import validate_my_will_source
+            validate_my_will_source(self.support,self.injury_policy)
+            from towr.domain.pc_nehekharan_models import validate_nehekharan_source
+            validate_nehekharan_source(self.support,self.injury_policy)
+            from towr.domain.npc_spellcasting_models import validate_npc_spellcasting_source
+            validate_npc_spellcasting_source(self.support,self.injury_policy,monstrosity=self.monstrosity)
+            if self.support.dirty_coward and self.injury_policy is not TargetInjuryPolicy.MINION:
+                raise ValueError('Dirty Coward requires actual Goblin Minion')
+            if self.support.look_out_sir and getattr(self.talent_facts,'status',None) is None:
+                raise ValueError('Look Out Sir requires actual Status')
+        if self.swarm is not None:
+            if type(self.swarm) is not SwarmSource or self.injury_policy is not TargetInjuryPolicy.MINION:
+                raise ValueError('Swarm needs its actual Minion source')
+            replace(self.swarm)
+        if self.brute_wounds is not None:
+            if self.injury_policy is not TargetInjuryPolicy.BRUTE or type(self.brute_wounds) is not BruteWoundSource:
+                raise ValueError('Brute wound bands require their actual profile type')
+            replace(self.brute_wounds)
+
+        if self.natural_combat is not None:
+            if type(self.natural_combat) is not NpcNaturalCombatSource or self.swarm is not None or self.monstrosity is not None:
+                raise ValueError('natural combat requires its actual compatible creature source')
+            replace(self.natural_combat)
+            self.natural_combat.validate_wound_limit(self.wound_limit)
         if self.injury_policy is TargetInjuryPolicy.CHAMPION:
             if self.wound_limit is not None:
                 raise ValueError("Champion has no profile wound limit")
@@ -81,8 +123,14 @@ class NpcDefinition:
                 raise ValueError("profile wound_limit must be positive")
             if self.injury_policy is TargetInjuryPolicy.MINION and self.wound_limit != 1:
                 raise ValueError("Minion requires wound_limit 1")
+            if self.monstrosity is not None:
+                self.monstrosity.validate_wound_limit(self.wound_limit)
+            if self.brute_wounds is not None:
+                self.brute_wounds.validate_wound_limit(self.wound_limit)
         if not isinstance(self.resilience, ResilienceProfile):
             raise TypeError("NPC resilience must be a ResilienceProfile")
+        if self.resilience.sundering_loss:
+            raise ValueError("NPC description cannot retain runtime Sundering Blow loss")
         attacks = tuple(self.attacks)
         if not all(isinstance(item, NpcAttackProfile) for item in attacks):
             raise TypeError("attacks must contain NpcAttackProfile values")
@@ -177,6 +225,11 @@ class NpcParticipantSnapshot:
         else:
             if not isinstance(injury, ProfileInjuryState):
                 raise TypeError("Minion/Brute requires ProfileInjuryState")
+            from towr.domain.swarm_models import is_swarm_injury
+            if is_swarm_injury(injury) != (self.definition.swarm is not None):
+                raise ValueError('participant Swarm progress differs from its actual source')
+            if self.definition.swarm is not None and injury.swarm_progress.required_successes != self.definition.swarm.extermination_successes:
+                raise ValueError('participant Swarm threshold differs from its actual source')
             if injury.wound_limit != self.definition.wound_limit:
                 raise ValueError("participant wound limit differs from definition")
 

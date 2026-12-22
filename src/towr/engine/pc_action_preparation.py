@@ -52,6 +52,9 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
         active_bilocation_channel, expected_channel_grimoire, expected_channel_medical_preparation,
         expected_channel_movement,
     )
+    from towr.domain.pc_bray_magic_models import devolved
+    if devolved(state,actor) and active_bilocation_channel(state) is None:
+        return ActionPreparationOutcome.END_TURN
     if active_bilocation_channel(state) is not None:
         return (expected_channel_movement(state) or expected_channel_grimoire(state)
             or expected_channel_medical_preparation(state)
@@ -69,6 +72,9 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
             return movement
         if expected_rift_run(state, rift) is not None:
             return _reserve_standard_action(state, actor, action_id)
+    from towr.domain.pc_thieving_blighter_models import stolen_pickup_recover_selected
+    if stolen_pickup_recover_selected(state):
+        return _reserve_standard_action(state,actor,action_id)
     from towr.domain.pc_apparition_models import apparition_fleeing, selected_apparition_help
     if apparition_fleeing(state,actor):
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
@@ -76,6 +82,9 @@ def prepare_pc_action(state:PcMeleeState)->PcMeleeProof|ActionPreparationOutcome
             return ActionPreparationOutcome.END_TURN
         return _reserve_standard_action(state,actor,action_id)
     if selected_apparition_help(state) is not None:
+        return _reserve_standard_action(state,actor,action_id)
+    from towr.domain.pc_vehicle_models import vehicle_turn_declaration
+    if vehicle_turn_declaration(state) is not None:
         return _reserve_standard_action(state,actor,action_id)
     from towr.domain.pc_beast_command_models import pc_beast_command
     if pc_beast_command(state,actor) is not None:

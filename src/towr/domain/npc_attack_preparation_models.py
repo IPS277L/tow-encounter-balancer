@@ -32,6 +32,8 @@ class NpcAttackProfile:
     secondary_effects: tuple[SecondaryEffectSpec, ...] = ()
     condition_impact: ConditionImpactSpec | None = field(default=None, kw_only=True)
     hazard_impact: HazardImpactSpec | None = field(default=None, kw_only=True)
+    gullet_impact: bool = field(default=False,kw_only=True)
+    giant_throw_impact: bool = field(default=False,kw_only=True)
 
     def __post_init__(self) -> None:
         _non_empty(self.id, "NPC attack profile id")
@@ -50,13 +52,21 @@ class NpcAttackProfile:
             raise TypeError("NPC primary Hazard must be an exact HazardImpactSpec or None")
         if self.hazard_impact is not None:
             replace(self.hazard_impact)
-        if sum(value is not None for value in (self.damage,self.condition_impact,self.hazard_impact)) != 1:
+        if (type(self.gullet_impact) is not bool or type(self.giant_throw_impact) is not bool
+                or (self.gullet_impact or self.giant_throw_impact) and (self.skill is not Skill.MELEE or self.hands is not None)):
+            raise ValueError('Swallow Whole is an actual natural Melee impact')
+        if sum(value is not None for value in (self.damage,self.condition_impact,self.hazard_impact)) + int(self.gullet_impact) + int(self.giant_throw_impact) != 1:
             raise ValueError("NPC attack requires exactly one primary Damage, Condition or Hazard impact")
         _validate_attack_hands(self.skill,self.hands)
         if not isinstance(self.ignores_armour, bool):
             raise TypeError("ignores_armour must be a boolean")
-        if (self.condition_impact is not None or self.hazard_impact is not None) and (self.ignores_armour or self.secondary_effects):
+        if (self.condition_impact is not None or self.hazard_impact is not None or self.gullet_impact) and (self.ignores_armour or self.secondary_effects):
             raise ValueError("primary Condition/Hazard attacks cannot carry Damage traits or secondary effects")
+        if self.giant_throw_impact:
+            from towr.domain.attack_models import ProneBeforeGiveGroundSpec
+            from towr.domain.giant_models import GIANT_THROW_RULE_ID
+            if self.ignores_armour or self.secondary_effects!=(ProneBeforeGiveGroundSpec(GIANT_THROW_RULE_ID),):
+                raise ValueError('Get Lost requires its actual Prone impact')
         if _rank(self.range_min) > _rank(self.range_max):
             raise ValueError("NPC attack range must be ordered")
         if self.skill is Skill.MELEE and self.range_min is not RangedWeaponRange.CLOSE:
@@ -224,10 +234,14 @@ def _expected_npc_attack(request: NpcAttackPreparationRequest) -> tuple[NpcAttac
         if not _rank(profile.range_min) <= _rank(target) <= _rank(profile.range_max):
             modifiers = (*modifiers, DiceModifier(NPC_OUTSIDE_OPTIMUM_RULE_ID, -1))
             rules = (*rules, NPC_OUTSIDE_OPTIMUM_RULE_ID)
+    from towr.domain.gullet_models import GulletImpactSpec,SWALLOW_WHOLE_RULE_ID,GIANT_DEVOUR_RULE_ID
+    from towr.domain.giant_models import GiantThrowImpactSpec,GIANT_THROW_RULE_ID
     attack = AttackRequest(
         request.attack_id, TestRequest(request.attacker_test_id, profile.test_profile, dice_modifiers=modifiers),
         None, profile.condition_impact if profile.condition_impact is not None else
         profile.hazard_impact if profile.hazard_impact is not None else
+        GulletImpactSpec(request.snapshot.actor_id,GIANT_DEVOUR_RULE_ID if profile.source_rule_id==GIANT_DEVOUR_RULE_ID else SWALLOW_WHOLE_RULE_ID) if profile.gullet_impact else
+        GiantThrowImpactSpec(request.snapshot.actor_id) if profile.giant_throw_impact else
         DamageImpactSpec(profile.damage, request.target_resilience, ignores_armour=profile.ignores_armour),
         target is RangedWeaponRange.CLOSE, request.attacker_is_staggered,
         secondary_effects=profile.secondary_effects,
@@ -235,6 +249,7 @@ def _expected_npc_attack(request: NpcAttackPreparationRequest) -> tuple[NpcAttac
     return profile, attack, tuple(dict.fromkeys((*rules,
                                              *((profile.condition_impact.rule_id,) if profile.condition_impact is not None else ()),
                                              *((profile.hazard_impact.rule_id,) if profile.hazard_impact is not None else ()),
+                                             *((profile.source_rule_id,) if profile.gullet_impact or profile.giant_throw_impact else ()),
                                              *(m.rule_id for m in request.dice_modifiers),
                                              *(effect.rule_id for effect in profile.secondary_effects))))
 

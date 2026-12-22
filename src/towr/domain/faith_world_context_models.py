@@ -41,7 +41,7 @@ class SwordJusticeJudgementFact:
 class BeastCommandOffer:
     """A known permissible order; no future Complication or die result."""
     gm_confirmation_id:str
-    beast_id:str
+    beast_id:str|None
     intended_order_id:str
     within_understanding:bool
     great_danger:bool
@@ -49,17 +49,28 @@ class BeastCommandOffer:
     accessible_actor_ids:tuple[str,...]
     combat_goal:BeastCombatGoal|None=None
     misunderstood_goal:BeastCombatGoal|None=None
+    beast_arrival_source:'PlatterArrivalSource|None'=None
 
     def __post_init__(self):
-        for name in ('gm_confirmation_id','beast_id','intended_order_id'):
+        for name in ('gm_confirmation_id','intended_order_id'):
             world_id(getattr(self,name),name)
+        if (self.beast_id is None)==(self.beast_arrival_source is None):
+            raise ValueError('beast order requires its actual beast or arrival source')
+        if self.beast_arrival_source is None:
+            world_id(self.beast_id,'beast_id')
+        else:
+            from towr.domain.pc_platter_models import PlatterArrivalSource
+            world_source(self.beast_arrival_source,PlatterArrivalSource)
+            if self.combat_goal is None:
+                raise ValueError('an arriving beast requires its actual concrete combat goal')
         for name in ('within_understanding','great_danger','far_from_hunting_grounds'):
             world_bool(getattr(self,name),name)
         world_ids(self.accessible_actor_ids,'actual beast-command access')
         for goal in (self.combat_goal,self.misunderstood_goal):
             if goal is not None:
                 world_source(goal,BeastCombatGoal)
-                if goal.target_id==self.beast_id:
+                if (goal.target_id is not None and goal.target_id==self.beast_id
+                        or goal.target_arrival_source is not None and goal.target_arrival_source==self.beast_arrival_source):
                     raise ValueError('beast combat goal cannot target or follow itself')
         if self.misunderstood_goal is not None and self.combat_goal is None:
             raise ValueError('a misunderstood combat goal requires its actual intended combat goal')
@@ -131,10 +142,13 @@ class FaithWorldContext:
                 raise ValueError(label+' references an absent actual world actor')
 
         for row in self.beast_orders:
-            actors((row.beast_id,*row.accessible_actor_ids),'beast order')
+            owner=row.beast_id if row.beast_arrival_source is None else row.beast_arrival_source.owner_id
+            actors((owner,*row.accessible_actor_ids),'beast order')
             for goal in (row.combat_goal,row.misunderstood_goal):
                 if goal is not None and goal.target_id is not None:
                     actors((goal.target_id,),'actual beast-goal target')
+                if goal is not None and goal.target_arrival_source is not None:
+                    actors((goal.target_arrival_source.owner_id,),'actual beast-goal arrival owner')
         for name in ('shelter_offers','harvest_offers','rhya_meals','rhya_homes','taal_following',
                 'morr_mortality','morr_corpse_ages','penalties','wild_wolves','gambling_opportunities',
                 'ranald_witnesses','verena_speech','verena_references','ranald_games'):
@@ -161,8 +175,18 @@ class FaithWorldContext:
             if len(set(values))!=len(values):
                 raise ValueError(label+' cannot duplicate or alias an actual source identity')
 
+        from towr.domain.pc_platter_models import PlatterArrivalKind
+        from towr.domain.pc_companion_models import mount_companion_actor_id
+        for row in self.beast_orders:
+            selector = row.beast_arrival_source
+            if selector is not None and selector.kind is PlatterArrivalKind.MOUNT_COMPANION:
+                mount_id = mount_companion_actor_id(selector.owner_id)
+                if any(other.beast_id == mount_id and other.intended_order_id == row.intended_order_id
+                        and set(other.accessible_actor_ids).intersection(row.accessible_actor_ids)
+                        for other in self.beast_orders):
+                    raise ValueError('beast orders cannot alias the same original mount and order')
         keys=(
-            ('beast_orders',lambda row:(row.beast_id,row.intended_order_id)),
+            ('beast_orders',lambda row:(row.beast_id,row.beast_arrival_source,row.intended_order_id)),
             ('shelter_offers',lambda row:(row.actor_id,row.shelter_id,row.origin_location_id,row.chosen_direction_id)),
             ('social_settings',lambda row:row.id),
             ('gazes',lambda row:(row.observer_id,row.target_id)),

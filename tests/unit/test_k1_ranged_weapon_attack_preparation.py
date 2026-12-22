@@ -301,6 +301,22 @@ class K1RangedWeaponAttackPreparationTests(unittest.TestCase):
         )
         self.assertFalse(executed.ranged_attack.weapon_state.loaded)
 
+    def test_sharpshooter_rifle_requires_grim_only_without_aim(self):
+        from towr.domain.ranged_weapon_attack_preparation_models import SHARPSHOOTER_UNAIMED_RULE_ID
+        from towr.domain.test_models import QualityModifier, TestQuality
+        weapon = RangedWeaponId.HOCHLAND_SHARPSHOOTER_RIFLE
+        cycle = "weapon:hochland_sharpshooter_rifle:hero:1:reload:1"
+        result = prepare_ranged_weapon_attack(preparation_request(weapon, lore=True, next_cycle=cycle))
+        modifiers = result.execution.attack.kernel_request.attack.attacker_test.quality_modifiers
+        self.assertIn(QualityModifier(SHARPSHOOTER_UNAIMED_RULE_ID, TestQuality.GRIM), modifiers)
+        aim, attack = aim_and_attack()
+        aimed = prepare_ranged_weapon_attack(preparation_request(weapon, lore=True, next_cycle=cycle,
+            attack=attack, aim=aim, target_range=RangedWeaponRange.EXTREME, range_approved=True))
+        self.assertNotIn(SHARPSHOOTER_UNAIMED_RULE_ID, aimed.applied_rule_ids)
+        with self.assertRaisesRegex(ValueError, "Aim and GM approval"):
+            preparation_request(weapon, lore=True, next_cycle=cycle,
+                target_range=RangedWeaponRange.EXTREME, range_approved=True)
+
     def test_extreme_range_requires_matching_aim_and_gm_approval(self) -> None:
         with self.assertRaisesRegex(ValueError, "Aim and GM approval"):
             preparation_request(

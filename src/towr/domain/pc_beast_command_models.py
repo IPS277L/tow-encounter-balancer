@@ -4,7 +4,7 @@ Queries retain the paid source and its declared finite goal. Replacing or
 ending a command never reactivates an older order, and no query changes sides.
 """
 from __future__ import annotations
-from dataclasses import dataclass,field
+from dataclasses import dataclass,field,replace
 from typing import TYPE_CHECKING
 
 from towr.domain.faith_beast_goal_models import BeastCommandBinding,BeastGoalKind
@@ -23,12 +23,51 @@ def _world(state):
     return None if context is None else context.world
 
 
+def validate_beast_arrival_offers(scene,actor_ids):
+    world=None if scene.faith_context is None else scene.faith_context.world
+    if world is None:return
+    for offer in world.beast_orders:
+        selectors=(offer.beast_arrival_source,*(goal.target_arrival_source for goal in
+            (offer.combat_goal,offer.misunderstood_goal) if goal is not None))
+        for selector in selectors:
+            if selector is not None:selector.validate_scene(scene,actor_ids)
+
+
+def bound_beast_offer(state,offer):
+    """Resolve the actual physical occurrence before any action or Test."""
+    selector=offer.beast_arrival_source
+    goals=(offer.combat_goal,offer.misunderstood_goal)
+    if selector is None and not any(goal is not None and goal.target_arrival_source is not None for goal in goals):
+        return offer
+    beast=offer.beast_id if selector is None else selector.actor(state)
+    if beast is None:return None
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids
+    live=set(pc_combatant_actor_ids(state))
+    if beast not in live:return None
+    resolved=[]
+    for goal in goals:
+        if goal is not None:
+            target_selector=goal.target_arrival_source
+            target=goal.target_id if target_selector is None else target_selector.actor(state)
+            if target_selector is not None:
+                if target not in live or target==beast:return None
+                goal=replace(goal,target_id=target,target_arrival_source=None)
+            if target is not None and target==beast:return None
+            if target is not None and target not in live:return None
+        resolved.append(goal)
+    return replace(offer,beast_id=beast,beast_arrival_source=None,
+        combat_goal=resolved[0],misunderstood_goal=resolved[1])
+
+
 def validate_pc_beast_offer(state,offer):
     """Admit actual combat actors/Zones before a Willpower Test is rolled."""
     from towr.domain.faith_world_context_models import BeastCommandOffer
     world_source(offer,BeastCommandOffer)
+    offer=bound_beast_offer(state,offer)
+    if offer is None:raise ValueError('beast command requires its actual arrived and available bodies')
     if offer.combat_goal is None:return
-    actors=(*state.source.pc_activation_order,*state.source.npc_activation_order)
+    from towr.domain.pc_actor_models import pc_active_actor_ids
+    actors=(*state.source.pc_activation_order,*state.source.npc_activation_order,*pc_active_actor_ids(state))
     from towr.domain.pc_actor_models import pc_companion
     if (offer.beast_id not in actors and pc_companion(state,offer.beast_id) is None) or state.battlefield is None:
         raise ValueError('combat beast goal requires an actual initial combatant or known mount body and battlefield')
@@ -36,7 +75,7 @@ def validate_pc_beast_offer(state,offer):
     for goal in (offer.combat_goal,offer.misunderstood_goal):
         if goal is None:continue
         if goal.target_id is not None and goal.target_id not in actors:
-            raise ValueError('beast goal cannot predict a future actor or command a world-only object')
+            raise ValueError('beast goal requires its actual combat actor')
         zone=goal.zone_id if goal.exit is None else goal.exit.zone_id
         if zone is not None and zone not in zones:
             raise ValueError('beast goal needs a declared existing scene Zone or exit')
@@ -45,18 +84,40 @@ def validate_pc_beast_offer(state,offer):
             validate_beast_exit_path(goal.exit,state.source.battlefield.faith_context.portal_scene)
 
 
-def pc_beast_offer(state,result):
-    """The actual initial declaration, never an order decoded from its ID."""
+def available_beast_offers(state, actor):
+    """Only unambiguous resolved declarations may spend this actor's Prayer."""
+    world = _world(state)
+    if world is None:
+        return ()
+    offers = tuple((row, bound) for row in world.beast_orders if actor in row.accessible_actor_ids
+        and (bound := bound_beast_offer(state, row)) is not None)
+    keys = [(row.beast_id, row.intended_order_id) for _,row in offers]
+    if len(set(keys)) != len(keys):
+        raise ValueError('beast orders resolve to duplicate actual body and order identity')
+    return offers
+
+
+def _beast_offer_pair(state,result):
+    """Bind the actual original declaration at its recorded paid boundary."""
     world=_world(state)
     if world is None:raise ValueError('beast command lost its actual declared world source')
     if result.source.activation.battle_id!=state.source.id:
         raise ValueError('beast command belongs to another actual native battle')
     order=result.order
-    offers=tuple(row for row in world.beast_orders
-        if row.beast_id==order.beast_id and row.intended_order_id==order.intended_order_id)
+    actor=result.source.activation.actor_id
+    offers=tuple((declared,row) for declared,row in available_beast_offers(state, actor)
+        if row.intended_order_id==order.intended_order_id and row.beast_id==order.beast_id)
     if len(offers)!=1:raise ValueError('beast command needs its unique actual declared offer')
-    BeastCommandBinding(result,offers[0])
+    BeastCommandBinding(result,offers[0][1])
     return offers[0]
+
+
+def pc_beast_offer(state,result):
+    return _beast_offer_pair(state,result)[1]
+
+
+def declared_beast_offer(state,result):
+    return _beast_offer_pair(state,result)[0]
 
 
 def _latest(state):
@@ -69,7 +130,7 @@ def _latest(state):
                 and type(proof.effect.effect) is LordOfTheWildResult):
             result=proof.effect.effect
             if result.accepted_order_id is not None:
-                binding=BeastCommandBinding(result,pc_beast_offer(state,result))
+                binding=BeastCommandBinding(result,pc_beast_offer(proof.action.source_request.source,result))
                 latest[binding.beast_id]=binding
     return latest
 
@@ -88,11 +149,35 @@ def _still_lawful(state,binding):
         for row in current.entries[len(original.entries):])
 
 
+def _spectral_body_ended(state, binding, actor):
+    scene = state.source.battlefield
+    if scene is None or not scene.spectral_steeds:
+        return False
+    from towr.domain.pc_spectral_steed_models import PcSpectralEnd
+    from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+    for proof in reversed(state.history):
+        if (type(proof) is PcPrayerEffectProof
+                and proof.action.prayer.source_request.activation.instance_id == binding.instance_id):
+            return False
+        if (type(proof) is PcSpectralEnd and proof.disappears
+                and proof.arrival.companion.snapshot.state.actor_id == actor):
+            return True
+    return False
+
+
+def beast_goal_target_present(state, binding):
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids
+    return (binding.goal.target_id in pc_combatant_actor_ids(state)
+        and not _spectral_body_ended(state, binding, binding.goal.target_id))
+
+
 def pc_beast_commands(state)->tuple[BeastCommandBinding,...]:
     ended={proof.instance_id for proof in state.history if type(proof) is PcBeastCommandCompletionProof}
     if any(type(proof) is PcBeastBattleEndProof for proof in state.history):return ()
     return tuple(binding for binding in _latest(state).values()
-        if binding.goal is not None and binding.instance_id not in ended and _still_lawful(state,binding))
+        if binding.goal is not None and binding.instance_id not in ended
+        and not _spectral_body_ended(state, binding, binding.beast_id)
+        and _still_lawful(state,binding))
 
 
 def pc_beast_command(state,beast_id)->BeastCommandBinding|None:
@@ -104,10 +189,10 @@ def _fulfilled(state,binding):
     goal=binding.goal
     if goal is None:return False
     if goal.kind is BeastGoalKind.MOVE:
-        return state.battlefield.spatial.placement_for(binding.beast_id).zone_id==goal.zone_id
+        return any(row.entity_id == binding.beast_id and row.zone_id == goal.zone_id
+            for row in state.battlefield.spatial.placements)
     if goal.kind is BeastGoalKind.ATTACK:
-        from towr.domain.pc_actor_models import pc_combatant_actor_ids
-        return goal.target_id not in pc_combatant_actor_ids(state)
+        return not beast_goal_target_present(state, binding)
     if goal.kind is BeastGoalKind.LEAVE:
         return binding.beast_id in pc_beast_departed_actor_ids(state)
     return False
@@ -197,6 +282,44 @@ def pc_beast_attack_command(state,beast_id,target_id):
     return PcBeastAttackCommand(state,beast_id,target_id)
 
 
+def beast_charge_proposal(state):
+    """An actual opposing Attack command can use the retained animal's own Charge."""
+    turn=state.round_state.active_turn
+    if turn is None or state.battlefield is None or state.pending or state.pending_wound is not None or state.magic_pending is not None:
+        return None
+    from towr.domain.pc_actor_models import pc_companion,pc_actor_injury
+    from towr.domain.pc_battlefield_movement_models import _enemies,pc_battlefield_attack_available
+    body=pc_companion(state,turn.actor_id)
+    if body is None or body.retained_since_round is None:return None
+    binding=pc_beast_command(state,turn.actor_id)
+    if binding is None or binding.goal.kind is not BeastGoalKind.ATTACK:return None
+    actor,target=turn.actor_id,binding.goal.target_id
+    if target not in _enemies(state,actor):return None
+    from towr.domain.condition_models import Condition
+    if any(pc_actor_injury(state,actor).conditions.has(row) for row in (
+            Condition.PRONE,Condition.STAGGERED,Condition.BROKEN,Condition.BURDENED,Condition.DEFENCELESS)):
+        return None
+    from towr.domain.turn_models import CombatActionKind,ManoeuvreKind
+    if turn.action_slots and (len(turn.action_slots)!=1 or turn.action_slots[-1].closed
+            or turn.action_slots[-1].declaration.kind is not CombatActionKind.MANOEUVRE
+            or turn.action_slots[-1].declaration.manoeuvre is not ManoeuvreKind.CHARGE):return None
+    from towr.domain.pc_battlefield_manoeuvre_models import (_charge_route,_began_close,_has_athletics_source,
+        PcBattlefieldManoeuvreProposal,current_pc_charge)
+    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+    from towr.domain.pc_portal_prayer_models import pc_portal_failed_voluntary_intent
+    if (current_pc_charge(state,actor) is not None or pc_portal_failed_voluntary_intent(state,actor) is not None
+            or _began_close(state,actor) or pc_battlefield_attack_available(state,actor,target)):
+        return None
+    distance=battlefield_range(state.battlefield,actor,target)
+    free_available=actor not in state.battlefield.spatial.free_move_used_entity_ids
+    if distance not in (RangedWeaponRange.SHORT,RangedWeaponRange.MEDIUM) and not (
+            distance is RangedWeaponRange.LONG and not free_available and _has_athletics_source(state,actor)):
+        return None
+    if _charge_route(state,actor,target) is None:return None
+    return PcBattlefieldManoeuvreProposal(actor,target,ManoeuvreKind.CHARGE)
+
+
 def pc_beast_selected_action(state):
     """Ordinary legal action towards the current goal, without extra turns."""
     turn=state.round_state.active_turn
@@ -214,6 +337,7 @@ def pc_beast_selected_action(state):
             return CombatActionKind.RECOVER
     if any(injury.conditions.has(row) for row in (Condition.PRONE,Condition.STAGGERED,Condition.DEFENCELESS)):
         return CombatActionKind.RECOVER
+    if beast_charge_proposal(state) is not None:return CombatActionKind.MANOEUVRE
     if binding.goal.kind is BeastGoalKind.ATTACK and not _fulfilled(state,binding):
         from towr.domain.pc_battlefield_movement_models import pc_battlefield_attack_available
         from towr.domain.pc_oath_models import oath_allows_attack

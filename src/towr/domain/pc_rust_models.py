@@ -142,6 +142,10 @@ def rusted_armour(state, actor, loadout, *, history=None):
 
 def npc_rust_armour_witness(state,actor,definition,*,history=None):
     source = definition.generated_components
+    from towr.domain.pc_changeling_models import changeling_dropped_armour
+    if source is not None and changeling_dropped_armour(state,actor,history=history):
+        from towr.domain.armour_models import ArmourLoadout
+        return dict(armour=ArmourLoadout(),rusted_shield=armour_rust_damage(state,actor,RustObjectKind.SHIELD,history=history) is RustDamage.RUSTED)
     if source is None or not rust_rows(state):
         return {}
     armour = rusted_armour(state,actor,source.armour,history=history)
@@ -195,16 +199,18 @@ def _current_zones(state,row):
                 if movement is not None:
                     return (ground_zone_id(state,movement.crossing.to_zone),)
         return (ground_zone_id(state,row.zone),)
-    owners = physical_spell_targets(state,(row.owner_id,))
+    from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+    owner=physical_weapon_custodian(state,row.owner_id,row.weapon_id) if row.kind is RustObjectKind.WEAPON else row.owner_id
+    owners = physical_spell_targets(state,(owner,))
     if row.kind is RustObjectKind.WEAPON:
-        inventory = pc_actor_inventory(state,row.owner_id)
+        inventory = pc_actor_inventory(state,owner)
         item = next((item for item in inventory.items if item.id == row.weapon_id),None) if inventory else None
         from towr.domain.pc_arcane_casting_models import is_staff_of_power
         if item is None or item.kind in MAGIC_WEAPON_KINDS or is_staff_of_power(state,item) or weapon_temporarily_magical(state,row.weapon_id):
             return ()
         if item.location is WeaponItemLocation.DROPPED:
             from towr.domain.pc_briarroot_weapon_models import briarroot_weapon_on_ground
-            landing = briarroot_weapon_on_ground(state,row.owner_id,row.weapon_id)
+            landing = briarroot_weapon_on_ground(state,owner,row.weapon_id)
             return () if landing is None else (landing.ground.zone_id,)
         if item.location not in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED):
             return ()
@@ -223,6 +229,10 @@ def _current_zones(state,row):
                 return ()
             if shield.location is NpcShieldLocation.DROPPED:
                 return (shield.ground.zone_id,)
+    elif row.kind in (RustObjectKind.BODY_ARMOUR,RustObjectKind.HELMET):
+        from towr.domain.pc_changeling_models import changeling_armour_ground_zone
+        dropped_zone=changeling_armour_ground_zone(state,row.owner_id)
+        if dropped_zone is not None:return (dropped_zone,)
     elif row.kind is RustObjectKind.BARDING:
         from towr.domain.pc_companion_models import mount_companion_actor_id
         if not any(mount.actor_id == row.owner_id and mount.mounted for mount in state.mounts):
@@ -255,12 +265,21 @@ def rust_plan(state,actor,potency,targets,zone_id,maximum_targets):
         if (targets is not None and row.id not in targets or row.id in destroyed
                 or damage.get(row.id) is RustDamage.DESTROYED):
             continue
-        owner = row.owner_id or chariot_drivers.get(row.id)
+        from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+        owner = physical_weapon_custodian(state,row.owner_id,row.weapon_id) if row.kind is RustObjectKind.WEAPON else row.owner_id or chariot_drivers.get(row.id)
         from towr.domain.pc_platter_models import platter_prevents_violence
         if platter_prevents_violence(state,actor,owner):
             continue
         if owner is not None and pc_actor_side(state,owner) is side and targets is None:
-            continue
+            # The current holder may have taken a hostile spell's physical
+            # binding. Destroying that specific unit is still useful.
+            from towr.domain.pc_ongoing_spell_models import _spell_ended_ids,_affected_by_dispel
+            from towr.domain.pc_actor_models import pc_active_actor_ids
+            ended=_spell_ended_ids(state.source,state.history)
+            alive=set(pc_active_actor_ids(state))
+            if row.weapon_id is None or not any(spell.bound_object is not None
+                    and spell.instance.bound_object.item_id==row.weapon_id and spell.instance.id not in ended
+                    and _affected_by_dispel(state,spell,actor,alive) for spell in state.source.ongoing_spells):continue
         value = (1.4 if row.kind is RustObjectKind.WEAPON else .9 if row.owner_id is not None else .3)
         if row.id in damage:
             value += .2
@@ -298,13 +317,15 @@ def destroyed_rust_object(source,proof):
     return None
 
 
-def field_after_rust(state,field,proof):
+def field_after_rust(state,field,proof,*,history=None):
     row = destroyed_rust_object(state.source,proof)
     if row is None or row.kind not in (RustObjectKind.SHIELD,RustObjectKind.WEAPON):
         return field
     if row.kind is RustObjectKind.WEAPON:
         from towr.domain.pc_briarroot_weapon_models import PcBriarrootDroppedWeapon
-        marker = PcBriarrootDroppedWeapon(row.owner_id,row.weapon_id,None).marker_id
+        from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+        owner=physical_weapon_custodian(state,row.owner_id,row.weapon_id,history=history)
+        marker = PcBriarrootDroppedWeapon(owner,row.weapon_id,None).marker_id
     elif row.owner_id in state.source.pc_activation_order:
         from towr.domain.pc_shield_models import _shield_marker_id
         marker = _shield_marker_id(row.owner_id)
@@ -371,7 +392,8 @@ def rust_effect_updates(state, proof):
     from towr.domain.pc_npc_resilience_models import npc_current_resilience
 
     row = next(row for row in rust_rows(state) if row.id == proof.result.object_id)
-    actor = row.owner_id
+    from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+    actor = physical_weapon_custodian(state,row.owner_id,row.weapon_id) if row.kind is RustObjectKind.WEAPON else row.owner_id
     if actor is None:
         return {}
     updates = {}

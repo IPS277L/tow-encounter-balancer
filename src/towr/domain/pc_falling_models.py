@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from towr.domain.fate_models import FateGloriousSpendResult
     from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
     from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
+    from towr.domain.pc_trained_pet_models import PcPetState
 
 
 FALLING_RULE_ID='RULE-HAZARD-001:scene-falling'
@@ -104,6 +105,8 @@ def falling_profile_disposition(state,actor,result,*,request=None):
         return forced_hazard_profile_disposition(hazard,wound)
     if hazard is not None:
         raise ValueError('actual concrete Hazard profile defeat requires its own GM outcome')
+    from towr.domain.pc_trained_pet_models import pc_pet
+    if pc_pet(state,actor) is not None:return None
     if pc_companion(state,actor) is not None:return None
     from towr.domain.pc_reinforcement_models import pc_reinforcement
     if pc_reinforcement(state,actor) is not None:
@@ -218,6 +221,9 @@ def prepare_physical_test(state,actor,test_id,skill,*,environmental=False):
     if pc_companion(state,actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_test_request
         return companion_test_request(state,actor,test_id,skill)
+    from towr.domain.pc_trained_pet_models import pc_pet,pet_physical_test
+    pet=pc_pet(state,actor)
+    if pet is not None:return pet_physical_test(state,pet,test_id,skill)
     from towr.domain.pc_summon_registry_models import pc_summon
     if pc_summon(state,actor) is not None:
         from towr.domain.pc_summon_tactics_models import summon_test_request
@@ -254,6 +260,9 @@ def prepare_physical_test(state,actor,test_id,skill,*,environmental=False):
         elif skill is Skill.ENDURANCE:
             from towr.domain.pc_book_npc_test_sources import book_prayer_endurance_profile
             profile=book_prayer_endurance_profile(enemy.definition)
+        elif skill is Skill.WILLPOWER:
+            from towr.domain.pc_book_npc_test_sources import book_distract_profile
+            profile=book_distract_profile(enemy.definition,skill)
     if profile is None:
         raise ValueError('Hazard avoidance needs an explicit NPC Skill profile')
     from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers
@@ -290,6 +299,7 @@ class PcFallingRequest:
     forced_movement: PcPortalForcedMovementProof|None = field(default=None,kw_only=True)
     living_profile_harm: MorrProfileHarmPermission|None = field(default=None,kw_only=True)
     bilocation_target: BilocationImpactTarget | None = field(default=None,kw_only=True)
+    pet: PcPetState | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         _identifier(self.id);_identifier(self.actor_id)
@@ -308,7 +318,14 @@ class PcFallingRequest:
             appearance=(type(self.source_dismount) is PcBilocationAppearance
                 and self.source_dismount.falling_body is not None
                 and self.source_dismount.falling_body==self.bilocation_target)
-            if not spectral and not appearance and (type(self.source_dismount) is not PcDismountProof
+            from towr.domain.pc_trained_pet_models import PcPetState
+            pet_fall=(type(self.pet) is PcPetState and self.pet.actor_id==self.actor_id
+                and self.pet.fall_source_index==self.dismount_history_index
+                and self.source_dismount is None and self.pet.zone_id in dict(self.previous_battlefield.air_to_ground)
+                and self.battlefield==self.previous_battlefield)
+            if self.pet is not None and not pet_fall:
+                raise ValueError('pet fall changed its actual airborne incident')
+            if not spectral and not appearance and not pet_fall and (type(self.source_dismount) is not PcDismountProof
                     or self.source_dismount.actor_id!=self.actor_id):
                 raise ValueError('falling must retain this actor\'s actual forced incident')
         else:
@@ -405,10 +422,10 @@ def falling_hazard_rating(state,actor,hazard):
     return rating,reduction,ranald
 
 
-def _prepare_falling_request(state,actor,identifier,index,dismount,battlefield,*,forced=None):
+def _prepare_falling_request(state,actor,identifier,index,dismount,battlefield,*,forced=None,pet=None):
     from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot
     from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test
-    from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+    from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
     from towr.domain.pc_oath_models import pc_oath_wound_options
     from towr.domain.pc_melee_result_models import pc_after_test
     hazard=None if forced is None or forced.outcome is None else forced.outcome.hazard
@@ -425,7 +442,8 @@ def _prepare_falling_request(state,actor,identifier,index,dismount,battlefield,*
     injury=pc_actor_injury(state,actor);pc=actor in state.source.pc_activation_order
     champion=False if pc else is_npc_champion(state,actor)
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
-    alive=not _confirmed_dead(state,actor,injury) if getattr(state,'faith_actors',()) else not injury_is_defeated(injury)
+    alive=(not injury_is_defeated(injury) if pet is not None else
+        not _confirmed_dead(state,actor,injury) if getattr(state,'faith_actors',()) else not injury_is_defeated(injury))
     test=prepare_hazard_avoidance(state,actor,exposure,environmental=True) if alive else None
     target=(pc_after_test(state,actor) if pc else npc_champion_after_test(state,actor) if champion else injury) if alive else injury
     talents=(state.source.participant(actor).talents if pc else
@@ -439,14 +457,19 @@ def _prepare_falling_request(state,actor,identifier,index,dismount,battlefield,*
         permission=MorrProfileHarmPermission(ledger,identifier+':wound')
     from towr.domain.pc_bilocation_combat import current_bilocation_target
     return PcFallingRequest(identifier,actor,index,dismount,state.battlefield,battlefield,exposure,test,
-        injury,target,policy,wound_dice_modifiers=hardy_wound_dice_modifiers(talents),
+        injury,target,policy,wound_dice_modifiers=actor_wound_dice_modifiers(state,actor,talents),
         wound_negation_options=pc_oath_wound_options(state,actor),forced_movement=forced,living_profile_harm=permission,
-        bilocation_target=current_bilocation_target(state,actor))
+        bilocation_target=current_bilocation_target(state,actor),pet=pet)
 
 
 def expected_pc_falling_request(state):
     if state.battlefield is None or state.source.battlefield.airspace is None:return None
     if state.pending or state.pending_wound is not None:return None
+    for pet in state.pets:
+        if pet.fall_source_index is not None:
+            return _prepare_falling_request(state,pet.actor_id,
+                state.source.id+':pet-fall:'+str(pet.fall_source_index)+':'+pet.actor_id,
+                pet.fall_source_index,None,state.battlefield,pet=pet)
     from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
     from towr.domain.pc_spectral_steed_models import PcSpectralEnd
     from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
@@ -462,7 +485,8 @@ def expected_pc_falling_request(state):
         fall=proof.phase is PortalForcedPhase.FALL
         return _prepare_falling_request(state,proof.actor_id,proof.id+':hazard',
             proof.producer_index if fall else None,proof.producer if fall else None,state.battlefield,forced=proof)
-    used={proof.request.dismount_history_index for proof in state.history if type(proof) is PcFallingProof}
+    used={proof.request.dismount_history_index for proof in state.history if type(proof) is PcFallingProof
+        and proof.request.pet is None}
     used.update(proof.producer_index for proof in state.history if type(proof) is PcPortalForcedMovementProof
         and proof.phase is PortalForcedPhase.FALL)
     for index,proof in enumerate(state.history):
@@ -512,6 +536,13 @@ def _canonical_hazard(request,test,result):
     from towr.domain.injury_models import CharacterWoundType
     from towr.rules.hazard_resolution import _apply_failure_conditions
     if type(result) is not HazardResolutionResult:raise TypeError('falling keeps its actual typed Hazard result')
+    from towr.domain.swarm_models import is_swarm_injury
+    if is_swarm_injury(request.target_injury):
+        from towr.rules.hazard_resolution import resolve_hazard
+        from towr.domain.pc_martyr_models import _NoNewDice
+        _same(result,resolve_hazard(falling_hazard_request(request,test),_NoNewDice()),
+            'Swarm Hazard changed its actual avoidance or defeat')
+        return
     from towr.domain.talisman_protection_models import protection_receipt, canonical_protected_hazard
     if protection_receipt(result) is not None:
         canonical_protected_hazard(falling_hazard_request(request,test),result)
@@ -615,6 +646,9 @@ def falling_condition_state(state,actor,result):
     if pc_companion(state,actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
         injury=companion_wound_band_injury(companion_profile(state,actor),injury)
+    elif result.profile_wound is not None:
+        from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+        injury = actor_brute_profile_bands(state,actor,injury,result.profile_wound.state_change)
     return injury
 
 
@@ -641,6 +675,10 @@ def project_pc_falling_step(state,proof):
     _same(proof.request,request,'falling changed its actual dismount, position or GM Hazard facts')
     actor=request.actor_id
     updates=dict(battlefield=request.battlefield)
+    if request.pet is not None:
+        landing=battlefield_ground_below(state.battlefield,request.pet.zone_id)
+        updates['pets']=tuple(replace(pet,zone_id=landing,fall_source_index=None,dry_position=False)
+            if pet.actor_id==actor else pet for pet in state.pets)
     if request.avoidance_test is None:
         if any(value is not None for value in (proof.test,proof.result,proof.fate_decline,
                 proof.glorious,proof.npc_disposition)):
@@ -674,7 +712,8 @@ def project_pc_falling_step(state,proof):
         if pc_companion(state,actor) is not None:
             from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
             injury=companion_wound_band_injury(companion_profile(state,actor),injury)
-        updates.update(pc_actor_npc_update(state,actor,injury=injury))
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        updates.update(pc_actor_npc_update(MorrPhysicalView(state,updates),actor,injury=injury))
         disposition=falling_profile_disposition(state,actor,proof.result,request=request)
         if proof.npc_disposition is not disposition:
             raise ValueError('NPC falling must retain the actual agreed profile defeat disposition, without NPC Fate')

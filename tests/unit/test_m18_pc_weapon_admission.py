@@ -15,6 +15,7 @@ from towr.application.pc_melee_balance_models import (
 )
 from towr.balance.ranged_assessment_models import ObjectiveRateWindow
 from towr.domain.pc_melee_models import PcMeleeWeapon, PcWeaponHand, PcTwoHandedGrip, PC_EXECUTABLE_WEAPONS
+from towr.domain.weapon_catalog import NPC_ONLY_WEAPON_KINDS
 from towr.domain.pc_weapon_models import pc_weapon_requires_two_hands,pc_weapon_supports_variable_grip
 from towr.domain.weapon_catalog import MAGIC_WEAPON_KINDS
 from towr.simulation.pc_melee_models import PcMeleeSimulationRequest
@@ -77,7 +78,7 @@ def weapon_sources():
 class PcWeaponAdmissionTests(unittest.TestCase):
     def test_current_typed_weapons_share_single_weapon_input_with_correlated_grip(self):
         self.assertEqual(len(PC_EXECUTABLE_WEAPONS),50)
-        self.assertCountEqual(PC_EXECUTABLE_WEAPONS,tuple(PcMeleeWeapon))
+        self.assertEqual(set(PC_EXECUTABLE_WEAPONS),set(PcMeleeWeapon)-NPC_ONLY_WEAPON_KINDS)
         seen=set()
         for source,weapon in weapon_sources():
             with self.subTest(weapon=weapon,grip=source.party[0].initial_weapon_hand):
@@ -101,7 +102,7 @@ class PcWeaponAdmissionTests(unittest.TestCase):
         source=make_pc_melee_scenario()
         from towr.domain.pc_melee_models import PC_RANGED_WEAPONS,PC_THROWING_WEAPONS
         missing_sources=(*PC_RANGED_WEAPONS,*PC_THROWING_WEAPONS,PcMeleeWeapon.UNARMED,
-            PcMeleeWeapon.KNUCKLEDUSTERS,PcMeleeWeapon.GROTARGGS_HAMMER)
+            PcMeleeWeapon.KNUCKLEDUSTERS,PcMeleeWeapon.GROTARGGS_HAMMER,*NPC_ONLY_WEAPON_KINDS)
         for weapon in missing_sources:
             with self.subTest(weapon=weapon):
                 with self.assertRaises((TypeError,ValueError)):
@@ -110,6 +111,18 @@ class PcWeaponAdmissionTests(unittest.TestCase):
                 object.__setattr__(forged.party[0].pc,'weapon',weapon)
                 with self.assertRaises((TypeError,ValueError)):
                     PcMeleeSimulationRequest(forged,42,1)
+
+    def test_book_npc_weapons_are_not_pc_carried_equipment(self):
+        from towr.domain.pc_combat_equipment_models import PcWeaponItem, PcItemLocation
+        from towr.domain.pc_melee_models import PcBackupWeaponPolicy
+        member=make_pc_melee_scenario().party[0]
+        primary=PcWeaponItem('primary',member.pc.weapon,PcItemLocation.HELD,member.initial_weapon_hand)
+        for weapon in NPC_ONLY_WEAPON_KINDS:
+            with self.subTest(weapon=weapon),self.assertRaises(ValueError):
+                replace(member,combat_equipment=(primary,
+                    PcWeaponItem('npc-only',weapon,PcItemLocation.CARRIED,None)))
+            with self.subTest(backup=weapon),self.assertRaises(ValueError):
+                PcBackupWeaponPolicy(weapon,PcWeaponHand.RIGHT)
 
     def test_cached_weapon_enum_alias_and_raw_strings_are_refused_before_trial(self):
         source=varied_weapon_source()

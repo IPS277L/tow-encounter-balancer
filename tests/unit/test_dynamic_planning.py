@@ -82,6 +82,14 @@ const finite=copy(meleeNpc);finite.npc_count={minimum:1,maximum:1};
 finite.search_space.brawn=[3];finite.search_space.endurance=[3];
 for(const key of Object.keys(finite.search_space))if(Array.isArray(finite.search_space[key]))finite.search_space[key]=finite.search_space[key].slice(0,1);
 assert(automaticSearchPlan(finite).max_candidates===1,'finite source space caps candidates');
+const finiteBrute=copy(finite);finiteBrute.search_space.injury_policy=['brute'];finiteBrute.search_space.wound_limit=[2,3,4];
+assert(automaticSearchPlan(finiteBrute).max_candidates===3,'one base Brute per allowed wound limit');
+finiteBrute.search_space.allowed_brute_wound_sources=[{gm_confirmation_id:'gm:wounded',drained_from_wounds:2},{gm_confirmation_id:'gm:flagellant',feel_no_pain:true}];
+assert(automaticSearchPlan(finiteBrute).max_candidates===6,'Brute variants count compatible wound limits including the base profile');
+const invalidBrute=copy(finiteBrute);invalidBrute.search_space.wound_limit=[4];
+let rejectedBrute=false;try{automaticSearchPlan(invalidBrute);}catch(_){rejectedBrute=true;}
+assert(rejectedBrute,'each declared Brute source requires a compatible surviving wound limit');
+
 const finiteThrowing=copy(finite);finiteThrowing.search_space.weapon=['rock'];finiteThrowing.search_space.throwing=[3];finiteThrowing.search_space.ballistic_skill=[3];
 assert(automaticSearchPlan(finiteThrowing).max_candidates===1,'fixed Throwing source space keeps a single candidate');
 finiteThrowing.search_space.throwing=[3,4];finiteThrowing.search_space.ballistic_skill=[2,3];

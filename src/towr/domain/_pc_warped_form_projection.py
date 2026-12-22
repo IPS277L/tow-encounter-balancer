@@ -7,7 +7,19 @@ from towr.domain.pc_warped_form_models import (
     expected_pc_warped_form_activation, next_warped_form_target, canonical_warped_form_impact,
 )
 
-WARPED_PROOFS = (PcWarpedFormActivationProof, PcWarpedFormTargetProof, PcWarpedFormProfileProof,
+from towr.domain.pc_quickening_storm_models import (
+    PcQuickeningStormActivationProof, PcQuickeningStormCleanupProof, PcQuickeningStormChargeAbandonedProof,
+    expected_quickening_storm_activation, expected_quickening_storm_cleanup,
+    expected_quickening_storm_charge_abandonment,
+)
+from towr.domain.pc_giant_models import PcGiantLandingProof,expected_giant_landing
+from towr.domain.pc_drunken_rampage_models import (PcDrunkenRampageProof,PcDrunkenRampageAbandonedProof,
+    expected_drunken_rampage,expected_drunken_abandonment)
+
+from towr.domain.pc_daemonologist_magic_models import PcDaemonVesselPriceProof,expected_daemon_vessel_price
+
+WARPED_PROOFS = (PcDaemonVesselPriceProof,PcDrunkenRampageProof,PcDrunkenRampageAbandonedProof,PcQuickeningStormActivationProof, PcQuickeningStormCleanupProof,
+    PcQuickeningStormChargeAbandonedProof, PcGiantLandingProof,PcWarpedFormActivationProof, PcWarpedFormTargetProof, PcWarpedFormProfileProof,
     PcWarpedFormMinionDefeatProof, PcWarpedFormEndProof)
 
 
@@ -19,13 +31,13 @@ def project_warped_form_step_updates(state, proof):
     from towr.domain.pc_melee_result_models import _enemy_update, _party_update, validate_pc_melee_source_types
     from towr.domain.pc_npc_wound_models import (official_profile_wound_state,
         elf_merchant_profile_wound_state, pc_npc_drained_profile_wound_state, pc_npc_prone_profile_wound_state)
-    from towr.domain.pc_npc_distraction_models import wave_distraction_from_profile_wound, ordered_npc_distractions
+    from towr.domain.pc_npc_distraction_models import wave_distraction_from_profile_wound, replace_npc_distraction
     from towr.domain.condition_models import Condition
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_actor_npc_update, pc_companion
 
     def same(actual, expected):
         if actual != expected:
-            raise ValueError('Warped Form changed its actual phase, target, rule or consequence')
+            raise ValueError('Stagger wave changed its actual phase, target, rule or consequence')
         validate_pc_melee_source_types(actual, expected)
 
     def finish(**updates):
@@ -39,12 +51,33 @@ def project_warped_form_step_updates(state, proof):
 
     replace(proof)
     activation = current_warped_form(state)
+    if type(proof) is PcDaemonVesselPriceProof:
+        same(proof,expected_daemon_vessel_price(state))
+        return finish()
+    if type(proof) is PcQuickeningStormActivationProof:
+        same(proof,expected_quickening_storm_activation(state))
+        return finish()
+    if type(proof) is PcGiantLandingProof:
+        same(proof,expected_giant_landing(state))
+        return finish()
+    if type(proof) is PcDrunkenRampageProof:
+        same(proof,expected_drunken_rampage(state))
+        return finish()
+    if type(proof) is PcDrunkenRampageAbandonedProof:
+        same(proof,expected_drunken_abandonment(state))
+        return finish(round_state=proof.round_state)
+    if type(proof) is PcQuickeningStormCleanupProof:
+        same(proof,expected_quickening_storm_cleanup(state))
+        return finish(**pc_actor_npc_update(state,proof.actor_id,injury=proof.injury))
+    if type(proof) is PcQuickeningStormChargeAbandonedProof:
+        same(proof,expected_quickening_storm_charge_abandonment(state))
+        return finish(round_state=proof.round_state)
     if type(proof) is PcWarpedFormActivationProof:
         expected = expected_pc_warped_form_activation(state)
         if activation is not None or expected is None:
             raise ValueError('no available own end phase permits Warped Form')
         same(proof, expected)
-        return finish(enemies=_enemy_update(state, proof.actor_id, proof.injury))
+        return finish(**pc_actor_npc_update(state, proof.actor_id, injury=proof.injury))
     if activation is None or proof.activation_id != activation.activation_id:
         raise ValueError('wave continuation lacks its actual open activation')
     if type(proof) is PcWarpedFormTargetProof:
@@ -82,7 +115,8 @@ def project_warped_form_step_updates(state, proof):
         enemy = pc_actor_npc_snapshot(state, target)
         from towr.domain.pc_ailment_prayer_models import pc_ailment_retained_injury
         same(enemy.state.injury, pc_ailment_retained_injury(state,target,target_proof.result.state))
-        dropped = replace(enemy, state=replace(enemy.state, wields_weapon=False, available_attack_ids=()))
+        from towr.domain.pc_minion_defeat_models import minion_defeat_equipment_snapshot
+        dropped=minion_defeat_equipment_snapshot(enemy)
         return finish(**pc_actor_npc_update(state, target, snapshot=dropped),
             pending=(), round_state=_exclude(combat, target))
     if type(proof) is not PcWarpedFormProfileProof or target_proof.result.profile_wound is None:
@@ -116,7 +150,7 @@ def project_warped_form_step_updates(state, proof):
     distractions = state.npc_distractions
     if cause is not None:
         injury = replace(injury, conditions=injury.conditions.with_condition(Condition.DISTRACTED))
-        distractions = ordered_npc_distractions(state.source, (*distractions, cause),state=state)
+        distractions = replace_npc_distraction(state,distractions,cause)
     return finish(pending=(), **pc_actor_npc_update(state,target,injury=injury), npc_distractions=distractions)
 
 
@@ -125,4 +159,5 @@ def _exclude(combat, actor):
         return combat  # A newly retained/passive body has no invented clock slot.
     if actor in (*combat.completed_turn_entity_ids, *combat.excluded_turn_entity_ids):
         return combat
-    return replace(combat, excluded_turn_entity_ids=(*combat.excluded_turn_entity_ids, actor))
+    return replace(combat, excluded_turn_entity_ids=(*combat.excluded_turn_entity_ids, actor),
+        active_turn=None if combat.active_turn is not None and combat.active_turn.actor_id==actor else combat.active_turn)

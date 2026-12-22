@@ -17,7 +17,7 @@ from towr.domain.attack_models import (
     DamageProfile,
     NearbyTargetsStaggerSpec,
 )
-from towr.domain.injury_models import WoundDiceModifier
+from towr.domain.injury_models import AdditionalProfileWound, WoundDiceModifier
 from towr.domain.ranged_weapon_attack_models import (
     RangedWeaponAttackExecutionRequest,
 )
@@ -34,7 +34,7 @@ from towr.domain.reload_models import (
     ReloadableWeaponState,
 )
 from towr.domain.resolution_models import TargetInjuryPolicy
-from towr.domain.test_models import DiceModifier, Skill
+from towr.domain.test_models import DiceModifier, QualityModifier, Skill, TestQuality
 from towr.domain.turn_models import CombatActionDeclaration, CombatActionKind
 from towr.domain.weapon_catalog import WeaponKind
 from towr.domain.weapon_range_models import weapon_target_within_optimum
@@ -46,6 +46,7 @@ RANGED_WEAPON_ATTACK_PREPARATION_RULE_ID = (
 CLOSE_ENEMY_RANGED_RESTRICTION_RULE_ID = (
     "RULE-EQUIPMENT-004:close-enemy-restriction"
 )
+SHARPSHOOTER_UNAIMED_RULE_ID = "RULE-PROFILE-IMPERIAL-002:unaimed-rifle"
 OUTSIDE_OPTIMUM_RANGE_RULE_ID = "RULE-COMBAT-006:outside-optimum-range"
 EXTREME_RANGE_AIM_RULE_ID = "RULE-COMBAT-004:extreme-range-aim"
 SHORT_RANGE_SHOOTING_BONUS_RULE_ID = (
@@ -200,8 +201,10 @@ def _profile_prepared_attack(
     kernel = request.attack.kernel_request
     attack = kernel.attack
     impact = attack.impact_spec
-    assert isinstance(impact, DamageImpactSpec)
 
+    quality_modifiers = attack.attacker_test.quality_modifiers
+    if profile.unaimed_attack_grim and request.aim is None:
+        quality_modifiers = (*quality_modifiers, QualityModifier(SHARPSHOOTER_UNAIMED_RULE_ID, TestQuality.GRIM))
     dice_modifiers = list(attack.attacker_test.dice_modifiers)
     if not _within_optimum(profile, request.target_range, strength=request.attacker_strength):
         dice_modifiers.append(DiceModifier(OUTSIDE_OPTIMUM_RANGE_RULE_ID, -1))
@@ -216,6 +219,15 @@ def _profile_prepared_attack(
             )
         )
 
+    from towr.domain.swarm_models import SwarmExterminationImpactSpec
+    if isinstance(impact, SwarmExterminationImpactSpec):
+        prepared_attack = replace(
+            attack, attacker_test=replace(attack.attacker_test,
+                dice_modifiers=tuple(dice_modifiers), quality_modifiers=quality_modifiers),
+            is_close_range=request.target_range is RangedWeaponRange.CLOSE)
+        return replace(request.attack, kernel_request=replace(kernel, attack=prepared_attack))
+
+    assert isinstance(impact, DamageImpactSpec)
     damage_base = (
         request.attacker_strength
         if profile.damage_kind is RangedWeaponDamageKind.STRENGTH
@@ -250,6 +262,7 @@ def _profile_prepared_attack(
         )
 
     wound_modifiers = list(kernel.wound_dice_modifiers)
+    profile_wounds = kernel.additional_profile_wounds
     if profile.wounds_table_bonus_dice and kernel.target_policy in {
         TargetInjuryPolicy.PLAYER,
         TargetInjuryPolicy.CHAMPION,
@@ -260,10 +273,16 @@ def _profile_prepared_attack(
                 profile.wounds_table_bonus_dice,
             )
         )
+    if profile.wounds_table_bonus_dice and kernel.target_policy in {
+        TargetInjuryPolicy.BRUTE, TargetInjuryPolicy.MONSTROSITY,
+    }:
+        profile_wounds = (*profile_wounds, AdditionalProfileWound(
+            WOUNDS_TABLE_BONUS_RULE_ID, profile.wounds_table_bonus_dice))
 
     prepared_test = replace(
         attack.attacker_test,
         dice_modifiers=tuple(dice_modifiers),
+        quality_modifiers=quality_modifiers,
     )
     prepared_attack = replace(
         attack,
@@ -278,6 +297,7 @@ def _profile_prepared_attack(
             kernel,
             attack=prepared_attack,
             wound_dice_modifiers=tuple(wound_modifiers),
+            additional_profile_wounds=profile_wounds,
         ),
     )
 
@@ -324,8 +344,10 @@ def _execution_for(
 
 
 def _validate_attack_shape(attack: AttackActionExecutionRequest) -> None:
-    if not isinstance(attack.kernel_request.attack.impact_spec, DamageImpactSpec):
-        raise TypeError("ranged weapon preparation requires normal Damage")
+    from towr.domain.swarm_models import SwarmExterminationImpactSpec
+    if not isinstance(attack.kernel_request.attack.impact_spec,
+            (DamageImpactSpec, SwarmExterminationImpactSpec)):
+        raise TypeError("ranged weapon preparation requires Damage or Swarm extermination")
 
 
 def _validate_profile_preconditions(
@@ -387,11 +409,12 @@ def _validate_no_profile_effects(attack: AttackActionExecutionRequest) -> None:
     kernel = attack.kernel_request
     source_attack = kernel.attack
     impact = source_attack.impact_spec
-    assert isinstance(impact, DamageImpactSpec)
     dice_ids = {item.rule_id for item in source_attack.attacker_test.dice_modifiers}
-    damage_ids = {item.rule_id for item in impact.damage_modifiers}
-    wound_ids = {item.rule_id for item in kernel.wound_dice_modifiers}
+    damage_ids = {item.rule_id for item in impact.damage_modifiers} if isinstance(impact, DamageImpactSpec) else set()
+    wound_ids = {item.rule_id for item in (*kernel.wound_dice_modifiers,*kernel.additional_profile_wounds)}
     secondary_ids = {item.rule_id for item in source_attack.secondary_effects}
+    if any(item.rule_id == SHARPSHOOTER_UNAIMED_RULE_ID for item in source_attack.attacker_test.quality_modifiers):
+        raise ValueError("Attack already contains a profile quality modifier")
     if dice_ids & _PROFILE_DICE_RULE_IDS:
         raise ValueError("Attack already contains a profile dice modifier")
     if damage_ids & _PROFILE_DAMAGE_RULE_IDS:
@@ -433,22 +456,24 @@ def _applied_rule_ids(
     ):
         rules.append(SHORT_RANGE_SHOOTING_BONUS_RULE_ID)
     impact = request.attack.kernel_request.attack.impact_spec
-    assert isinstance(impact, DamageImpactSpec)
-    if profile.armoured_target_damage_bonus and impact.resilience.is_armoured:
+    has_damage = isinstance(impact, DamageImpactSpec)
+    if has_damage and profile.armoured_target_damage_bonus and impact.resilience.is_armoured:
         rules.append(ARMOURED_TARGET_DAMAGE_BONUS_RULE_ID)
-    if profile.ignores_armour:
+    if has_damage and profile.ignores_armour:
         rules.append(IGNORES_ARMOUR_RULE_ID)
+    if profile.unaimed_attack_grim and aim is None:
+        rules.append(SHARPSHOOTER_UNAIMED_RULE_ID)
     if profile.requires_aim_before_attack:
         rules.append(WEAPON_REQUIRES_AIM_RULE_ID)
     if profile.requires_blackpowder_lore:
         rules.append(BLACKPOWDER_LORE_REQUIREMENT_RULE_ID)
     if (
-        profile.wounds_table_bonus_dice
+        has_damage and profile.wounds_table_bonus_dice
         and request.attack.kernel_request.target_policy
-        in {TargetInjuryPolicy.PLAYER, TargetInjuryPolicy.CHAMPION}
+        in {TargetInjuryPolicy.PLAYER, TargetInjuryPolicy.CHAMPION,TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.MONSTROSITY}
     ):
         rules.append(WOUNDS_TABLE_BONUS_RULE_ID)
-    if profile.staggers_nearby_targets_on_hit:
+    if has_damage and profile.staggers_nearby_targets_on_hit:
         rules.append(BLUNDERBUSS_NEARBY_STAGGER_RULE_ID)
     if request.target_range is RangedWeaponRange.EXTREME:
         rules.append(EXTREME_RANGE_AIM_RULE_ID)

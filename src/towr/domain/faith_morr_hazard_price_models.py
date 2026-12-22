@@ -155,7 +155,12 @@ class MorrHazardProfileAftermath:
         before=pc_actor_injury(self.proof.source,self.target_id)
         if not _same(before,self.previous_state):
             raise ValueError('Hazard profile aftermath changed its actual preceding body')
-        after=companion_wound_band_injury(companion_profile(self.proof.source,self.target_id),before)
+        from towr.domain.pc_actor_models import pc_companion
+        if pc_companion(self.proof.source,self.target_id) is not None:
+            after=companion_wound_band_injury(companion_profile(self.proof.source,self.target_id),before)
+        else:
+            from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+            after=actor_brute_profile_bands(self.proof.source,self.target_id,before,self.proof.change)
         if not _same(replace(after,conditions=before.conditions),before):
             raise ValueError('Hazard profile aftermath cannot invent additional harm or healing')
         object.__setattr__(self,'state',after)

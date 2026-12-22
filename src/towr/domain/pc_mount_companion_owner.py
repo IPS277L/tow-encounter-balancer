@@ -144,9 +144,9 @@ def validate_pc_companions(state):
                 or proof.source.actor_id not in retained or proof.source.actor_id in departed
                 or retained[proof.source.actor_id] is not None):
             raise ValueError('retained mount lacks its one actual dismount history prefix')
-        from towr.domain.pc_mount_retention_models import actor_back_in_saddle_source
-        if proof.source != actor_back_in_saddle_source(state, proof.source.actor_id):
-            raise ValueError('retained mount changed its actual acquired Talent source')
+        from towr.domain.pc_mount_retention_models import actor_forced_retention_source
+        if proof.source != actor_forced_retention_source(state, proof.source.actor_id):
+            raise ValueError('retained mount changed its actual entitlement source')
         retained[proof.source.actor_id] = proof.round_number
     for row,original in zip(rows,initial,strict=True):
         replace(row)

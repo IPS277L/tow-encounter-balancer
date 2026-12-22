@@ -93,8 +93,9 @@ def ignite_missiles_remaining(state, batch, effect, starting_index):
     used = 0
     from towr.domain.pc_screaming_skull_models import PcSkullBreakProof
     from towr.domain.pc_spatial_illusion_models import PcShimmeringBeastProof
+    from towr.domain.pc_vehicle_models import PcVehicleAttackProof
     for proof in state.history[starting_index + 1:]:
-        if type(proof) in (PcShimmeringBeastProof, PcSkullBreakProof) and proof.actor_id == batch.recipient_id and proof.ammunition_rule_id == rule:
+        if type(proof) in (PcShimmeringBeastProof, PcSkullBreakProof,PcVehicleAttackProof) and proof.actor_id == batch.recipient_id and proof.ammunition_rule_id == rule:
             used += 1
             continue
         if type(proof) not in attacks or proof.request.actor_id != batch.recipient_id:

@@ -3,7 +3,7 @@
 These are aggregate upper bounds, never evidence that an action occurred.
 The native slot receipts remain the only source of executed action totals.
 """
-from towr.domain.pc_mount_models import CombatMount,initial_pc_mounts
+from towr.domain.pc_mount_models import CombatMount,MONSTROSITY_MOUNTS,initial_pc_mounts
 from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_models import has_talent
 from towr.domain.pc_companion_models import mount_companion_actor_id
@@ -38,9 +38,29 @@ def companion_attack_capacity(scenario,actor_id):
     mount=next((row for row in initial_pc_mounts(scenario)
         if mount_companion_actor_id(row.actor_id)==actor_id),None)
     if mount is None:return 0
-    offered=any(offer.beast_id==actor_id for offer in _attack_offers(scenario))
+    if mount.mount in MONSTROSITY_MOUNTS:return 1
+    from towr.domain.pc_platter_models import PlatterArrivalKind
+    offered = any(offer.beast_id == actor_id or (offer.beast_arrival_source is not None
+        and offer.beast_arrival_source.kind is PlatterArrivalKind.MOUNT_COMPANION
+        and offer.beast_arrival_source.owner_id == mount.actor_id) for offer in _attack_offers(scenario))
     if not offered:return 0
     return 2 if mount.mount is CombatMount.GREAT_STAG else 1
+
+
+def reinforcement_extra_action_capacity(component, *, mounted=False):
+    """At most one ordinary ability follow-up, or the mounted chain."""
+    from towr.domain.npc_support_models import npc_support_source
+    from towr.domain.pc_waaagh_models import furious_charge_source
+    definition = getattr(component, 'definition', None)
+    if definition is None:
+        support = getattr(component, 'support', None)
+        talents = getattr(component, 'talents', ())
+    else:
+        support = npc_support_source(definition)
+        talents = definition.talents
+    rapid = getattr(support, 'rapid_reload', False) or has_talent(talents, TalentId.RAPID_RELOAD)
+    return max(mounted_extra_action_capacity(component) if mounted else 0,
+        int(furious_charge_source(definition or component)), int(rapid))
 
 
 def reinforcement_action_capacity(scenario):
@@ -57,10 +77,11 @@ def reinforcement_action_capacity(scenario):
         total=0
         for spec in offer.reinforcements:
             component=spec.npc
-            total+=1+mounted_extra_action_capacity(component)
+            actions = reinforcement_extra_action_capacity(component, mounted=True)
+            total+=1+actions
             mount=getattr(component,'mount',None)
-            if (mount is not None and command and (has_talent(component.talents,TalentId.BACK_IN_THE_SADDLE)
-                    or context.portal_scene is not None)):
+            if (mount in MONSTROSITY_MOUNTS or mount is not None and command and (
+                    has_talent(component.talents,TalentId.BACK_IN_THE_SADDLE) or context.portal_scene is not None)):
                 total+=2 if mount is CombatMount.GREAT_STAG else 1
         return total
     owners=(*( (row.actor_id,row) for row in scenario.party),
@@ -100,12 +121,12 @@ def daemon_action_budget(scenario, magic_counts, started_rounds):
     scene = scenario.battlefield
     if scene is None or not scene.daemon_rifts:
         return 0
-    actors = {row.caster_id for row in scene.daemon_rifts
-        if row.course is MiscastDaemonInitialCourse.ACT_IMMEDIATELY}
+    capacities = {row.caster_id:1+reinforcement_extra_action_capacity(row.npc)
+        for row in scene.daemon_rifts if row.course is MiscastDaemonInitialCourse.ACT_IMMEDIATELY}
     double = {row.caster_id for row in scene.bilocations}
     per_arrival = min(scenario.max_rounds, started_rounds)
-    return sum((row.miscasts - row.unsupported_miscasts) * per_arrival * (1 + int(row.actor_id in double))
-        for row in magic_counts or () if row.actor_id in actors)
+    return sum((row.miscasts - row.unsupported_miscasts) * per_arrival * capacities[row.actor_id]
+        * (1 + int(row.actor_id in double)) for row in magic_counts or () if row.actor_id in capacities)
 
 
 def skeleton_action_budget(scenario, started_rounds, *, trials=1):
@@ -154,3 +175,13 @@ def spectral_action_budget(scenario, started_rounds, *, trials):
         later = max((first,*(capacity(steed) for steed in choices.get(actor,()))))
         budget += first * min(started_rounds,trials) + later * max(0,started_rounds-trials)
     return budget
+
+
+def whistleblower_action_budget(scenario,started_rounds,*,trials=1):
+    """Finite called Watch may take a remaining turn in their arrival round."""
+    scene=scenario.battlefield
+    if scene is None:
+        return 0
+    return sum(sum(1+reinforcement_extra_action_capacity(spec.npc)
+        for spec in call.reinforcements)*max(0,started_rounds-(call.round_number-1)*trials)
+        for call in scene.whistleblower_calls)

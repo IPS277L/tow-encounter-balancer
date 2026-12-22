@@ -1,4 +1,4 @@
-"""Canonical independent mount sources, PG1.4 V124 / GM1.1 VII135/175–176.
+"""Canonical independent mount sources, PG1.4 V124 / GM1.1 VII135/174–180.
 
 These facts belong to the animal, not its rider. Initial snapshots are created
 once; remounting must retain the actual animal state rather than call this
@@ -13,12 +13,13 @@ from enum import Enum
 from towr.domain.armour_models import ArmourLoadout
 from towr.domain.attack_models import DamageProfile, ResilienceProfile
 from towr.domain.injury_models import ProfileInjuryState
+from towr.domain.monstrosity_models import MonstrosityNaturalAttack, MonstrosityReactionKind, MonstrositySource
 from towr.domain.movement_models import MovementSpeed
 from towr.domain.npc_attack_preparation_models import NpcAttackProfile
 from towr.domain.npc_roster_models import (
     NpcDefinition, NpcParticipantSnapshot, NpcParticipantState, NpcProtectionProfile,
 )
-from towr.domain.pc_mount_models import CombatMount
+from towr.domain.pc_mount_models import CombatMount, MONSTROSITY_MOUNTS
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.test_models import InlineProfile, Skill
@@ -100,8 +101,70 @@ def _inputs(kind, barding):
         raise TypeError('mount companion Barding requires an exact boolean')
 
 
+def _canonical_monster(kind, barding):
+    """The four rideable Monstrosity profiles, with their own printed traits."""
+    if barding:
+        raise ValueError('Monstrosity mount has no admitted Barding source')
+    if kind is CombatMount.BONE_DRAGON:
+        page = 174
+        characteristics = MountCompanionCharacteristics(4, 0, 6, 6, 2, 4, 2, 1)
+        skills = MountCompanionSkills(melee=5, brawn=4, endurance=4, awareness=3,
+            athletics=4, willpower=3)
+        limit, flight_threshold, resilience = 5, 3, 9
+        natural = (MonstrosityNaturalAttack('wicked_claws', Skill.MELEE, 1, prone_on_hit=True),
+            MonstrosityNaturalAttack('stomp_attack', Skill.BRAWN, -1))
+        reaction = MonstrosityReactionKind.UNDEAD
+    elif kind is CombatMount.GRIFFON:
+        page = 177
+        characteristics = MountCompanionCharacteristics(5, 0, 6, 5, 4, 4, 2, 1)
+        skills = MountCompanionSkills(melee=4, brawn=4, endurance=3, awareness=4,
+            athletics=4, willpower=4)
+        limit, flight_threshold, resilience = 4, 2, 7
+        natural = (MonstrosityNaturalAttack('wicked_claws', Skill.MELEE, 1, prone_on_hit=True),
+            MonstrosityNaturalAttack('serrated_maw', Skill.MELEE, 0, prone_only=True),
+            MonstrosityNaturalAttack('stomp_attack', Skill.BRAWN, -1))
+        reaction = MonstrosityReactionKind.FLIGHT
+    elif kind is CombatMount.FOREST_DRAGON:
+        page = 179
+        characteristics = MountCompanionCharacteristics(6, 0, 7, 6, 4, 4, 3, 2)
+        skills = MountCompanionSkills(default=3, melee=5, defence=3, shooting=3,
+            throwing=3, brawn=4, toil=3, survival=3, endurance=3, awareness=3,
+            dexterity=3, athletics=4, stealth=3, willpower=4, recall=3, leadership=3, charm=3)
+        limit, flight_threshold, resilience = 6, 3, 9
+        natural = (MonstrosityNaturalAttack('wicked_claws', Skill.MELEE, 1),
+            MonstrosityNaturalAttack('serrated_maw', Skill.MELEE, 0, drained_on_hit=True),
+            MonstrosityNaturalAttack('stomp_attack', Skill.BRAWN, -1, untargeted_enemies=True))
+        reaction = MonstrosityReactionKind.FLIGHT
+    elif kind is CombatMount.WYVERN:
+        page = 180
+        characteristics = MountCompanionCharacteristics(5, 0, 6, 6, 3, 4, 1, 1)
+        skills = MountCompanionSkills(melee=5, brawn=4, endurance=3, awareness=3,
+            athletics=3, willpower=3)
+        limit, flight_threshold, resilience = 4, 3, 8
+        natural = (MonstrosityNaturalAttack('rancid_bite', Skill.MELEE, 1),
+            MonstrosityNaturalAttack('venomous_tail', Skill.BRAWN, 0, drained_on_hit=True))
+        reaction = MonstrosityReactionKind.FLIGHT
+    else:
+        raise ValueError('unknown Monstrosity mount kind')
+    source = f'BOOK-GM-GUIDE:1.1:p{page}:mount-companion:{kind.value}'
+    monster = MonstrositySource(1, reaction, source, natural, speed=MovementSpeed.FAST,
+        fly=kind is CombatMount.BONE_DRAGON, flight_lost_from_wounds=flight_threshold,terrifying=True)
+    attacks = tuple(row.profile(strength=characteristics.strength,
+        weapon_skill=characteristics.weapon_skill, melee=skills.melee, brawn=skills.brawn) for row in natural)
+    protection = NpcProtectionProfile(source+':athletics', Skill.ATHLETICS,
+        InlineProfile(characteristics.agility, skills.athletics))
+    definition = NpcDefinition(f'mount-companion:{kind.value}:false', source,
+        TargetInjuryPolicy.MONSTROSITY, limit,
+        ResilienceProfile(characteristics.toughness, resilience-characteristics.toughness, armoured=True),
+        attacks, (protection,), monstrosity=monster)
+    return (characteristics, skills, MovementSpeed.FAST, definition, ArmourLoadout(),
+        True, False, kind is CombatMount.BONE_DRAGON, MountCompanionWoundBand.NONE)
+
+
 def _canonical(kind, barding):
     _inputs(kind, barding)
+    if kind in MONSTROSITY_MOUNTS:
+        return _canonical_monster(kind, barding)
     if kind is CombatMount.DEMIGRYPH:
         page, name = 175, 'wicked_claws'
         characteristics = MountCompanionCharacteristics(4, 0, 5, 4, 4, 4, 2, 1)
@@ -122,6 +185,26 @@ def _canonical(kind, barding):
         skills = MountCompanionSkills(melee=3, brawn=3, endurance=3, awareness=3, athletics=4, willpower=3)
         policy, limit, attack_dice, attack_skill, damage, protection_skill = TargetInjuryPolicy.BRUTE, 2, 3, 3, 3, 4
         band = MountCompanionWoundBand.GROUNDED_FROM_1
+    elif kind is CombatMount.GIANT_WOLF:
+        page,name=136,'clamping_jaws'
+        characteristics=MountCompanionCharacteristics(3,0,3,3,3,4,2,1)
+        skills=MountCompanionSkills(melee=3,brawn=3,endurance=3,awareness=4,
+            athletics=4,stealth=3,willpower=3)
+        policy,limit,attack_dice,attack_skill,damage,protection_skill=TargetInjuryPolicy.MINION,1,3,3,3,4
+        band=MountCompanionWoundBand.NONE
+    elif kind is CombatMount.GIANT_SPIDER:
+        page,name=137,'poisonous_fangs'
+        characteristics=MountCompanionCharacteristics(3,0,3,3,4,4,2,1)
+        skills=MountCompanionSkills(melee=3,endurance=3,awareness=3,athletics=3,
+            stealth=3,willpower=3)
+        policy,limit,attack_dice,attack_skill,damage,protection_skill=TargetInjuryPolicy.MINION,1,3,3,3,3
+        band=MountCompanionWoundBand.NONE
+    elif kind is CombatMount.GIANT_BOAR:
+        page,name=137,'goring_tusks'
+        characteristics=MountCompanionCharacteristics(3,0,3,3,4,3,1,1)
+        skills=MountCompanionSkills(melee=4,brawn=4,endurance=3,awareness=3,athletics=3,willpower=4)
+        policy,limit,attack_dice,attack_skill,damage,protection_skill=TargetInjuryPolicy.MINION,1,3,4,3,3
+        band=MountCompanionWoundBand.NONE
     else:
         page, name = 135, 'hooves'
         characteristics = MountCompanionCharacteristics(3, 0, 3, 3, 3, 4, 2, 1)
@@ -141,8 +224,10 @@ def _canonical(kind, barding):
     protection = NpcProtectionProfile(source+':athletics', Skill.ATHLETICS,
         InlineProfile(characteristics.agility, protection_skill))
     armour = ArmourLoadout(barding=barding)
+    natural_armour=2 if kind is CombatMount.GIANT_BOAR else 0
     definition = NpcDefinition(f'mount-companion:{kind.value}:{str(barding).lower()}', source,
-        policy, limit, ResilienceProfile(characteristics.toughness, int(barding), armoured=barding),
+        policy, limit, ResilienceProfile(characteristics.toughness, int(barding)+natural_armour,
+            armoured=bool(barding or natural_armour)),
         attacks, (protection,))
     return (characteristics, skills, MovementSpeed.FAST, definition, armour,
         kind is CombatMount.PEGASUS, kind in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG),

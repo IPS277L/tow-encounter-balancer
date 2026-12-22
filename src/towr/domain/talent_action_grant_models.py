@@ -7,10 +7,12 @@ from towr.domain.reload_models import RELOAD_RULE_ID, ReloadActionExecutionResul
 from towr.domain.condition_models import Condition
 from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_models import AcquiredTalent
+from towr.domain.npc_support_models import NpcSupportSource
 from towr.domain.turn_models import CombatActionKind
 
 
 RAPID_RELOAD_RULE_ID = 'RULE-TALENT-002:rapid-reload'
+SHARPSHOOTER_RAPID_RELOAD_RULE_ID = 'RULE-PROFILE-IMPERIAL-002:rapid-reload'
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,7 +23,7 @@ class RapidReloadGrant:
     round_number: int
     slot_request_id: str
     source_reload: ReloadActionExecutionResult
-    owned_talent: AcquiredTalent
+    owned_talent: AcquiredTalent | NpcSupportSource
     target_id: str
     action_kind: CombatActionKind
     ranged_bonus: bool = False
@@ -35,11 +37,16 @@ class RapidReloadGrant:
         if type(self.source_reload) is not ReloadActionExecutionResult:
             raise TypeError('Rapid Reload requires the full actual Reload execution')
         source = replace(self.source_reload)
-        if type(self.owned_talent) is not AcquiredTalent:
-            raise TypeError('Rapid Reload requires its actual acquired Talent source')
-        replace(self.owned_talent)
-        if self.owned_talent.id is not TalentId.RAPID_RELOAD:
-            raise ValueError('another Talent cannot authorize Rapid Reload')
+        if type(self.owned_talent) is AcquiredTalent:
+            replace(self.owned_talent)
+            if self.owned_talent.id is not TalentId.RAPID_RELOAD:
+                raise ValueError('another Talent cannot authorize Rapid Reload')
+        elif type(self.owned_talent) is NpcSupportSource:
+            replace(self.owned_talent)
+            if not self.owned_talent.rapid_reload:
+                raise ValueError('NPC Rapid Reload requires its exact source ability')
+        else:
+            raise TypeError('Rapid Reload requires its actual Talent or NPC ability source')
         if (source.rule_id != RELOAD_RULE_ID or source.source_request.actor_id != self.actor_id
                 or source.round_state.round_number != self.round_number
                 or source.source_request.slot_index != 1
@@ -72,3 +79,8 @@ class RapidReloadGrant:
     @property
     def first_execution(self):
         return self.source_reload.slot.execution
+
+    @property
+    def rule_id(self):
+        return (RAPID_RELOAD_RULE_ID if type(self.owned_talent) is AcquiredTalent
+            else SHARPSHOOTER_RAPID_RELOAD_RULE_ID)

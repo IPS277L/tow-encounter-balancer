@@ -173,6 +173,8 @@ def resolve_fixed_character_wound(
 def resolve_profile_wound(request: ProfileWoundRequest, rng: RandomSource | None = None, *,
         decisions: WoundDecisionProvider | None = None) -> ProfileWoundResult:
     _validate_profile_wound_source(request)
+    if request.state.swarm_progress is not None:
+        return _expected_profile_wound_result(request)
     from towr.domain.talisman_protection_models import roll_talisman_protection
     count = request.base_wounds + sum(item.count for item in request.additional_wounds)
     protection = roll_talisman_protection(request.id, request.target_id, count, rng, decisions)

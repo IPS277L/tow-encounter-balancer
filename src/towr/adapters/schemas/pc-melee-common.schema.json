@@ -647,6 +647,7 @@
                   "second"
                 ]
               },
+              "window":{"enum":["ordinary","stand_and_shoot","detachment"]},
               "sturdy_bow_confirmation_id": {
                 "$ref": "#/$defs/identifier"
               }
@@ -1036,7 +1037,7 @@
           "const": "prone_before_give_ground"
         },
         "rule_id": {
-          "const": "RULE-PROFILE-CREATURE-010:crushing-weight-prone"
+          "enum": ["RULE-PROFILE-CREATURE-010:crushing-weight-prone", "RULE-NPC-005:natural-prone","BOOK-GM-GUIDE:1.1:p184:giant:attacks:get-lost"]
         },
         "affects_monstrosities": {
           "const": true
@@ -1061,8 +1062,10 @@
         "test_profile": {
           "$ref": "urn:towr:pc-melee:common:1#/$defs/inline_profile"
         },
+        "gullet_impact": {"type":"boolean"},
+        "giant_throw_impact": {"type":"boolean"},
         "damage": {
-          "type": "object",
+          "type": ["object","null"],
           "properties": {
             "base": {
               "type": "integer",
@@ -1115,7 +1118,8 @@
         "hands",
         "secondary_effects"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [{"if":{"anyOf":[{"required":["gullet_impact"],"properties":{"gullet_impact":{"const":true}}},{"required":["giant_throw_impact"],"properties":{"giant_throw_impact":{"const":true}}}]},"then":{"properties":{"damage":{"type":"null"},"hands":{"type":"null"},"secondary_effects":{"maxItems":1}}},"else":{"properties":{"damage":{"type":"object"}}}},{"if":{"required":["gullet_impact"],"properties":{"gullet_impact":{"const":true}}},"then":{"properties":{"secondary_effects":{"maxItems":0}}}}]
     },
     "protection": {
       "type": "object",
@@ -1166,6 +1170,230 @@
                 "champion",
                 "monstrosity"
               ]
+            },
+            "natural_combat": {"type":"object","additionalProperties":false,"required":["gm_confirmation_id","attacks"],
+              "properties":{"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"attacks":{"allOf":[{"$ref":"#/$defs/enemy/properties/definition/properties/monstrosity/properties/natural_attacks"},{"minItems":1}]},
+              "speed":{"enum":["slow","normal","fast"]},"natural_armour":{"type":"integer","minimum":0},"usable_hands":{"type":"boolean"},"enduring_strength":{"type":"boolean"},"crown_of_antlers":{"type":"boolean"},"fearsome":{"type":"boolean"},
+              "pin_and_tear":{"type":["array","null"],"minItems":2,"maxItems":2,"uniqueItems":true,"items":{"$ref":"#/$defs/identifier"}}}},
+            "swarm": {"type": "object", "additionalProperties": false, "required": ["extermination_successes","gm_confirmation_id"], "properties": {"extermination_successes": {"type":"integer","minimum":1}, "protection_threshold":{"type":["integer","null"],"minimum":1}, "gm_confirmation_id": {"$ref":"#/$defs/identifier"}}},
+            "support": {"type": "object", "additionalProperties": false,
+              "required": ["gm_confirmation_id"], "properties": {
+                "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+                "automatic_help": {"enum": [null,"torches_and_pitchforks","strength_in_numbers","horde","power_of_the_waaagh"]},
+                "noble_service": {"type": "boolean"},
+                "cooler_heads": {"type": "boolean"},
+                "heard_it_all_before": {"type": "boolean"},
+                "look_out_sir": {"type": "boolean"},
+                "martial_prowess": {"type": "boolean"},
+                "ladys_grace": {"type": "boolean"},
+                "paragons": {"type": "boolean"},
+                "unbreakable": {"type": "boolean"},
+                "supporting_action": {"type": "boolean"},
+                "detachment": {"type": "boolean"},
+                "whistleblower": {"type": "boolean"},
+                "my_will_be_done": {"type": "boolean"},
+                "for_the_order": {"type": "boolean"},
+                "pass_sentence": {"type": "boolean"},
+                "fight_dirty": {"type": "boolean"},
+                "waaagh": {"type": "boolean"},
+                "furious_charge": {"type": "boolean"},
+                "orc": {"type": "boolean"},
+                "battle_howl": {"type": "boolean"},
+                "magic_resistance": {"type": "boolean"},
+                "ulrics_favour": {"type": "boolean"},
+                "sigmars_favour": {"type": "boolean"},
+                "beacon_of_righteous_virtue": {"type": "boolean"},
+                "nehekharan_immortal": {"type": "boolean"},
+                "curse_of_necropolis": {"type": "boolean"},
+                "cunning_plan": {"type": "boolean"},
+                "goblin": {"type": "boolean"},
+                "skulking_menace": {"type":"boolean"},
+                "backstabba": {"type":"boolean"},
+                "taals_favour": {"type":"boolean"},
+                "tanglefoot": {"type":"boolean"},
+                "child_of_the_forest": {"type":"boolean"},
+                "snipers_nest": {"type":"boolean"},
+                "rapid_reload": {"type":"boolean"},
+                "scitter_scatter":{"type":"boolean"},
+                "primal_spite":{"type":"boolean"},
+                "primal_rage":{"type":"boolean"},
+                "blood_rage":{"type":"boolean"},
+                "foe_render":{"type":"boolean"},
+                "devour_the_fallen":{"type":"boolean"},
+                "craven_opportunist":{"type":"boolean"},
+                "drunken_rampage":{"type":"boolean"},
+                "charging_bull":{"type":"boolean"},
+                "dirty_coward":{"type":"boolean"},
+                "brayhorn":{"type":"boolean"},
+                "beastman":{"type":"boolean"},
+                "dark_spirit":{"type":"boolean"},
+                "down_in_the_dark":{"type":"boolean"},
+                "grudges_to_settle":{"type":"boolean"},
+                "now_you_see_me":{"type":"boolean"},
+                "thieving_blighter":{"type":"boolean"},
+                "streetwise":{"type":"boolean"},
+                "professional_pride":{"type":"boolean"},
+                "lurker":{"type":"boolean"},
+                "hard_bargain":{"type":"boolean"},
+                "grimoire": {"anyOf":[{"type":"null"},{"$ref":"#/$defs/grimoire_source"}]},
+                "spellcasting": {"enum":[null,"necromancer","mortuary_cultist","vampire","weirdboy","oddgit","bray_shaman","troll_hag","court_astronomer","hermit_witch","daemonologist"]},
+                "arcane_paraphernalia": {"type":"boolean"}
+              }},
+            "brute_wounds": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "gm_confirmation_id"
+              ],
+              "properties": {
+                "gm_confirmation_id": {
+                  "$ref": "#/$defs/identifier"
+                },
+                "broken_from_wounds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "staggered_from_wounds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "prone_from_wounds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "drained_from_wounds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "flight_lost_from_wounds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "cancel_aim": {
+                  "type": "boolean"
+                },
+                "distract_attacker": {
+                  "type": "boolean"
+                },
+                "glorious_next_attack": {
+                  "type": "boolean"
+                },
+                "melee_die_per_wound": {
+                  "type": "boolean"
+                },
+                "must_choose_wound_at_zero": {
+                  "type": "boolean"
+                },
+                "feel_no_pain": {
+                  "type": "boolean"
+                },
+                "fly": {
+                  "type": "boolean"
+                },
+                "fearsome": {
+                  "type": "boolean"
+                },
+                "stupidity": {
+                  "type": "boolean"
+                },
+                "vomit": {
+                  "type": "boolean"
+                },
+                "stone_troll": {
+                  "type": "boolean"
+                },
+                "river_troll": {
+                  "type": "boolean"
+                },
+                "quickening_storm": {
+                  "type": "boolean"
+                },
+                "undead_warlord": {
+                  "type": "boolean"
+                },
+                "sundering_blow": {
+                  "type": "boolean"
+                },
+                "speed": {
+                  "enum": [
+                    null,
+                    "slow",
+                    "normal",
+                    "fast"
+                  ]
+                },
+                "wounded_speed": {
+                  "enum": [
+                    null,
+                    "slow",
+                    "normal",
+                    "fast"
+                  ]
+                },
+                "natural_attacks": {
+                  "$ref": "#/$defs/enemy/properties/definition/properties/monstrosity/properties/natural_attacks"
+                },
+                "regeneration": {
+                  "enum": [
+                    null,
+                    "troll",
+                    "warped_form"
+                  ]
+                }
+              }
+            },
+            "monstrosity": {
+              "type": "object",
+              "properties": {
+                "size": {"type": "integer", "minimum": 1},
+                "reaction": {"enum": ["undead_monstrosity", "monstrous_flight", "unsteady", "monstrous_regeneration"]},
+                "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+                "speed": {"enum": [null, "slow", "normal", "fast"]},
+                "fly": {"type": "boolean"},
+                "flight_lost_from_wounds": {"type": ["integer", "null"], "minimum": 1},
+                "unwounded_casting_bonus": {"type": "boolean"},
+                "giant_attacks": {"type":"boolean"},
+                "terrifying":{"type":"boolean"},
+                "natural_attacks": {
+                  "type": "array", "uniqueItems": true,
+                  "items": {
+                    "type": "object", "additionalProperties": false,
+                    "properties": {
+                      "id": {"$ref": "#/$defs/identifier"},
+                      "skill": {"enum": ["melee", "brawn"]},
+                      "damage_modifier": {"type": "integer"},
+                      "base_dice_modifier": {"type":"integer"},
+                      "charge_bonus": {"type":"boolean"},
+                      "prone_only": {"type": "boolean"},
+                      "untargeted_enemies": {"type": "boolean"},
+                      "swallow_whole": {"type":"boolean"},
+                      "rough_shove":{"type":"boolean"},
+                      "prone_on_hit": {"type": "boolean"},
+                      "drained_on_hit": {"type": "boolean"},
+                      "forbids_give_ground": {"type": "boolean"},
+                      "disabled_from_wounds": {"type": ["integer", "null"], "minimum": 1}
+                    },
+                    "required": ["id", "skill", "damage_modifier"]
+                  }
+                }
+              },
+              "required": ["size", "reaction", "gm_confirmation_id"],
+              "additionalProperties": false
             },
             "wound_limit": {
               "type": [
@@ -1225,6 +1453,7 @@
                 ]
               }
             },
+            "stealth_protection":{"allOf":[{"$ref":"#/$defs/protection"},{"properties":{"skill":{"const":"stealth"}}}]},
             "endurance_protection": {
               "type": "object",
               "properties": {
@@ -1295,6 +1524,11 @@
           ],
           "additionalProperties": false,
           "allOf": [
+            {
+              "if": {"properties": {"injury_policy": {"const": "monstrosity"}}},
+              "then": {"required": ["monstrosity"]},
+              "else": {"not": {"required": ["monstrosity"]}}
+            },
             {
               "if": {
                 "properties": {
@@ -1453,47 +1687,11 @@
                 ]
               }
             },
-            {
-              "if": {
-                "required": [
-                  "generated_components"
-                ]
-              },
-              "then": {
-                "required": [
-                  "alternate_protection"
-                ],
-                "properties": {
-                  "injury_policy": {
-                    "enum": [
-                      "minion",
-                      "champion"
-                    ]
-                  },
-                  "protection": {
-                    "properties": {
-                      "skill": {
-                        "const": "defence"
-                      }
-                    }
-                  },
-                  "alternate_protection": {
-                    "properties": {
-                      "skill": {
-                        "const": "athletics"
-                      }
-                    }
-                  }
-                }
-              },
-              "else": {
-                "not": {
-                  "required": [
-                    "alternate_protection"
-                  ]
-                }
-              }
-            },
+            {"if":{"required":["generated_components"]},"then":{
+              "if":{"properties":{"generated_components":{"required":["natural_combat"],"properties":{"natural_combat":{"type":"object","properties":{"usable_hands":{"const":false}}}}}}},
+              "then":{"properties":{"protection":{"properties":{"skill":{"const":"athletics"}}},"alternate_protection":false,"endurance_protection":false}},
+              "else":{"required":["alternate_protection"],"properties":{"protection":{"properties":{"skill":{"const":"defence"}}},"alternate_protection":{"properties":{"skill":{"const":"athletics"}}}}}},
+              "else":{"not":{"required":["alternate_protection"]}}},
             {
               "if": {
                 "required": [
@@ -1563,6 +1761,7 @@
                 ],
                 "properties": {
                   "generated_components": {
+                    "not":{"required":["natural_combat"],"properties":{"natural_combat":{"type":"object","properties":{"usable_hands":{"const":false}}}}},
                     "required": [
                       "endurance"
                     ],
@@ -1698,6 +1897,7 @@
                                     "handgun",
                                     "blunderbuss",
                                     "hochland_long_rifle",
+                                    "hochland_sharpshooter_rifle",
                                     "repeater_crossbow",
                                     "repeater_handgun",
                                     "dragon_bow",
@@ -2823,6 +3023,37 @@
             }
           ]
         },
+        "mounted_monster_targets": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["actor_id", "rider_id", "round_number", "gm_confirmation_id"],
+            "properties": {
+              "actor_id": {"$ref": "#/$defs/identifier"},
+              "rider_id": {"$ref": "#/$defs/identifier"},
+              "round_number": {"type": "integer", "minimum": 1},
+              "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+            }
+          }
+        },
+        "monstrosity_reactions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "impact_id": {"$ref": "#/$defs/identifier"},
+              "undead_outcome": {"enum": ["suffer_wound", "give_ground", "fall_prone"]},
+              "target_id": {"$ref": "#/$defs/identifier"},
+              "arrival_source": {"$ref": "#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"}
+            },
+            "required": ["impact_id"],
+            "oneOf": [
+              {"required": ["target_id"]},
+              {"required": ["arrival_source"], "properties": {"arrival_source": {"properties": {"kind": {"enum": ["miracle_reinforcement", "daemon_rift"]}}}}}
+            ],
+            "additionalProperties": false
+          }
+        },
         "npc_defeat_decisions": {
           "type": "array",
           "items": {
@@ -3326,6 +3557,7 @@
           "type": "integer",
           "minimum": 0
         },
+        "party_retreated_count":{"type":"integer","minimum":0},
         "any_pc_defeated_count": {
           "type": "integer",
           "minimum": 0
@@ -3944,7 +4176,11 @@
             "skeletal_steed",
             "demigryph",
             "pegasus",
-            "great_stag"
+            "great_stag",
+            "bone_dragon",
+            "griffon",
+            "forest_dragon",
+            "wyvern"
           ]
         },
         "rider_kind": {
@@ -3952,7 +4188,11 @@
             null,
             "human",
             "elf",
-            "other"
+            "other",
+            "wood_elf",
+            "liche",
+            "tomb_king",
+            "orc_boss"
           ]
         },
         "agilulf_code_confirmed": {
@@ -4677,6 +4917,22 @@
           }
         },
         {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "griffon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["human", "elf"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "forest_dragon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["wood_elf"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "bone_dragon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["liche", "tomb_king"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "wyvern"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["orc_boss"]}}}
+        },
+        {
           "if": {
             "required": [
               "mount"
@@ -4739,7 +4995,11 @@
                   "enum": [
                     "demigryph",
                     "pegasus",
-                    "great_stag"
+                    "great_stag",
+                    "bone_dragon",
+                    "griffon",
+                    "forest_dragon",
+                    "wyvern"
                   ]
                 }
               }
@@ -6504,7 +6764,14 @@
             "skeletal_steed",
             "demigryph",
             "pegasus",
-            "great_stag"
+            "great_stag",
+            "bone_dragon",
+            "griffon",
+            "forest_dragon",
+            "wyvern",
+            "giant_wolf",
+            "giant_spider",
+            "giant_boar"
           ]
         },
         "throwing": {
@@ -6535,7 +6802,13 @@
             null,
             "human",
             "elf",
-            "other"
+            "other",
+            "wood_elf",
+            "liche",
+            "tomb_king",
+            "orc_boss",
+            "goblin",
+            "orc"
           ]
         },
         "agilulf_code_confirmed": {
@@ -6609,9 +6882,17 @@
         "injury_policy": {
           "enum": [
             "minion",
-            "champion"
+            "brute",
+            "champion",
+            "monstrosity"
           ]
         },
+        "monstrosity": {"$ref": "#/$defs/enemy/properties/definition/properties/monstrosity"},
+        "brute_wounds": {"$ref": "#/$defs/enemy/properties/definition/properties/brute_wounds"},
+        "support": {"$ref": "#/$defs/enemy/properties/definition/properties/support"},
+        "swarm": {"$ref": "#/$defs/enemy/properties/definition/properties/swarm"},
+        "natural_combat": {"$ref":"#/$defs/enemy/properties/definition/properties/natural_combat"},
+        "wound_limit": {"type": "integer", "minimum": 2},
         "medical": {
           "oneOf": [
             {
@@ -6750,6 +7031,26 @@
           }
         },
         {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "griffon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["human", "elf"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "forest_dragon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["wood_elf"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "bone_dragon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["liche", "tomb_king"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "wyvern"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["orc_boss"]}}}
+        },
+        {"if":{"required":["mount"],"properties":{"mount":{"enum":["giant_wolf","giant_spider"]}}},
+          "then":{"required":["rider_kind"],"properties":{"rider_kind":{"const":"goblin"}}}},
+        {"if":{"required":["mount"],"properties":{"mount":{"const":"giant_boar"}}},
+          "then":{"required":["rider_kind"],"properties":{"rider_kind":{"enum":["orc","orc_boss"]}}}},
+        {
           "if": {
             "required": [
               "mount"
@@ -6812,7 +7113,11 @@
                   "enum": [
                     "demigryph",
                     "pegasus",
-                    "great_stag"
+                    "great_stag",
+                    "bone_dragon",
+                    "griffon",
+                    "forest_dragon",
+                    "wyvern","giant_wolf","giant_spider","giant_boar"
                   ]
                 }
               }
@@ -6885,6 +7190,7 @@
                         "handgun",
                         "blunderbuss",
                         "hochland_long_rifle",
+                        "hochland_sharpshooter_rifle",
                         "repeater_crossbow",
                         "repeater_handgun",
                         "dragon_bow",
@@ -6934,6 +7240,7 @@
                         "repeater_handgun",
                         "blunderbuss",
                         "hochland_long_rifle",
+                        "hochland_sharpshooter_rifle",
                         "ogre_pistol"
                       ]
                     }
@@ -6992,6 +7299,7 @@
                         "handgun",
                         "blunderbuss",
                         "hochland_long_rifle",
+                        "hochland_sharpshooter_rifle",
                         "repeater_crossbow",
                         "repeater_handgun",
                         "ogre_pistol"
@@ -7038,6 +7346,7 @@
                         "handgun",
                         "blunderbuss",
                         "hochland_long_rifle",
+                        "hochland_sharpshooter_rifle",
                         "repeater_crossbow",
                         "repeater_handgun",
                         "dragon_bow"
@@ -7164,6 +7473,7 @@
                               "handgun",
                               "blunderbuss",
                               "hochland_long_rifle",
+                              "hochland_sharpshooter_rifle",
                               "repeater_crossbow",
                               "repeater_handgun",
                               "dragon_bow",
@@ -7217,6 +7527,7 @@
         },
         {
           "if": {
+            "not":{"required":["natural_combat"],"properties":{"natural_combat":{"type":"object","properties":{"usable_hands":{"const":false}}}}},
             "properties": {
               "weapons": {
                 "not": {
@@ -7387,6 +7698,16 @@
               }
             }
           }
+        },
+        {
+          "if": {"required": ["injury_policy"], "properties": {"injury_policy": {"enum": ["brute", "monstrosity"]}}},
+          "then": {"required": ["wound_limit"]},
+          "else": {"not": {"required": ["wound_limit"]}}
+        },
+        {
+          "if": {"required": ["injury_policy"], "properties": {"injury_policy": {"const": "monstrosity"}}},
+          "then": {"required": ["monstrosity"]},
+          "else": {"not": {"required": ["monstrosity"]}}
         },
         {
           "if": {
@@ -7886,7 +8207,7 @@
                   "repeater_handgun",
                   "blunderbuss",
                   "hochland_long_rifle",
-                  "ogre_pistol"
+                        "ogre_pistol"
                 ]
               }
             }
@@ -8023,6 +8344,160 @@
       ],
       "additionalProperties": false
     },
+    "scenarioHasNpcSpecialImmediateAttack": {
+      "anyOf": [
+        {
+          "required": [
+            "party"
+          ],
+          "properties": {
+            "party": {
+              "contains": {
+                "required": [
+                  "rider_kind"
+                ],
+                "properties": {
+                  "rider_kind": {
+                    "const": "orc_boss"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "enemies"
+          ],
+          "properties": {
+            "enemies": {
+              "contains": {
+                "required": [
+                  "definition"
+                ],
+                "properties": {
+                  "definition": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "swarm"
+                        ],
+                        "properties": {
+                          "swarm": {
+                            "type": "object"
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "monstrosity"
+                        ],
+                        "properties": {
+                          "monstrosity": {
+                            "required": [
+                              "giant_attacks"
+                            ],
+                            "properties": {
+                              "giant_attacks": {
+                                "const": true
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "support"
+                        ],
+                        "properties": {
+                          "support": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "detachment"
+                                ],
+                                "properties": {
+                                  "detachment": {
+                                    "const": true
+                                  }
+                                }
+                              },
+                              {
+                                "required": [
+                                  "supporting_action"
+                                ],
+                                "properties": {
+                                  "supporting_action": {
+                                    "const": true
+                                  }
+                                }
+                              },
+                              {
+                                "required": [
+                                  "furious_charge"
+                                ],
+                                "properties": {
+                                  "furious_charge": {
+                                    "const": true
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "generated_components"
+                        ],
+                        "properties": {
+                          "generated_components": {
+                            "required": [
+                              "rider_kind"
+                            ],
+                            "properties": {
+                              "rider_kind": {
+                                "const": "orc_boss"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "brute_wounds"
+                        ],
+                        "properties": {
+                          "brute_wounds": {
+                            "required": [
+                              "natural_attacks"
+                            ],
+                            "properties": {
+                              "natural_attacks": {
+                                "contains": {
+                                  "required": [
+                                    "untargeted_enemies"
+                                  ],
+                                  "properties": {
+                                    "untargeted_enemies": {
+                                      "const": true
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "immediateAttackSummaryPresence": {
       "if": {
         "required": [
@@ -8036,6 +8511,9 @@
             "properties": {
               "scenario": {
                 "anyOf": [
+                  {"$ref":"#/$defs/scenarioHasNpcSpecialImmediateAttack"},
+                  {"required": ["party"], "properties": {"party": {"contains": {"required": ["mount"], "properties": {"mount": {"enum": ["bone_dragon", "griffon", "forest_dragon", "wyvern"]}}}}}},
+                  {"required": ["enemies"], "properties": {"enemies": {"contains": {"required": ["definition"], "properties": {"definition": {"required": ["generated_components"], "properties": {"generated_components": {"type": "object", "required": ["mount"], "properties": {"mount": {"enum": ["bone_dragon", "griffon", "forest_dragon", "wyvern"]}}}}}}}}}},
                   {
                     "required": [
                       "party"
@@ -8089,6 +8567,39 @@
                                       "id": {
                                         "enum": ["bash_attack", "interceptor", "stand_and_shoot"]
                                       }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "enemies"
+                    ],
+                    "properties": {
+                      "enemies": {
+                        "contains": {
+                          "required": [
+                            "definition"
+                          ],
+                          "properties": {
+                            "definition": {
+                              "required": [
+                                "monstrosity"
+                              ],
+                              "properties": {
+                                "monstrosity": {
+                                  "required": [
+                                    "natural_attacks"
+                                  ],
+                                  "properties": {
+                                    "natural_attacks": {
+                                      "minItems": 1
                                     }
                                   }
                                 }
@@ -8266,9 +8777,46 @@
         "fascinating_rifts": {"$ref": "#/$defs/fascinating_rifts"},
         "miscast_recast_targets": {"$ref": "#/$defs/miscast_recast_targets"},
         "daemon_rifts": {"$ref": "#/$defs/daemon_rifts"},
+        "whistleblower_calls": {"$ref": "#/$defs/whistleblower_calls"},
+        "battle_howls": {"$ref": "#/$defs/battle_howls"},
+        "cunning_plans": {"$ref": "#/$defs/cunning_plans"},
+        "giant_throws": {"$ref":"#/$defs/giant_throws"},
+        "ogre_throws":{"$ref":"#/$defs/charging_bulls"},
+        "group_retreat":{"$ref":"#/$defs/group_retreat"},
+        "trained_pets":{"$ref":"#/$defs/trained_pets"},
+        "prebattle_spots":{"$ref":"#/$defs/prebattle_spots"},
+        "prebattle_pickpockets":{"$ref":"#/$defs/prebattle_pickpockets"},
+        "prebattle_barters":{"$ref":"#/$defs/prebattle_barters"},
+        "professional_pride_purchases":{"$ref":"#/$defs/professional_pride_purchases"},
+        "persuade_opportunities":{"$ref":"#/$defs/persuade_opportunities"},
+        "combat_vehicles":{"$ref":"#/$defs/combat_vehicles"},
+        "vehicle_drives":{"$ref":"#/$defs/vehicle_drives"},
+        "vehicle_attacks":{"$ref":"#/$defs/vehicle_attacks"},
+        "vehicle_luggage":{"$ref":"#/$defs/vehicle_luggage"},
+        "vehicle_boardings":{"$ref":"#/$defs/vehicle_boardings"},
+        "vehicle_douses":{"$ref":"#/$defs/vehicle_douses"},
+        "vehicle_animal_attacks":{"$ref":"#/$defs/vehicle_animal_attacks"},
+        "vehicle_traction_losses":{"$ref":"#/$defs/vehicle_traction_losses"},
+        "vehicle_skittish":{"$ref":"#/$defs/vehicle_skittish"},
+        "vehicle_traction_recoveries":{"$ref":"#/$defs/vehicle_traction_recoveries"},
+        "thievable_items":{"$ref":"#/$defs/thievable_items"},
+        "thieving_blighter_attempts":{"$ref":"#/$defs/thieving_blighter_attempts"},
+        "stolen_item_pickups":{"$ref":"#/$defs/stolen_item_pickups"},
+        "npc_grudge_policies":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/npc_grudge_policy"}},
+        "charging_bulls":{"$ref":"#/$defs/charging_bulls"},
+        "changelings":{"$ref":"#/$defs/changelings"},
+        "brayhorn_uses":{"$ref":"#/$defs/brayhorn_uses"},
+        "swarm_environmental_tests": {"$ref":"#/$defs/swarm_environmental_tests"},
+        "wilderness_zones":{"$ref":"#/$defs/wilderness_zones"},
+        "innate_tanglefoot":{"$ref":"#/$defs/innate_tanglefoot"},
+        "npc_dwellers_hazards":{"$ref":"#/$defs/npc_dwellers_hazards"},
+        "vampire_sunlight":{"$ref":"#/$defs/vampire_sunlight"},
+        "vampire_weaknesses":{"$ref":"#/$defs/vampire_weaknesses"},
+        "vampire_dark_master_choices":{"$ref":"#/$defs/vampire_dark_master_choices"},
         "earth_spirit_orders": {"$ref": "#/$defs/earth_spirit_orders"},
         "crystal_columns": {"$ref": "#/$defs/crystal_columns"},
         "shimmering_beasts": {"$ref": "#/$defs/shimmering_beasts"},
+        "shimmering_twins": {"$ref": "#/$defs/shimmering_twins"},
         "shimmering_beast_actions": {"$ref": "#/$defs/shimmering_beast_actions"},
         "friendly_faces": {"$ref": "#/$defs/friendly_faces"},
         "fools_gold": {"$ref": "#/$defs/fools_gold"},
@@ -8315,6 +8863,8 @@
         "control_help": {"$ref": "#/$defs/control_help"},
         "action_help": {"$ref": "#/$defs/action_help"},
         "distract_opportunities": {"$ref": "#/$defs/distract_opportunities"},
+        "noble_service_links": {"$ref": "#/$defs/noble_service_links"},
+        "cooler_heads_uses": {"$ref": "#/$defs/cooler_heads_uses"},
         "beasts_and_monsters": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
         "ambush": {
           "enum": ["none", "players_and_allies", "opposition"]
@@ -8341,6 +8891,15 @@
         },
         "airspace": {
           "$ref": "#/$defs/airspace"
+        },
+        "monster_breaths": {"type": "array", "uniqueItems": true, "items": {"type": "object", "additionalProperties": false, "required": ["actor_id", "round_number", "zone", "gm_confirmation_id"], "properties": {"actor_id": {"type": "string", "minLength": 1}, "round_number": {"type": "integer", "minimum": 1}, "zone": {"type": "integer"}, "gm_confirmation_id": {"type": "string", "minLength": 1}}}},
+        "wyvern_stench_drops": {"type": "array", "uniqueItems": true, "items": {"type": "object", "additionalProperties": false, "required": ["round_number", "wyvern_id", "target_id", "item_id"], "properties": {"round_number": {"type": "integer", "minimum": 1}, "wyvern_id": {"type": "string", "minLength": 1}, "target_id": {"type": "string", "minLength": 1}, "item_id": {"type": "string", "minLength": 1}}}},
+        "physical_obstacles": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "urn:towr:pc-melee:common:1#/$defs/physical_obstacle"
+          }
         },
         "zone_features": {
           "type": "array",
@@ -8673,6 +9232,7 @@
             "handgun",
             "blunderbuss",
             "hochland_long_rifle",
+            "hochland_sharpshooter_rifle",
             "repeater_crossbow",
             "repeater_handgun",
             "weighted_net",
@@ -8749,6 +9309,7 @@
                   "handgun",
                   "blunderbuss",
                   "hochland_long_rifle",
+                  "hochland_sharpshooter_rifle",
                   "repeater_crossbow",
                   "repeater_handgun",
                   "ogre_pistol"
@@ -8820,6 +9381,7 @@
                   "handgun",
                   "blunderbuss",
                   "hochland_long_rifle",
+                  "hochland_sharpshooter_rifle",
                   "repeater_crossbow",
                   "repeater_handgun",
                   "dragon_bow",
@@ -8864,6 +9426,7 @@
                     "handgun",
                     "blunderbuss",
                     "hochland_long_rifle",
+                    "hochland_sharpshooter_rifle",
                     "repeater_crossbow",
                     "repeater_handgun",
                     "foot_spear",
@@ -9049,16 +9612,15 @@
             "kind": {
               "const": "condition"
             },
-            "condition": {
-              "const": "staggered"
-            },
-            "rule_id": {
-              "const": "RULE-EQUIPMENT-003:unarmed-stagger"
-            },
+            "condition": {"enum":["staggered","prone"]},
+            "rule_id": {"enum":["RULE-EQUIPMENT-003:unarmed-stagger","BOOK-GM-GUIDE:1.1:VII:103:rough-shove"]},
             "classification": {
               "const": "unclassified"
             }
           },
+          "if":{"properties":{"condition":{"const":"prone"}}},
+          "then":{"properties":{"rule_id":{"const":"BOOK-GM-GUIDE:1.1:VII:103:rough-shove"}}},
+          "else":{"properties":{"rule_id":{"const":"RULE-EQUIPMENT-003:unarmed-stagger"}}},
           "required": [
             "kind",
             "condition",
@@ -9141,7 +9703,7 @@
           ],
           "properties": {
             "hands": {
-              "const": "1h"
+              "enum": ["1h", null]
             }
           },
           "not": {
@@ -10429,6 +10991,7 @@
         }
       }
     },
+    "shimmering_twins": {"type":"array","items":{"type":"object","additionalProperties":false,"required":["caster_id","zone","gm_confirmation_id"],"properties":{"caster_id":{"$ref":"#/$defs/identifier"},"zone":{"type":"integer"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"}}}},
     "shimmering_beasts": {
       "type": "array",
       "items": {
@@ -10614,6 +11177,179 @@
         "additionalProperties": false
       }
     },
+    "wilderness_zones":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["index","gm_confirmation_id","wilderness"],"properties":{
+        "index":{"type":"integer"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},
+        "wilderness":{"type":"boolean"},"woodland":{"type":"boolean"},"vegetation":{"type":"boolean"},
+        "woodland_difficult_terrain":{"type":"boolean"},"ruins_difficult_terrain":{"type":"boolean"},"vertical_difficult_terrain":{"type":"boolean"}}}},
+    "innate_tanglefoot":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["actor_id","round_number","zone","gm_confirmation_id"],"properties":{
+        "actor_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},
+        "zone":{"type":"integer"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"}}}},
+    "vampire_sunlight":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["caster_id","gm_confirmation_id","zones","rounds"],"properties":{
+        "caster_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},
+        "zones":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"integer"}},
+        "rounds":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"integer","minimum":1}}}}},
+    "vampire_weaknesses":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["caster_id","gm_confirmation_id","kind","round_number","source_id"],"properties":{
+        "caster_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},
+        "kind":{"enum":["fire","silver","blessed_weapon","garlic"]},"round_number":{"type":"integer","minimum":1},
+        "source_id":{"$ref":"#/$defs/identifier"}}}},
+    "vampire_dark_master_choices":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["caster_id","round_number","kind","gm_confirmation_id"],"properties":{
+        "caster_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},
+        "kind":{"enum":["sunlight","fire","silver","blessed_weapon","garlic"]},"round_number":{"type":"integer","minimum":1}}}},
+    "npc_dwellers_hazards":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["caster_id","gm_confirmation_id","triggers","profile_defeat_disposition"],"properties":{
+        "caster_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},
+        "triggers":{"type":"array","minItems":1,"uniqueItems":true,"items":{"enum":["appearance","entry","turn_end"]}},
+        "profile_defeat_disposition":{"enum":["killed","knocked_out"]}}}},
+    "swarm_environmental_tests": {"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["actor_id","target_id","round_number","skill","gm_confirmation_id"],"properties":{
+        "actor_id":{"$ref":"#/$defs/identifier"},"target_id":{"$ref":"#/$defs/identifier"},
+        "round_number":{"type":"integer","minimum":1},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},
+        "skill":{"enum":["melee","defence","shooting","throwing","brawn","toil","survival","endurance","awareness","dexterity","athletics","stealth","willpower","recall","leadership","charm"]}}}},
+    "brayhorn_uses":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["id","actor_id","round_number","recipients"],"properties":{
+        "id":{"$ref":"#/$defs/identifier"},"actor_id":{"$ref":"#/$defs/identifier"},
+        "round_number":{"type":"integer","minimum":1},"recipients":{"type":"array","minItems":1,
+          "items":{"type":"object","additionalProperties":false,
+            "required":["actor_id","choice"],"properties":{"actor_id":{"$ref":"#/$defs/identifier"},
+              "choice":{"enum":["move","gain_staggered","remove_staggered"]},
+              "zone_id":{"anyOf":[{"$ref":"#/$defs/identifier"},{"type":"null"}]},
+              "body":{"enum":[null,"first","second"]}}}}}}},
+    "changelings":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["actor_id","gm_confirmation_id","humanoid_identity_id"],"properties":{"actor_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"humanoid_identity_id":{"$ref":"#/$defs/identifier"},
+      "murder_aspect_round":{"type":["integer","null"],"minimum":1},"disguise_round":{"type":["integer","null"],"minimum":1},"observations":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["observer_id","round_number"],"properties":{"observer_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"prepared":{"type":"boolean"}}}}}}},
+    "group_retreat":{"type":["object","null"],"additionalProperties":false,"required":["id","gm_confirmation_id","round_number","initiator_id","consenting_pc_ids"],"properties":{
+      "id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"initiator_id":{"$ref":"#/$defs/identifier"},
+      "consenting_pc_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/identifier"}},"pursuer_ids":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/identifier"}},
+      "watch_call_ids":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/identifier"}},"arrival_pursuers":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"}},
+      "escape_choices":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["actor_id"],"properties":{"actor_id":{"$ref":"#/$defs/identifier"},"opponent_id":{"type":["string","null"],"minLength":1},"opponent_arrival":{"anyOf":[{"type":"null"},{"$ref":"#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"}]},"opponent_watch_call_id":{"type":["string","null"],"minLength":1},"opponent_watch_reinforcement_id":{"type":["string","null"],"minLength":1},"lore_id":{"type":["string","null"],"minLength":1},"lore_approval_id":{"type":["string","null"],"minLength":1},"marginal_choice":{"enum":["continue_without_complication","accept_complication","choose_failure"]},"complication_id":{"type":["string","null"],"minLength":1}}}},
+      "rearguard_id":{"type":["string","null"],"minLength":1},"alternative_price":{"enum":[null,"blood","materiel","misfortune"]},"price_actor_id":{"type":["string","null"],"minLength":1},"valuable_weapon_id":{"type":["string","null"],"minLength":1},"misfortune_id":{"type":["string","null"],"minLength":1},"roll_multiple_complications":{"type":"boolean"},
+      "ally_fates":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["actor_id","outcome_id"],"properties":{"actor_id":{"$ref":"#/$defs/identifier"},"outcome_id":{"$ref":"#/$defs/identifier"}}}}}},
+    "trained_pets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["owner_id","kind","gm_confirmation_id"],"properties":{"owner_id":{"$ref":"#/$defs/identifier"},"kind":{"enum":["dog","hunting_bird"]},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"zone_id":{"type":["string","null"],"minLength":1},"body":{"enum":[null,"first","second"]}}}},
+    "prebattle_spots":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","observer_id","footpad_id","gm_confirmation_id"],"properties":{"id":{"$ref":"#/$defs/identifier"},"observer_id":{"$ref":"#/$defs/identifier"},"footpad_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"opposed":{"type":"boolean"}}}},
+    "prebattle_pickpockets":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","thief_id","owner_id","item_id","gm_confirmation_id"],"properties":{"id":{"$ref":"#/$defs/identifier"},"thief_id":{"$ref":"#/$defs/identifier"},"owner_id":{"$ref":"#/$defs/identifier"},"item_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"}}}},
+    "prebattle_barters":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","buyer_id","merchant_id","gm_confirmation_id","buyer_status","price_status","hidden_cost","purchase_id"],"properties":{"id":{"$ref":"#/$defs/identifier"},"buyer_id":{"$ref":"#/$defs/identifier"},"merchant_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"buyer_status":{"enum":["brass","silver","gold"]},"price_status":{"enum":["brass","silver","gold"]},"hidden_cost":{"enum":["poor_quality","stolen_goods","favour"]},"purchase_id":{"$ref":"#/$defs/identifier"}}}},
+    "professional_pride_purchases":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","buyer_id","artisan_id","item_id","gm_confirmation_id"],"properties":{"id":{"$ref":"#/$defs/identifier"},"buyer_id":{"$ref":"#/$defs/identifier"},"artisan_id":{"$ref":"#/$defs/identifier"},"item_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"}}}},
+    "persuade_opportunities":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","actor_id","target_id","round_number","gm_confirmation_id","reason","skill"],"properties":{"id":{"$ref":"#/$defs/identifier"},"actor_id":{"$ref":"#/$defs/identifier"},"target_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"reason":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"skill":{"enum":["charm","leadership"]},"outcome":{"enum":["agreement","withdraw"]},"opposed":{"type":"boolean"},"dice_modifier":{"type":"integer"},"bribe_confirmed":{"type":"boolean"}}}},
+    "combat_vehicles":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","gm_confirmation_id","kind","driver_id"],"properties":{"id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"kind":{"enum":["trade_cart","light_chariot","chariot","personal_coach","stagecoach","travelling_stage","baggage_wagon","pump_wagon"]},"driver_id":{"$ref":"#/$defs/identifier"},"passenger_ids":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/identifier"}},"secure_passenger_ids":{"type":"array","uniqueItems":true,"items":{"$ref":"#/$defs/identifier"}},"traction_required":{"type":["integer","null"],"minimum":0},"traction_present":{"type":["integer","null"],"minimum":0},"initial_faults":{"type":"integer","minimum":0},"initial_speed_loss":{"type":"integer","minimum":0},"initial_ablaze_rating":{"type":"integer","minimum":0},"profile_defeat_disposition":{"enum":["killed","knocked_out"]},"traction_animals":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","kind"],"properties":{"id":{"$ref":"#/$defs/identifier"},"kind":{"enum":["horse","bretonnian_warhorse","elven_steed","skeletal_steed","giant_boar","giant_wolf"]},"barding":{"type":"boolean"}}}}}}},
+    "vehicle_drives":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","vehicle_id","round_number","driver_id","destination_zone","mode"],"properties":{"id":{"$ref":"#/$defs/identifier"},"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"driver_id":{"$ref":"#/$defs/identifier"},"destination_zone":{"type":"integer"},"mode":{"enum":["free","manoeuvre","ram"]},"target_id":{"type":["string","null"],"minLength":1},"intermediate_zone":{"type":["integer","null"]}}}},
+    "vehicle_attacks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","vehicle_id","round_number","attacker_id"],"properties":{"id":{"$ref":"#/$defs/identifier"},"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"attacker_id":{"$ref":"#/$defs/identifier"}}}},
+    "vehicle_boardings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","vehicle_id","round_number","actor_id","mode","gm_confirmation_id"],"properties":{"id":{"$ref":"#/$defs/identifier"},"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"actor_id":{"$ref":"#/$defs/identifier"},"mode":{"enum":["board","leave"]},"gm_confirmation_id":{"$ref":"#/$defs/identifier"}}}},
+    "vehicle_douses":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","vehicle_id","round_number","actor_id","gm_confirmation_id"],"properties":{"id":{"$ref":"#/$defs/identifier"},"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"actor_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"}}}},
+    "vehicle_animal_attacks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["vehicle_id","round_number","gm_confirmation_id","id","driver_id","animal_id","target_id"],"properties":{"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"id":{"$ref":"#/$defs/identifier"},"driver_id":{"$ref":"#/$defs/identifier"},"animal_id":{"$ref":"#/$defs/identifier"},"target_id":{"$ref":"#/$defs/identifier"}}}},
+    "vehicle_traction_losses":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["vehicle_id","round_number","gm_confirmation_id","animal_id"],"properties":{"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"animal_id":{"$ref":"#/$defs/identifier"}}}},
+    "vehicle_skittish":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["vehicle_id","round_number","gm_confirmation_id","id","driver_id","animal_ids"],"properties":{"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"id":{"$ref":"#/$defs/identifier"},"driver_id":{"$ref":"#/$defs/identifier"},"animal_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":{"$ref":"#/$defs/identifier"}}}}},
+    "vehicle_traction_recoveries":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["vehicle_id","round_number","gm_confirmation_id","id","driver_id","animal_id"],"properties":{"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},"id":{"$ref":"#/$defs/identifier"},"driver_id":{"$ref":"#/$defs/identifier"},"animal_id":{"$ref":"#/$defs/identifier"},"condition":{"enum":["staggered","blinded"]}}}},
+    "vehicle_luggage":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["vehicle_id","round_number","owner_id","weapon_id"],"properties":{"vehicle_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},"owner_id":{"$ref":"#/$defs/identifier"},"weapon_id":{"$ref":"#/$defs/identifier"},"catcher_id":{"type":["string","null"],"minLength":1}}}},
+    "thievable_items": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "kind", "gm_confirmation_id"],
+        "properties": {
+          "id": {"$ref": "#/$defs/identifier"},
+          "owner_id": {"$ref": "#/$defs/identifier"},
+          "owner_arrival_source": {"$ref": "#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"},
+          "kind": {"enum": ["trapping", "asset", "coin"]},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "physical": {
+            "oneOf": [
+              {"type": "null"},
+              {
+                "type": "object", "additionalProperties": false,
+                "required": ["kind"],
+                "properties": {
+                  "kind": {"enum": ["weapon", "tool"]},
+                  "unit_id": {"$ref": "#/$defs/identifier"},
+                  "source_item_id": {"$ref": "#/$defs/identifier"},
+                  "unit_index": {"type": "integer", "minimum": 0}
+                },
+                "oneOf": [
+                  {"required": ["unit_id"], "not": {"anyOf": [{"required": ["source_item_id"]}, {"required": ["unit_index"]}]}},
+                  {"required": ["source_item_id"], "not": {"required": ["unit_id"]}}
+                ],
+                "if": {"properties": {"kind": {"const": "tool"}}},
+                "then": {"properties": {"unit_index": {"const": 0}}}
+              }
+            ]
+          }
+        },
+        "oneOf": [
+          {"required": ["owner_id"], "not": {"required": ["owner_arrival_source"]},
+           "properties": {"physical": {"if": {"type": "object"}, "then": {"required": ["unit_id"]}}}},
+          {"required": ["owner_arrival_source", "physical"], "not": {"required": ["owner_id"]},
+           "properties": {"physical": {"type": "object", "required": ["source_item_id"]}, "kind": {"const": "trapping"}}}
+        ]
+      }
+    },
+    "thieving_blighter_attempts": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["round_number", "item_id", "gm_confirmation_id"],
+        "properties": {
+          "thief_id": {"$ref": "#/$defs/identifier"},
+          "thief_arrival_source": {"$ref": "#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"},
+          "owner_id": {"$ref": "#/$defs/identifier"},
+          "owner_arrival_source": {"$ref": "#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"},
+          "round_number": {"type": "integer", "minimum": 1},
+          "item_id": {"$ref": "#/$defs/identifier"},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        },
+        "allOf": [
+          {"oneOf": [{"required": ["thief_id"]}, {"required": ["thief_arrival_source"]}]},
+          {"oneOf": [{"required": ["owner_id"]}, {"required": ["owner_arrival_source"]}]}
+        ]
+      }
+    },
+    "stolen_item_pickups": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["item_id", "round_number", "gm_confirmation_id"],
+        "properties": {
+          "actor_id": {"$ref": "#/$defs/identifier"},
+          "actor_arrival_source": {"$ref": "#/$defs/platter_of_peace/properties/diners/items/properties/arrival_source"},
+          "item_id": {"$ref": "#/$defs/identifier"},
+          "round_number": {"type": "integer", "minimum": 1},
+          "gm_confirmation_id": {"$ref": "#/$defs/identifier"}
+        },
+        "oneOf": [{"required": ["actor_id"]}, {"required": ["actor_arrival_source"]}]
+      }
+    },
+    "charging_bulls":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["actor_id","round_number","zone_id","gm_confirmation_id"],"properties":{
+        "actor_id":{"$ref":"#/$defs/identifier"},"zone_id":{"$ref":"#/$defs/identifier"},
+        "round_number":{"type":"integer","minimum":1},"gm_confirmation_id":{"$ref":"#/$defs/identifier"}}}},
+    "giant_throws": {"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["actor_id","round_number","zone_id","gm_confirmation_id"],"properties":{
+        "actor_id":{"$ref":"#/$defs/identifier"},"round_number":{"type":"integer","minimum":1},
+        "zone_id":{"$ref":"#/$defs/identifier"},"gm_confirmation_id":{"$ref":"#/$defs/identifier"},
+        "on_top_actor_id":{"anyOf":[{"$ref":"#/$defs/identifier"},{"type":"null"}]},"on_top_body":{"enum":[null,"first","second"]}}}},
+    "cunning_plans": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["actor_id","round_number","gm_confirmation_id","zone_id"], "properties": {
+        "actor_id": {"$ref":"#/$defs/identifier"}, "round_number": {"type":"integer","minimum":1},
+        "gm_confirmation_id": {"$ref":"#/$defs/identifier"}, "zone_id": {"$ref":"#/$defs/identifier"}}}},
+    "battle_howls": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["actor_id","round_number","gm_confirmation_id","listener_ids"], "properties": {
+        "actor_id": {"$ref": "#/$defs/identifier"}, "round_number": {"type": "integer", "minimum": 1},
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "listener_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}}}},
+    "whistleblower_calls": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id","gm_confirmation_id","actor_id","round_number","reinforcements","profile_defeat_disposition"], "properties": {
+        "id": {"$ref": "#/$defs/identifier"}, "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "actor_id": {"$ref": "#/$defs/identifier"}, "round_number": {"type": "integer", "minimum": 1},
+        "profile_defeat_disposition": {"enum": ["killed","knocked_out"]},
+        "reinforcements": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,
+          "required": ["id","npc","zone_id","shallya_merciful"], "properties": {
+            "id": {"$ref": "#/$defs/identifier"}, "npc": {"$ref": "urn:towr:faith-reinforcement:1#/$defs/npc"},
+            "zone_id": {"$ref": "#/$defs/identifier"}, "shallya_merciful": {"type": "boolean"},
+            "close_actor_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+            "portal_sides": {"type": "array", "items": {"$ref": "urn:towr:faith-reinforcement:1#/$defs/portal_side"}}}}}}}},
     "daemon_rifts": {
       "type": "array",
       "items": {
@@ -11068,7 +11804,7 @@
         "type": "object",
         "properties": {
           "caster_id": {"$ref": "#/$defs/identifier"},
-          "spell": {"enum": ["hammerhand", "oaken_shield", "fleetfoot", "rally", "ignite_missiles", "fiery_aegis", "flaming_sword", "comfort", "create_spring", "eye_of_the_storm", "summon_earth_spirit", "glittering_robe", "column_of_crystal", "shimmering_beast", "fools_gold", "glamour", "morrs_apparition", "bilocation", "vanhels_danse_macabre", "the_dwellers_below", "face_of_death", "raise_the_dead", "invigorating_vitae", "screaming_skull", "spectral_steed"]},
+          "spell": {"enum": ["hammerhand", "oaken_shield", "fleetfoot", "rally", "ignite_missiles", "fiery_aegis", "flaming_sword", "comfort", "create_spring", "eye_of_the_storm", "summon_earth_spirit", "glittering_robe", "column_of_crystal", "shimmering_beast", "fools_gold", "glamour", "morrs_apparition", "bilocation", "vanhels_danse_macabre", "the_dwellers_below", "face_of_death", "raise_the_dead", "invigorating_vitae", "screaming_skull", "spectral_steed","npc_vanhels_danse_macabre","djafs_incantation_of_cursed_blades","usekhps_incantation_of_desiccation","npc_the_dwellers_below","nights_dark_master","devolve","troll_brainz","foetid_whirlpool","shimmering_twin"]},
           "accessible_actor_ids": {
             "type": "array", "minItems": 1, "uniqueItems": true,
             "items": {"$ref": "#/$defs/identifier"}
@@ -11237,7 +11973,8 @@
           "exchange_lore_dice": {"type": "boolean"},
           "sight_required": {"type": "boolean"},
           "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
-          "obstacle_confirmation_id": {"$ref": "#/$defs/identifier"}
+          "obstacle_confirmation_id": {"$ref": "#/$defs/identifier"},
+          "wilderness_purpose":{"enum":["hunt","track","wilderness_stealth"]}
         },
         "required": ["id", "actor_id", "round_number", "kind", "zone"],
         "additionalProperties": false
@@ -11305,6 +12042,16 @@
         "additionalProperties": false
       }
     },
+    "cooler_heads_uses": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id","gm_confirmation_id","actor_id","round_number","target_ids"], "properties": {
+        "id": {"$ref": "#/$defs/identifier"}, "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "actor_id": {"$ref": "#/$defs/identifier"}, "round_number": {"type": "integer", "minimum": 1},
+        "target_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "target_bodies":{"type":"array","uniqueItems":true,"items":{"type":"object","additionalProperties":false,"required":["actor_id","body"],"properties":{"actor_id":{"$ref":"#/$defs/identifier"},"body":{"enum":["first","second"]}}}}}}},
+    "noble_service_links": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["helper_id","knight_id","gm_confirmation_id"], "properties": {
+        "helper_id": {"$ref": "#/$defs/identifier"}, "knight_id": {"$ref": "#/$defs/identifier"},
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"}}}},
     "distract_opportunities": {
       "type": "array",
       "items": {
@@ -11313,6 +12060,7 @@
           "id": {"type": "string", "minLength": 1},
           "actor_id": {"type": "string", "minLength": 1},
           "target_id": {"type": "string", "minLength": 1},
+          "bribe_confirmed": {"type": "boolean"},
           "target_source": {"$ref": "#/$defs/faith_miracle_patient_source"},
           "audience": {
             "type": "array",
@@ -11321,7 +12069,8 @@
               "type": "object",
               "properties": {
                 "target_id": {"$ref": "#/$defs/identifier"},
-                "minimum_successes": {"type": "integer", "minimum": 1}
+                "minimum_successes": {"type": "integer", "minimum": 1},
+                "bribe_confirmed": {"type": "boolean"}
               },
               "required": ["target_id", "minimum_successes"],
               "additionalProperties": false
@@ -11371,6 +12120,19 @@
         }
       }
     },
+    "physical_obstacle": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
+        "first_zone": {"type": "integer", "minimum": -3, "maximum": 5},
+        "second_zone": {"type": "integer", "minimum": -2, "maximum": 6},
+        "size": {"type": "integer", "minimum": 1},
+        "fly_over": {"type": "boolean"}
+      },
+      "required": ["id", "gm_confirmation_id", "first_zone", "second_zone", "size"],
+      "additionalProperties": false
+    },
     "zone_features": {
       "type": "object",
       "properties": {
@@ -11379,6 +12141,7 @@
           "minimum": -3,
           "maximum": 6
         },
+        "underground_difficult_terrain":{"type":"boolean"},
         "difficult_terrain": {
           "type": "boolean"
         },
@@ -12171,6 +12934,8 @@
     },
     "scenarioHasMagic": {
       "anyOf": [
+        {"required":["enemies"],"properties":{"enemies":{"contains":{"required":["definition"],"properties":{"definition":{"required":["support"],"properties":{"support":{"required":["spellcasting"],"properties":{"spellcasting":{"type":"string"}}}}}}}}}},
+        {"required":["npc_allies"],"properties":{"npc_allies":{"contains":{"required":["npc"],"properties":{"npc":{"required":["support"],"properties":{"support":{"required":["spellcasting"],"properties":{"spellcasting":{"type":"string"}}}}}}}}}},
         {
           "required": [
             "party"
@@ -14213,6 +14978,9 @@
           "uniqueItems": true,
           "items": {
             "enum": [
+              "the_summoning",
+              "gathering_darkness",
+              "daemonic_vessel",
               "lightning_blast",
               "fire_breath",
               "hammerhand",

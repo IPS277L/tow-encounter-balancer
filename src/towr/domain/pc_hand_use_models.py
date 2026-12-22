@@ -28,6 +28,9 @@ def pc_actor_usable_hands(state,actor)->tuple[WeaponGrip,...]:
         if actor in pc_npc_actor_ids(state):
             source=pc_npc_creature_source(state,actor)
             if type(source) is FullCreatureSource:declared=source.usable_hands
+            else:
+                natural=getattr(source,'natural_combat',None)
+                if natural is not None and not natural.usable_hands:declared=()
     injury=pc_actor_injury(state,actor)
     if type(injury) is CharacterInjuryState:
         hands=tuple(WeaponGrip(side.value) for side in usable_hands(medical_effective_body(state,actor)))

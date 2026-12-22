@@ -231,6 +231,25 @@ class RerollLock:
             raise ValueError("locked reroll value must be between 1 and 10")
 
 
+PROFESSIONAL_PRIDE_RULE_ID = 'RULE-PROFILE-TALABEC-002:professional-pride'
+
+
+@dataclass(frozen=True, slots=True)
+class ProfessionalPrideUse:
+    purchase_id: str
+    item_id: str
+    bonus_allowed: bool
+
+    def __post_init__(self):
+        if any(type(value) is not str or not value.strip() for value in (self.purchase_id,self.item_id)):
+            raise ValueError('Professional Pride requires its actual purchase and physical trapping')
+        if type(self.bonus_allowed) is not bool:
+            raise TypeError('Professional Pride bonus requires its exact effective permission')
+
+    @property
+    def rule_id(self):return PROFESSIONAL_PRIDE_RULE_ID+':'+self.purchase_id
+
+
 @dataclass(frozen=True, slots=True)
 class TestRequest:
     id: str
@@ -241,6 +260,7 @@ class TestRequest:
     reroll_locks: tuple[RerollLock, ...] = field(default_factory=tuple)
     automatic_failure_rule_id: str | None = field(default=None, kw_only=True)
     luckstone: LuckstoneUse | None = field(default=None, kw_only=True)
+    professional_pride: tuple[ProfessionalPrideUse,...] = field(default=(),kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str):
@@ -257,6 +277,11 @@ class TestRequest:
         object.__setattr__(self, "quality_modifiers", tuple(self.quality_modifiers))
         object.__setattr__(self, "success_modifiers", tuple(self.success_modifiers))
         object.__setattr__(self, "reroll_locks", tuple(self.reroll_locks))
+        if (type(self.professional_pride) is not tuple or any(type(row) is not ProfessionalPrideUse for row in self.professional_pride)
+                or len({row.purchase_id for row in self.professional_pride})!=len(self.professional_pride)
+                or len({row.item_id for row in self.professional_pride})!=len(self.professional_pride)):
+            raise ValueError('Professional Pride Tests retain their distinct typed item purchases')
+        for row in self.professional_pride:row.__post_init__()
         if not isinstance(self.profile, (TestProfile, InlineProfile)):
             raise TypeError("profile must be a TestProfile or InlineProfile")
         if not all(isinstance(item, DiceModifier) for item in self.dice_modifiers):
@@ -476,7 +501,7 @@ def _expected_initial_roll_parameters(
         modifier.amount
         for modifier in request.dice_modifiers
         if not modifier.bypasses_pool_cap
-    )
+    ) + sum(row.bonus_allowed for row in request.professional_pride)
     bypassing_dice = sum(
         modifier.amount
         for modifier in request.dice_modifiers
@@ -521,6 +546,7 @@ def test_applied_rule_ids(request: TestRequest) -> tuple[str, ...]:
         request.dice_modifiers, request.quality_modifiers,
         request.success_modifiers, request.reroll_locks,
     ) for modifier in modifiers)
+    rules=(*rules,*(row.rule_id for row in request.professional_pride))
     if request.luckstone is not None:
         return (*rules, LUCKSTONE_RULE_ID)
     return rules

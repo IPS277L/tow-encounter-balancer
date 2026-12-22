@@ -3,6 +3,9 @@
 
 def pc_prayer_terrain_difficult(state,actor,zone)->bool:
     if not getattr(state,'faith_actors',()):return False
+    from towr.domain.pc_taal_priest_models import innate_taal_favour
+    from towr.domain.pc_mount_models import pc_is_mounted
+    if innate_taal_favour(state,actor) and not pc_is_mounted(state,actor):return False
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof,PcOngoingPrayerEffect,pc_active_prayer_sources
     from towr.domain.faith_catalog import PrayerId
     vegetation={}

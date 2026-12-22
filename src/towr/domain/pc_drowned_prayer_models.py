@@ -292,7 +292,8 @@ def apply_pc_drowned_ack(before,proof,updates):
     paid=_pending_effect(before,proof.effect_id,target)
     protection=next((row for row in view.morr_protections if row.target_id==target),None)
     if type(proof) is PcDrownedMinionDefeatProof:
-        dropped=replace(enemy,state=replace(enemy.state,wields_weapon=False,available_attack_ids=()))
+        from towr.domain.pc_minion_defeat_models import minion_defeat_equipment_snapshot
+        dropped=minion_defeat_equipment_snapshot(enemy)
         updates.update(pc_actor_npc_update(view,target,snapshot=dropped))
         defeated=True
     else:
@@ -309,12 +310,11 @@ def apply_pc_drowned_ack(before,proof,updates):
             for apply in (official_profile_wound_state,elf_merchant_profile_wound_state,
                     pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state):
                 injury=apply(enemy.definition,injury,proof.change)
-            from towr.domain.pc_npc_distraction_models import drowned_distraction_from_ack,ordered_npc_distractions
+            from towr.domain.pc_npc_distraction_models import drowned_distraction_from_ack,replace_npc_distraction
             cause=drowned_distraction_from_ack(before.source,paid,proof,state=before)
             if cause is not None:
                 injury=replace(injury,conditions=injury.conditions.with_condition(Condition.DISTRACTED))
-                updates['npc_distractions']=ordered_npc_distractions(before.source,
-                    (*before.npc_distractions,cause),state=before)
+                updates['npc_distractions']=replace_npc_distraction(before,before.npc_distractions,cause)
             updates.update(pc_actor_npc_update(view,target,injury=injury))
     clock=updates.get('round_state',before.round_state)
     if (defeated and target in tuple(row.entity_id for row in clock.participants)
@@ -418,6 +418,7 @@ def _ordinary_stagger_sources(state,target,*,body=None):
     from towr.domain.pc_npc_shield_models import PcNpcShieldRecoverProof
     from towr.domain.pc_magic_models import PcNpcMagicRecoverProof
     from towr.domain.pc_sigmar_favour_models import PcSigmarRecoveryProof
+    from towr.domain.pc_innate_priest_models import PcInnateSigmarProof,PcInnateBeaconProof
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
     from towr.domain.pc_prayer_rally_models import PcBeaconPrayerEffect
     from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof
@@ -433,7 +434,8 @@ def _ordinary_stagger_sources(state,target,*,body=None):
     from towr.domain.pc_bilocation_combat import bilocation_body_history
     attacks={};sources=[]
     for _,proof in bilocation_body_history(state,target,body=body):
-        if type(proof) is PcSigmarRecoveryProof and proof.actor_id==target:
+        if (type(proof) in (PcSigmarRecoveryProof,PcInnateSigmarProof) and proof.actor_id==target
+                or type(proof) is PcInnateBeaconProof and target in proof.staggered_removed):
             sources=[]
         elif type(proof) is PcAttackProof:
             attacks[proof.request.kernel_request.attack.id]=proof

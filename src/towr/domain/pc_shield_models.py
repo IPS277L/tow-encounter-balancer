@@ -129,7 +129,7 @@ def pc_shield_recover_needed(member: PcMeleeParticipantState, *, state=None) -> 
     return usable_weapon_hand(member) is not None and pc_shield_recover_hand(member,state=state) is not None
 
 
-def pc_shield_resilience(state: PcMeleeState, actor: str) -> ResilienceProfile:
+def pc_physical_equipment_resilience(state: PcMeleeState, actor: str) -> ResilienceProfile:
     from towr.domain.pc_potion_models import pc_effective_definition
     pc = pc_effective_definition(state, actor)
     source = state.source.participant(actor)
@@ -150,6 +150,12 @@ def pc_shield_resilience(state: PcMeleeState, actor: str) -> ResilienceProfile:
         armoured=True if (worn or shield) and bonus == 0 else None,
         mundane_armour_ward=(source.armour is not None
             and equipment.benefit is BodyArmour.METEORIC_IRON))
+    from towr.domain.pc_greenskin_magic_models import morks_curse_armour_resilience
+    return morks_curse_armour_resilience(state,actor,base)
+
+
+def pc_shield_resilience(state: PcMeleeState, actor: str) -> ResilienceProfile:
+    base=pc_physical_equipment_resilience(state,actor)
     from towr.domain.pc_ongoing_spell_models import ongoing_armour_resilience
     from towr.domain.pc_armour_bane_models import armour_bane_resilience
     from towr.domain.pc_prayer_effect_models import pc_prayer_resilience
@@ -589,6 +595,12 @@ def validate_pc_shields(state):
                         or current.ground is None or expected[proof.actor_id] is not None):
                     raise ValueError('music Shield release changed its actual source or drop position')
                 expected[proof.actor_id]=current.ground
+        from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+        if type(proof) is PcWyvernStenchProof and proof.drop is not None and type(proof.drop.shield) is PcShieldState:
+            actor = proof.target_id
+            if actor not in expected or expected[actor] is not None or proof.drop.previous_shield.location is not PcShieldLocation.HELD:
+                raise ValueError('Foul Stench Shield release changed its physical prefix')
+            expected[actor] = proof.drop.shield.ground
         if type(proof) is PcShieldDropProof:
             if (proof.history_index != index or not 0 <= proof.loss_witness_history_index < index
                     or state.history[proof.loss_witness_history_index] != proof.loss_witness

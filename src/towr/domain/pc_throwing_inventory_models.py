@@ -97,11 +97,15 @@ class PcThrowingInventoryReceipt:
 
 
 def _action_source(state, request, execution, use):
-    if type(request) is not AttackActionExecutionRequest or type(execution) is not AttackActionExecutionResult:
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeRequest,PcImmediateStrikeExecutionResult
+    from towr.domain.pc_detachment_models import DetachmentPermission
+    immediate=(type(request) is PcImmediateStrikeRequest and type(execution) is PcImmediateStrikeExecutionResult
+        and type(request.grant) is DetachmentPermission and request.grant.skill is Skill.THROWING)
+    if not immediate and (type(request) is not AttackActionExecutionRequest or type(execution) is not AttackActionExecutionResult):
         raise TypeError('Throwing receipt requires its completed typed K1 Attack action')
     replace(request)
     replace(execution)
-    if (execution.request_id, execution.actor_id, execution.target_id, execution.slot_index,
+    if (execution.request_id, execution.actor_id, execution.target_id, getattr(execution,'slot_index',None),
             execution.previous_state, execution.resolution.request_id,
             execution.resolution.attack.request_id) != (
             request.id, request.actor_id, request.target_id, request.slot_index,

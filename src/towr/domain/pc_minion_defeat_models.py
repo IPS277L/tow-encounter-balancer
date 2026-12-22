@@ -12,9 +12,8 @@ from towr.domain.pc_npc_ability_models import pc_npc_stagger_defeat_spec
 def _stagger_defeat_spec(state,target):
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot
     snapshot=pc_actor_npc_snapshot(state,target)
-    if target in state.source.npc_activation_order:
-        spec=pc_npc_stagger_defeat_spec(snapshot.definition)
-        if spec is not None and spec.outcome is MinionStaggerDefeatOutcome.FLED:return spec
+    spec=pc_npc_stagger_defeat_spec(snapshot.definition)
+    if spec is not None and spec.outcome is MinionStaggerDefeatOutcome.FLED:return spec
     from towr.domain.pc_undead_minion_models import pc_undead_minion_source
     from towr.domain.undead_minion_models import undead_minion_stagger_defeat_spec
     undead=pc_undead_minion_source(state,target)
@@ -29,6 +28,22 @@ def _stagger_defeat_spec(state,target):
     if not profile.undead or source is None:
         raise ValueError('companion destruction requires its actual canonical Undead Minion source')
     return undead_minion_stagger_defeat_spec(source,target)
+
+
+def minion_defeat_equipment_snapshot(enemy):
+    """The actual fleeing/destroyed Minion drops its held physical items."""
+    from towr.domain.weapon_inventory_models import WeaponItemLocation
+    inventory=enemy.state.weapon_inventory
+    if inventory is not None:
+        for unit in inventory.items:
+            if unit.location is WeaponItemLocation.HELD:
+                from towr.domain.injury_models import MinionStaggerDefeatCause,MinionStaggerDefeatOutcome
+                cause=enemy.state.injury.defeat_cause
+                fled=type(cause) is MinionStaggerDefeatCause and cause.outcome is MinionStaggerDefeatOutcome.FLED
+                location=(WeaponItemLocation.CARRIED if fled and unit.initial_actor_id!=enemy.state.actor_id else WeaponItemLocation.DROPPED)
+                inventory=inventory.with_item(replace(unit,location=location,grip=None))
+    return replace(enemy,state=replace(enemy.state,weapon_inventory=inventory,
+        wields_weapon=False,available_attack_ids=()))
 
 
 def validate_pc_minion_defeat_equipment(state) -> None:
@@ -132,11 +147,24 @@ def validate_pc_minion_defeat_equipment(state) -> None:
     acknowledged.update(pc_last_rites_cleared_actor_ids(state))
     for enemy,old in zip(state.enemies,state.source.npc_sources,strict=True):
         target=enemy.state.actor_id
+        from towr.domain.pc_changeling_models import changeling_transformation
+        transformation=changeling_transformation(state,target)
+        if transformation is not None:old=transformation.after
         defeat=routed.get(target)
         from towr.domain.injury_models import ProfileDecapitationCause,ProfileDirectDeathCause,ProfileInjuryState,LastRitesMinionDestructionCause,ProfileCriticalDeathCause
         from towr.domain.injury_models import CharacterInjuryState
         cause=None if type(enemy.state.injury) is CharacterInjuryState else enemy.state.injury.defeat_cause
-        if type(cause) is LastRitesMinionDestructionCause:
+        from towr.domain.swarm_models import SwarmDefeatCause, is_swarm_injury
+        if type(cause) is SwarmDefeatCause:
+            if not is_swarm_injury(old.state.injury) or old.definition.swarm is None:
+                raise ValueError('Swarm defeat lacks its actual initial Swarm body')
+            from towr.domain.pc_melee_result_models import pc_melee_proof_event
+            # The exact prior Proof is reconstructed by cold replay. This
+            # local source check prevents ordinary Minion death substitution.
+            if not any(_swarm_defeated_in_proof(pc_melee_proof_event(proof),target,enemy.state.injury)
+                    for proof in state.history):
+                raise ValueError('Swarm defeat lacks its actual non-Wound source')
+        elif type(cause) is LastRitesMinionDestructionCause:
             from towr.domain.pc_last_rites_models import validate_pc_last_rites_minion_equipment
             if validate_pc_last_rites_minion_equipment(state,target,cause):acknowledged.add(target)
         elif type(cause) is ProfileCriticalDeathCause:
@@ -222,6 +250,10 @@ def validate_pc_minion_defeat_equipment(state) -> None:
             expected=replace(expected,wields_weapon=False,available_attack_ids=())
         if target in acknowledged:
             expected=replace(expected,wields_weapon=False,available_attack_ids=())
+            if enemy.state.weapon_inventory is not None:
+                from towr.domain.weapon_inventory_models import WeaponItemLocation
+                if any(unit.location is WeaponItemLocation.HELD for unit in enemy.state.weapon_inventory.items):
+                    raise ValueError('defeated Minion must drop its actual held weapons')
         # This owner authenticates the equipment/availability consequences of
         # defeat, Net, Shield and mount receipts. The common inventory has its
         # own source/history validator in PcMeleeState; Reload progress and
@@ -231,3 +263,29 @@ def validate_pc_minion_defeat_equipment(state) -> None:
         equipment=replace(enemy.state,injury=old.state.injury,weapon_inventory=None,tool_inventory=ToolInventoryState())
         if equipment!=replace(expected,weapon_inventory=None,tool_inventory=ToolInventoryState()):
             raise ValueError('PC owner changed NPC equipment outside the actual fleeing weapon drop')
+
+
+def _swarm_defeated_in_proof(proof,target,injury):
+    from towr.domain.pc_vehicle_models import PcVehicleFaultProof,VehicleFaultKind,CombatVehicleKind
+    from towr.domain.swarm_models import SwarmDefeatKind
+    if type(proof) is PcVehicleFaultProof:
+        return (proof.kind is VehicleFaultKind.WRECK and proof.before.source.kind is CombatVehicleKind.PUMP_WAGON
+            and proof.before.source.driver_id==target and target in proof.affected_actor_ids
+            and injury.defeat_cause.kind is SwarmDefeatKind.VEHICLE_WRECK and injury.defeat_cause.source_id==proof.source_id)
+    from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
+    if type(proof) in pc_kernel_attack_types():
+        return proof.request.target_id==target and pc_kernel_resolution(proof).target_state==injury
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalProof
+    if type(proof) is PcSwarmEnvironmentalProof:
+        return (proof.target_id==target and proof.contribution.progress==injury.swarm_progress
+            and proof.contribution.request_id==injury.defeat_cause.source_id and proof.contribution.progress.completed)
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    if type(proof) is PcMagicEffectProof:
+        return proof.task.target_id==target and getattr(proof.result,'state',None)==injury
+    from towr.domain.pc_falling_models import PcFallingProof
+    from towr.domain.pc_water_hazard_models import PcWaterHazardProof
+    from towr.domain.pc_ingestion_models import PcIngestionProof
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof
+    if type(proof) in (PcFallingProof,PcWaterHazardProof,PcIngestionProof,PcWeaponHazardProof):
+        return proof.request.actor_id==target and getattr(proof.result,'state',None)==injury
+    return False

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import ast
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -97,6 +98,13 @@ def check_repository(root: Path, *, javascript: bool = False) -> tuple[int, tupl
     return len(files), issues
 
 
+def annotate_error(message: str) -> None:
+    """Expose a short diagnostic through the public Actions annotations API."""
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error::{escaped}", flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=REPOSITORY_ROOT,
@@ -106,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     count, issues = check_repository(args.root, javascript=args.javascript)
     for issue in issues:
         print(issue, file=sys.stderr)
+        annotate_error(str(issue)[:1500])
     if issues:
         print(f"Quality checks failed: {len(issues)} issue(s) in {count} Python files", file=sys.stderr)
         return 1

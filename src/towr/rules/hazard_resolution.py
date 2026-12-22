@@ -96,6 +96,13 @@ def resolve_hazard(
             condition_applications=(),
         )
 
+    from towr.domain.swarm_models import is_swarm_injury, swarm_direct_defeat, SwarmDefeatKind, SWARM_RULE_ID
+    if is_swarm_injury(request.target_state):
+        return HazardResolutionResult(request.id,
+            swarm_direct_defeat(request.target_state,request.id,SwarmDefeatKind.HAZARD),
+            False,successes,rating,shortfall,None,None,None,(),(),
+            (request.exposure.rule_id,SWARM_RULE_ID+':hazard'))
+
     protection = None
     if request.exposure.inflicts_wound and (isinstance(request.target_state, CharacterInjuryState)
             or request.bilocation_target is not None):

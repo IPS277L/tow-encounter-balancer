@@ -10,6 +10,7 @@ from towr.domain.condition_models import ConditionApplicationResult
 if TYPE_CHECKING:
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof, PcPortalGiveGroundProfileAck
     from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanRetreatProof
     from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleCompletionResult
 
 
@@ -23,18 +24,19 @@ def actual_give_ground_condition_updates(proof):
     """The actual post-Test body prefix, before its retreat Conditions only."""
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof, portal_give_ground_phase_updates
     from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
-    if type(proof) not in (PcPortalGiveGroundProof, PcFeignedFlightProof) or not _same(proof, replace(proof)):
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanRetreatProof
+    if type(proof) not in (PcPortalGiveGroundProof, PcFeignedFlightProof,PcCunningPlanRetreatProof) or not _same(proof, replace(proof)):
         raise TypeError('Give Ground Conditions require their complete actual retreat source and outcome')
     if type(proof) is PcPortalGiveGroundProof:
         return portal_give_ground_phase_updates(proof.request, proof.segment)
-    if proof.segment is None or proof.ground is None:
-        raise ValueError('Feigned Flight Conditions require an actual completed physical retreat')
+    if proof.segment is None or proof.give_ground_result is None:
+        raise ValueError('Optional Give Ground Conditions require an actual completed physical retreat')
     return proof.segment.updates
 
 
 @dataclass(frozen=True, slots=True)
 class MorrPortalGiveGroundConditions:
-    proof: PcPortalGiveGroundProof | PcFeignedFlightProof
+    proof: PcPortalGiveGroundProof | PcFeignedFlightProof | PcCunningPlanRetreatProof
     previous_state: CharacterInjuryState | ProfileInjuryState
     state: CharacterInjuryState | ProfileInjuryState = field(init=False)
 
@@ -42,13 +44,14 @@ class MorrPortalGiveGroundConditions:
         from towr.domain.pc_actor_models import pc_actor_injury
         from towr.domain.pc_morr_body_models import MorrPhysicalView
         from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+        from towr.domain.pc_cunning_plan_models import PcCunningPlanRetreatProof
         updates = actual_give_ground_condition_updates(self.proof)
         expected = pc_actor_injury(MorrPhysicalView(self.proof.source, updates), self.target_id)
         if not _same(self.previous_state, expected):
             raise ValueError('Portal price Conditions changed their actual post-Test body')
         if self.proof.target_dead:
             after = self.previous_state
-        elif type(self.proof) is PcFeignedFlightProof or self.proof.fallback_result is None:
+        elif type(self.proof) in (PcFeignedFlightProof,PcCunningPlanRetreatProof) or self.proof.fallback_result is None:
             after = replace(self.previous_state, conditions=self.proof.give_ground_result.conditions)
             for result in self.proof.after_give_ground_results: after = result.state
         else:
@@ -122,6 +125,14 @@ def append_portal_give_ground_mortality(proof, updates):
     bank = list(updates.get('morr_protections', proof.source.morr_protections))
     for index, ledger in enumerate(bank):
         if ledger.target_id != proof.actor_id: continue
+        if proof.reaction_price is not None:
+            from towr.domain.pc_portal_give_ground_models import _refused_monstrosity_request,pc_portal_give_ground_profile_decision
+            from towr.rules.monstrosity_reaction_resolution import reaction_wound_request
+            from towr.domain.faith_morr_death_models import MorrProfileWound
+            bank[index]=append_morr_mortality(ledger,MorrProfileWound(proof.actor_id,
+                reaction_wound_request(_refused_monstrosity_request(proof.request,proof.segment)),
+                proof.reaction_price.profile_wound,pc_portal_give_ground_profile_decision(proof)))
+            continue
         if proof.target_dead or proof.give_ground_result is None and proof.fallback_result is None: continue
         receipt = MorrPortalGiveGroundConditions(proof, ledger.state)
         if not _same(receipt.state, ledger.state): ledger = append_morr_mortality(ledger, receipt)
@@ -136,10 +147,18 @@ def append_portal_give_ground_mortality(proof, updates):
 def append_feigned_flight_mortality(proof, updates):
     """Retain real retreat Conditions without a fictitious Staggered price."""
     from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
-    from towr.domain.faith_morr_death_models import append_morr_mortality
-    if type(proof) is not PcFeignedFlightProof or not _same(proof, replace(proof)):
+    if type(proof) is not PcFeignedFlightProof:
         raise TypeError('Feigned Flight mortality requires its actual complete native proof')
-    if proof.ground is None or proof.target_dead:
+    append_optional_give_ground_mortality(proof,updates)
+
+
+def append_optional_give_ground_mortality(proof,updates):
+    from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanRetreatProof
+    from towr.domain.faith_morr_death_models import append_morr_mortality
+    if type(proof) not in (PcFeignedFlightProof,PcCunningPlanRetreatProof) or not _same(proof,replace(proof)):
+        raise TypeError('Optional Give Ground mortality requires its actual complete native proof')
+    if proof.give_ground_result is None or proof.target_dead:
         return
     bank = list(updates.get('morr_protections', proof.source.morr_protections))
     for index, ledger in enumerate(bank):

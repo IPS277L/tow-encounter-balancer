@@ -53,7 +53,11 @@ def resolve_pc_wave_step(state: PcMeleeState, rng: RandomSource, decisions: Test
     distraction_expiry = expected_pc_npc_distraction_expiry(state)
     if distraction_expiry is not None:
         return distraction_expiry
-    activation = expected_pc_warped_form_activation(state)
+    from towr.domain.pc_quickening_storm_models import (expected_quickening_storm_activation,
+        expected_quickening_storm_cleanup, expected_quickening_storm_charge_abandonment)
+    from towr.domain.pc_drunken_rampage_models import expected_drunken_rampage,expected_drunken_abandonment
+    from towr.domain.pc_daemonologist_magic_models import expected_daemon_vessel_price
+    activation = expected_daemon_vessel_price(state) or expected_quickening_storm_activation(state) or expected_drunken_rampage(state) or expected_pc_warped_form_activation(state)
     if activation is not None:
         return activation
     wave = current_warped_form(state)
@@ -63,4 +67,4 @@ def resolve_pc_wave_step(state: PcMeleeState, rng: RandomSource, decisions: Test
             return PcWarpedFormEndProof(wave.activation_id)
         else:
             return PcWarpedFormTargetProof(wave.activation_id, target, resolve_stagger_impact(target, rng, decisions=wave_decisions))
-    return None
+    return expected_quickening_storm_charge_abandonment(state) or expected_quickening_storm_cleanup(state) or expected_drunken_abandonment(state)

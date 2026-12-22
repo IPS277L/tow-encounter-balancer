@@ -53,7 +53,7 @@ def pc_fate_branches(state,actor,skill,request,budget):
     return tuple((successes,after,chance) for (successes,after),chance in values.items() if chance)
 
 
-def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=False,target_id=None,allow_empty=False,ignore_aim=False):
+def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=False,target_id=None,allow_empty=False,ignore_aim=False,automatic_help=None):
     """Expected immediate actual prepared Attack, including its best target."""
     from towr.domain.pc_tactical_models import _distribution,_impact_value
     from towr.domain.pc_melee_models import PC_RANGED_WEAPONS, PC_THROWING_WEAPONS
@@ -124,6 +124,8 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
                 pc.brawn_profile if skill is Skill.BRAWN else pc.melee_profile)
             request=replace(request,profile=profile)
         request,_=build_pc_test_help(state,actor,skill,request)
+        from towr.domain.pc_npc_help_models import forecast_automatic_help
+        request=forecast_automatic_help(state,actor,skill,request,automatic_help)
         from towr.domain.pc_night_dweller_models import night_dweller_forecast_test
         request=night_dweller_forecast_test(state,actor,target,skill,request,member.injury.conditions)
         if wild and not shooting:request=pc_wild_test_variant(request,weapon,member.injury.conditions)
@@ -131,6 +133,18 @@ def pc_attack_value(state,actor,*,extra=0,enhancement=None,wild=False,bonus=Fals
         defenceless=enemy.state.injury.conditions.has(Condition.DEFENCELESS)
         from towr.domain.pc_hammerhand_models import selected_hammerhand_effect,hammerhand_impact
         hammerhand=selected_hammerhand_effect(state,actor,use)
+        from towr.domain.swarm_models import is_swarm_injury,swarm_progress_value
+        if is_swarm_injury(enemy.state.injury):
+            from towr.domain.weapon_catalog import WeaponKind,weapon_printed_damage
+            damaging=hammerhand is not None or weapon_printed_damage(use.kind,strength=pc.strength) is not None
+            if damaging:
+                value=swarm_progress_value(enemy.state.injury,
+                    pc_test_distribution(state,actor,skill,request,include_policy=True))
+                if best[1] is None or value>best[0]+1e-12:best=value,target
+                continue
+            if use.kind is not WeaponKind.BLASTING_CHARGE:
+                if best[1] is None:best=0.0,target
+                continue
         if use.primary is None and hammerhand is None:
             from towr.domain.pc_tactical_models import stagger_attack_value
             value=stagger_attack_value(pc_test_distribution(state,actor,skill,request,include_policy=True),
@@ -242,6 +256,12 @@ def _distribution_request_value(state,actor,request,skill,target,*,budget):
     from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
     from towr.domain.pc_musician_effect_models import special_attack_defender_wins_tie,pc_attack_success_wins
     enemy=pc_actor_npc_snapshot(state,target)
+    from towr.domain.swarm_models import is_swarm_injury
+    if is_swarm_injury(enemy.state.injury) and skill is not Skill.THROWING:
+        progress=enemy.state.injury.swarm_progress
+        remaining=progress.required_successes-progress.accumulated_successes
+        return tuple((min(remaining,successes)/progress.required_successes,after,chance)
+            for successes,after,chance in pc_fate_branches(state,actor,skill,request,budget))
     selected,protection=npc_protection_test(state,target,actor,'tactics:protection',attack_skill=skill)
     defenceless=enemy.state.injury.conditions.has(Condition.DEFENCELESS)
     if skill is Skill.THROWING:

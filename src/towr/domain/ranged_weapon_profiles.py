@@ -25,6 +25,7 @@ class RangedWeaponId(str, Enum):
     HANDGUN = "handgun"
     BLUNDERBUSS = "blunderbuss"
     HOCHLAND_LONG_RIFLE = "hochland_long_rifle"
+    HOCHLAND_SHARPSHOOTER_RIFLE = "hochland_sharpshooter_rifle"
     REPEATER_HANDBOW = "repeater_handbow"
     REPEATER_CROSSBOW = "repeater_crossbow"
     REPEATER_PISTOL = "repeater_pistol"
@@ -78,6 +79,7 @@ class RangedWeaponCombatProfile:
     wounds_table_bonus_dice: int = 0
     staggers_nearby_targets_on_hit: bool = False
     rule_id: str = RANGED_WEAPON_PROFILE_RULE_ID
+    unaimed_attack_grim: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.weapon_id, RangedWeaponId):
@@ -118,6 +120,7 @@ class RangedWeaponCombatProfile:
             ):
                 raise ValueError("maximum range cannot precede optimum range")
         _validate_bool(self.ignores_armour, "ignores_armour")
+        _validate_bool(self.unaimed_attack_grim, "unaimed_attack_grim")
         _validate_bool(
             self.requires_aim_before_attack,
             "requires_aim_before_attack",
@@ -299,6 +302,11 @@ RANGED_WEAPON_RELOAD_PROFILES: tuple[RangedWeaponReloadProfile, ...] = (
         4,
     ),
     RangedWeaponReloadProfile(
+        RangedWeaponId.HOCHLAND_SHARPSHOOTER_RIFLE,
+        RangedReloadTrigger.AFTER_EVERY_SHOT,
+        3,
+    ),
+    RangedWeaponReloadProfile(
         RangedWeaponId.REPEATER_HANDBOW,
         RangedReloadTrigger.AFTER_OPTIONAL_BONUS,
         3,
@@ -438,6 +446,18 @@ RANGED_WEAPON_COMBAT_PROFILES: tuple[RangedWeaponCombatProfile, ...] = (
         requires_aim_before_attack=True,
         requires_blackpowder_lore=True,
         wounds_table_bonus_dice=1,
+    ),
+    RangedWeaponCombatProfile(
+        weapon_id=RangedWeaponId.HOCHLAND_SHARPSHOOTER_RIFLE,
+        optimum_range_min=RangedWeaponRange.MEDIUM,
+        optimum_range_max=RangedWeaponRange.EXTREME,
+        damage_kind=RangedWeaponDamageKind.FIXED,
+        damage_value=6,
+        hands=RangedWeaponHands.TWO_HANDED,
+        ignores_armour=True,
+        requires_blackpowder_lore=True,
+        wounds_table_bonus_dice=1,
+        unaimed_attack_grim=True,
     ),
     RangedWeaponCombatProfile(
         weapon_id=RangedWeaponId.REPEATER_HANDBOW,

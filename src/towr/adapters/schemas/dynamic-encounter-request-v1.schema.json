@@ -173,6 +173,12 @@
         }
       ]
     },
+    "mounted_monster_targets": {
+      "$ref": "urn:towr:pc-melee:common:1#/$defs/scenario/properties/mounted_monster_targets"
+    },
+    "monstrosity_reactions": {
+      "$ref": "urn:towr:pc-melee:common:1#/$defs/scenario/properties/monstrosity_reactions"
+    },
     "ongoing_spells": {
       "type": "array",
       "items": {

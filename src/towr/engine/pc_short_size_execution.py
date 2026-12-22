@@ -23,7 +23,8 @@ def execute_short_size_hiding(state, rng, decisions):
     stealth, decline, glorious, initiator = roll(request.actor_id, Skill.STEALTH, request.opposed_test.initiator)
     observer = request.selected_observer
     awareness, opposition_decline, opposition_glorious, opponent = roll(
-        observer.entity_id, observer.awareness_skill, request.opposed_test.opponent)
+        observer.entity_id if observer.hunting_bird is None else observer.hunting_bird.actor_id,
+        observer.awareness_skill, request.opposed_test.opponent)
     observers = tuple(replace(row,awareness_test=opponent) if row.entity_id == observer.entity_id else row
         for row in request.observers)
     effective = replace(request, observers=observers,

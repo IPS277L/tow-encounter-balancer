@@ -12,6 +12,7 @@ from tests.integration.test_pit_of_despair import pit_scenario
 from tests.integration.test_social_illusion_spells import checks
 from tests.support.magic_weapon_battles import native_document
 from tests.support.pc_prepared_assertions import PcPreparedAssertions
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind
 from towr.adapters.dynamic_encounter_json import (
     DynamicEncounterInputError, encode_dynamic_encounter_result, execute_dynamic_encounter,
     parse_dynamic_encounter_request,
@@ -133,7 +134,8 @@ class InitialPitTests(PcPreparedAssertions, TestCase):
         source = magic_scenario(reason=4,willpower=10,rounds=1,enemies=1,
             spells=(PcSpellId.PIT_OF_DESPAIR,),lores=('battle_magic',))
         original, = source.enemies
-        monster = replace(original,definition=replace(original.definition,injury_policy=TargetInjuryPolicy.MONSTROSITY))
+        monster = replace(original,definition=replace(original.definition,injury_policy=TargetInjuryPolicy.MONSTROSITY,
+            monstrosity=MonstrositySource(2,MonstrosityReactionKind.UNDEAD,'gm:fixture-monster')))
         source = replace(unmemorised(source),enemies=(monster,),battlefield=pit_scenario().battlefield,
             facts=replace(source.facts,all_opponents_close=False,can_leave_zone=True))
         source = buried(source,actor=monster.state.actor_id,remaining=1,caster=source.party[0].actor_id)

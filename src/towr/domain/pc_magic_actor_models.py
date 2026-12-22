@@ -2,7 +2,7 @@
 from dataclasses import dataclass,replace
 
 from towr.domain.magic_models import WizardMagicState
-from towr.domain.test_models import Skill,TestRequest,TestProfile,TestQuality,QualityModifier
+from towr.domain.test_models import Skill,TestRequest,TestProfile,TestQuality,QualityModifier,DiceModifier
 from towr.domain.condition_models import Condition
 
 
@@ -19,8 +19,14 @@ class PcNpcMagicState:
 
 def source_actor_wizard(source,actor):
     if actor in source.pc_activation_order:return source.participant(actor).wizard
-    npc=source.enemy(actor).definition.generated_components
-    return None if npc is None else npc.wizard
+    definition=source.enemy(actor).definition
+    return _npc_wizard(definition,definition.generated_components)
+
+
+def _npc_wizard(definition,component):
+    from towr.domain.npc_support_models import npc_support_source
+    from towr.domain.npc_spellcasting_models import npc_spellcasting_profile
+    return getattr(component,'wizard',None) or npc_spellcasting_profile(npc_support_source(definition))
 
 
 def source_actor_magic_capable(source,actor):
@@ -46,7 +52,7 @@ def initial_npc_magic_for_source(snapshot, *, creature_source=None)->PcNpcMagicS
     _readmit_actor_snapshot(snapshot)
     components=snapshot.definition.generated_components if creature_source is None else creature_source
     from towr.domain.pc_taal_ring_models import source_ring
-    capable=(source_ring(components) is not None or components is not None and getattr(components,'wizard',None) is not None
+    capable=(source_ring(components) is not None or _npc_wizard(snapshot.definition,components) is not None
         or any(row.id in (TalentId.DISPELLER, TalentId.TOUCHED_BY_THE_WINDS) for row in snapshot.definition.talents))
     return PcNpcMagicState(snapshot.state.actor_id,WizardMagicState()) if capable else None
 
@@ -67,7 +73,8 @@ def actor_wizard(state,actor):
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
     pc_actor_side(state,actor)
     if actor not in pc_npc_actor_ids(state):return None
-    return getattr(pc_npc_creature_source(state,actor),'wizard',None)
+    from towr.domain.pc_npc_source_registry import pc_npc_current_source
+    return _npc_wizard(pc_npc_current_source(state,actor).definition,pc_npc_creature_source(state,actor))
 
 
 def actor_magic_capable(state,actor):
@@ -137,6 +144,10 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     from towr.domain.pc_familiar_magic_models import pc_familiar_dispel_modifiers
     from towr.domain.pc_taal_ring_models import TAAL_RING_PROFILE
     familiar_dice=pc_familiar_dispel_modifiers(state,actor,magical_purpose) if not ring else ()
+    if casting and not ring:
+        from towr.domain.pc_mount_models import _active_mount,_rider_source,CombatMount,RiderKind
+        if _active_mount(state,actor) is CombatMount.BONE_DRAGON and _rider_source(state,actor).rider_kind is RiderKind.LICHE:
+            familiar_dice=(*familiar_dice,DiceModifier('BOOK-GM-GUIDE:1.1:p174:bound-in-death',1))
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
         test = _pc_test(state,actor,identifier,Skill.WILLPOWER,familiar_dice,casting=casting,
@@ -167,6 +178,14 @@ def actor_willpower_test(state,actor,identifier,*,casting=False,magical_reaction
     dice=(*dice,*body_dice,*familiar_dice,*actor_armour_test_modifiers(state,actor,Skill.WILLPOWER),
         *pc_npc_distraction_test_modifiers(state,actor,focus_actor_id))
     qualities=(*qualities,*body_quality)
+    if casting and not ring:
+        from towr.domain.npc_spellcasting_models import intrinsic_casting_dice
+        dice=(*dice,*intrinsic_casting_dice(state,actor))
+        from towr.domain.pc_monstrosity_models import actor_monstrosity
+        from towr.domain.pc_actor_models import pc_actor_injury
+        monster = actor_monstrosity(state,actor)
+        if monster is not None and monster.unwounded_casting_bonus and pc_actor_injury(state,actor).wounds == 0:
+            dice = (*dice, DiceModifier('RULE-NPC-005:unwounded-casting',1))
     if casting:
         from towr.domain.armour_models import armour_casting_grim
         from towr.domain.pc_npc_weapon_inventory import npc_has_working_shield

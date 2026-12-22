@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_mount_models import PcDismountProof,CarpetMount
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
+    from towr.domain.pc_monster_landing_models import PcMonsterLandingProof
     from towr.domain.pc_spectral_steed_models import PcSpectralEnd
     from towr.domain.pc_spatial_miscast_models import PcMiscastTransport
 
@@ -39,7 +40,8 @@ def _candidate(before):
     if expected_pc_mount_retention(before) is not None:return None
     completed={row.producer_index for row in before.history if type(row) is PcPortalForcedMovementProof
         and row.phase is PortalForcedPhase.FALL}
-    completed.update(row.request.dismount_history_index for row in before.history if type(row) is PcFallingProof)
+    completed.update(row.request.dismount_history_index for row in before.history if type(row) is PcFallingProof
+        and row.request.pet is None)
     from towr.domain.pc_spectral_steed_models import PcSpectralEnd
     from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof
     from towr.domain.pc_bilocation_combat import PcBilocationAppearance,current_bilocation_target
@@ -65,7 +67,8 @@ def _candidate(before):
         origin=before.battlefield.spatial.placement_for(actor).zone_id
         path=(battlefield_ground_below(before.battlefield,origin),)
         if pc_portal_touches_route(before,actor,path):return actor,PortalForcedPhase.FALL,index,row,path
-    landing=expected_companion_landing(before)
+    from towr.domain.pc_monster_landing_models import expected_monster_landing
+    landing=expected_companion_landing(before) or expected_monster_landing(before)
     if landing is not None:
         actor=landing.actor_id;path=(landing.battlefield.spatial.placement_for(actor).zone_id,)
         if pc_portal_touches_route(before,actor,path):
@@ -84,7 +87,7 @@ def _outcomes(request):
     """Resolve every possibly refused physical crossing before any die."""
     segment=PortalRouteSegmentRequest(request.id+':route',pc_portal_segment_view(request.source),
         _plan(request.source,request.actor_id,request.path))
-    scene=_scene(request.source);outcomes=[]
+    outcomes=[]
     subjects=pc_portal_physical_subjects(request.source,request.actor_id)
     for first,last,relations in _segment_paths(segment):
         current=first
@@ -97,7 +100,7 @@ def _outcomes(request):
             applicable=tuple(_portal_creature(request.source,actor,attached,effective=active)
                 for actor,attached in subjects)
             if active and any(row is not None for row in applicable):
-                outcome=next((row for row in scene.forced_outcomes
+                outcome=next((row for row in _scene(request.source).forced_outcomes
                     if (row.boundary_id,row.route_id,row.phase,row.blocked_zone_id)==
                     (offer.shape.boundary_id,route.id,request.phase,current)),None)
                 if outcome is None:
@@ -139,7 +142,7 @@ class PcPortalForcedMovementRequest:
     actor_id:str
     phase:PortalForcedPhase
     producer_index:int
-    producer:PcDismountProof|PcCompanionLandingProof|PcSpectralEnd|PcMiscastTransport|PcBilocationAppearance
+    producer:PcDismountProof|PcCompanionLandingProof|PcMonsterLandingProof|PcSpectralEnd|PcMiscastTransport|PcBilocationAppearance
     path:tuple[str,...]
 
     def __post_init__(self):
@@ -204,7 +207,7 @@ def _materialize(request,segments):
         raise ValueError('forced falling or compulsory landing must reach a real supported ground position')
     if request.phase is PortalForcedPhase.COMPULSORY_LANDING:
         used=field.spatial.free_move_used_entity_ids
-        if request.actor_id in used:raise ValueError('mandatory Pegasus landing cannot spend a second free movement')
+        if request.actor_id in used:raise ValueError('mandatory landing cannot spend a second free movement')
         field=replace(field,spatial=replace(field.spatial,free_move_used_entity_ids=(*used,request.actor_id)))
         changes['battlefield']=field
     return changes,field,outcome

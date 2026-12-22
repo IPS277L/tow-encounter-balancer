@@ -120,6 +120,11 @@ def _run_pc_melee_loop(state,rng,consume,complete):
         if not turn.action_slots and pending_beast_departure(state,turn.actor_id) is not None:
             state = consume(state,resolve_pc_turn_end(state,rng,decisions))
             continue
+        from towr.domain.pc_bray_magic_models import devolved
+        from towr.domain.pc_bilocation_combat import active_bilocation_channel
+        if not turn.action_slots and active_bilocation_channel(state) is None and devolved(state,turn.actor_id):
+            state=consume(state,resolve_pc_turn_end(state,rng,decisions))
+            continue
         from towr.engine.pc_beast_execution import resolve_pc_beast_preparation
         beast = resolve_pc_beast_preparation(state, rng, decisions)
         if beast is not None:

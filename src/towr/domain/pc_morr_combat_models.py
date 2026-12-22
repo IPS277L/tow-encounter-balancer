@@ -46,7 +46,8 @@ def validate_morr_combat_scope(state,proof):
     from towr.domain.pc_scrutiny_models import PcScrutinyProof
     from towr.domain.pc_distraction_models import PcDistractProof,PcDistractRecovery
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
-    support_voluntary=support_voluntary or type(proof) in (PcScrutinyProof,PcDistractProof,PcGroupDistractProof,PcDistractRecovery)
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
+    support_voluntary=support_voluntary or type(proof) in (PcScrutinyProof,PcDistractProof,PcGroupDistractProof,PcCoolerHeadsActionProof,PcDistractRecovery)
     from towr.domain.pc_perception_models import PcPerceptionProof
     from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
     from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
@@ -94,9 +95,13 @@ def validate_morr_combat_scope(state,proof):
     # initiating ordinary Attack must finish its actual Wound lifecycle.
     # The ordinary projection still checks every mandatory continuation.
     hail_aftermath = is_hail_pending(state)
+    from towr.domain.pc_spectral_steed_models import PcSpectralEnd, expected_spectral_end
+    from towr.domain.faith_prayer_test_models import _same
+    spectral_expiry = type(proof) is PcSpectralEnd and _same(proof, expected_spectral_end(state))
     if ((state.magic_pending is not None or state.casting_window is not None)
                 and not magic_proof and not magic_ack and not actual_magic_health and not actual_martyr_health
                 and not (hail_aftermath and state.casting_window is None)
+                and not spectral_expiry
                 and not (type(proof) is PcEnchantedDrinkProof and proof.speech in ('magic_dialogue','hammerhand'))):
         raise ValueError('native Morr combat needs its unconnected independent aftermath first')
     if magic_proof:validate_faith_casting_scope(state,proof)
@@ -148,6 +153,25 @@ def validate_morr_combat_scope(state,proof):
 
 
 def project_morr_combat_updates(state,proof,updates):
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof,PcGroupRetreatProof
+    if type(proof) is PcRetreatCoverProof:
+        if proof.materiel is None:return updates  # Wound ledger settles its ordinary completion.
+        from towr.domain.faith_morr_inventory_preparation_models import MorrInventoryPreparation
+        updates['morr_protections']=tuple(append_morr_mortality(before,MorrInventoryPreparation(state,proof))
+            if not before.dead and before.target_id==proof.actor_id else before for before in state.morr_protections)
+        return updates
+    if type(proof) is PcGroupRetreatProof:
+        from towr.domain.injury_models import CharacterInjuryState,WoundRestrictionEffect,WoundRestriction
+        from towr.domain.faith_morr_test_models import MorrTestConsumption
+        def extend(before):
+            if before.dead or type(before.state) is not CharacterInjuryState:return before
+            for actor,request,result in proof.tests:
+                if actor==before.target_id and any(type(effect) is WoundRestrictionEffect
+                        and effect.restriction is WoundRestriction.NEXT_TEST_IS_GRIM for effect in before.state.active_wound_effects):
+                    before=append_morr_mortality(before,MorrTestConsumption(actor,before.state,request,result))
+            return before
+        updates['morr_protections']=tuple(extend(before) for before in state.morr_protections)
+        return updates
     from towr.domain.pc_ongoing_spell_models import PcOngoingBattleEndProof
     if type(proof) is PcOngoingBattleEndProof and 'morr_protections' in updates:
         # Ageing expiry already records its exact mortality receipt in the projector.
@@ -165,6 +189,14 @@ def project_morr_combat_updates(state,proof,updates):
             return append_morr_mortality(before,receipt) if receipt.state != before.state else before
         updates['morr_protections'] = tuple(extend(before) for before in state.morr_protections)
         return updates
+    from towr.domain.pc_vampire_models import PcVampireFeedingProof,vampire_feeding_morr_receipt
+    if type(proof) is PcVampireFeedingProof:
+        receipt=vampire_feeding_morr_receipt(state,proof)
+        if receipt is not None:
+            updates['morr_protections']=tuple(append_morr_mortality(before,receipt)
+                if not before.dead and before.target_id==proof.actor_id else before
+                for before in state.morr_protections)
+        return updates
     from towr.domain.pc_vitae_models import MorrVitaeTreatment, PcVitaeProof
     if type(proof) is PcVitaeProof:
         updates['morr_protections'] = tuple(
@@ -181,9 +213,10 @@ def project_morr_combat_updates(state,proof,updates):
         return updates
     from towr.domain.pc_distraction_models import PcDistractEnded,PcDistractProof,PcDistractRecovery
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
     from towr.domain.pc_investigation_models import PcInvestigationProof
     from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
-    if type(proof) in (PcDistractEnded,PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcInvestigationProof,PcCrystalBallProof):
+    if type(proof) in (PcDistractEnded,PcDistractProof,PcGroupDistractProof,PcCoolerHeadsActionProof,PcDistractRecovery,PcInvestigationProof,PcCrystalBallProof):
         from towr.domain.faith_morr_distraction_models import MorrDistraction
         from towr.domain.pc_actor_models import pc_actor_injury
         from towr.domain.pc_morr_body_models import MorrPhysicalView
@@ -309,7 +342,18 @@ def project_morr_combat_updates(state,proof,updates):
     from towr.domain.pc_beast_movement_models import PcBeastMovementProof
     from towr.domain.pc_beast_command_models import PcBeastDepartureIntentProof,PcBeastDepartureProof
     from towr.domain.pc_chariot_models import PcChariotControlProof
-    if type(proof) in (PcChariotControlProof,PcBattlefieldMoveProof,PcBeastMovementProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,*BATTLEFIELD_MANOEUVRE_PROOFS):
+    from towr.domain.pc_vehicle_models import PcVehicleDriveProof,PcVehicleAttackProof,PcVehicleFaultProof,PcVehicleBoardingProof,PcVehicleDouseProof,PcVehicleTractionControlProof,PcVehicleTractionRecoveryProof
+    if type(proof) is PcVehicleDriveProof and proof.portal is not None:
+        return updates  # The collective phase retained its ordered mortality and contact receipts.
+    if type(proof) is PcVehicleFaultProof:
+        from towr.domain.faith_morr_battlefield_models import MorrBattlefieldAction
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        from towr.domain.pc_actor_models import pc_actor_injury
+        view=MorrPhysicalView(state,updates)
+        updates['morr_protections']=tuple(append_morr_mortality(before,MorrBattlefieldAction(state,proof,before.target_id))
+            if not before.dead and before.state!=pc_actor_injury(view,before.target_id) else before for before in state.morr_protections)
+        return updates
+    if type(proof) in (PcChariotControlProof,PcBattlefieldMoveProof,PcBeastMovementProof,PcBeastDepartureIntentProof,PcBeastDepartureProof,PcVehicleDriveProof,PcVehicleAttackProof,PcVehicleBoardingProof,PcVehicleDouseProof,PcVehicleTractionControlProof,PcVehicleTractionRecoveryProof,*BATTLEFIELD_MANOEUVRE_PROOFS):
         from towr.domain.faith_morr_battlefield_models import MorrBattlefieldAction
         updates['morr_protections']=tuple(append_morr_mortality(before,MorrBattlefieldAction(state,proof))
             if before.target_id==proof.actor_id else before for before in state.morr_protections)
@@ -437,6 +481,20 @@ def _falling_mortality(state,proof,ledger):
     return ledger
 
 
+def _monster_breath_conditions(state,proof,ledger):
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof,PcWeaponHazardCompletionProof
+    from towr.domain.pc_monster_breath_models import SOPORIFIC_BREATH_RULE_ID
+    if type(proof) is PcWeaponHazardProof:
+        actor=proof.request.actor_id
+    elif type(proof) is PcWeaponHazardCompletionProof:
+        actor=proof.completion.source_request.roll.source_request.target_id
+    else:return ledger
+    if (actor!=ledger.target_id or SOPORIFIC_BREATH_RULE_ID not in proof.result.applied_rule_ids
+            or not proof.result.condition_applications):return ledger
+    from towr.domain.faith_morr_falling_models import MorrFallingConditions
+    return append_morr_mortality(ledger,MorrFallingConditions(state,proof,ledger))
+
+
 def _project_character_mortality(state,proof,updates,before):
     from towr.domain.pc_melee_result_models import (
         PcAttackProof,PcWoundCompletionProof,PcRecoverProof,PcHelpProof,PcTurnEndProof,PcIncapacitatedTurnEndProof,
@@ -459,7 +517,10 @@ def _project_character_mortality(state,proof,updates,before):
     from towr.domain.pc_perception_models import project_perception_mortality
     protection=project_perception_mortality(state,proof,updates,protection)
     from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
-    if type(proof) is PcShortSizeHidingProof:
+    from towr.domain.pc_thieving_blighter_models import PcThievingBlighterTheftProof
+    from towr.domain.pc_prebattle_people_models import PcPrebattlePeopleProof
+    from towr.domain.pc_persuade_models import PcPersuadeProof
+    if type(proof) in (PcShortSizeHidingProof,PcThievingBlighterTheftProof,PcPrebattlePeopleProof,PcPersuadeProof):
         from towr.domain.faith_morr_test_models import MorrTestConsumption
         from towr.domain.injury_models import WoundRestriction, WoundRestrictionEffect
         for actor, request, result in proof.tests:
@@ -468,11 +529,11 @@ def _project_character_mortality(state,proof,updates,before):
                     for effect in protection.state.active_wound_effects):
                 protection = append_morr_mortality(protection,
                     MorrTestConsumption(actor, protection.state, request, result))
-        if proof.actor_id == protection.target_id:
+        if type(proof) in (PcShortSizeHidingProof,PcPersuadeProof) and proof.actor_id == protection.target_id:
             from towr.domain.faith_morr_body_use_models import MorrBodyUse, MorrBodyUseKind
             body = morr_character_body(state, protection.target_id)
             protection = append_morr_mortality(protection, MorrBodyUse(proof.id+':body-use',
-                protection.target_id, protection.state, MorrBodyUseKind.MANOEUVRE, (),body.body_facts))
+                protection.target_id, protection.state, MorrBodyUseKind.IMPROVISE if type(proof) is PcPersuadeProof else MorrBodyUseKind.MANOEUVRE, (),body.body_facts))
     protection=_project_potion_sunset_mortality(state,proof,updates,protection)
     from towr.domain.pc_faith_npc_effect_models import project_faith_npc_effect_mortality
     protection=project_faith_npc_effect_mortality(state,proof,updates,protection)
@@ -512,7 +573,7 @@ def _project_character_mortality(state,proof,updates,before):
         consumed_test(proof.request.leadership_test,proof.result.leadership,proof.glorious)
     if type(proof) in pc_kernel_attack_types():
         attack=proof.request.kernel_request.attack;result=proof.execution.resolution.attack
-        if proof.request.actor_id==target:
+        if proof.request.actor_id==target and getattr(proof.weapon_intent,'vehicle_animal',None) is None:
             consumed_test(attack.attacker_test,result.attacker_test,proof.glorious)
         elif proof.request.target_id==target:
             consumed_test(attack.defender_test,result.defender_test,
@@ -559,6 +620,7 @@ def _project_character_mortality(state,proof,updates,before):
     from towr.domain.pc_extinguish_models import PcExtinguishProof
     if type(proof) is PcWeaponHazardProof and proof.request.actor_id==target:
         consumed_test(proof.request.avoidance_test,proof.test,proof.glorious)
+    protection=_monster_breath_conditions(state,proof,protection)
     from towr.domain.pc_magic_models import PcNpcMagicRecoverProof
     if type(proof) is PcExtinguishProof and proof.request.actor_id==target:
         from towr.domain.faith_morr_fire_models import MorrFireRecovery
@@ -705,13 +767,16 @@ def _project_profile_mortality(state,proof,updates,protection):
         from towr.domain.faith_morr_profile_critical_models import MorrProfileCriticalTest
         protection=append_morr_mortality(protection,MorrProfileCriticalTest(proof.critical.result))
     from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof,PcNpcDrownedDistractionSource
-    if (type(proof) is PcNpcDistractionExpiredProof and type(proof.source) is PcNpcDrownedDistractionSource
-            and proof.source.actor_id==protection.target_id):
-        from towr.domain.faith_morr_prayer_conditions_models import MorrDrownedDistractionExpiry
-        protection=append_morr_mortality(protection,MorrDrownedDistractionExpiry(state,proof))
-    elif type(proof) is PcNpcDistractionExpiredProof and proof.source.actor_id==protection.target_id:
-        from towr.domain.faith_morr_distraction_models import MorrNpcDistractionExpiry
-        protection=append_morr_mortality(protection,MorrNpcDistractionExpiry(state,proof))
+    if type(proof) is PcNpcDistractionExpiredProof and proof.source.actor_id==protection.target_id:
+        from towr.domain.pc_bilocation_combat import current_bilocation_target,surviving_bilocation_target
+        if proof.body is None or proof.body==(current_bilocation_target(state,proof.source.actor_id)
+                or surviving_bilocation_target(state,proof.source.actor_id)):
+            if type(proof.source) is PcNpcDrownedDistractionSource:
+                from towr.domain.faith_morr_prayer_conditions_models import MorrDrownedDistractionExpiry
+                protection=append_morr_mortality(protection,MorrDrownedDistractionExpiry(state,proof))
+            else:
+                from towr.domain.faith_morr_distraction_models import MorrNpcDistractionExpiry
+                protection=append_morr_mortality(protection,MorrNpcDistractionExpiry(state,proof))
     protection=project_faith_casting_mortality(state,proof,updates,protection)
     from towr.domain.pc_faith_cleaving_models import project_faith_cleaving_mortality
     protection=project_faith_cleaving_mortality(state,proof,updates,protection)
@@ -752,10 +817,17 @@ def _project_profile_mortality(state,proof,updates,protection):
             decisions=(*(row for member in state.source.party for row in member.defeat_decisions),*state.source.npc_defeat_decisions)
             decision=(next(row for row in decisions if row.target_id==protection.target_id
                 and row.gm_approved and row.disposition is proof.npc_disposition) if result.state.defeated else None)
+            from towr.domain.pc_unsteady_models import UNSTEADY_RULE_ID
+            if (decision is None and result.state.defeated
+                    and proof.request.exposure.rule_id == UNSTEADY_RULE_ID and proof.npc_disposition is not None):
+                from towr.domain.minion_defeat_models import MinionDefeatDecision
+                fall = next(row for row in state.unsteady_falls if row.event_id == proof.request.event_id)
+                decision = MinionDefeatDecision(fall.reactor_id,protection.target_id,proof.npc_disposition,True)
             from towr.domain.pc_weapon_area_models import weapon_hazard_attack_wound_source
             primary=(state,proof) if result.wounds_inflicted and weapon_hazard_attack_wound_source(state,proof) else None
             protection=append_morr_mortality(protection,MorrProfileWound(protection.target_id,request,result,
                 decision,blast_source=primary))
+    protection=_monster_breath_conditions(state,proof,protection)
     if type(proof) is PcExtinguishProof and proof.request.actor_id==protection.target_id:
         from towr.domain.faith_morr_fire_models import MorrFireRecovery
         protection=append_morr_mortality(protection,MorrFireRecovery(protection.target_id,protection.state,proof.result))
@@ -777,6 +849,17 @@ def _project_profile_mortality(state,proof,updates,protection):
             from towr.domain.faith_morr_attack_conditions_models import MorrAttackConditions,MorrAttackConditionsPhase
             protection=append_morr_mortality(protection,MorrAttackConditions(
                 proof.request.kernel_request,resolution,protection.state,MorrAttackConditionsPhase.AFTER_IMPACT))
+    from towr.domain.pc_monstrosity_models import PcMonstrosityReactionProof
+    if type(proof) is PcMonstrosityReactionProof and proof.request.source.target_id==protection.target_id:
+        from towr.rules.monstrosity_reaction_resolution import reaction_wound_request
+        from towr.domain.pc_demigryph_models import latest_pc_kernel_attack
+        from towr.domain.pc_magic_weapon_models import pc_profile_wound_decision
+        result=proof.result.profile_wound
+        if result is not None:
+            attack=latest_pc_kernel_attack(state,kernel_request_id=proof.request.source.resolution_id)
+            decision=pc_profile_wound_decision(state,attack) if result.state.defeated and result.wounds_inflicted else None
+            protection=append_morr_mortality(protection,MorrProfileWound(protection.target_id,
+                reaction_wound_request(proof.request),result,decision))
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     projected=pc_actor_injury(MorrPhysicalView(state,updates),protection.target_id)

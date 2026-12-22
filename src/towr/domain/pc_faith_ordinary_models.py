@@ -15,6 +15,7 @@ from towr.domain.pc_demigryph_models import PcDemigryphIntentProof,PcDemigryphSt
 from towr.domain.pc_bestigor_models import PcNpcBloodRageProof
 from towr.domain.pc_flagellant_models import PcNpcRecoverProof,PcFlagellantMissWoundProof
 from towr.domain.pc_generated_talents import PcDefensiveStanceProof
+from towr.domain.pc_daemonologist_magic_models import PcDaemonVesselPriceProof
 from towr.domain.pc_warped_form_models import (PcWarpedFormActivationProof,PcWarpedFormTargetProof,
     PcWarpedFormProfileProof,PcWarpedFormMinionDefeatProof,PcWarpedFormEndProof)
 from towr.domain.pc_potion_models import PcPotionRecoverProof
@@ -51,10 +52,19 @@ from towr.domain.pc_bilocation_combat import (
 )
 
 
-FaithOrdinaryProof=(PcBoundWeaponPreparationProof|PcBoundWeaponDestructionProof|PcBoundSpellCompletionProof
+from towr.domain.pc_monstrosity_models import PcMonstrosityReactionProof
+from towr.domain.pc_monster_regeneration_models import PcTrollRegenerationProof, PcMonstrousRegenerationProof
+from towr.domain.pc_troll_stupidity_models import PcTrollStupidityProof
+from towr.domain.pc_quickening_storm_models import (PcQuickeningStormActivationProof, PcQuickeningStormCleanupProof,
+    PcQuickeningStormChargeAbandonedProof)
+from towr.domain.pc_drunken_rampage_models import PcDrunkenRampageProof,PcDrunkenRampageAbandonedProof
+from towr.domain.pc_charging_bull_models import PcChargingBullProof
+from towr.domain.pc_hail_arrow_models import PcReactionChargeAbandonedProof
+
+FaithOrdinaryProof=(PcReactionChargeAbandonedProof|PcChargingBullProof|PcDrunkenRampageProof|PcDrunkenRampageAbandonedProof|PcQuickeningStormActivationProof|PcQuickeningStormCleanupProof|PcQuickeningStormChargeAbandonedProof|PcTrollStupidityProof|PcTrollRegenerationProof|PcMonstrousRegenerationProof|PcMonstrosityReactionProof|PcBoundWeaponPreparationProof|PcBoundWeaponDestructionProof|PcBoundSpellCompletionProof
     |PcScarabHealingProof|PcHammerRetrievalProof|PcGiveGroundProof|PcAfterGiveGroundProof|PcBrawnShoveProof
     |PcDemigryphIntentProof|PcDemigryphStrikeProof|PcNpcBloodRageProof|PcNpcRecoverProof|PcFlagellantMissWoundProof
-    |PcDefensiveStanceProof|PcWarpedFormActivationProof|PcWarpedFormTargetProof|PcWarpedFormProfileProof
+    |PcDefensiveStanceProof|PcDaemonVesselPriceProof|PcWarpedFormActivationProof|PcWarpedFormTargetProof|PcWarpedFormProfileProof
     |PcWarpedFormMinionDefeatProof|PcWarpedFormEndProof|PcPotionRecoverProof|PcCarpetMoveProof|PcGauntletChallengeProof|PcGauntletEndProof|PcGauntletPickupProof|PcSilverHornActionProof|PcSilverHornEffectProof|PcSilverHornTerrainProof|PcSilverHornEndProof|PcNpcPotionRecoverProof|PcEnchantedDrinkProof|PcWhisperRecoverProof|PcOngoingDispelTestProof
     |PcOngoingMaintenanceProof|PcOngoingDispelCommitProof|PcOngoingMiscastProof|PcOngoingBattleEndProof
     |PcNpcWeaponEquipProof|PcMinionStaggerDefeatProof|PcNpcHelpProof|PcHandSwapProof|PcBackupWeaponDrawProof
@@ -69,10 +79,10 @@ FaithOrdinaryProof=(PcBoundWeaponPreparationProof|PcBoundWeaponDestructionProof|
 
 
 def faith_ordinary_proof_types():
-    return (PcBoundWeaponPreparationProof,PcBoundWeaponDestructionProof,PcBoundSpellCompletionProof,
+    return (PcReactionChargeAbandonedProof,PcChargingBullProof,PcDrunkenRampageProof,PcDrunkenRampageAbandonedProof,PcQuickeningStormActivationProof,PcQuickeningStormCleanupProof,PcQuickeningStormChargeAbandonedProof,PcTrollStupidityProof,PcTrollRegenerationProof,PcMonstrousRegenerationProof,PcMonstrosityReactionProof,PcBoundWeaponPreparationProof,PcBoundWeaponDestructionProof,PcBoundSpellCompletionProof,
         PcScarabHealingProof,PcHammerRetrievalProof,PcGiveGroundProof,PcAfterGiveGroundProof,PcBrawnShoveProof,
         PcDemigryphIntentProof,PcDemigryphStrikeProof,PcNpcBloodRageProof,PcNpcRecoverProof,PcFlagellantMissWoundProof,
-        PcDefensiveStanceProof,PcWarpedFormActivationProof,PcWarpedFormTargetProof,PcWarpedFormProfileProof,
+        PcDefensiveStanceProof,PcDaemonVesselPriceProof,PcWarpedFormActivationProof,PcWarpedFormTargetProof,PcWarpedFormProfileProof,
         PcWarpedFormMinionDefeatProof,PcWarpedFormEndProof,PcPotionRecoverProof,PcCarpetMoveProof,PcGauntletChallengeProof,PcGauntletEndProof,PcGauntletPickupProof,*SILVER_HORN_PROOFS,PcNpcPotionRecoverProof,PcEnchantedDrinkProof,PcWhisperRecoverProof,PcOngoingDispelTestProof,
         PcOngoingMaintenanceProof,PcOngoingDispelCommitProof,PcOngoingMiscastProof,PcOngoingBattleEndProof,
         PcNpcWeaponEquipProof,PcMinionStaggerDefeatProof,PcNpcHelpProof,PcHandSwapProof,PcBackupWeaponDrawProof,
@@ -89,7 +99,7 @@ def faith_ordinary_proof_id(proof:FaithOrdinaryProof,source)->str:
     """Use the real action/impact/item boundary, not a mutable row counter."""
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     kind=type(proof)
-    if kind is PcDwellersBurial:return proof.id
+    if kind in (PcDwellersBurial,PcMonstrosityReactionProof,PcMonstrousRegenerationProof,PcTrollRegenerationProof,PcTrollStupidityProof):return proof.id
     if kind in BILOCATION_PROOFS:
         cast_id=proof.impact.target.effect.source_cast_id if kind is PcBilocationRevealProof else proof.cast_id
         return f'{cast_id}:{kind.__name__}:{len(source.history)}'
@@ -110,7 +120,8 @@ def faith_ordinary_proof_id(proof:FaithOrdinaryProof,source)->str:
     if kind is PcNpcBloodRageProof:return proof.action_id+':blood-rage'
     if kind is PcFlagellantMissWoundProof:return proof.source.attack_id+':flagellant-wound:'+proof.actor_id
     if kind is PcDefensiveStanceProof:return proof.source.attack_id+':defensive-stance:'+proof.actor_id
-    if kind is PcWarpedFormActivationProof:return proof.activation_id
+    if kind in (PcReactionChargeAbandonedProof,PcChargingBullProof,PcDrunkenRampageProof,PcDrunkenRampageAbandonedProof,PcQuickeningStormActivationProof,PcQuickeningStormCleanupProof,PcQuickeningStormChargeAbandonedProof):return proof.id
+    if kind in (PcWarpedFormActivationProof,PcDaemonVesselPriceProof):return proof.activation_id
     if kind is PcWarpedFormTargetProof:return proof.request.id
     if kind is PcWarpedFormProfileProof:return proof.activation_id+':profile:'+proof.target_id
     if kind is PcWarpedFormMinionDefeatProof:return proof.activation_id+':minion-defeat:'+proof.target_id

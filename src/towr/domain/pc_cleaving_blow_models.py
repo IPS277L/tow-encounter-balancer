@@ -317,9 +317,9 @@ def next_cleaving_target(state):
     from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot,pc_companion
     from towr.domain.pc_npc_ability_models import pc_npc_stagger_defeat_spec
     from towr.domain.pc_flagellant_models import pc_flagellant_first_stagger_spec
-    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-    from towr.domain.undead_minion_models import undead_minion_stagger_defeat_spec,undead_minion_effect_immunities
-    from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+    from towr.domain.pc_undead_minion_models import pc_undead_minion_source, pc_undead_psychological_immunities
+    from towr.domain.undead_minion_models import undead_minion_stagger_defeat_spec
+    from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.pc_oath_models import pc_oath_wound_options
     pc=actor in state.source.pc_activation_order
@@ -331,13 +331,15 @@ def next_cleaving_target(state):
     ground=pc_give_ground_context(state,actor,wave.trigger.actor_id)
     # The scenario's ordinary repeated-Stagger strategy chooses a Wound.
     # Retain the real alternatives in the K1 source rather than forbidding them.
+    from towr.domain.pc_npc_wound_models import brute_must_choose_wound
     return StaggerImpactRequest(wave.wave_id+':target:'+actor,actor,policy,pc_actor_injury(state,actor),
-        ground.can_leave,ground.given_this_round,minion_stagger_defeat=defeat,
+        ground.can_leave,ground.given_this_round,must_choose_wound=brute_must_choose_wound(state,actor),
+        minion_stagger_defeat=defeat,
         first_stagger_wound=None if pc or pc_companion(state,actor) is not None else pc_flagellant_first_stagger_spec(state,actor),
-        wound_dice_modifiers=hardy_wound_dice_modifiers(actor_acquired_talents(state,actor))
+        wound_dice_modifiers=actor_wound_dice_modifiers(state,actor,actor_acquired_talents(state,actor))
             if policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION) else (),
         wound_negation_options=pc_oath_wound_options(state,actor),
-        target_effect_immunities=undead_minion_effect_immunities(undead,actor))
+        target_effect_immunities=pc_undead_psychological_immunities(state,actor))
 
 
 def cleaving_profile_decision(state,target):

@@ -16,7 +16,7 @@ from towr.domain.pc_combat_equipment_models import PcWeaponItem
 from towr.domain.pc_melee_models import PC_EXECUTABLE_WEAPONS
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange as R, RangedWeaponHands as H
 from towr.domain.test_models import InlineProfile, Skill
-from towr.domain.weapon_catalog import WeaponKind as W
+from towr.domain.weapon_catalog import WeaponKind as W, NPC_ONLY_WEAPON_KINDS
 from towr.domain.weapon_inventory_models import WeaponGrip as G, WeaponHand as Hand, WeaponItemLocation as L
 
 
@@ -35,9 +35,9 @@ def space(kind, **kwargs):
 
 class MagicWeaponSourceTests(unittest.TestCase):
     def test_full_fifty_catalogue_admission_and_ordinary_defaults_are_separate(self):
-        self.assertEqual(set(PC_EXECUTABLE_WEAPONS),set(W))
-        self.assertEqual({kind.value for kind in GeneratedWeapon},{kind.value for kind in W})
-        self.assertEqual({kind.value for kind in GENERATED_EXPLICIT_WEAPONS},{kind.value for kind in KINDS})
+        self.assertEqual(set(PC_EXECUTABLE_WEAPONS),set(W)-NPC_ONLY_WEAPON_KINDS)
+        self.assertEqual({kind.value for kind in GeneratedWeapon},{kind.value for kind in (set(W)-NPC_ONLY_WEAPON_KINDS)|{W.HOCHLAND_SHARPSHOOTER_RIFLE}})
+        self.assertEqual({kind.value for kind in GENERATED_EXPLICIT_WEAPONS},{kind.value for kind in (*KINDS,W.HOCHLAND_SHARPSHOOTER_RIFLE)})
         self.assertEqual(len(GENERATED_ORDINARY_WEAPONS),39)
         self.assertFalse(set(GENERATED_EXPLICIT_WEAPONS)&set(NpcSearchSpace().weapon))
         self.assertFalse(set(GENERATED_EXPLICIT_WEAPONS)&set(GENERATED_CLOSE_WEAPONS))

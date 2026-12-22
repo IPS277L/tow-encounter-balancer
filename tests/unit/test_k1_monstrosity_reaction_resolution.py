@@ -39,7 +39,6 @@ from towr.domain.test_models import Skill
 from towr.rules.monstrosity_reaction_resolution import (
     InvalidUndeadMonstrosityDecisionError,
     MissingUndeadMonstrosityDecisionError,
-    UnresolvedMonstrousFlightReactionError,
     resolve_monstrosity_reaction,
 )
 
@@ -207,11 +206,10 @@ class K1MonstrosityReactionResolutionTests(unittest.TestCase):
             ),
         )
 
-    def test_impossible_give_ground_requires_external_ruling(self) -> None:
-        with self.assertRaises(UnresolvedMonstrousFlightReactionError):
-            resolve_monstrosity_reaction(
-                request(can_give_ground=False)
-            )
+    def test_impossible_give_ground_inflicts_wound(self) -> None:
+        result = resolve_monstrosity_reaction(request(can_give_ground=False))
+        self.assertIs(result.outcome, MonstrosityReactionOutcome.SUFFER_WOUND)
+        self.assertEqual(result.profile_wound.wounds_inflicted, 1)
 
     def test_unsteady_applies_prone_and_requests_zone_hazard(self) -> None:
         result = resolve_monstrosity_reaction(

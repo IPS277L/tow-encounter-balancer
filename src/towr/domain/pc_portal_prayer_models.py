@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof
     from towr.domain.pc_faith_movement_models import PcFaithFreeMoveRequest
+    from towr.domain.pc_vehicle_source_models import PcVehicleDrive
 
 
 def _id(value):
@@ -235,6 +236,9 @@ def _voluntary_portal_actor(before,actor):
         raise ValueError('known current unconsciousness prohibits voluntary Portal movement')
     if injury.conditions.has(Condition.BROKEN):
         raise ValueError('Broken Portal movement requires its actual mandatory movement phase owner')
+    from towr.domain.pc_vehicle_source_models import actor_combat_vehicle
+    if actor_combat_vehicle(before,actor) is not None:
+        raise ValueError('a vehicle occupant requires the actual collective driving phase')
     from towr.domain.pc_battlefield_manoeuvre_models import current_pc_charge
     if current_pc_charge(before,actor) is not None:
         raise ValueError('the committed Charge must finish before another voluntary Portal movement')
@@ -368,6 +372,9 @@ def pc_portal_physical_subjects(state,actor):
 
 def _portal_creature(state,actor,attached,*,effective):
     """Actual GM mind, with the complete book animal as positive bio-source."""
+    from towr.domain.pc_vehicle_portal_models import PortalVehicleTractionBody, traction_portal_creature
+    if type(attached) is PortalVehicleTractionBody:
+        return traction_portal_creature(state,actor,attached)
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     if _confirmed_dead(state,actor,pc_actor_injury(state,actor)):
@@ -390,6 +397,14 @@ def _portal_creature(state,actor,attached,*,effective):
         creature=actual
     from towr.domain.pc_summon_registry_models import pc_creature_undead_status
     status=pc_creature_undead_status(state,actor)
+    from towr.domain.pc_brute_ability_models import actor_is_undead_warlord
+    from towr.domain.pc_nehekharan_models import nehekharan_immortal
+    if actor_is_undead_warlord(state,actor) or nehekharan_immortal(state,actor):
+        from towr.domain.faith_undead_prayer_models import UndeadMind, FaithUndeadCreatureFact
+        actual = FaithUndeadCreatureFact(context.gm_confirmation_id,actor,UndeadMind.SENTIENT)
+        if creature is not None and creature != actual:
+            raise ValueError('Portal cannot relabel a confirmed sentient undead ruler')
+        creature = actual
     profile=None if attached is None else attached.profile
     if profile is None:
         from towr.domain.pc_actor_models import pc_companion
@@ -442,6 +457,7 @@ def pc_portal_histories(state):
     from towr.domain.faith_undead_prayer_models import PortalDawnBoundary
     result={}
     from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
+    from towr.domain.pc_vehicle_drive_models import PcVehicleDriveProof
     for row in state.history:
         if type(row) is PcPrayerEffectProof and type(row.effect) is PcPortalPrayerEffect:
             threshold=row.effect.threshold
@@ -450,6 +466,8 @@ def pc_portal_histories(state):
         elif type(row) in pc_portal_movement_proof_types():
             histories,_=pc_portal_proof_banks(row)
             result={history.threshold.id:history for history in histories}
+        elif type(row) is PcVehicleDriveProof and row.portal is not None:
+            result={history.threshold.id:history for history in row.portal.histories}
         elif type(row) is PcFaithHealingBoundaryProof and row.boundary.moment is FaithHealingMoment.DAWN:
             for key,history in tuple(result.items()):
                 if any(type(event) is PortalDawnBoundary for event in history.events):continue
@@ -468,13 +486,19 @@ def pc_portal_sides(state):
         return ()
     scene=_scene(state)
     result={(row.boundary_id,row.actor_id):row for row in scene.initial_sides}
+    from towr.domain.pc_vehicle_portal_models import initial_vehicle_portal_sides
+    for vehicle in state.source.battlefield.combat_vehicles:
+        bodies,_=initial_vehicle_portal_sides(state.source.battlefield,vehicle)
+        result.update(((fact.boundary_id,fact.actor_id),fact) for fact in bodies)
     from towr.domain.pc_bilocation_combat import BILOCATION_PROOFS, portal_sides_after_bilocation
     from towr.domain.pc_raise_dead_models import raised_skeleton_arrival, skeleton_portal_sides
     from towr.domain.pc_spectral_steed_models import spectral_arrival_from_proof, PcSpectralEnd
     from towr.domain.pc_mount_models import PcDismountProof
     from towr.domain.pc_spatial_miscast_models import miscast_transport_from_proof, portal_sides_after_transport
     from towr.domain.pc_daemon_rift_models import PcDaemonDeparture, daemon_arrival_from_proof, daemon_portal_sides
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerArrivalProof, whistleblower_portal_sides
     from towr.domain.pc_fascinating_rift_models import PcFascinatingRiftClose
+    from towr.domain.pc_vehicle_drive_models import PcVehicleDriveProof
     bilocation_placements={}
     for row in state.history:
         from towr.domain.pc_prayer_effect_models import PcPrayerEffectProof
@@ -495,6 +519,10 @@ def pc_portal_sides(state):
         elif (arrival := daemon_arrival_from_proof(row)) is not None:
             for fact in daemon_portal_sides(arrival, context):
                 result[fact.boundary_id, fact.actor_id] = fact
+        elif type(row) is PcWhistleblowerArrivalProof:
+            for arrival in row.arrivals:
+                for fact in whistleblower_portal_sides(arrival,context):
+                    result[fact.boundary_id,fact.actor_id]=fact
         elif type(row) is PcDaemonDeparture:
             result = {key: fact for key, fact in result.items() if fact.actor_id != row.actor_id}
         elif type(row) is PcFascinatingRiftClose and row.entrant_id is not None:
@@ -529,6 +557,8 @@ def pc_portal_sides(state):
         if type(row) in pc_portal_movement_proof_types():
             _,sides=pc_portal_proof_banks(row)
             result={(fact.boundary_id,fact.actor_id):fact for fact in sides}
+        elif type(row) is PcVehicleDriveProof and row.portal is not None:
+            result={(fact.boundary_id,fact.actor_id):fact for fact in row.portal.sides}
         elif type(row) in BILOCATION_PROOFS:
             result={(fact.boundary_id,fact.actor_id):fact for fact in
                 portal_sides_after_bilocation(tuple(result.values()),row,bilocation_placements)}
@@ -567,14 +597,14 @@ def pc_portal_drained_conditions(state,actor,*,body=None):
         for history in pc_portal_histories(state) for cause in history.drained_causes) else frozenset())
 
 
-def pc_portal_touches_route(state,actor,path=()):
+def pc_portal_touches_route(state,actor,path=(),*,include_water=True):
     """Finite movement owners use this guard before a bare spatial receipt.
 
     Declared physical side state must remain truthful even before a Prayer is
     drawn. An absent relation is never permission to bypass its future line.
     """
     from towr.domain.pc_water_movement_models import water_touches_route
-    if water_touches_route(state,actor,path):return True
+    if include_water and water_touches_route(state,actor,path):return True
     if not getattr(state,'faith_actors',()):return False
     spec=state.source.battlefield
     context=None if spec is None else spec.faith_context
@@ -659,6 +689,7 @@ class PortalRouteSegmentRequest:
     id:str
     view:PortalPhysicalView
     plan:PortalMovementPlan
+    vehicle_drive:PcVehicleDrive|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
         _id(self.id)
@@ -670,9 +701,47 @@ class PortalRouteSegmentRequest:
                 or not _same(self.plan.source_round,self.view.round_state)
                 or not _same(self.plan.actor_conditions,pc_actor_injury(self.view,self.plan.actor_id).conditions)):
             raise ValueError('Portal segment changed its actual current field/clock/body phase')
+        from towr.domain.pc_movement_block_models import pc_physical_path_blockers
+        if self.plan.budget is not PortalMovementBudget.FORCED and pc_physical_path_blockers(
+                self.view, self.plan.actor_id, self.plan.traversed_zone_ids):
+            raise ValueError('Portal segment cannot cross a blocked physical obstacle')
         for history in self.view.histories:
             if type(history) is not PortalThresholdHistory or not _same(history,replace(history)):
                 raise ValueError('Portal segment retained an invalid actual threshold history')
+        if self.vehicle_drive is not None:
+            from towr.domain.pc_vehicle_source_models import PcVehicleDrive, VehicleDriveMode, vehicle_state
+            from towr.domain.pc_vehicle_portal_models import vehicle_portal_sides
+            from towr.domain.pc_water_movement_models import dry_vehicle_path
+            drive=self.vehicle_drive
+            if type(drive) is not PcVehicleDrive:
+                raise TypeError('Portal vehicle segment requires an actual typed drive')
+            vehicle=vehicle_state(self.view,drive.vehicle_id)
+            if (vehicle is None or drive not in self.view.source.battlefield.vehicle_drives
+                    or drive.driver_id!=self.plan.actor_id or drive.round_number!=self.plan.source_round.round_number
+                    or self.plan.budget is not (PortalMovementBudget.FREE if drive.mode is VehicleDriveMode.FREE else PortalMovementBudget.MANOEUVRE)
+                    or self.plan.speed is not vehicle.speed
+                    or self.plan.close_to_ids not in ((),(drive.target_id,))
+                    or self.plan.local_boundary_id is not None or self.plan.physical_path_ids
+                    or self.plan.stand_and_shoot_stop is not None
+                    or not all(dry_vehicle_path(self.view,actor,self.plan.traversed_zone_ids)
+                        for actor in vehicle.occupant_ids)
+                    or not _same(self.view.sides,vehicle_portal_sides(self.view,drive))):
+                raise ValueError('Portal segment changed its actual dry vehicle drive')
+
+    def subjects(self, view):
+        if self.vehicle_drive is None:
+            return pc_portal_physical_subjects(view,self.plan.actor_id)
+        from towr.domain.pc_vehicle_portal_models import vehicle_portal_subjects
+        return vehicle_portal_subjects(view,self.vehicle_drive)
+
+    def position(self, field, zone, close=()):
+        if self.vehicle_drive is None:
+            from towr.domain.pc_battlefield_models import with_actor_placement
+            return with_actor_placement(field,self.plan.actor_id,zone,close_to_ids=close)
+        from towr.domain.pc_vehicle_source_models import vehicle_state
+        from towr.domain.pc_vehicle_drive_models import _close_field
+        return _close_field(field,vehicle_state(self.view,self.vehicle_drive.vehicle_id),zone,
+            close[0] if close else None)
 
 
 @dataclass(frozen=True,slots=True)
@@ -715,7 +784,7 @@ def _segment_paths(request, *, allow_missing=False):
         scene=_scene(request.view)
         boundaries=scene.boundaries
     sides={(row.boundary_id,row.actor_id):row.side for row in request.view.sides}
-    subjects=tuple(identifier for identifier,_ in pc_portal_physical_subjects(request.view,actor))
+    subjects=tuple(identifier for identifier,_ in request.subjects(request.view))
     origin=plan.previous.spatial.placement_for(actor).zone_id
     edges=tuple(zip((origin,*plan.traversed_zone_ids[:-1]),plan.traversed_zone_ids))
     if plan.local_boundary_id is not None or not edges and (plan.close_to_ids or plan.physical_path_ids
@@ -761,6 +830,11 @@ def _segment_paths(request, *, allow_missing=False):
             from towr.domain.faith_undead_prayer_models import UndeadMind
             mindless=any(row.actor_id in subjects and row.mind is UndeadMind.MINDLESS
                 for row in scene.undead_minds)
+            if request.vehicle_drive is not None:
+                from towr.domain.pc_vehicle_portal_models import PortalVehicleTractionBody
+                from towr.domain.pc_mount_models import CombatMount
+                mindless = mindless or any(type(body) is PortalVehicleTractionBody and body.animal.kind is CombatMount.SKELETAL_STEED
+                    for _,body in request.subjects(request.view))
             if mindless:
                 def blocked(rows):
                     return any(route.relation is PortalRouteRelation.CROSSING and any(
@@ -865,6 +939,8 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
     if any(type(row) is not PortalCrossingResult for row in crossings) or any(type(row) is not PcPrayerTestFate for row in test_fates):
         raise TypeError('Portal segment cannot replace actual crossing/Test source types')
     before=request.view;plan=request.plan;actor=plan.actor_id
+    from towr.domain.pc_battle_howl_models import battle_howl_route_echo,battle_howl_quality
+    charge_echo=battle_howl_route_echo(before,plan)
     histories={row.threshold.id:row for row in before.histories}
     sides={(row.boundary_id,row.actor_id):row for row in before.sides}
     changes={'morr_protections':before.morr_protections,'battlefield':before.battlefield}
@@ -908,13 +984,25 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
             break
         from towr.domain.pc_water_movement_models import (
             water_swimming_subjects,PcWaterSwimmingRequest,PcWaterSwimmingProof,validate_pc_water_swimming,
+            water_following_dogs,water_edge_required,water_edge_passage,dry_water_edge,
+            dry_water_position,set_dry_water_position,
         )
+        from towr.domain.pc_trained_pet_models import following_dogs
+        from towr.domain.pc_battlefield_models import battlefield_is_midair
+        subjects=request.subjects(view())
+        dogs=tuple(dog for subject,attached in subjects if attached is None
+            for dog in following_dogs(view(),subject))
+        dog_destinations={}
         failed_water=False
+        dry_edge=original!=last and plan.budget is not PortalMovementBudget.FORCED and dry_water_edge(view(),original,last)
+        if dry_edge and not dry_water_position(view(),actor,original):
+            raise ValueError('dry water passage requires actual dry origin')
         swimming=(() if plan.budget is PortalMovementBudget.FORCED else
             water_swimming_subjects(view(),actor,original,last))
         for swimmer in swimming:
             current=view()
-            prepared=PcWaterSwimmingRequest(request.id+':water:'+str(waterindex),current,actor,swimmer,original,last)
+            prepared=PcWaterSwimmingRequest(request.id+':water:'+str(waterindex),current,actor,swimmer,original,last,
+                charge_echo=charge_echo)
             if roll is None:
                 if waterindex>=len(water_tests):raise ValueError('water route omitted an actual swimming Test')
                 receipt=validate_pc_water_swimming(water_tests[waterindex],prepared)
@@ -926,6 +1014,53 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
                 if receipt.destination_zone_id==original:blocked=True
                 break
         if blocked:break
+        if not failed_water and not battlefield_is_midair(view().battlefield,last,zone=True):
+            passage=water_edge_passage(view(),original,last)
+            for dog in dogs:
+                # The master may swim, walk on water or fly without the dog.
+                # Keep the two physical creatures at the positions they can reach.
+                water=water_edge_required(view(),actor,original,last)
+                if water and (passage is None or not passage.swimmable):continue
+                if plan.budget is PortalMovementBudget.FORCED:continue
+                destination=last
+                if dog.actor_id in water_following_dogs(view(),actor,original,last):
+                    current=view()
+                    prepared=PcWaterSwimmingRequest(request.id+':water:'+str(waterindex),current,actor,dog.actor_id,original,last)
+                    if roll is None:
+                        if waterindex>=len(water_tests):raise ValueError('water route omitted an actual Dog swimming Test')
+                        receipt=validate_pc_water_swimming(water_tests[waterindex],prepared)
+                    else:receipt=PcWaterSwimmingProof(prepared,roll(current,prepared.test,False))
+                    changes.update(receipt.updates);actualwater.append(receipt);orderedtests.append(receipt.fate)
+                    waterindex+=1
+                    destination=receipt.destination_zone_id
+                dog_destinations[dog.actor_id]=destination
+        def move_following_dogs(zone,*,crossing=None):
+            if not dog_destinations:return
+            from towr.domain.faith_portal_scene_models import PortalActorSideFact
+            moved=[]
+            for dog in view().pets:
+                if dog.actor_id not in dog_destinations:
+                    moved.append(dog);continue
+                destination=dog_destinations[dog.actor_id]
+                if destination!=last and crossing is not None:
+                    moved.append(dog);continue
+                if crossing is None:zone_for_dog=destination
+                else:zone_for_dog=zone
+                facts=dog.portal_sides
+                if crossing is not None:
+                    boundary,route=crossing
+                    known=next((fact for fact in facts if fact.boundary_id==boundary),None)
+                    if known is None or known.side is not route.from_side:
+                        # The animal is independent; a missing or opposite side
+                        # never grants it the owner's actual movement.
+                        del dog_destinations[dog.actor_id]
+                        moved.append(dog);continue
+                    fact=PortalActorSideFact(request.id+':dog-side:'+boundary+':'+dog.actor_id,
+                        route.gm_confirmation_id,boundary,dog.actor_id,zone,route.to_side)
+                    facts=(*tuple(row for row in facts if row.boundary_id!=boundary),fact)
+                moved.append(replace(dog,zone_id=zone_for_dog,portal_sides=facts,
+                    dry_position=dog.dry_position if zone_for_dog==dog.zone_id else dry_edge))
+            changes['pets']=tuple(moved)
         ordered=sorted(((offer,route) for offer,route in path if route.relation is PortalRouteRelation.CROSSING),
             key=lambda pair:pair[1].crossing_order)
         for offer,route in ordered:
@@ -935,7 +1070,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
                 and not any(type(event).__name__=='PortalDawnBoundary' for event in history.events))
             current=view()
             effective=tuple(history for history in relevant if _current_source(current,history.threshold.source).active)
-            subjects=pc_portal_physical_subjects(current,actor)
+            subjects=request.subjects(current)
             # Classify every actual body before the first die. Missing animal
             # facts cannot be discovered only after the rider spent Fate.
             qualified=tuple((identifier,_portal_creature(current,identifier,attached,effective=bool(effective)))
@@ -944,8 +1079,10 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
             for subject,creature in qualified:
                 for history in relevant if creature is not None else ():
                     threshold=history.threshold;current=view();identifier=request.id+':cross:'+str(len(actualcross))
-                    attached=dict(pc_portal_physical_subjects(current,actor))[subject]
-                    origin=current.battlefield.spatial.placement_for(actor).zone_id
+                    attached=dict(request.subjects(current))[subject]
+                    from towr.domain.pc_vehicle_portal_models import PortalVehicleTractionBody
+                    traction=attached if type(attached) is PortalVehicleTractionBody else None
+                    origin=current.battlefield.spatial.placement_for(actor if request.vehicle_drive is None or traction is not None else subject).zone_id
                     geometry=PortalCrossingGeometry(route.gm_confirmation_id,boundary,subject,route.from_side,
                         route.to_side,origin,last,route.crossing_zone_id)
                     presence=_caster_presence(current,threshold);source=_current_source(current,threshold.source)
@@ -953,6 +1090,8 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
                     one=other=None;baseone=baseother=tie=None
                     if needs:
                         baseone=_willpower(current,subject,identifier+':creature-willpower')
+                        if charge_echo and subject==actor:
+                            baseone=replace(baseone,test=battle_howl_quality(current,actor,baseone.test))
                         one=test(baseone)
                         current=view()
                         if presence.status is PortalCasterStatus.PRESENT:
@@ -967,12 +1106,13 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
                             other=test(baseother,frozen=True)
                         tie=pc_opposed_tie_break(current,subject,threshold.source.activation.actor_id)
                     from towr.domain.pc_bilocation_combat import portal_physical_body_id
-                    body_id=portal_physical_body_id(current,subject)
+                    body_id=subject if traction is not None else portal_physical_body_id(current,subject)
                     raw=PortalCrossingRequest(identifier,threshold,source,creature,geometry,current.battlefield,
-                        pc_actor_injury(current,subject).conditions,presence,
+                        traction.conditions if traction is not None else pc_actor_injury(current,subject).conditions,presence,
                         None if one is None else one.source,
                         None if other is None or presence.status is not PortalCasterStatus.PRESENT else other.source,tie,
-                        attached_subject=attached,physical_body_id=None if body_id==subject else body_id)
+                        attached_subject=attached if traction is None else None,traction_subject=traction,
+                        physical_body_id=None if body_id==subject else body_id)
                     opposed=None if one is None else complete_opposed_test(OpposedTestRequest(identifier+':opposed',
                         one.source.test,other.source.test,tie),one.test,other.test)
                     actual=PortalCrossingResult(raw,one,other,opposed)
@@ -1007,23 +1147,32 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
                         subject,condition_before,tuple(histories.values()),
                         () if application is None else (application,),tuple(cleanups))
                     _apply_portal_condition_change(before,changes,receipt)
-            changes['battlefield']=with_actor_placement(view().battlefield,actor,route.crossing_zone_id)
+            field=request.position(view().battlefield,route.crossing_zone_id)
+            if route.crossing_zone_id!=original:
+                bodies=tuple(body for body,attached in subjects if attached is None)
+                field=set_dry_water_position(view(),field,bodies,route.crossing_zone_id,dry=dry_edge)
+            changes['battlefield']=field
             if route.crossing_zone_id==last and original!=last and (not completed or completed[-1]!=last):
                 completed.append(last)
             from towr.domain.faith_portal_scene_models import PortalActorSideFact
             for subject,_ in subjects:
                 sides[boundary,subject]=PortalActorSideFact(request.id+':side:'+boundary+':'+subject,route.gm_confirmation_id,
                     boundary,subject,route.crossing_zone_id,route.to_side)
+            move_following_dogs(route.crossing_zone_id,crossing=(boundary,route))
             moved=True
             if route.crossing_zone_id!=origin:
                 physical_prefix('crossing:'+str(len(actualcross)))
                 if interrupted:break
         if blocked or interrupted:break
-        positioned = with_actor_placement(view().battlefield,actor,last)
+        positioned = request.position(view().battlefield,last)
+        if original!=last:
+            bodies=tuple(body for body,attached in request.subjects(view()) if attached is None)
+            positioned=set_dry_water_position(view(),positioned,bodies,last,dry=dry_edge)
         if original == last and plan.budget is PortalMovementBudget.GIVE_GROUND:
             moved = moved or positioned != view().battlefield
         changes['battlefield']=positioned
         if original!=last:
+            move_following_dogs(last)
             if not completed or completed[-1]!=last:completed.append(last)
             moved=True
             physical_prefix('edge:'+str(len(completed)))
@@ -1032,7 +1181,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
             blocked=True
             break
         from towr.domain.pc_water_movement_models import water_crossing_hazards_present
-        if original!=last and water_crossing_hazards_present(view(),actor,original,last):
+        if original!=last and water_crossing_hazards_present(view(),actor,original,last,forced=plan.budget is PortalMovementBudget.FORCED):
             paused_water=True
             paused_stand_and_shoot = plan.stand_and_shoot_stop == (last, False)
             break
@@ -1041,8 +1190,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
             break
     field=view().battlefield
     if not blocked and not interrupted and not paused_water and not paused_stand_and_shoot and plan.close_to_ids:
-        positioned=with_actor_placement(field,actor,field.spatial.placement_for(actor).zone_id,
-            close_to_ids=plan.close_to_ids)
+        positioned=request.position(field,field.spatial.placement_for(actor).zone_id,plan.close_to_ids)
         moved=moved or positioned!=field
         field=positioned
         paused_stand_and_shoot = plan.stand_and_shoot_stop == (
@@ -1052,7 +1200,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
             used=field.spatial.free_move_used_entity_ids
             if actor not in used:field=replace(field,spatial=replace(field.spatial,free_move_used_entity_ids=(*used,actor)))
         if not blocked and not interrupted and not paused_water and not paused_stand_and_shoot and not plan.close_to_ids:
-            field=with_actor_placement(field,actor,field.spatial.placement_for(actor).zone_id,close_to_ids=plan.close_to_ids)
+            field=request.position(field,field.spatial.placement_for(actor).zone_id,plan.close_to_ids)
         changes['battlefield']=field
         movement_price()
     settle_portal_segment_contacts(request,changes)
@@ -1126,8 +1274,11 @@ def apply_pc_portal_movement(before,proof,updates):
 
 def pc_portal_fate_after_proof(actor,fate,proof):
     """Consume only actual ordered PC spends; saved corpse Tests never spend."""
-    if type(proof) not in pc_portal_movement_proof_types():return fate
-    if type(proof) in pc_portal_phase_proof_types():spends=proof.fate_spends
+    from towr.domain.pc_vehicle_drive_models import PcVehicleDriveProof
+    if type(proof) is PcVehicleDriveProof:
+        spends=() if proof.portal is None else pc_portal_test_spends(proof.portal.ordered_test_fates)
+    elif type(proof) not in pc_portal_movement_proof_types():return fate
+    elif type(proof) in pc_portal_phase_proof_types():spends=proof.fate_spends
     else:spends=pc_portal_test_spends(proof.result.ordered_test_fates)
     for spend in spends:
         from towr.domain.honour_bound_models import HonourBoundUnmitigatedResult
@@ -1163,7 +1314,10 @@ def pc_portal_phase_proof_types():
     from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
     from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
     from towr.domain.pc_silver_horn_models import PcSilverHornEffectProof
-    return (PcSilverHornEffectProof,PcInterceptorMovementProof,PcFeignedFlightProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof)
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanRetreatProof
+    from towr.domain.pc_giant_models import PcGiantThrowProof
+    from towr.domain.pc_troll_hag_models import PcWhirlpoolDragProof
+    return (PcSilverHornEffectProof,PcInterceptorMovementProof,PcFeignedFlightProof,PcCunningPlanRetreatProof,PcGiantThrowProof,PcWhirlpoolDragProof,PcPortalManoeuvreProof,PcPortalGiveGroundProof,PcPortalForcedMovementProof,PcWaterRouteContinuationProof,PcWaterRescueProof,PcWaterManoeuvreCompletionProof)
 
 
 def pc_portal_proof_banks(proof):
@@ -1180,6 +1334,18 @@ def apply_pc_portal_phase(before,proof,updates):
     from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof,project_pc_feigned_flight
     if type(proof) is PcFeignedFlightProof:
         updates.update(project_pc_feigned_flight(before,proof))
+        return
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanRetreatProof,project_cunning_plan_retreat
+    if type(proof) is PcCunningPlanRetreatProof:
+        updates.update(project_cunning_plan_retreat(before,proof))
+        return
+    from towr.domain.pc_giant_models import PcGiantThrowProof,project_giant_throw
+    if type(proof) is PcGiantThrowProof:
+        updates.update(project_giant_throw(before,proof))
+        return
+    from towr.domain.pc_troll_hag_models import PcWhirlpoolDragProof,project_whirlpool_drag
+    if type(proof) is PcWhirlpoolDragProof:
+        updates.update(project_whirlpool_drag(before,proof))
         return
     from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof,apply_pc_portal_manoeuvre
     from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof,apply_pc_portal_give_ground

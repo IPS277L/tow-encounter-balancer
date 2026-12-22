@@ -88,11 +88,12 @@ def fold_native_oaths(source, history):
     from towr.domain.pc_npc_exit_models import PcNpcExitProof
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
     from towr.domain.pc_miracle_models import PcMiracleProof
+    from towr.domain.pc_reinforcement_models import reinforcement_arrivals_for_proof
 
     rows = initial_pc_oaths(source)
     if type(history) is not tuple:
         raise TypeError('Oath history must retain its exact immutable native prefix')
-    if not rows and not any(type(proof) is PcMiracleProof for proof in history):return rows
+    if not rows and not any(reinforcement_arrivals_for_proof(proof) for proof in history):return rows
     witnessed, wound_receipts = {}, {}
     starts = []
 
@@ -125,12 +126,12 @@ def fold_native_oaths(source, history):
             if (not _same(proof,replace(proof)) or proof.source.source!=source
                     or not _same(proof.source.history,history[:index])):
                 raise ValueError('Oath arrival lost its complete canonical Miracle and actual history prefix')
-            for arrival in proof.reinforcements:
-                row=initial_npc_oath_for_source(arrival.initial_snapshot,source.id,source.party[0].fate.session_id)
-                if row is not None:
-                    if any(old.actor_id==row.actor_id for old in rows):
-                        raise ValueError('Miracle arrival cannot duplicate an existing actual Oath owner')
-                    rows=(*rows,row)
+        for arrival in reinforcement_arrivals_for_proof(proof):
+            row=initial_npc_oath_for_source(arrival.initial_snapshot,source.id,source.party[0].fate.session_id)
+            if row is not None:
+                if any(old.actor_id==row.actor_id for old in rows):
+                    raise ValueError('arrival cannot duplicate an existing actual Oath owner')
+                rows=(*rows,row)
         start=pc_turn_start_evidence(proof)
         if start is not None:
             starts.append(start)

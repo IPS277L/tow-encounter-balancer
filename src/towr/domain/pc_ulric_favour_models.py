@@ -152,16 +152,59 @@ def pc_ulric_ledger(state,actor):
     return ledger
 
 
+def innate_ulric_pending(state,actor):
+    """Accepted Wounds and actual own Melee consume the printed priest's bonus."""
+    from towr.domain.pc_npc_psychology_models import actor_npc_support
+    source = actor_npc_support(state,actor)
+    if source is None or not source.ulrics_favour:
+        return False
+    from towr.domain.pc_bilocation_combat import bilocation_body_history
+    from towr.domain.pc_demigryph_models import pc_kernel_attack_types
+    from towr.domain.pc_npc_wound_models import acknowledged_brute_crossing
+    from towr.domain.pc_melee_result_models import PcWoundCompletionProof
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardCompletionProof
+    from towr.domain.pc_falling_models import PcFallingAcknowledgementProof
+    from towr.domain.pc_water_hazard_models import PcWaterHazardCompletionProof
+    from towr.domain.pc_ingestion_models import PcIngestionCompletionProof
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.wound_lifecycle_models import FixedCharacterWoundLifecycleCompletionResult,CharacterWoundLifecycleOutcome
+    from towr.domain.test_models import Skill
+    for index,proof in reversed(tuple(bilocation_body_history(state,actor))):
+        if type(proof) in pc_kernel_attack_types() and proof.request.actor_id==actor and (
+                proof.weapon_intent.attack_skill is Skill.MELEE and not proof.weapon_intent.mount_attack):
+            return False
+        if type(proof) in (PcWoundCompletionProof,PcWeaponHazardCompletionProof,PcFallingAcknowledgementProof,
+                PcWaterHazardCompletionProof,PcIngestionCompletionProof):
+            completion=proof.completion
+            if (completion.source_request.roll.source_request.target_id==actor
+                    and completion.outcome is CharacterWoundLifecycleOutcome.ACCEPTED):
+                return True
+        if (type(proof) is PcMagicEffectProof and proof.task.target_id==actor
+                and type(proof.result) is FixedCharacterWoundLifecycleCompletionResult):
+            return True
+        crossing=acknowledged_brute_crossing(state.history,index)
+        if crossing is not None and crossing[0]==actor and crossing[1].current_wounds>crossing[1].previous_wounds:
+            return True
+    return False
+
+
 def pc_ulric_attack_test(state,use,test,*,actor_id=None):
     from towr.domain.test_models import Skill
-    if not state.faith_actors or (use is not None and use.skill is not Skill.MELEE):return test
+    if use is not None and use.skill is not Skill.MELEE:return test
     if use is None and actor_id is None:return test
     actor=use.actor_id if use is not None else actor_id
     if actor_id is not None and actor_id!=actor:raise ValueError('Ulric Attack actor differs from its actual weapon owner')
-    ledger=pc_ulric_ledger(state,actor)
-    if ledger is None:return test
-    from towr.domain.pc_faith_models import actor_faith
+    ledger=pc_ulric_ledger(state,actor) if state.faith_actors else None
     from towr.domain.pc_actor_models import pc_actor_injury
-    from towr.domain.faith_ulric_favour_models import prepare_ulric_attack
-    return prepare_ulric_attack(ledger,actor_faith(state,actor).observance,use,Skill.MELEE,test,
-        pc_actor_injury(state,actor).conditions).test
+    conditions=pc_actor_injury(state,actor).conditions
+    if ledger is not None:
+        from towr.domain.pc_faith_models import actor_faith
+        from towr.domain.faith_ulric_favour_models import prepare_ulric_attack
+        test=prepare_ulric_attack(ledger,actor_faith(state,actor).observance,use,Skill.MELEE,test,conditions).test
+    from towr.domain.condition_models import Condition
+    if not conditions.has(Condition.DRAINED) and innate_ulric_pending(state,actor):
+        from towr.domain.faith_ulric_favour_models import ULRIC_NEXT_MELEE_RULE_ID
+        from towr.domain.test_models import QualityModifier,TestQuality
+        test=replace(test,quality_modifiers=tuple(dict.fromkeys((*test.quality_modifiers,
+            QualityModifier(ULRIC_NEXT_MELEE_RULE_ID,TestQuality.GLORIOUS)))))
+    return test

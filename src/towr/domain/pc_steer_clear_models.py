@@ -60,7 +60,7 @@ def steer_clear_passenger_available(state, passenger):
 
 def expected_pc_steer_clear(state):
     scene = state.source.battlefield
-    if scene is None or not (scene.chariot_crossings or state.mounts):
+    if scene is None or not (scene.chariot_crossings or state.mounts or getattr(scene,'combat_vehicles',())):
         return None
     turn = state.round_state.active_turn
     if turn is None or not turn.action_slots or state.pending or state.pending_wound is not None:
@@ -74,7 +74,9 @@ def expected_pc_steer_clear(state):
         return None
     from towr.domain.pc_mount_models import pc_is_mounted
     from towr.domain.pc_chariot_models import CHARIOT_MANOEUVRE, PcChariotControlProof
-    driving = slot.declaration == CHARIOT_MANOEUVRE
+    from towr.domain.pc_vehicle_models import PcVehicleDriveProof,actor_combat_vehicle,VehicleDriveMode
+    vehicle=actor_combat_vehicle(state,actor)
+    driving = slot.declaration == CHARIOT_MANOEUVRE or vehicle is not None
     if not driving and (not pc_is_mounted(state,actor) or not steer_clear_passenger_available(state,actor)):
         return None
     from towr.domain.pc_melee_result_models import pc_melee_proof_event
@@ -86,6 +88,10 @@ def expected_pc_steer_clear(state):
         if type(proof) is PcSteerClearProof and proof.actor_id == actor:
             return None
         if driving:
+            if (type(proof) is PcVehicleDriveProof and proof.actor_id==actor and proof.result is not None
+                    and proof.result.succeeded and proof.drive.mode is not VehicleDriveMode.FREE):
+                passenger=next((candidate for candidate in proof.after.occupant_ids if steer_clear_passenger_available(state,candidate)),None)
+                if passenger is not None:return PcSteerClearProof(actor,passenger,proof.result.trace.request_id,Skill.DEXTERITY)
             if type(proof) is PcChariotControlProof and proof.actor_id == actor and proof.result.succeeded:
                 passenger = next((candidate for candidate in (*proof.crossing.passenger_ids,actor)
                     if steer_clear_passenger_available(state,candidate)),None)

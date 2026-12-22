@@ -99,6 +99,8 @@ def resolve_stagger(
 def _allowed_repeated_stagger_choices(
     request: StaggerRequest,
 ) -> tuple[StaggerChoice, ...]:
+    if request.must_choose_wound:
+        return (StaggerChoice.SUFFER_WOUND,)
     choices: list[StaggerChoice] = []
     is_prone = request.state.has(Condition.PRONE)
     if (

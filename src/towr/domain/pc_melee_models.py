@@ -15,6 +15,7 @@ from towr.domain.pc_battlefield_models import PcBattlefieldSpec
 from towr.domain.battlefield_music_models import BattlefieldMusicAcoustics
 from towr.domain.pc_single_combat_models import PcSingleCombatPair
 from towr.domain.pc_mount_models import CombatMount, RiderKind, initial_pc_mounts
+from towr.domain.pc_mounted_monster_target_models import MountedMonsterTarget, validate_mounted_monster_targets
 from towr.domain.armour_models import ArmourLoadout
 
 from towr.domain.attack_models import ConditionImpactSpec, DamageProfile, ResilienceProfile, ProneBeforeGiveGroundSpec
@@ -51,6 +52,7 @@ from towr.domain.pc_npc_close_shooting_models import (
     PcNpcCloseShootingProtectionPolicy, pc_close_shooting_protection_profile,
 )
 from towr.domain.resolution_models import TargetInjuryPolicy
+from towr.domain.monstrosity_models import MonstrosityReactionChoice
 from towr.domain.test_models import InlineProfile, Skill, TestProfile
 from towr.domain.turn_models import CombatSide
 from towr.domain.pc_hit_condition_models import validate_pc_hit_effects
@@ -241,7 +243,7 @@ class PcBackupWeaponPolicy:
         _typed(self.weapon,PcMeleeWeapon,"backup weapon")
         _typed(self.preferred_hand,PcWeaponHand,"backup preferred hand")
         from towr.domain.pc_weapon_models import pc_weapon_requires_two_hands
-        if (pc_weapon_requires_two_hands(self.weapon) or self.weapon in PC_RANGED_WEAPONS
+        if (self.weapon not in PC_EXECUTABLE_WEAPONS or pc_weapon_requires_two_hands(self.weapon) or self.weapon in PC_RANGED_WEAPONS
                 or self.weapon is PcMeleeWeapon.UNARMED):
             raise ValueError("backup weapon must be a supported one-handed melee weapon")
 
@@ -612,6 +614,9 @@ class PcMeleeParticipant:
         _readmit_fate(self.fate, self.actor_id)
         from towr.domain.talent_actor_models import validate_pc_talent_source
         validate_pc_talent_source(self)
+        from towr.domain.pc_mount_models import validate_monster_rider_source
+        from towr.domain.talent_actor_models import pc_talent_owner_facts
+        validate_monster_rider_source(self,pc_talent_owner_facts(self).origin)
         from towr.domain.talent_catalog import TalentId
         if (self.pc.medical is not None and self.pc.medical.treatment_supplies
                 and any(t.id is TalentId.COMBAT_SURGEON for t in self.talents)):
@@ -857,6 +862,8 @@ class PcMeleeScenario:
     npc_allies: tuple[NpcParticipantSnapshot,...] = field(default=(),kw_only=True)
     player_side_activation_order: tuple[str,...] | None = field(default=None,kw_only=True)
     npc_defeat_decisions: tuple[MinionDefeatDecision,...] = field(default=(),kw_only=True)
+    monstrosity_reactions: tuple[MonstrosityReactionChoice, ...] = field(default=(), kw_only=True)
+    mounted_monster_targets: tuple[MountedMonsterTarget, ...] = field(default=(),kw_only=True)
     ongoing_spells: tuple[PcInitialOngoingSpell,...] = field(default=(),kw_only=True)
 
     def __post_init__(self) -> None:
@@ -895,6 +902,34 @@ class PcMeleeScenario:
         validate_pc_single_combat_pairs(self.single_combat_pairs,
             (*tuple(member.actor_id for member in party),*(ally.state.actor_id for ally in allies)),
             tuple(enemy.state.actor_id for enemy in enemies))
+        _canonical_tuple(self.monstrosity_reactions, 'Monstrosity reaction choices')
+        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
+        mounted_ids=tuple(row.actor_id for row in party if row.mount in MONSTROSITY_MOUNTS)+tuple(
+            row.state.actor_id for row in (*enemies,*allies) if getattr(row.definition.generated_components,'mount',None) in MONSTROSITY_MOUNTS)
+        validate_mounted_monster_targets(self.mounted_monster_targets,
+            (*tuple(row.actor_id for row in party),*tuple(row.state.actor_id for row in allies)),
+            tuple(row.state.actor_id for row in enemies),mounted_ids,self.max_rounds)
+        choices = set()
+        for choice in self.monstrosity_reactions:
+            _typed(choice, MonstrosityReactionChoice, 'Monstrosity reaction choice')
+            replace(choice)
+            if choice.impact_id in choices:
+                raise ValueError('Monstrosity reaction impact cannot repeat')
+            choices.add(choice.impact_id)
+            if choice.arrival_source is not None:
+                choice.validate_arrival(self.battlefield,tuple(p.actor_id for p in party)+tuple(
+                    row.state.actor_id for row in (*enemies,*allies)))
+                continue
+            target = next((row for row in (*enemies, *allies) if row.state.actor_id == choice.target_id), None)
+            if (target is None or target.definition.monstrosity is None) and choice.target_id not in (
+                    *mounted_ids,*(rider+':mount' for rider in mounted_ids)):
+                raise ValueError('reaction choice requires a declared Monstrosity target')
+            if choice.undead_outcome is not None:
+                bone_riders=tuple(row.actor_id for row in party if row.mount is CombatMount.BONE_DRAGON)+tuple(
+                    row.state.actor_id for row in (*enemies,*allies)
+                    if getattr(row.definition.generated_components,'mount',None) is CombatMount.BONE_DRAGON)
+                if choice.target_id not in (*bone_riders,*(rider+':mount' for rider in bone_riders)):
+                    raise ValueError('Undead Reaction outcome requires the actual Bone Dragon rider source')
         definitions = {}
         for enemy in (*enemies,*allies):
             allied=enemy in allies
@@ -953,11 +988,16 @@ class PcMeleeScenario:
         ally_ids=tuple(ally.state.actor_id for ally in allies)
         player_ids=(*pc_ids,*ally_ids)
         all_ids = (*player_ids, *enemy_ids)
+        if self.battlefield is not None and self.battlefield.water is not None and any(
+                row.initial_dry_actor_ids for row in self.battlefield.water.zones):
+            from towr.domain.pc_battlefield_models import build_pc_battlefield
+            build_pc_battlefield(self.battlefield,player_ids,enemy_ids,self.facts.zone_id)
         from towr.domain.pc_bilocation_models import validate_bilocation_scene
         validate_bilocation_scene(self.battlefield, self.facts.zone_id, all_ids, self.max_rounds)
         from towr.domain.pc_necromancy_models import validate_undead_creatures
         validate_undead_creatures(self.battlefield, all_ids,
-            ((row.state.actor_id, row.definition.generated_components) for row in (*allies, *enemies)))
+            (*((member.actor_id, member) for member in self.party),
+                *((row.state.actor_id, row.definition.generated_components) for row in (*allies, *enemies))))
         if self.music_acoustics is not None and self.music_acoustics.blocked_zone_pairs:
             if self.battlefield is None:
                 raise ValueError('acoustic barriers need actual distinct battlefield Zones')
@@ -985,6 +1025,27 @@ class PcMeleeScenario:
         profiles = {**{row.actor_id:row.pc for row in party},
             **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}}
         validate_beast_observers(self.battlefield,profiles)
+        from towr.domain.pc_persuade_models import validate_persuade_scene
+        validate_persuade_scene(self.battlefield,tuple(row.actor_id for row in party),
+            tuple(row.state.actor_id for row in (*allies,*enemies)),self.max_rounds,profiles=profiles,
+            definitions={row.state.actor_id:row.definition for row in (*allies,*enemies)})
+        from towr.domain.pc_vehicle_models import validate_combat_vehicle_scene
+        validate_combat_vehicle_scene(self.battlefield,player_ids,enemy_ids,self.max_rounds,descriptions={
+            **{row.actor_id:row for row in party},**{row.state.actor_id:row.definition.generated_components or row.definition for row in (*allies,*enemies)}})
+        if self.battlefield is not None and self.battlefield.npc_grudge_policies and self.battlefield.npc_grudge_policies!=self.npc_grudge_policies:
+            raise ValueError('battlefield Grudge policy must match its actual scenario policy')
+        if self.battlefield is not None:
+            from towr.domain.pc_trained_pet_models import validate_trained_pet_actors
+            validate_trained_pet_actors(self.battlefield,all_ids,self.facts.zone_id)
+        from towr.domain.pc_group_retreat_models import validate_group_retreat_scene
+        validate_group_retreat_scene(self.battlefield,tuple(row.actor_id for row in party),tuple(row.state.actor_id for row in allies),
+            tuple(row.state.actor_id for row in enemies),self.max_rounds,dict((row.actor_id,row) for row in party))
+        if self.battlefield is not None:
+            from towr.domain.pc_changeling_models import validate_changeling_disguises
+            validate_changeling_disguises(self.battlefield,
+                {row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)},all_ids,self.max_rounds)
+            for disguise in self.battlefield.changelings:
+                for observation in disguise.observations:profiles[observation.observer_id].awareness_profile
         from towr.domain.pc_social_illusion_models import validate_social_illusion_actors
         validate_social_illusion_actors(self.battlefield,all_ids,self.max_rounds,profiles)
         from towr.domain.pc_apparition_models import validate_apparition_actors
@@ -1120,6 +1181,8 @@ class PcMeleeScenario:
                 **{row.state.actor_id:row.definition.generated_components for row in (*allies,*enemies)}})
         if self.battlefield is not None and self.battlefield.faith_context is not None:
             self.battlefield.faith_context.validate_actors(all_ids)
+            from towr.domain.pc_beast_command_models import validate_beast_arrival_offers
+            validate_beast_arrival_offers(self.battlefield, all_ids)
         if len(set(all_ids)) != len(all_ids):
             raise ValueError("PC and Minion actor IDs must be distinct")
         for name, ids in (("pc_activation_order", pc_ids),
@@ -1174,6 +1237,88 @@ class PcMeleeScenario:
         from towr.domain.pc_tactical_models import validate_automatic_combat_scenario
         validate_automatic_combat_scenario(self)
         validate_pc_npc_help_policies(self)
+        if self.battlefield is not None:
+            from towr.domain.npc_support_models import npc_support_source
+            by_id = {row.state.actor_id:row for row in self.npc_sources}
+            for link in self.battlefield.noble_service_links:
+                helper = by_id.get(link.helper_id)
+                support = None if helper is None else npc_support_source(helper.definition)
+                if (support is None or not support.noble_service or link.knight_id not in all_ids
+                        or (link.helper_id in player_ids) != (link.knight_id in player_ids)):
+                    raise ValueError('Noble Service requires a confirmed squire and actual allied knight')
+        from towr.domain.pc_cooler_heads_models import validate_cooler_heads_uses
+        validate_cooler_heads_uses(self.battlefield, {**{row.actor_id:row for row in self.party},
+            **{row.state.actor_id:row.definition.generated_components or row for row in self.npc_sources}},self.max_rounds)
+        if self.battlefield is not None:
+            from towr.domain.pc_battle_howl_models import BattleHowlDeclaration
+            from towr.domain.npc_support_models import npc_support_source
+            sources={row.state.actor_id:npc_support_source(row.definition) for row in self.npc_sources}
+            from towr.domain.pc_cunning_plan_models import validate_cunning_plans
+            from towr.domain.pc_battlefield_models import build_pc_battlefield
+            validate_cunning_plans(self.battlefield,sources,self.max_rounds,
+                build_pc_battlefield(self.battlefield,player_ids,enemy_ids,self.facts.zone_id)
+                if self.battlefield.cunning_plans else None)
+            if self.battlefield.wilderness_zones or self.battlefield.innate_tanglefoot:
+                from towr.domain.pc_taal_priest_models import validate_wilderness_scene
+                validate_wilderness_scene(self.battlefield.wilderness_zones,self.battlefield.innate_tanglefoot,self.battlefield.initial_range)
+                for row in self.battlefield.innate_tanglefoot:
+                    if row.round_number>self.max_rounds or not getattr(sources.get(row.actor_id),'tanglefoot',False):
+                        raise ValueError('Tanglefoot requires the actual priest and legal round')
+            if self.battlefield.vampire_sunlight or self.battlefield.vampire_weaknesses or self.battlefield.vampire_dark_master_choices:
+                from towr.domain.pc_vampire_weakness_models import validate_vampire_scene
+                validate_vampire_scene(self)
+            if self.battlefield.npc_dwellers_hazards:
+                from towr.domain.pc_npc_dwellers_models import validate_npc_dwellers_hazards
+                validate_npc_dwellers_hazards(self.battlefield,all_ids,self)
+            if self.battlefield.swarm_environmental_tests:
+                from towr.domain.pc_swarm_environment_models import validate_swarm_environmental_tests
+                validate_swarm_environmental_tests(self.battlefield,
+                    {**{row.actor_id:row.pc for row in self.party},
+                     **{row.state.actor_id:row.definition.generated_components for row in self.npc_sources}},
+                    {row.state.actor_id:row.definition.swarm for row in self.npc_sources},
+                    player_ids,all_ids,self.max_rounds)
+            if self.battlefield.brayhorn_uses:
+                from towr.domain.pc_brayhorn_models import validate_brayhorn_uses
+                validate_brayhorn_uses(self.battlefield,sources,player_ids,all_ids,self.max_rounds,
+                    build_pc_battlefield(self.battlefield,player_ids,enemy_ids,self.facts.zone_id))
+            if self.battlefield.ogre_throws:
+                from towr.domain.ogre_models import validate_ogre_throws
+                validate_ogre_throws(self.battlefield,{row.state.actor_id:row.definition for row in self.npc_sources},all_ids,self.max_rounds,
+                    build_pc_battlefield(self.battlefield,player_ids,enemy_ids,self.facts.zone_id))
+            if self.battlefield.charging_bulls:
+                from towr.domain.pc_charging_bull_models import ChargingBullDeclaration
+                rows=self.battlefield.charging_bulls
+                field=build_pc_battlefield(self.battlefield,player_ids,enemy_ids,self.facts.zone_id)
+                if (type(rows) is not tuple or any(type(row) is not ChargingBullDeclaration for row in rows)
+                        or len({(row.actor_id,row.round_number) for row in rows})!=len(rows)):
+                    raise ValueError('Charging Bull requires distinct actual actor and round declarations')
+                for row in rows:
+                    replace(row)
+                    if (row.round_number>self.max_rounds or not getattr(sources.get(row.actor_id),'charging_bull',False)
+                            or row.zone_id not in field.spatial.graph.zone_ids):
+                        raise ValueError('Charging Bull requires its actual source, Zone and round')
+            if self.battlefield.giant_throws:
+                from towr.domain.giant_models import validate_giant_throws
+                validate_giant_throws(self.battlefield,{row.state.actor_id:row.definition.monstrosity for row in self.npc_sources},
+                    all_ids,self.max_rounds,build_pc_battlefield(self.battlefield,player_ids,enemy_ids,self.facts.zone_id))
+            howls = self.battlefield.battle_howls
+            if type(howls) is not tuple or any(type(row) is not BattleHowlDeclaration for row in howls):
+                raise TypeError('Battle Howl requires its exact ordered declarations')
+            if len({(row.actor_id,row.round_number) for row in howls}) != len(howls):
+                raise ValueError('Battle Howl declaration repeats an actor and round')
+            for row in howls:
+                replace(row)
+                if (not getattr(sources.get(row.actor_id),'battle_howl',False)
+                        or row.round_number>self.max_rounds or not set(row.listener_ids)<=set(all_ids)
+                        or any((row.actor_id in player_ids)!=(listener in player_ids) for listener in row.listener_ids)):
+                    raise ValueError('Battle Howl needs its actual source, allied listeners and round')
+        from towr.domain.pc_whistleblower_models import validate_whistleblower_calls, validate_whistleblower_geometry
+        validate_whistleblower_calls(self.battlefield, {**{row.actor_id:row for row in self.party},
+            **{row.state.actor_id:row.definition.generated_components or row for row in self.npc_sources}},self.max_rounds)
+        if self.battlefield is not None and self.battlefield.whistleblower_calls:
+            from towr.domain.pc_battlefield_models import build_pc_battlefield
+            validate_whistleblower_geometry(self.battlefield,build_pc_battlefield(self.battlefield,
+                player_ids,enemy_ids,self.facts.zone_id))
         validate_pc_npc_ranged_policies(self)
         validate_pc_npc_grudge_policies(self)
         validate_pc_npc_blood_rage_policy(self)
@@ -1212,12 +1357,19 @@ class PcMeleeScenario:
             known=tuple(dict.fromkeys((*all_ids,
                 *(mount_companion_actor_id(row.actor_id) for row in mounts if type(row.mount) is CombatMount),
                 *(() if context.world is None else context.world.actor_ids))))
+            traction_ids=tuple(animal.id for vehicle in self.battlefield.combat_vehicles
+                for animal in vehicle.traction_animals)
+            if set(traction_ids).intersection(known):
+                raise ValueError('Portal traction cannot alias another actual body')
+            known=(*known,*traction_ids)
             context.portal_scene.validate_scene(context.gm_confirmation_id,known,initial_field.spatial.graph)
             initial_zones={row.entity_id:row.zone_id for row in initial_field.spatial.placements}
             # An attached animal references its rider's physical position; this
             # check does not create a second placement or an independent turn.
             initial_zones.update((mount_companion_actor_id(row.actor_id),initial_zones[row.actor_id])
                 for row in mounts if type(row.mount) is CombatMount)
+            initial_zones.update((animal.id,initial_zones[vehicle.driver_id])
+                for vehicle in self.battlefield.combat_vehicles for animal in vehicle.traction_animals)
             if any(row.actor_id in initial_zones and row.zone_id!=initial_zones[row.actor_id]
                     for row in context.portal_scene.initial_sides):
                 raise ValueError('Portal initial side changed its actual body initial Zone')
@@ -1225,11 +1377,21 @@ class PcMeleeScenario:
         validate_pc_falling_scene(self)
         from towr.domain.pc_weapon_area_models import validate_weapon_area_scene
         validate_weapon_area_scene(self)
+        from towr.domain.pc_unsteady_models import validate_unsteady_scene
+        validate_unsteady_scene(self)
+        from towr.domain.pc_necropolis_curse_models import validate_necropolis_scene
+        validate_necropolis_scene(self)
+        from towr.domain.pc_monster_breath_models import validate_monster_breath_scene
+        validate_monster_breath_scene(self)
+        from towr.domain.pc_wyvern_stench_models import validate_wyvern_stench_drops
+        validate_wyvern_stench_drops(self)
         from towr.domain.pc_ongoing_spell_models import validate_initial_ongoing_spells
         validate_initial_ongoing_spells(self)
         validate_earth_spirit_profiles(self)
         from towr.domain.pc_formal_spell_scene_models import validate_formal_fire_profiles
         validate_formal_fire_profiles(self)
+        from towr.domain.pc_formal_spell_scene_models import validate_intrinsic_dispel_access
+        validate_intrinsic_dispel_access(self)
         from towr.domain.pc_rust_models import validate_rust_sources
         validate_rust_sources(self)
         from towr.domain.pc_initial_material_models import validate_initial_material_sources
@@ -1294,8 +1456,8 @@ def _validate_short_range_opening(scenario: PcMeleeScenario) -> None:
             raise ValueError('the open battlefield must retain legal movement between its Zones')
         if any(member.policy is not PcMeleePolicy.AUTOMATIC_COMBAT for member in scenario.party):
             raise ValueError('the battlefield requires automatic participant decisions')
-        if (scenario.npc_broken_exit_policy is not None or scenario.npc_help_policies
-                or scenario.npc_extra_attack_actor_ids or scenario.npc_grudge_policies
+        if (scenario.npc_broken_exit_policy is not None
+                or scenario.npc_extra_attack_actor_ids
                 or scenario.npc_blood_rage_actor_ids or scenario.npc_flagellant_policies
                 or scenario.npc_warped_form_policies or scenario.npc_net_policies):
             raise ValueError('the open battlefield currently requires ordinary/generated opponents without canonical tactical policies')
@@ -1358,6 +1520,40 @@ def validate_pc_melee_scenario_admission(scenario: PcMeleeScenario) -> None:
 
 def validate_pc_melee_scenario_execution_scope(scenario: PcMeleeScenario) -> None:
     """Require effect coverage after a boundary readmitted the complete source."""
+    for row in scenario.npc_sources:
+        if row.definition.swarm is not None and (row.definition.generated_components is None or scenario.battlefield is None):
+            raise ValueError('Swarm needs its complete admitted creature source and actual battlefield')
+    from towr.domain.brute_wound_models import BruteRegenerationKind
+    warped = tuple(row for row in scenario.npc_sources if row.definition.brute_wounds is not None
+        and (row.definition.brute_wounds.regeneration is BruteRegenerationKind.WARPED_FORM
+            or row.definition.brute_wounds.quickening_storm))
+    if warped:
+        if scenario.battlefield is None:
+            raise ValueError('composed Stagger wave requires the actual battlefield')
+        context = scenario.battlefield.faith_context
+        fallback = context is not None and context.nearby_profile_defeat_disposition is not None
+        if not fallback and any(target.state.side is owner.state.side and target is not owner
+                and target.definition.injury_policy is not TargetInjuryPolicy.CHAMPION
+                for owner in warped for target in scenario.npc_sources):
+            raise ValueError('Stagger wave needs the confirmed nearby profile defeat outcome for same-side NPCs')
+    if scenario.battlefield is not None and scenario.battlefield.charging_bulls:
+        sources={row.state.actor_id:row for row in scenario.npc_sources}
+        context=scenario.battlefield.faith_context
+        for declaration in scenario.battlefield.charging_bulls:
+            owner=sources[declaration.actor_id]
+            if any(row.state.side is owner.state.side and row.definition.injury_policy is not TargetInjuryPolicy.CHAMPION
+                    for row in scenario.npc_sources) and (context is None or context.nearby_profile_defeat_disposition is None):
+                raise ValueError('Charging Bull needs confirmed potential nearby profile defeat outcome')
+    from towr.domain.pc_bray_magic_models import validate_bray_magic_scene
+    validate_bray_magic_scene(scenario)
+    from towr.domain.pc_thieving_blighter_models import validate_thieving_blighter_scene
+    validate_thieving_blighter_scene(scenario)
+    from towr.domain.pc_prebattle_people_models import validate_prebattle_people
+    validate_prebattle_people(scenario)
+    from towr.domain.pc_professional_pride_models import validate_professional_pride
+    validate_professional_pride(scenario)
+    from towr.domain.pc_spatial_illusion_models import validate_shimmering_twin_source
+    validate_shimmering_twin_source(scenario)
     from towr.domain.pc_luckstone_models import validate_scenario_luckstone_dawns
     validate_scenario_luckstone_dawns(scenario)
     from towr.domain.arcane_item_models import validate_arcane_scenario
@@ -1366,8 +1562,11 @@ def validate_pc_melee_scenario_execution_scope(scenario: PcMeleeScenario) -> Non
     validate_enchanted_scenario(scenario)
     from towr.domain.pc_bilocation_models import validate_bound_initial_bodies
     validate_bound_initial_bodies(scenario)
+    from towr.domain.pc_book_npc_test_sources import book_theft_weapon_source
     if scenario.battlefield is not None and any(
-            enemy.definition.id.startswith('pc-book-npc:') for enemy in scenario.enemies):
+            enemy.definition.id.startswith('pc-book-npc:')
+            and book_theft_weapon_source(scenario,enemy.state.actor_id,enemy.definition) is None
+            for enemy in scenario.enemies):
         raise ValueError('ordinary battlefield execution still requires connected canonical NPC movement/equipment owners')
     if scenario.battlefield is not None and scenario.battlefield.fascinating_rifts:
         from towr.domain.pc_fascinating_rift_models import validate_fascinating_rift_profiles
@@ -1428,8 +1627,30 @@ def _readmit_profile_enemy(enemy: NpcParticipantSnapshot, *, side=CombatSide.OPP
             raise ValueError('Champion admission requires its complete generated actor source')
     else:
         _integer(definition.wound_limit, "NPC profile wound limit", minimum=1)
+    if definition.injury_policy is TargetInjuryPolicy.MONSTROSITY and definition.monstrosity is None:
+        raise ValueError('Monstrosity requires its complete confirmed reaction and size')
+    if definition.monstrosity is not None:
+        replace(definition.monstrosity)
+        if definition.injury_policy is not TargetInjuryPolicy.MONSTROSITY:
+            raise ValueError('Monstrosity source requires its actual role')
+    if definition.brute_wounds is not None:
+        from towr.domain.brute_wound_models import BruteWoundSource
+        _typed(definition.brute_wounds,BruteWoundSource,'Brute wound bands')
+        replace(definition.brute_wounds)
+        if definition.injury_policy is not TargetInjuryPolicy.BRUTE:
+            raise ValueError('Brute wound bands require their actual role')
+        definition.brute_wounds.validate_wound_limit(definition.wound_limit)
+    if definition.natural_combat is not None:
+        replace(definition.natural_combat)
+        definition.natural_combat.validate_wound_limit(definition.wound_limit)
+    if definition.support is not None:
+        from towr.domain.npc_support_models import NpcSupportSource
+        _typed(definition.support,NpcSupportSource,'NPC support')
+        replace(definition.support)
     _readmit_resilience(definition.resilience)
     _readmit_resilience(state.current_resilience)
+    if definition.resilience.sundering_loss:
+        raise ValueError('fresh NPC description cannot supply runtime Sundering Blow loss')
     attacks = _canonical_tuple(definition.attacks, "Minion attacks")
     protection = _canonical_tuple(definition.protection, "Minion protection")
     if definition.generated_components is not None:

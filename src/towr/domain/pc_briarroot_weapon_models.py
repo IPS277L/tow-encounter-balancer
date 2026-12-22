@@ -472,7 +472,7 @@ def _latest_wound_loss_witness(state,actor,weapon_id):
         pickup = proof.briarroot_weapon_pickup if type(proof) is PcRecoverProof else None
         if pickup is not None and (pickup.actor_id,pickup.weapon_id)==(actor,weapon_id):
             after = index
-        thrown = getattr(proof,'throwing_inventory',None) if type(proof) is PcAttackProof else None
+        thrown = getattr(proof,'throwing_inventory',None)
         if (thrown is not None and thrown.item is not None
                 and (thrown.actor_id,thrown.item.weapon_id)==(actor,weapon_id)):
             after = index
@@ -730,6 +730,26 @@ def validate_briarroot_dropped_weapons(state):
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index,proof in enumerate(state.history):
+        from towr.domain.pc_thieving_blighter_models import physical_theft_proof_receipt
+        transfer=physical_theft_proof_receipt(proof)
+        if transfer is not None and type(transfer.before) is WeaponInventoryState:
+            bank=tuple(row for row in bank if not (row.owner_id==transfer.previous_owner_id
+                and row.weapon_id==transfer.item.physical.unit_id and row.ground is None))
+        from towr.domain.pc_thieving_blighter_models import PcStolenItemDropProof,PcStolenItemPickupProof
+        if type(proof) is PcStolenItemDropProof and proof.ground is not None:
+            bank=_set_item(bank,proof.ground)
+        if type(proof) is PcStolenItemPickupProof and proof.ground is not None:
+            previous=next((row for row in bank if (row.owner_id,row.weapon_id)==(
+                proof.ground.owner_id,proof.ground.weapon_id)),None)
+            if previous!=proof.ground:raise ValueError('stolen pickup lost its actual ground prefix')
+            bank=tuple(row for row in bank if row!=previous)
+        from towr.domain.pc_changeling_models import ChangelingTransformationProof
+        if type(proof) is ChangelingTransformationProof:
+            for item in proof.weapon_drops:
+                previous=next((row for row in bank if (row.owner_id,row.weapon_id)==(item.owner_id,item.weapon_id)),None)
+                if previous is not None and previous.ground is not None:
+                    raise ValueError('Changeling cannot duplicate a grounded weapon')
+                bank=_set_item(bank,item)
         if state.source.battlefield is not None and state.source.battlefield.rust_objects:
             from towr.domain.pc_rust_models import destroyed_rust_object, RustObjectKind
             rust = destroyed_rust_object(state.source,proof)
@@ -741,6 +761,26 @@ def validate_briarroot_dropped_weapons(state):
                 if previous is not None and previous.ground is not None:
                     raise ValueError('terminal weapon loss cannot duplicate a grounded item')
                 bank=_set_item(bank,item)
+        from towr.domain.pc_group_retreat_models import PcRetreatCoverProof
+        from towr.domain.pc_vehicle_models import PcVehicleFaultProof,PcVehicleAttackProof
+        if type(proof) in (PcVehicleFaultProof,PcVehicleAttackProof) and proof.dropped_weapon is not None:
+            item=proof.dropped_weapon
+            previous=next((row for row in bank if (row.owner_id,row.weapon_id)==(item.owner_id,item.weapon_id)),None)
+            if previous is not None and previous.ground is not None:raise ValueError('vehicle luggage cannot drop a grounded item again')
+            bank=_set_item(bank,item)
+        if type(proof) is PcRetreatCoverProof and proof.weapon_drop is not None:
+            item=proof.weapon_drop
+            previous=next((row for row in bank if (row.owner_id,row.weapon_id)==(item.owner_id,item.weapon_id)),None)
+            if previous is not None and previous.ground is not None:
+                raise ValueError('Retreat materiel cannot drop a weapon already on the ground')
+            bank=_set_item(bank,item)
+        from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+        if type(proof) is PcWyvernStenchProof and proof.drop is not None and proof.drop.weapon is not None:
+            item = proof.drop.weapon
+            previous = next((row for row in bank if (row.owner_id,row.weapon_id)==(item.owner_id,item.weapon_id)),None)
+            if previous != proof.drop.previous_weapon:
+                raise ValueError('Foul Stench weapon release changed its physical prefix')
+            bank = _set_item(bank,item)
         from towr.domain.pc_hammer_recover_models import PcHammerRetrievalProof
         if type(proof) is PcHammerRetrievalProof:
             previous=next((item for item in bank if (item.owner_id,item.weapon_id)==(proof.actor_id,proof.weapon_id)),None)
@@ -755,7 +795,7 @@ def validate_briarroot_dropped_weapons(state):
                 if previous!=actual:
                     raise ValueError('Magic disarm/stuck changed its finite ground-item prefix')
                 bank=_set_item(bank,item)
-        if type(proof) is PcAttackProof and getattr(proof,'throwing_inventory',None) is not None:
+        if type(proof) in pc_kernel_attack_types() and getattr(proof,'throwing_inventory',None) is not None:
             receipt = proof.throwing_inventory
             if type(receipt) is not PcThrowingInventoryReceipt:
                 raise TypeError('Throwing must retain its exact source-bound inventory receipt')
@@ -816,7 +856,8 @@ def validate_briarroot_dropped_weapons(state):
         if item.owner_id in state.source.pc_activation_order:
             source=state.source.participant(item.owner_id)
             from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
-            identifiers=tuple(unit.id for unit in initial_pc_weapon_inventory(source).items)
+            from towr.domain.pc_thieving_blighter_models import weapon_custody_membership
+            identifiers=tuple(unit.id for unit in weapon_custody_membership(state,item.owner_id,initial_pc_weapon_inventory(source)).items)
             if item.weapon_id not in identifiers or item.available_attack_ids:
                 raise ValueError('physical PC weapon changed its actual finite source inventory')
             inventory=state.participant(item.owner_id).weapon_inventory

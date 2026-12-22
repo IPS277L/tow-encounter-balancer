@@ -22,9 +22,11 @@ def build_interceptor_segment(state):
     from towr.domain.pc_portal_prayer_models import (
         PortalMovementPlan,PortalMovementBudget,PortalRouteSegmentRequest,pc_portal_segment_view,
     )
+    from towr.domain.pc_detachment_models import DetachmentPermission
+    close=() if type(commit.grant) is DetachmentPermission and not commit.grant.charge else (commit.grant.target_id,)
     plan=PortalMovementPlan(commit.actor_id,state.round_state,state.battlefield,
         pc_actor_injury(state,commit.actor_id).conditions,pc_battlefield_actor_speed(state,commit.actor_id),
-        commit.path,(commit.grant.target_id,),PortalMovementBudget.INTERCEPTOR)
+        commit.path,close,PortalMovementBudget.INTERCEPTOR)
     return PortalRouteSegmentRequest(commit.id+':movement',pc_portal_segment_view(state),plan)
 
 
@@ -103,8 +105,13 @@ def interceptor_terrain_test(state):
     from towr.domain.pc_golden_voice_models import _available_body
     if not _available_body(state,commit.actor_id):return None
     staff=_staff_support(state,commit.actor_id)
+    from towr.domain.pc_battle_howl_models import battle_howl_quality
+    from towr.domain.pc_detachment_models import DetachmentPermission
+    test=_terrain_test(state,commit.actor_id,move.id+':terrain:athletics',staff)
+    test=battle_howl_quality(state,commit.actor_id,test,
+        charge=type(commit.grant) is DetachmentPermission and commit.grant.charge)
     return PrayerTestRequest(commit.actor_id,Skill.ATHLETICS,
-        _terrain_test(state,commit.actor_id,move.id+':terrain:athletics',staff))
+        test)
 
 
 @dataclass(frozen=True,slots=True)
@@ -151,7 +158,9 @@ def interceptor_terrain_body(proof):
         else:
             from towr.domain.pc_npc_champion_models import npc_champion_after_test
             injury=npc_champion_after_test(state,actor,injury)
-    if not proof.result.succeeded:
+    from towr.domain.pc_troll_hag_models import offturn_whirlpool
+    whirlpool=offturn_whirlpool(proof)
+    if proof.result.effective_successes<(1 if whirlpool is None else whirlpool.minimum_successes):
         from towr.rules.condition_effect_resolution import resolve_condition_application
         applied=resolve_condition_application(ConditionApplicationRequest(proof.id+':prone',injury.conditions,
             Condition.PRONE,'RULE-COMBAT-013:difficult-terrain-traversal'))
@@ -172,6 +181,8 @@ def project_interceptor_movement(state,proof):
     else:
         from towr.domain.pc_actor_models import pc_actor_npc_update
         updates.update(pc_actor_npc_update(state,proof.actor_id,injury=injury))
+    from towr.domain.pc_troll_hag_models import offturn_whirlpool_wound
+    offturn_whirlpool_wound(state,proof,updates)
     # Off-turn terrain does not spend the actor's later own-turn Run/Charge
     # allowance. An actual own-turn crossing keeps the existing spatial fact.
     if state.round_state.active_turn is not None and state.round_state.active_turn.actor_id==proof.actor_id:

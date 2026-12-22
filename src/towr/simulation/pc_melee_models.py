@@ -201,19 +201,44 @@ def validate_npc_warped_form_counts(counts,scenario,*,trials:int,activation_tria
     if (not 0<=activation_trials<=trials or not activation_trials<=total<=actions
             or (total>0)!=(activation_trials>0)):
         raise ValueError('NPC Warped Form counts contradict trials/own completed actions')
+    from towr.domain.brute_wound_models import brute_wound_source, BruteRegenerationKind
     actors={policy.actor_id for policy in scenario.npc_warped_form_policies}
+    if scenario.battlefield is not None:
+        actors.update(enemy.state.actor_id for enemy in scenario.enemies
+            if (source := brute_wound_source(enemy.definition)) is not None
+            and source.regeneration is BruteRegenerationKind.WARPED_FORM)
     budget=min(started_rounds-(trials-activation_trials),activation_trials*scenario.max_rounds)
     for item in counts:
         if (item.count and item.actor_id not in actors) or item.count>budget:
             raise ValueError('NPC Warped Form count exceeds its selected actor/end-phase budget')
 
 
-def warped_form_target_budget(scenario,counts,*,pc_targets:bool) -> int:
+def warped_form_target_budget(scenario,counts,*,pc_targets:bool,actions:int,started_rounds:int) -> int:
     """Additional injury opportunities from actual source-bound wave activations."""
     by_actor={item.actor_id:item.count for item in counts}
     pc_ids=set(scenario.pc_activation_order)
-    return sum(by_actor[policy.actor_id]*sum((actor in pc_ids)==pc_targets
-        for actor in policy.close_actor_ids) for policy in scenario.npc_warped_form_policies)
+    if scenario.battlefield is None:
+        return sum(by_actor[policy.actor_id]*sum((actor in pc_ids)==pc_targets
+            for actor in policy.close_actor_ids) for policy in scenario.npc_warped_form_policies)
+    # Actual Close is determined during replay. These are upper bounds for
+    # observations of original actors, including harm from uncounted allies
+    # and later arrivals. They neither grant a wave nor invent its targets.
+    from towr.domain.brute_wound_models import brute_wound_source, BruteRegenerationKind
+    allies=sum((source := brute_wound_source(ally.definition)) is not None
+        and source.regeneration is BruteRegenerationKind.WARPED_FORM for ally in scenario.npc_allies)
+    scene = scenario.battlefield
+    context = scene.faith_context
+    arrivals = (*(row.npc for row in scene.daemon_rifts),
+        *(spec.npc for offer in (() if context is None else context.miracle_offers)
+            for spec in offer.reinforcements))
+    from towr.domain.faith_creature_source_models import FullCreatureSource
+    arriving_warp = any((source := brute_wound_source(npc.definition) if type(npc) is FullCreatureSource
+            else npc.brute_wounds) is not None
+        and source.regeneration is BruteRegenerationKind.WARPED_FORM for npc in arrivals)
+    unobserved = min(actions,max(0,allies*started_rounds + (actions if arriving_warp else 0)))
+    observed = sum(by_actor.values())
+    targets = len(pc_ids) if pc_targets else len(scenario.enemies)
+    return observed*max(0,targets-int(not pc_targets)) + min(unobserved,actions-observed)*targets
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,6 +282,13 @@ def validate_npc_extra_attack_counts(counts,scenario,*,trials:int,extra_trials:i
         if enemy.definition.generated_components is not None
         and any(item.kind is WeaponKind.DUELLIST_BLADES
             for item in enemy.definition.generated_components.weapons))
+    from towr.domain.pc_waaagh_models import furious_charge_source
+    eligible.update(enemy.state.actor_id for enemy in scenario.enemies if furious_charge_source(enemy.definition))
+    from towr.domain.ogre_models import ogre_source
+    eligible.update(enemy.state.actor_id for enemy in scenario.enemies if ogre_source(enemy.definition))
+    eligible.update(enemy.state.actor_id for enemy in scenario.enemies
+        if (natural:=enemy.definition.natural_combat) is not None
+        and (natural.pin_and_tear is not None or natural.enduring_strength or natural.crown_of_antlers))
     for item in counts:
         if (item.count and item.actor_id not in eligible) or item.count>budget:
             raise ValueError('NPC extra Attack count exceeds its selected actor/round budget')
@@ -280,8 +312,10 @@ def validate_npc_help_counts(counts,scenario,*,trials:int,help_trials:int|None,
     if not 0<=help_trials<=trials or not help_trials<=total<=actions or (total>0)!=(help_trials>0):
         raise ValueError('NPC Help counts contradict trials/actions')
     helpers={policy.helper_id for policy in scenario.npc_help_policies}
+    from towr.domain.npc_support_models import npc_support_source
     helpers.update(enemy.state.actor_id for enemy in scenario.enemies
-        if enemy.definition.generated_components is not None)
+        if enemy.definition.generated_components is not None
+        or (source := npc_support_source(enemy.definition)) is not None and source.automatic_help is not None)
     # Every non-Help trial still starts at least one round. Each configured NPC
     # can execute at most one ordinary action per started round in this family.
     budget=min(started_rounds-(trials-help_trials),help_trials*scenario.max_rounds)
@@ -305,7 +339,8 @@ def validate_npc_recover_counts(counts,scenario,*,trials:int,recover_trials:int|
         recover_trials=int(total>0)
     if type(recover_trials) is not int:
         raise TypeError('NPC Recover trial count must be an integer')
-    wave_wound_budget=warped_form_target_budget(scenario,warped_form_counts,pc_targets=False)
+    wave_wound_budget=warped_form_target_budget(scenario,warped_form_counts,pc_targets=False,
+        actions=actions,started_rounds=started_rounds)
     from towr.domain.pc_weighted_net_models import initial_weighted_nets
     ordinary_recover=(scenario.battlefield is not None or bool(initial_weighted_nets(scenario))
         or any(enemy.definition.generated_components is not None for enemy in scenario.enemies))
@@ -336,6 +371,9 @@ def validate_npc_exit_counts(counts,scenario,*,trials:int,exit_trials:int|None) 
             for goal in (offer.combat_goal,offer.misunderstood_goal))}
     rift_witnesses = {actor for row in (() if scenario.battlefield is None else scenario.battlefield.fascinating_rifts)
         for actor in row.witness_ids}
+    from towr.domain.pc_persuade_models import PersuadeOutcome
+    persuaded={row.target_id for row in (() if scenario.battlefield is None else scenario.battlefield.persuade_opportunities)
+        if row.outcome is PersuadeOutcome.WITHDRAW}
     if type(counts) is not tuple:
         raise TypeError('NPC exit counts require a source-ordered tuple')
     for item in counts:
@@ -355,7 +393,7 @@ def validate_npc_exit_counts(counts,scenario,*,trials:int,exit_trials:int|None) 
     for enemy,item in zip(scenario.enemies,counts,strict=True):
         allowed=(scenario.npc_broken_exit_policy is not None
             and enemy.definition.id in OFFICIAL_DEFINITION_IDS)
-        allowed=allowed or enemy.state.actor_id in commanded or enemy.state.actor_id in rift_witnesses
+        allowed=allowed or enemy.state.actor_id in commanded or enemy.state.actor_id in rift_witnesses or enemy.state.actor_id in persuaded
         eligible+=int(allowed)
         if item.count>exit_trials or (item.count and not allowed):
             raise ValueError('NPC exit count contradicts the selected source/batch')
@@ -475,7 +513,8 @@ def validate_help_counts(counts,scenario,*,trials:int,help_trials:int|None,
     for member,item in zip(scenario.party,counts,strict=True):
         eligible_rounds = scenario.max_rounds if (
             member.policy is PcMeleePolicy.HELP_ALLY_OR_ATTACK_OR_RECOVER_SELF
-            or (member.policy is PcMeleePolicy.AUTOMATIC_COMBAT and len(scenario.party)>1)) else declared.get(member.actor_id, 0)
+            or (member.policy is PcMeleePolicy.AUTOMATIC_COMBAT
+                and (len(scenario.party)>1 or scenario.npc_allies))) else declared.get(member.actor_id, 0)
         budget = min(started_rounds-(trials-help_trials),help_trials*eligible_rounds)
         if item.count>budget:
             raise ValueError('Help count exceeds the selected role/turn budget')
@@ -833,6 +872,8 @@ class PcMeleeTrialRecord:
     npc_ally_counts: tuple[PcNpcAllyCount,...] | None = field(default=None,kw_only=True)
     aftermath_counts: tuple[PcAftermathCount, ...] | None = field(default=None, kw_only=True)
     rift_departed_pc_ids: tuple[str, ...] = field(default=(), kw_only=True)
+    retreated_pc_ids: tuple[str,...] = field(default=(),kw_only=True)
+    group_retreat_completed: bool = field(default=False,kw_only=True)
 
     def __post_init__(self) -> None:
         validate_pc_melee_scenario_admission(self.source_scenario)
@@ -884,18 +925,19 @@ class PcMeleeTrialRecord:
             started_rounds=self.started_rounds,actions=self.executed_actions)
         allied_actions=sum(row.actions for row in self.npc_ally_counts or ())
         actors = len(self.source_scenario.party) + len(self.source_scenario.enemies)
-        from towr.simulation.pc_mounted_action_statistics import daemon_action_budget, mounted_action_budget, skeleton_action_budget
+        from towr.simulation.pc_mounted_action_statistics import daemon_action_budget, mounted_action_budget, skeleton_action_budget, whistleblower_action_budget
         from towr.simulation.pc_bilocation_statistics import bilocation_channels_in_budget
         mounted_actions=mounted_action_budget(self.source_scenario,self.started_rounds,self.companion_counts)
         channels=bilocation_channels_in_budget(self.source_scenario,self.magic_counts,self.started_rounds,trials=1)
         daemon_actions = daemon_action_budget(self.source_scenario, self.magic_counts, self.started_rounds)
         skeleton_actions = skeleton_action_budget(self.source_scenario, self.started_rounds)
-        if not self.completed_rounds <= self.executed_actions <= actors*self.started_rounds+allied_actions+extras+pc_extras+seconds+rapid+companion_actions+mounted_actions+channels+daemon_actions+skeleton_actions:
+        watch_actions = whistleblower_action_budget(self.source_scenario, self.started_rounds)
+        if not self.completed_rounds <= self.executed_actions <= actors*self.started_rounds+allied_actions+extras+pc_extras+seconds+rapid+companion_actions+mounted_actions+channels+daemon_actions+skeleton_actions+watch_actions:
             raise ValueError('actions contradict the round/actor budget')
         if self.outcome is PcMeleeOutcome.ROUND_LIMIT and self.completed_rounds != self.source_scenario.max_rounds:
             raise ValueError('round limit must complete the full source budget')
-        if self.outcome in (PcMeleeOutcome.OBJECTIVE_ACHIEVED, PcMeleeOutcome.PARTY_DEFEATED) and not self.executed_actions:
-            raise ValueError('terminal defeat requires an executed action')
+        if self.outcome in (PcMeleeOutcome.OBJECTIVE_ACHIEVED, PcMeleeOutcome.PARTY_DEFEATED) and not self.executed_actions and not self.group_retreat_completed:
+            raise ValueError('terminal defeat requires an executed action or actual group Retreat')
         if type(self.defeated_pc_ids) is not tuple or any(type(actor) is not str for actor in self.defeated_pc_ids):
             raise TypeError('confirmed PC deaths require an ordered tuple of actor IDs')
         ids = tuple(member.actor_id for member in self.source_scenario.party)
@@ -908,14 +950,26 @@ class PcMeleeTrialRecord:
                 or departed and (scene is None or any(not any(actor in row.witness_ids for row in scene.fascinating_rifts)
                     for actor in departed))):
             raise ValueError('departures require distinct source-ordered living Rift witnesses')
-        if (set(self.defeated_pc_ids) | set(departed) == set(ids)) != (self.outcome is PcMeleeOutcome.PARTY_DEFEATED):
-            raise ValueError('PC deaths and Rift departures must agree with the party-defeated outcome')
+        retreated=self.retreated_pc_ids
+        if (type(self.group_retreat_completed) is not bool or self.group_retreat_completed and (scene is None or scene.group_retreat is None
+                    or self.outcome is not PcMeleeOutcome.PARTY_DEFEATED) or retreated and not self.group_retreat_completed):
+            raise ValueError('completed group Retreat requires actual scenario and terminal party defeat')
+        if (type(retreated) is not tuple or tuple(actor for actor in ids if actor in retreated)!=retreated
+                or set(retreated)&(set(departed)|set(self.defeated_pc_ids))
+                or retreated and (scene is None or scene.group_retreat is None)):
+            raise ValueError('Retreat departures require their actual declared source and distinct living participants')
+        if (set(self.defeated_pc_ids) | set(departed) | set(retreated) == set(ids)) != (self.outcome is PcMeleeOutcome.PARTY_DEFEATED):
+            raise ValueError('PC deaths and departures must agree with the party-defeated outcome')
         validate_npc_warped_form_counts(self.npc_warped_form_counts,self.source_scenario,trials=1,
             activation_trials=None,actions=self.executed_actions,started_rounds=self.started_rounds)
-        pc_injury_budget=self.executed_actions+warped_form_target_budget(
-            self.source_scenario,self.npc_warped_form_counts,pc_targets=True)
+        from towr.domain.retreat_models import RetreatAlternativePrice
+        blood=int(scene is not None and scene.group_retreat is not None and scene.group_retreat.alternative_price is RetreatAlternativePrice.BLOOD)
+        pc_injury_budget=self.executed_actions+blood+warped_form_target_budget(
+            self.source_scenario,self.npc_warped_form_counts,pc_targets=True,
+            actions=self.executed_actions,started_rounds=self.started_rounds)
         npc_injury_budget=self.executed_actions+warped_form_target_budget(
-            self.source_scenario,self.npc_warped_form_counts,pc_targets=False)
+            self.source_scenario,self.npc_warped_form_counts,pc_targets=False,
+            actions=self.executed_actions,started_rounds=self.started_rounds)
         if len(self.defeated_pc_ids) > pc_injury_budget:
             raise ValueError('confirmed deaths cannot exceed actual source injury opportunities')
         validate_near_miss_counts(self.near_miss_burn_counts, self.source_scenario,

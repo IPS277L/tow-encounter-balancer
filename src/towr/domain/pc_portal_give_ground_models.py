@@ -19,7 +19,8 @@ from towr.domain.pc_portal_prayer_models import (
 from towr.domain.resolution_models import (
     GiveGroundRequest, GiveGroundResolutionRequest, GiveGroundResolutionResult,
     ConditionAfterGiveGroundRequest, ConditionAfterGiveGroundResult,
-    StaggerImpactRequest, StaggerImpactResult,
+    StaggerImpactRequest, StaggerImpactResult, MonstrosityReactionResolutionRequest,
+    MonstrosityReactionResolutionResult, MonstrousFlightReactionContext,
 )
 
 if TYPE_CHECKING:
@@ -44,13 +45,16 @@ class PendingPortalGiveGround:
     selected_stagger: StaggerResult | None
     inflictor_id: str | None
     friendly_source: bool
+    reaction: MonstrosityReactionResolutionRequest | None = None
 
     @property
     def actor_id(self):
+        if self.reaction is not None:return self.reaction.source.target_id
         return self.producer.task.target_id if self.impact is None else self.impact.target_id
 
     @property
     def source_id(self):
+        if self.reaction is not None:return self.reaction.source.resolution_id
         return self.producer.task.id if self.impact is None else self.impact.id
 
 
@@ -67,7 +71,8 @@ def _admitted_retreat(state,proof):
     from towr.domain.pc_water_movement_models import water_scene
     from towr.domain.pc_riposte_models import PcRiposteProof
     from towr.domain.pc_magic_models import PcMagicEffectProof
-    return (bool(getattr(state,'faith_actors',())) or water_scene(state) is not None
+    from towr.domain.pc_actor_models import pc_attached_monstrosity
+    return (proof.request.pending.reaction is not None or pc_attached_monstrosity(proof.source,proof.actor_id) is not None or bool(getattr(state,'faith_actors',())) or water_scene(state) is not None
         or _actual_toxin_producer(proof.request.pending.producer)
         or type(proof.request.pending.producer) in (PcRiposteProof,PcMagicEffectProof))
 
@@ -75,19 +80,38 @@ def _admitted_retreat(state,proof):
 def pending_pc_portal_give_ground(state):
     """Finite actual producers; neither an actor name nor a raw flag is proof."""
     from towr.domain.pc_water_movement_models import water_scene
-    physical_routes=bool(getattr(state,'faith_actors',())) or water_scene(state) is not None
+    from towr.domain.pc_actor_models import pc_attached_monstrosity
+    physical_routes=bool(getattr(state,'faith_actors',())) or water_scene(state) is not None or (
+        state.pending_actor_id is not None and pc_attached_monstrosity(state,state.pending_actor_id) is not None)
     if state.pending_wound is not None or not state.pending or type(state.pending[0]) is not GiveGroundRequest:
         return None
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types, pc_kernel_resolution
     from towr.domain.pc_bitter_stagger_models import PcBitterStaggerProof, _paid_for_impact
     from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
     from towr.domain.pc_cleaving_blow_models import PcCleavingTargetProof, PcCleavingStartProof
-    from towr.domain.pc_warped_form_models import PcWarpedFormTargetProof, PcWarpedFormActivationProof
+    from towr.domain.pc_warped_form_models import PcWarpedFormTargetProof, STAGGER_WAVE_ACTIVATION_TYPES
     from towr.domain.pc_blunderbuss_models import PcBlunderbussTargetProof
     from towr.domain.pc_riposte_models import PcRiposteProof
     from towr.domain.pc_magic_models import PcMagicEffectProof, magic_damage_ground_context, magic_effect_stagger_request
     from towr.rules.kernel import stagger_impact_request_for_kernel
     wanted = state.pending[0]
+    from towr.domain.pc_monstrosity_models import current_monstrosity_reaction, magic_reaction_attacker
+    from towr.domain.resolution_models import GiveGroundDestinationPreference
+    reaction = current_monstrosity_reaction(state)
+    has_magic_reaction=any(type(row) is PcMagicEffectProof and row.monstrosity_reaction is not None
+        and wanted in row.monstrosity_reaction.follow_ups for row in state.history)
+    if reaction is not None or has_magic_reaction or wanted.destination_preference is GiveGroundDestinationPreference.VERTICAL_MIDAIR_IF_ABLE:
+        if reaction is not None and wanted in reaction.result.follow_ups:
+            from towr.domain.pc_give_ground_models import _source_attack
+            index, attack, _ = _source_attack(state,wanted.resolution_id)
+            return PendingPortalGiveGround(index,attack,None,None,attack.request.actor_id,False,reaction.request)
+        for index in range(len(state.history)-1,-1,-1):
+            proof=state.history[index]
+            if type(proof) is PcMagicEffectProof and proof.monstrosity_reaction is not None and wanted in proof.monstrosity_reaction.follow_ups:
+                request=proof.monstrosity_request
+                return PendingPortalGiveGround(index,proof,None,None,
+                    magic_reaction_attacker(state,proof.task),True,request)
+        raise ValueError('Monstrous Flight lost its actual paid reaction')
     for index in range(len(state.history)-1, -1, -1):
         proof = state.history[index]
         if not physical_routes and type(proof) not in (PcRiposteProof,PcMagicEffectProof) and not _actual_toxin_producer(proof):continue
@@ -137,7 +161,7 @@ def pending_pc_portal_give_ground(state):
                 owner = wave.trigger.actor_id
             elif type(proof) is PcWarpedFormTargetProof:
                 wave = next((p for p in reversed(state.history[:index])
-                    if type(p) is PcWarpedFormActivationProof and p.activation_id == proof.activation_id), None)
+                    if type(p) in STAGGER_WAVE_ACTIVATION_TYPES and p.activation_id == proof.activation_id), None)
                 if wave is None: raise ValueError('Portal retreat lost its actual Warped Form wave')
                 owner, friendly = wave.actor_id, True
             else:
@@ -158,9 +182,10 @@ def pending_pc_portal_give_ground(state):
 def _ground_request(state, pending):
     from towr.domain.pc_give_ground_models import pc_give_ground_context, give_ground_request
     actor = pending.actor_id
-    origin = pending.producer.task.stench_origin_zone_id if pending.impact is None else None
+    origin = pending.producer.task.stench_origin_zone_id if pending.impact is None and pending.reaction is None else None
     context = pc_give_ground_context(state, actor, pending.inflictor_id,
-        allow_friendly_source=pending.friendly_source, away_from_zone_id=origin)
+        allow_friendly_source=pending.friendly_source, away_from_zone_id=origin,
+        destination_preference=state.pending[0].destination_preference)
     if not context.can_leave:
         raise ValueError('the selected Portal retreat requires its actual legal route')
     return give_ground_request(state, state.pending[0], actor, pending.inflictor_id,
@@ -230,12 +255,12 @@ def _request_values(state):
     if pending is None: raise ValueError('Portal retreat requires its actual still-unpaid Give Ground')
     ground = _ground_request(state, pending)
     path = give_ground_path(ground)
-    if (not pc_portal_touches_route(state, pending.actor_id, path)
+    if (not pc_portal_touches_route(state, ground.mover_id, path)
             and not _physical_retreat_owner(state,pending)):
         raise ValueError('ordinary retreat needs no Portal phase')
     identifier = state.source.id + ':portal-give-ground:' + str(len(state.history)) + ':' + pending.source_id
-    plan = PortalMovementPlan(pending.actor_id, state.round_state, state.battlefield,
-        pc_actor_injury(state, pending.actor_id).conditions, pc_battlefield_actor_speed(state, pending.actor_id),
+    plan = PortalMovementPlan(ground.mover_id, state.round_state, state.battlefield,
+        pc_actor_injury(state, ground.mover_id).conditions, pc_battlefield_actor_speed(state, ground.mover_id),
         path, (), PortalMovementBudget.GIVE_GROUND)
     return pending, ground, PortalRouteSegmentRequest(identifier, pc_portal_segment_view(state), plan)
 
@@ -246,9 +271,11 @@ def build_pc_portal_give_ground(state):
     if pending is None: return None
     from towr.domain.pc_portal_prayer_models import pc_portal_touches_route
     ground = _ground_request(state, pending)
-    if (not pc_portal_touches_route(state, pending.actor_id, give_ground_path(ground))
+    if (not pc_portal_touches_route(state, ground.mover_id, give_ground_path(ground))
             and not _physical_retreat_owner(state,pending)):
         return None
+    from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+    state=canonical_pc_bound_frame(state)
     return PcPortalGiveGroundRequest(state, *_request_values(state))
 
 
@@ -257,7 +284,8 @@ def _physical_retreat_owner(state,pending):
     from towr.domain.pc_hazard_stagger_models import PcHazardStaggerProof
     from towr.domain.pc_riposte_models import PcRiposteProof
     from towr.domain.pc_magic_models import PcMagicEffectProof
-    if type(pending.producer) in (PcHazardStaggerProof, PcRiposteProof, PcMagicEffectProof):return True
+    from towr.domain.pc_actor_models import pc_attached_monstrosity
+    if pending.reaction is not None or pc_attached_monstrosity(state,pending.actor_id) is not None or type(pending.producer) in (PcHazardStaggerProof, PcRiposteProof, PcMagicEffectProof):return True
     from towr.domain.pc_summon_defeat_models import summon_attack_pair
     return pending.inflictor_id is not None and summon_attack_pair(
         state,pending.inflictor_id,pending.actor_id)
@@ -305,16 +333,27 @@ def _fallback_request(request, segment):
         permission = MorrProfileHarmPermission(ledger, identifier + ':wound')
     return replace(request.pending.impact, id=identifier, target_state=body,
         can_target_leave_zone=False,
-        target_has_given_ground_this_round=request.actor_id in view.battlefield.spatial.gave_ground_entity_ids,
+        target_has_given_ground_this_round=request.ground.mover_id in view.battlefield.spatial.gave_ground_entity_ids,
         living_profile_harm=permission)
 
 
 def _completed(request, segment):
-    if request.pending.impact is None and segment.blocked:
+    if request.pending.impact is None and request.pending.reaction is None and segment.blocked:
         from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
         if request.pending.producer.task.kind is PcMagicTaskKind.STENCH_RESPONSE:
             return False
     return give_ground_segment_completed(request.ground, segment)
+
+
+def _refused_monstrosity_request(request, segment):
+    from towr.domain.pc_morr_body_models import MorrPhysicalView
+    from towr.domain.pc_actor_models import pc_actor_injury
+    view = MorrPhysicalView(request.source, segment.updates)
+    from towr.domain.resolution_models import UndeadMonstrosityReactionContext
+    context=request.pending.reaction.context
+    context=replace(context,can_give_ground=False) if type(context) is UndeadMonstrosityReactionContext else MonstrousFlightReactionContext(False,False)
+    return replace(request.pending.reaction, state=pc_actor_injury(view,request.actor_id),
+        context=context,id=request.id+':reaction-price')
 
 
 def give_ground_segment_completed(ground, segment):
@@ -365,6 +404,7 @@ class PcPortalGiveGroundProof:
     request: PcPortalGiveGroundRequest
     segment: PortalRouteSegmentResult
     fallback_result: StaggerImpactResult | None = None
+    reaction_price: MonstrosityReactionResolutionResult | None = field(default=None,kw_only=True)
     fallback_request: StaggerImpactRequest | None = field(init=False)
     give_ground_result: GiveGroundResolutionResult | None = field(init=False)
     after_give_ground_results: tuple[ConditionAfterGiveGroundResult, ...] = field(init=False)
@@ -383,6 +423,26 @@ class PcPortalGiveGroundProof:
                 or any(not _same(self.segment.updates[key], checked.updates[key]) for key in checked.updates)):
             raise ValueError('Portal retreat changed a derived segment or cached typed physical update')
         ground, after, fallback, field = _outcome(self.request, self.segment, self.fallback_result)
+        needs_price = (self.request.pending.reaction is not None and ground is None
+            and not self.target_dead)
+        if needs_price != (self.reaction_price is not None):
+            raise ValueError('refused Monstrous Flight retains its actual Wound price')
+        if needs_price:
+            from towr.rules.monstrosity_reaction_resolution import resolve_monstrosity_reaction
+            from towr.domain.talisman_protection_models import RecordedTalismanProtection
+            from towr.rules.kernel import _NoProfileImpactDice
+            from towr.domain.pc_talisman_protection import validate_native_protection
+            price = self.reaction_price
+            validate_native_protection(self.source,price,self.actor_id)
+            class RecordedReaction(RecordedTalismanProtection):
+                def choose_profile_wound_negation(self, **_):
+                    return self.result.negated_by_rule_id
+                def choose_undead_monstrosity_reaction(self,**_):
+                    from towr.domain.resolution_models import UndeadMonstrosityReactionChoice
+                    return UndeadMonstrosityReactionChoice.SUFFER_WOUND
+            expected=resolve_monstrosity_reaction(_refused_monstrosity_request(self.request,self.segment),
+                _NoProfileImpactDice(),decisions=RecordedReaction(price.profile_wound))
+            if not _same(price,expected):raise ValueError('refused Monstrous Flight changed its actual Wound price')
         object.__setattr__(self, 'give_ground_result', ground)
         object.__setattr__(self, 'after_give_ground_results', after)
         object.__setattr__(self, 'fallback_request', fallback)
@@ -492,7 +552,18 @@ def execute_pc_portal_give_ground(request, rng, decisions=None):
         from towr.domain.pc_give_ground_models import automatic_pc_stagger_reaction
         fallback = resolve_stagger_impact(_fallback_request(request, segment), rng,
             decisions=_FallbackDecisions(base, automatic_pc_stagger_reaction(request.source, request.actor_id)))
-    return PcPortalGiveGroundProof(request.source, request, segment, fallback)
+    reaction_price=None
+    if (request.pending.reaction is not None and not _completed(request,segment)
+            and not portal_give_ground_target_dead(request,segment)):
+        from towr.rules.monstrosity_reaction_resolution import resolve_monstrosity_reaction
+        from towr.domain.pc_talisman_protection import pc_talisman_protection_decisions
+        from towr.domain.pc_oath_models import LadyWoundDecisions
+        from towr.domain.pc_martyr_models import pc_martyr_decisions
+        base=pc_martyr_decisions(request.source,LadyWoundDecisions(decisions))
+        from towr.domain.pc_monstrosity_models import NativeMonstrosityDecisions
+        reaction_price=resolve_monstrosity_reaction(_refused_monstrosity_request(request,segment),rng,
+            decisions=NativeMonstrosityDecisions(request.source,pc_talisman_protection_decisions(request.source,base)))
+    return PcPortalGiveGroundProof(request.source, request, segment, fallback,reaction_price=reaction_price)
 
 
 def _updates(proof):
@@ -514,13 +585,16 @@ def _updates(proof):
         for result in proof.after_give_ground_results: injury = result.state
         _put_injury(proof.source, updates, proof.actor_id, injury)
         pending, wound = remaining, None
+    elif proof.reaction_price is not None:
+        _put_injury(proof.source,updates,proof.actor_id,proof.reaction_price.state)
+        pending,wound=(*proof.reaction_price.follow_ups,*remaining),None
     elif proof.fallback_result is not None:
         result = proof.fallback_result
         _put_injury(proof.source, updates, proof.actor_id, result.state)
         pending, wound = (*result.follow_ups, *remaining), result.pending_character_wound
     else:
         pending, wound = remaining, None
-        if proof.request.pending.impact is None:
+        if proof.request.pending.impact is None and proof.request.pending.reaction is None:
             from towr.domain.pc_hideous_stench_models import stench_next_test_penalty
             from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
             task = proof.request.pending.producer.task
@@ -533,7 +607,8 @@ def _updates(proof):
 
 
 def apply_pc_portal_give_ground(before, proof, updates):
-    if (type(proof) is not PcPortalGiveGroundProof or not _same(proof.source, before)
+    from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+    if (type(proof) is not PcPortalGiveGroundProof or not _same(proof.source, canonical_pc_bound_frame(before))
             or not _same(proof, replace(proof))):
         raise ValueError('Portal retreat replaced its actual source, outcome, price or ordered Tests')
     updates.update(proof.updates)
@@ -553,6 +628,10 @@ def pc_portal_give_ground_pending_actor(state):
     for proof in reversed(state.history):
         if type(proof) is not PcPortalGiveGroundProof or proof.actor_id != state.pending_actor_id: continue
         if not _admitted_retreat(state,proof):continue
+        if proof.reaction_price is not None:
+            original=(*proof.reaction_price.follow_ups,*_remaining_queue(proof.source,proof.request.pending.source_id))
+            if any(_same(state.pending,original[i:]) for i in range(len(proof.reaction_price.follow_ups))):
+                return proof.actor_id
         if proof.fallback_result is not None:
             original = (*proof.fallback_result.follow_ups,
                 *_remaining_queue(proof.source, proof.request.pending.source_id))
@@ -564,7 +643,7 @@ def pc_portal_give_ground_pending_actor(state):
 def _pending_price(state, identifier):
     proof = next((p for p in reversed(state.history)
         if type(p) is PcPortalGiveGroundProof and p.id == identifier), None)
-    if proof is None or proof.fallback_result is None or state.pending_actor_id != proof.actor_id:
+    if proof is None or (proof.fallback_result is None and proof.reaction_price is None) or state.pending_actor_id != proof.actor_id:
         raise ValueError('Portal price continuation lost its actual refused retreat')
     index = next(i for i, p in enumerate(state.history) if p is proof)
     if not _same(proof.source.history, state.history[:index]):
@@ -581,7 +660,7 @@ def pc_portal_give_ground_profile_decision(proof):
     target, actor = proof.actor_id, original.inflictor_id
     if pc_companion(proof.source, target) is not None or type(original.producer) in (PcBitterStaggerProof,PcHazardStaggerProof):
         return None
-    result = proof.fallback_result.profile_wound
+    result = (proof.reaction_price or proof.fallback_result).profile_wound
     if result is None or not result.wounds_inflicted or not result.state.defeated: return None
     from towr.domain.pc_magic_models import PcMagicEffectProof, _magic_profile_defeat
     if type(original.producer) is PcMagicEffectProof:
@@ -607,7 +686,7 @@ def pc_portal_give_ground_profile_disposition(proof):
     original = proof.request.pending.producer
     from towr.domain.pc_magic_models import PcMagicEffectProof, _magic_profile_defeat
     if type(original) is PcMagicEffectProof:
-        result=proof.fallback_result.profile_wound
+        result=(proof.reaction_price or proof.fallback_result).profile_wound
         if result is not None and result.wounds_inflicted and result.state.defeated:
             return _magic_profile_defeat(proof.source,proof.actor_id,task=original.task)[1]
         return None
@@ -634,7 +713,7 @@ class PcPortalGiveGroundProfileAck:
         if type(self.source) is not PcMeleeState:
             raise TypeError('Portal price ACK retains its actual complete preceding frame')
         proof = _pending_price(self.source, self.price_id)
-        result = proof.fallback_result.profile_wound
+        result = (proof.reaction_price or proof.fallback_result).profile_wound
         if (result is None or not self.source.pending or self.source.pending_wound is not None
                 or not _same(self.change, result.state_change) or not _same(self.source.pending[0], self.change)):
             raise ValueError('Portal price ACK changed its actual pending Profile Wound')
@@ -652,10 +731,12 @@ class PcPortalGiveGroundProfileAck:
 def expected_pc_portal_give_ground_profile_ack(state):
     if state.pending_wound is not None or not state.pending: return None
     for proof in reversed(state.history):
-        if (type(proof) is PcPortalGiveGroundProof and _admitted_retreat(state,proof) and proof.fallback_result is not None
-                and proof.fallback_result.profile_wound is not None
-                and _same(state.pending[0], proof.fallback_result.profile_wound.state_change)):
-            return PcPortalGiveGroundProfileAck(state, proof.id, proof.fallback_result.profile_wound.state_change)
+        if (type(proof) is not PcPortalGiveGroundProof or proof.actor_id != state.pending_actor_id
+                or not _admitted_retreat(state,proof)):continue
+        price=proof.reaction_price or proof.fallback_result
+        if price is not None and price.profile_wound is not None and _same(state.pending[0],price.profile_wound.state_change):
+            from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+            return PcPortalGiveGroundProfileAck(canonical_pc_bound_frame(state), proof.id, price.profile_wound.state_change)
     return None
 
 
@@ -665,7 +746,7 @@ def pc_portal_give_ground_profile_receipt(history, ack):
         raise ValueError('Portal price receipt lost its actual accepted ACK history')
     replace(ack)
     proof = _pending_price(ack.source, ack.price_id)
-    return proof, proof.fallback_result.profile_wound
+    return proof, (proof.reaction_price or proof.fallback_result).profile_wound
 
 
 def pc_portal_give_ground_profile_aftermath(before, proof):
@@ -686,6 +767,7 @@ def pc_portal_give_ground_profile_aftermath(before, proof):
             injury = owner(definition, injury, proof.change)
         from towr.domain.pc_npc_wound_models import pc_creature_stagger_wound_state
         price=_pending_price(before,proof.price_id)
+        if price.reaction_price is not None:return injury,None
         injury=pc_creature_stagger_wound_state(before,target,injury,price.fallback_request,price.fallback_result)
         from towr.domain.pc_npc_distraction_models import portal_price_distraction_from_ack
         cause = portal_price_distraction_from_ack(before.source, _pending_price(before, proof.price_id), proof,state=before)
@@ -695,14 +777,15 @@ def pc_portal_give_ground_profile_aftermath(before, proof):
 
 
 def apply_pc_portal_give_ground_profile_ack(before, proof, updates):
-    if not _same(proof.source, before) or not _same(proof, expected_pc_portal_give_ground_profile_ack(before)):
+    from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+    if not _same(proof.source, canonical_pc_bound_frame(before)) or not _same(proof, expected_pc_portal_give_ground_profile_ack(before)):
         raise ValueError('Portal price ACK changed its actual complete pending source')
     from towr.domain.pc_drowned_prayer_models import _put_injury
-    from towr.domain.pc_npc_distraction_models import ordered_npc_distractions
+    from towr.domain.pc_npc_distraction_models import replace_npc_distraction
     target = proof.target_id
     injury, cause = pc_portal_give_ground_profile_aftermath(before, proof)
     if cause is not None:
-        updates['npc_distractions'] = ordered_npc_distractions(before.source, (*before.npc_distractions, cause),state=before)
+        updates['npc_distractions'] = replace_npc_distraction(before,before.npc_distractions,cause)
     from towr.domain.faith_morr_portal_give_ground_models import MorrPortalGiveGroundProfileAftermath
     from towr.domain.faith_morr_death_models import append_morr_mortality
     bank = list(updates.get('morr_protections', before.morr_protections))
@@ -718,6 +801,7 @@ def apply_pc_portal_give_ground_profile_ack(before, proof, updates):
     updates['pending_actor_id'] = _queue_actor(price.request, updates['pending'])
     clock = updates.get('round_state', before.round_state)
     if (proof.change.defeated and (clock.active_turn is None or clock.active_turn.actor_id != target)
+            and target in tuple(row.entity_id for row in clock.participants)
             and target not in (*clock.completed_turn_entity_ids, *clock.excluded_turn_entity_ids)):
         updates['round_state'] = replace(clock, excluded_turn_entity_ids=(*clock.excluded_turn_entity_ids, target))
 

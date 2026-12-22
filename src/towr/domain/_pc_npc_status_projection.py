@@ -17,28 +17,36 @@ def project_pc_npc_status_step(state,proof,finish,*,blood_rage,grudge_encounter,
         if blood_rage is None:
             raise ValueError('no voluntary Blood Rage is available for this action')
         _same(proof, blood_rage, 'Blood Rage changed its actor, action or selected policy')
-        enemy = state.enemy(proof.actor_id)
+        from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_actor_npc_update
+        enemy = pc_actor_npc_snapshot(state,proof.actor_id)
         injury = replace(enemy.state.injury,
             conditions=enemy.state.injury.conditions.with_condition(Condition.STAGGERED))
-        return finish(enemies=_enemy_update(state, proof.actor_id, injury))
+        return finish(**pc_actor_npc_update(state,proof.actor_id,injury=injury))
     if type(proof) is PcNpcGrudgeEncounterProof:
         replace(proof)
         _same(proof,grudge_encounter,'grudge encounter changed its complete source or source-roster order')
         if grudge_encounter is None:
             raise ValueError('no initial grudge encounter is available')
         cause=grudge_distraction_from_encounter(scenario,proof)
-        enemy=state.enemy(cause.actor_id)
-        injury=replace(enemy.state.injury,conditions=enemy.state.injury.conditions.with_condition(Condition.DISTRACTED))
-        return finish(enemies=_enemy_update(state,cause.actor_id,injury),
-            npc_distractions=ordered_npc_distractions(scenario,(*state.npc_distractions,cause)))
+        from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_update
+        previous=pc_actor_injury(state,cause.actor_id)
+        injury=replace(previous,conditions=previous.conditions.with_condition(Condition.DISTRACTED))
+        causes=(*state.npc_distractions,cause) if injury.conditions.has(Condition.DISTRACTED) else state.npc_distractions
+        return finish(**pc_actor_npc_update(state,cause.actor_id,injury=injury),
+            npc_distractions=ordered_npc_distractions(scenario,causes))
     if type(proof) is PcNpcDistractionExpiredProof:
         replace(proof)
         _same(proof,distraction_expiry,'NPC distraction expiry changed its actual cause or confirmed death')
         if distraction_expiry is None:
             raise ValueError('no completed focus death permits distraction expiry')
-        enemy=state.enemy(proof.source.actor_id)
-        injury=replace(enemy.state.injury,conditions=enemy.state.injury.conditions.without_condition(Condition.DISTRACTED))
-        return finish(enemies=_enemy_update(state,enemy.state.actor_id,injury),
+        from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_update
+        actor=proof.source.actor_id
+        from towr.domain.pc_bilocation_combat import current_bilocation_target,surviving_bilocation_target
+        if proof.body is not None and proof.body!=(current_bilocation_target(state,actor) or surviving_bilocation_target(state,actor)):
+            return finish()
+        previous=pc_actor_injury(state,actor)
+        injury=proof.injury if proof.injury is not None else replace(previous,conditions=previous.conditions.without_condition(Condition.DISTRACTED))
+        return finish(**pc_actor_npc_update(state,actor,injury=injury),
             npc_distractions=tuple(c for c in state.npc_distractions if c!=proof.source))
     if type(proof) is PcNpcExitProof:
         _ready(state)

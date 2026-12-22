@@ -21,4 +21,26 @@ def pc_undead_psychological_immunities(state, actor):
     source = pc_undead_minion_source(state, actor)
     if source is None and confirmed_skeleton(state.source.battlefield,actor):
         source = UndeadMinionSource(actor)
+    from towr.domain.pc_monstrosity_models import undead_monstrosity, monstrosity_reaction_spec
+    from towr.domain.condition_models import EffectClassification, EffectImmunity
+    from towr.domain.pc_brute_ability_models import actor_is_undead_warlord,UNDEAD_WARLORD_RULE_ID
+    from towr.domain.pc_nehekharan_models import nehekharan_immortal,NEHEKHARAN_IMMORTAL_RULE_ID
+    from towr.domain.pc_vampire_models import actor_vampire,LAHMIA_RULE_ID
+    if actor_vampire(state,actor):
+        return (EffectImmunity(EffectClassification.PSYCHOLOGICAL,LAHMIA_RULE_ID),)
+    if nehekharan_immortal(state,actor):
+        return (EffectImmunity(EffectClassification.PSYCHOLOGICAL,NEHEKHARAN_IMMORTAL_RULE_ID),)
+    if actor_is_undead_warlord(state,actor):
+        return (EffectImmunity(EffectClassification.PSYCHOLOGICAL,UNDEAD_WARLORD_RULE_ID),)
+    if undead_monstrosity(state, actor):
+        return (EffectImmunity(EffectClassification.PSYCHOLOGICAL,
+            monstrosity_reaction_spec(state,actor).rule_id),)
     return undead_minion_effect_immunities(source,actor)
+
+
+def undead_physiological_immunity(state,actor):
+    from towr.domain.pc_monstrosity_models import undead_monstrosity
+    from towr.domain.pc_brute_ability_models import actor_is_undead_warlord
+    from towr.domain.pc_nehekharan_models import nehekharan_immortal
+    from towr.domain.pc_vampire_models import actor_vampire
+    return undead_monstrosity(state,actor) or actor_is_undead_warlord(state,actor) or nehekharan_immortal(state,actor) or actor_vampire(state,actor)

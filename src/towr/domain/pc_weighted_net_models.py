@@ -264,6 +264,32 @@ def _replace_item(bank,item):
     return tuple(item if current.item_id == item.item_id else current for current in bank)
 
 
+def weighted_nets_after_theft(bank,receipt):
+    """Change custody of the same unheld physical Net with the weapon receipt."""
+    from towr.domain.pc_thieving_blighter_models import ThievablePhysicalKind
+    from towr.domain.weapon_inventory_models import WeaponItemLocation
+    if receipt is None or receipt.item.physical.kind is not ThievablePhysicalKind.WEAPON:
+        return bank
+    unit=receipt.before.item(receipt.item.physical.unit_id)
+    if unit.kind is not WeaponKind.WEIGHTED_NET:return bank
+    net=next((item for item in bank if item.item_id==unit.id),None)
+    if (net is None or net.owner_id!=receipt.previous_owner_id
+            or (net.location,unit.location) not in ((PcNetLocation.CARRIED,WeaponItemLocation.CARRIED),
+                (PcNetLocation.FREE,WeaponItemLocation.DEPLOYED))):
+        raise ValueError('Net transfer requires its actual carried or free item and custodian')
+    return _replace_item(bank,replace(net,owner_id=receipt.owner_id,location=PcNetLocation.CARRIED,ground=None))
+
+
+def weighted_net_drop_for_custody(state,item_id,actor):
+    """Prepare a real ground placement for a stolen carried or held Net."""
+    item=weighted_net_item(state,item_id)
+    if (item is None or item.owner_id!=actor
+            or item.location not in (PcNetLocation.HELD,PcNetLocation.CARRIED)):
+        raise ValueError('Net custody drop requires actual held or carried Net')
+    following=replace(item,location=PcNetLocation.FREE,ground=_ground_position(state,actor))
+    return item,following,_add_marker(state.battlefield,following)
+
+
 def _same(actual,expected):
     from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
     if actual != expected:
@@ -288,7 +314,10 @@ def complete_weighted_net_throw(state,request,execution):
         return None
     if request.actor_id not in _ordinary_actors(state):
         raise ValueError('a passive mount body cannot throw or acquire its rider\'s Net')
-    if not _arrival_turn_eligible(state,request.actor_id):
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeRequest
+    from towr.domain.pc_detachment_models import DetachmentPermission
+    automatic=(type(request) is PcImmediateStrikeRequest and type(request.grant) is DetachmentPermission)
+    if not automatic and not _arrival_turn_eligible(state,request.actor_id):
         raise ValueError('a Net throw requires the actual living arrival own first eligible turn')
     item = weighted_net_for_actor(state,request.actor_id)
     if item is None or item.location is not PcNetLocation.HELD:
@@ -947,6 +976,14 @@ def _expected_net_drops(state,proof):
     item = weighted_net_for_actor(state,actor)
     if item is None or item.location is not PcNetLocation.HELD:
         return ()
+    from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_inventory
+    from towr.domain.injury_models import MinionStaggerDefeatCause,MinionStaggerDefeatOutcome
+    cause=getattr(pc_actor_injury(state,actor),'defeat_cause',None)
+    inventory=pc_actor_inventory(state,actor)
+    unit=next((row for row in inventory.items if row.id==item.item_id),None) if inventory is not None else None
+    if (type(cause) is MinionStaggerDefeatCause and cause.outcome is MinionStaggerDefeatOutcome.FLED
+            and unit is not None and unit.initial_actor_id!=actor):
+        return ()  # The stolen unit is stowed by the fleeing profile.
     after = replace(item,location=PcNetLocation.FREE,ground=_ground_position(state,actor))
     source_id = (proof.cause.source_id if type(proof) is PcMagicMinionDefeatAck else
         proof.source.source_id if type(proof) is PcMinionStaggerDefeatProof else
@@ -1136,9 +1173,9 @@ def validate_weighted_net_bank(state):
     """Retain each physical item and the complete ordered receipt prefix."""
     from towr.domain.weapon_inventory_models import WeaponItemLocation as PcItemLocation, WeaponInventoryState, WeaponGrip
     initial = initial_weighted_nets(state.source)
-    from towr.domain.pc_miracle_models import PcMiracleProof
-    source=(*initial,*(item for proof in state.history if type(proof) is PcMiracleProof
-        for arrival in proof.reinforcements for item in initial_npc_weighted_nets_for_source(arrival.initial_snapshot)))
+    from towr.domain.pc_reinforcement_models import reinforcement_arrivals_for_proof
+    source=(*initial,*(item for proof in state.history for arrival in reinforcement_arrivals_for_proof(proof)
+        for item in initial_npc_weighted_nets_for_source(arrival.initial_snapshot)))
     if len({item.item_id for item in source})!=len(source):
         raise ValueError('actual arrivals cannot duplicate an existing physical Net instance')
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
@@ -1152,8 +1189,8 @@ def validate_weighted_net_bank(state):
         if type(actual) is not PcWeightedNetState:
             raise TypeError('Net bank requires exact physical item states')
         replace(actual)
-        if (actual.item_id,actual.owner_id) != (original.item_id,original.owner_id):
-            raise ValueError('Net bank changed physical source membership or ownership')
+        if actual.item_id != original.item_id or actual.owner_id not in actors:
+            raise ValueError('Net bank changed physical source membership or actual custodian')
         if actual.location is PcNetLocation.BOUND:
             from towr.domain.pc_actor_models import pc_actor_side
             pc_actor_side(state,actual.bound_target_id)
@@ -1194,6 +1231,7 @@ def _weighted_net_history_bank(state,source):
     while keeping its physical item, binding or restored equipment.
     """
     from towr.domain.pc_melee_result_models import PcAttackProof
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
     from towr.domain.pc_net_models import PcNpcNetDrawProof
     from towr.domain.pc_weapon_inventory import PcWeaponSwapProof
     from towr.domain.pc_npc_weapon_inventory import PcNpcWeaponEquipProof
@@ -1205,6 +1243,8 @@ def _weighted_net_history_bank(state,source):
     from towr.domain.pc_melee_models import PcMeleeWeapon
     from towr.domain.pc_bound_object_models import PcBoundWeaponDestructionProof,PcBoundWeaponPreparationProof
     from towr.domain.pc_miracle_models import PcMiracleProof
+    from towr.domain.pc_reinforcement_models import reinforcement_arrivals_for_proof
+    from towr.domain.pc_thieving_blighter_models import physical_theft_proof_receipt,PcStolenItemDropProof,PcStolenItemPickupProof
     bank = source
     destruction_actions=set()
     destruction_slots=set()
@@ -1224,19 +1264,54 @@ def _weighted_net_history_bank(state,source):
         return _replace_item(bank,proof.item)
 
     for index,proof in enumerate(state.history):
+        arrivals = reinforcement_arrivals_for_proof(proof)
         if type(proof) is PcMiracleProof:
             _same(proof.source.history,state.history[:index])
-            arrived=tuple(item for arrival in proof.reinforcements
+        if arrivals:
+            arrived=tuple(item for arrival in arrivals
                 for item in initial_npc_weighted_nets_for_source(arrival.initial_snapshot))
             if {item.item_id for item in arrived}&{item.item_id for item in bank}:
                 raise ValueError('a paid arrival cannot supply the same physical Net twice')
             bank=(*bank,*arrived)
+        if type(proof) is PcStolenItemDropProof and proof.net_before is not None:
+            item=current(proof.net_before.item_id)
+            _same(item,proof.net_before)
+            if item.owner_id!=proof.actor_id or item.location not in (PcNetLocation.HELD,PcNetLocation.CARRIED):
+                raise ValueError('Net custody drop changed its actual held/carried prefix')
+            _same(proof.net_after,replace(item,location=PcNetLocation.FREE,ground=proof.net_after.ground))
+            bank=_replace_item(bank,proof.net_after)
+        if type(proof) is PcStolenItemPickupProof and proof.net_before is not None:
+            _same(current(proof.net_before.item_id),proof.net_before)
+        bank=weighted_nets_after_theft(bank,physical_theft_proof_receipt(proof))
+        if type(proof) is PcStolenItemPickupProof and proof.net_after is not None:
+            _same(current(proof.net_after.item_id),proof.net_after)
         if type(proof) is PcBoundWeaponDestructionProof:
             result=proof.result
             slot=(result.actor_id,result.action.round_number,result.action.slot_index)
             if result.action.id in destruction_actions or slot in destruction_slots:
                 raise ValueError('physical destruction action was already consumed')
             destruction_actions.add(result.action.id);destruction_slots.add(slot)
+        # Fleeing thief stows a previously stolen held Net. Its ordinary
+        # defeat receipt does not create a ground marker or lose custody.
+        from towr.domain.pc_melee_result_models import PcMinionStaggerDefeatProof
+        from towr.domain.pc_magic_minion_models import PcMagicMinionDefeatAck
+        from towr.domain.pc_warped_form_models import PcWarpedFormMinionDefeatProof
+        from towr.domain.pc_cleaving_blow_models import PcCleavingMinionDefeatProof
+        from towr.domain.injury_models import MinionStaggerDefeatOutcome
+        if type(proof) in (PcMinionStaggerDefeatProof,PcMagicMinionDefeatAck,
+                PcWarpedFormMinionDefeatProof,PcCleavingMinionDefeatProof):
+            actor=proof.source.target_id if type(proof) is PcMinionStaggerDefeatProof else proof.target_id
+            cause=getattr(proof,'cause',getattr(proof,'source',None))
+            if type(proof) is PcWarpedFormMinionDefeatProof:
+                from towr.domain.pc_warped_form_models import PcWarpedFormTargetProof
+                previous=next(row for row in reversed(state.history[:index]) if type(row) is PcWarpedFormTargetProof
+                    and row.request.target_id==actor and row.activation_id==proof.activation_id)
+                cause=previous.result.minion_stagger_defeat.cause
+            if getattr(cause,'outcome',None) is MinionStaggerDefeatOutcome.FLED:
+                origins={row.item_id:row.owner_id for row in source}
+                bank=tuple(replace(row,location=PcNetLocation.CARRIED)
+                    if row.owner_id==actor and row.location is PcNetLocation.HELD
+                    and origins.get(row.item_id,row.owner_id)!=actor else row for row in bank)
         bank=_bound_net_destruction_bank(bank,proof)
         bank=_material_net_destruction_bank(state.source,bank,proof)
         for drop in getattr(proof,'weighted_net_drops',()):
@@ -1246,7 +1321,7 @@ def _weighted_net_history_bank(state,source):
                 raise ValueError('Net drop changed its physical owner')
             bank = physical_transition(drop,before=(PcNetLocation.HELD,),after=lambda item:
                 replace(item,location=PcNetLocation.FREE,ground=drop.item.ground))
-        if type(proof) is PcAttackProof:
+        if type(proof) in (PcAttackProof,PcImmediateStrikeProof):
             landing = proof.weighted_net_landing
             if not is_net_impact(proof.request.kernel_request.attack.impact_spec):
                 if landing is not None:

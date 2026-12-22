@@ -33,6 +33,20 @@ def validator():
 
 
 class WaterSceneJsonTests(TestCase):
+    def test_dry_passage_and_initial_dry_positions_roundtrip_strictly(self):
+        actual=WaterScene((replace(zone(),initial_dry_actor_ids=('pc',)),),
+            (replace(passage(),swimmable=False,swimming_test=None,dry=True),))
+        wire=water_scene_document(actual)
+        validator().validate(wire)
+        self.assertEqual(parse_water_scene(wire),actual)
+        for mutation in ({'swimmable':True},{'dry':1}):
+            invalid=deepcopy(wire);invalid['passages'][0].update(mutation)
+            with self.assertRaises((ValueError,TypeError)):parse_water_scene(invalid)
+            with self.assertRaises(ValidationError):validator().validate(invalid)
+        invalid=deepcopy(wire);invalid['zones'][0]['initial_dry_actor_ids']=['pc','pc']
+        with self.assertRaises(ValueError):parse_water_scene(invalid)
+        with self.assertRaises(ValidationError):validator().validate(invalid)
+
     def test_complete_source_and_dry_roundtrip_with_all_skill_and_condition_values(self):
         self.assertIsNone(parse_water_scene(None))
         self.assertIsNone(water_scene_document(None))
@@ -124,6 +138,16 @@ class WaterSceneJsonTests(TestCase):
         self.assertEqual(parsed.request.battlefield.water,WaterScene())
         for check in (dynamic_validator('request'),pc_validator('request')):
             check.evolve(schema={'$ref':'urn:towr:water-scene:common:1'}).validate(water_scene_document(source()))
+
+    def test_initial_dry_actor_must_occupy_the_declared_zone_before_generation(self):
+        from towr.adapters.dynamic_encounter_json import parse_dynamic_encounter_request, DynamicEncounterInputError
+        wire=json.loads(Path('docs/examples/dynamic/search.request.json').read_text(encoding='utf-8'))
+        actor=wire['party'][0]['actor_id']
+        water=WaterScene((replace(zone(),zone_id='arena:zone:0',initial_dry_actor_ids=(actor,)),))
+        wire['scene']['water']=water_scene_document(water)
+        self.assertEqual(parse_dynamic_encounter_request(json.dumps(wire)).request.battlefield.water,water)
+        wire['scene']['water']['zones'][0]['zone_id']='arena:zone:-1'
+        with self.assertRaises(DynamicEncounterInputError):parse_dynamic_encounter_request(json.dumps(wire))
 
     def test_manann_future_body_fact_uses_same_typed_selector_in_standalone_world_codec(self):
         from towr.adapters._faith_world_json import (

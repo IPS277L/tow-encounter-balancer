@@ -269,7 +269,8 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     before_base=ongoing_armour_resilience_from_sources(before_base,ongoing_armour_sources,worn=worn)
     if familiar_resilience is not None:before_base=familiar_resilience.apply(before_base)
     if prayer_resilience is not None:before_base=prayer_resilience.apply(before_base)
-    before = armour_bane_resilience_from_sources(before_base, armour_bane_sources)
+    before = replace(armour_bane_resilience_from_sources(before_base, armour_bane_sources),
+        sundering_loss=enemy.state.current_resilience.sundering_loss)
     for application in armour_bane_sources:
         if application.target_id != enemy.state.actor_id:
             raise ValueError('NPC Shield resilience retained another actor Armour Bane source')
@@ -281,7 +282,8 @@ def _with_shield(enemy, held, *, mount_source, armour_bane_sources, injury=None,
     after_base=ongoing_armour_resilience_from_sources(after_base,ongoing_armour_sources,worn=worn)
     if familiar_resilience is not None:after_base=familiar_resilience.apply(after_base)
     if prayer_resilience is not None:after_base=prayer_resilience.apply(after_base)
-    resilience = armour_bane_resilience_from_sources(after_base, armour_bane_sources)
+    resilience = replace(armour_bane_resilience_from_sources(after_base, armour_bane_sources),
+        sundering_loss=enemy.state.current_resilience.sundering_loss)
     inventory = enemy.state.weapon_inventory
     if inventory is None:
         raise ValueError('NPC Shield transition requires its actual physical weapon inventory')
@@ -513,16 +515,13 @@ def initial_npc_shields(source):
 
 
 def _full_creature_source(state,actor):
-    from towr.domain.pc_npc_source_registry import pc_npc_source
+    from towr.domain.pc_npc_source_registry import pc_npc_current_source,pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
-    original=pc_npc_source(state,actor)
-    for row in getattr(state,'reinforcements',()):
-        if row.source.actor_id!=actor:continue
-        source=row.source.npc
-        if type(source) is FullCreatureSource:
-            validate_creature_source(source)
-            _same(source.definition,original.definition,'NPC physical source changed its actual arrival definition')
-            return source
+    source=pc_npc_creature_source(state,actor)
+    if type(source) is FullCreatureSource:
+        validate_creature_source(source)
+        _same(source.definition,pc_npc_current_source(state,actor).definition,'NPC physical source changed its actual definition')
+        return source
     return None
 
 
@@ -798,7 +797,7 @@ def validate_npc_shields(state):
     by_actor={row.state.actor_id:row for row in descriptions}
     initial=tuple(item for snapshot in descriptions
         if (item:=initial_npc_shield_for_source(snapshot,
-            creature_source=_full_creature_source(state,snapshot.state.actor_id))) is not None)
+            creature_source=_full_creature_source(state,snapshot.state.actor_id) if snapshot.definition.generated_components is None else None)) is not None)
     if type(state.npc_shields) is not tuple or len(state.npc_shields) != len(initial):
         raise TypeError('NPC Shield bank must retain its exact source-ordered tuple')
     original_ids=set(state.source.npc_activation_order)
@@ -834,6 +833,12 @@ def validate_npc_shields(state):
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
     for index, proof in enumerate(state.history):
+        from towr.domain.pc_changeling_models import ChangelingTransformationProof
+        if type(proof) is ChangelingTransformationProof and proof.shield_drop is not None:
+            actor=proof.actor_id
+            if proof.shield_before!=bank.get(actor):raise ValueError('Changeling changed the actual Shield prefix')
+            _shield_transition(proof.shield_before,proof.shield_drop,picked_up=False)
+            bank[actor]=proof.shield_drop
         if state.source.battlefield is not None and state.source.battlefield.rust_objects:
             from towr.domain.pc_rust_models import destroyed_rust_object, RustObjectKind
             rust = destroyed_rust_object(state.source,proof)
@@ -854,6 +859,12 @@ def validate_npc_shields(state):
                 if dropped!=bank[actor]:
                     _shield_transition(bank[actor],dropped,picked_up=False)
                     bank[actor]=dropped
+        from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+        if type(proof) is PcWyvernStenchProof and proof.drop is not None and type(proof.drop.shield) is PcNpcShieldState:
+            actor = proof.target_id
+            _same(proof.drop.previous_shield,bank[actor],'Foul Stench Shield release changed its physical prefix')
+            _shield_transition(bank[actor],proof.drop.shield,picked_up=False)
+            bank[actor] = proof.drop.shield
         if type(proof) is PcWoundCompletionProof:
             wound_target=proof.completion.source_request.roll.source_request.target_id
         if type(proof) in (PcHandDropProof,PcBodyConsequenceProof) and proof.npc_shield_drop is not None:
@@ -905,7 +916,7 @@ def validate_npc_shields(state):
         actor = proof.actor_id
         if actor not in bank:
             raise ValueError('NPC Shield receipt invented a source-less item')
-        _same(proof.creature_source,_full_creature_source(state,actor),
+        _same(proof.creature_source,_full_creature_source(state,actor) if by_actor[actor].definition.generated_components is None else None,
             'NPC Shield receipt changed its complete physical creature source')
         if actor not in ledgers:
             ledgers[actor]=armour_bane_applications(state,actor)

@@ -17,6 +17,9 @@ from towr.domain.protection_models import ProtectionPreparationResult
 from towr.domain.resolution_models import KernelAttackRequest,ResolutionResult
 from towr.domain.turn_models import CombatRoundState
 from towr.domain.pc_weapon_intent_models import PcAttackWeaponIntent
+from towr.domain.pc_monstrosity_attack_models import MonstrosityStrikeGrant
+from towr.domain.pc_swarm_models import SwarmStrikeGrant
+from towr.domain.monstrosity_models import BRUTE_NATURAL_ATTACK_RULE_ID, MONSTROSITY_ATTACK_RULE_ID
 from towr.domain.pc_magic_weapon_models import PcMagicWeaponAttackReceipt
 from towr.domain.help_models import HelpBonusApplicationResult
 from towr.domain.automatic_help_models import AutomaticHelpBonusApplicationResult
@@ -26,6 +29,10 @@ if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcFateDecline
     from towr.domain.fate_models import FateGloriousSpendResult
     from towr.domain.pc_blunderbuss_models import PcBlunderbussSnapshot
+    from towr.domain.pc_throwing_inventory_models import PcThrowingInventoryReceipt
+    from towr.domain.pc_weapon_area_models import PcWeaponAreaSnapshot
+    from towr.domain.pc_hail_arrow_models import PcHailArrowShot
+    from towr.domain.pc_weighted_net_models import PcNetThrowLanding
 
 
 IMMEDIATE_ATTACK_RULE_ID='RULE-COMBAT-004:immediate-attack-execution'
@@ -57,18 +64,48 @@ class PcBashDecisionProof:
 
 @dataclass(frozen=True,slots=True)
 class PcImmediateStrikeRequest:
-    decision:PcBashDecisionProof | PcInterceptorDecisionProof | StandAndShootGrant
+    decision:PcBashDecisionProof | PcInterceptorDecisionProof | StandAndShootGrant | MonstrosityStrikeGrant | SwarmStrikeGrant
     source_round:CombatRoundState
     kernel_request:KernelAttackRequest
     weapon_intent:PcAttackWeaponIntent
 
     def __post_init__(self):
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
-        if (type(self.decision) not in (PcBashDecisionProof,PcInterceptorDecisionProof,StandAndShootGrant) or type(self.source_round) is not CombatRoundState
+        if (type(self.decision) not in (PcBashDecisionProof,PcInterceptorDecisionProof,StandAndShootGrant,MonstrosityStrikeGrant,SwarmStrikeGrant) or type(self.source_round) is not CombatRoundState
                 or type(self.kernel_request) is not KernelAttackRequest
                 or type(self.weapon_intent) is not PcAttackWeaponIntent):
             raise TypeError('immediate strike requires its exact permission, clock, K1 and weapon intent')
         for value in (self.decision,self.source_round,self.kernel_request,self.weapon_intent):replace(value)
+        if type(self.decision) is SwarmStrikeGrant:
+            turn = self.source_round.active_turn
+            intent = self.weapon_intent
+            grant = self.grant
+            if (turn is None or turn.actor_id != self.actor_id or not turn.action_slots
+                    or turn.action_slots[-1].execution != grant.source_execution
+                    or (intent.action_id,intent.actor_id,intent.target_id,intent.attack_skill)
+                        != (self.id,self.actor_id,self.target_id,Skill.MELEE)
+                    or intent.mount_attack or intent.attack_use != grant.use
+                    or intent.natural_attack != (grant.attack if grant.use is None else None)
+                    or self.kernel_request.id != self.id+':kernel' or self.kernel_request.target_id != self.target_id):
+                raise ValueError('Swarm strike changed its paid parent, target or actual selected Melee source')
+            return
+        if type(self.decision) is MonstrosityStrikeGrant:
+            turn = self.source_round.active_turn
+            intent = self.weapon_intent
+            mounted = self.grant.mount_body_id is not None
+            if mounted:
+                from towr.domain.pc_mount_attack_models import PcMountAttackAbility
+                natural_matches = intent.mount_attack and intent.mount_weapon is PcMountAttackAbility(self.grant.natural.id)
+            else:
+                natural_matches = not intent.mount_attack and intent.natural_attack == self.grant.natural
+            if (turn is None or turn.actor_id != self.actor_id or not turn.action_slots
+                    or turn.action_slots[-1].execution != self.grant.source_execution
+                    or (intent.action_id,intent.actor_id,intent.target_id,intent.attack_skill) != (
+                        self.id,self.actor_id,self.target_id,self.grant.natural.skill)
+                    or not natural_matches or intent.attack_use is not None
+                    or self.kernel_request.id != self.id + ':kernel' or self.kernel_request.target_id != self.target_id):
+                raise ValueError('Monstrosity strike changed its actual paid parent, target or natural attack')
+            return
         if type(self.decision) is StandAndShootGrant:
             intent = self.weapon_intent
             if (self.source_round.active_turn is None or self.source_round.active_turn.actor_id != self.target_id
@@ -95,8 +132,10 @@ class PcImmediateStrikeRequest:
                         or actual.primary_item_id!=ready.primary_item_id
                         or actual.contributor_item_ids!=ready.contributor_item_ids):
                     raise ValueError('Interceptor strike cannot draw or replace its committed ready implements')
+            from towr.domain.pc_detachment_models import DetachmentPermission
+            skill=self.grant.skill if type(self.grant) is DetachmentPermission else Skill.MELEE
             if (intent.action_id!=self.id or intent.actor_id!=self.actor_id or intent.target_id!=self.target_id
-                    or intent.attack_skill is not Skill.MELEE or intent.mount_attack
+                    or intent.attack_skill is not skill or intent.mount_attack
                     or (ready is None and intent.attack_use is not None) or intent.natural_attack!=self.decision.natural
                     or self.kernel_request.id!=self.id+':kernel' or self.kernel_request.target_id!=self.target_id):
                 raise ValueError('Interceptor strike changed its granted actor, target or ready Melee source')
@@ -115,7 +154,7 @@ class PcImmediateStrikeRequest:
             raise ValueError('immediate strike changed its granted target or committed Melee implements')
 
     @property
-    def grant(self):return self.decision if type(self.decision) is StandAndShootGrant else self.decision.grant
+    def grant(self):return self.decision if type(self.decision) in (StandAndShootGrant,MonstrosityStrikeGrant,SwarmStrikeGrant) else self.decision.grant
     @property
     def id(self):
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
@@ -130,7 +169,7 @@ class PcImmediateStrikeRequest:
     def slot_index(self):
         """Existing parent slot for follow-up provenance; never a fresh slot."""
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
-        return self.grant.source_execution.slot_index if type(self.decision) is PcBashDecisionProof else None
+        return self.grant.source_execution.slot_index if type(self.decision) in (PcBashDecisionProof,MonstrosityStrikeGrant,SwarmStrikeGrant) else None
 
 
 @dataclass(frozen=True,slots=True)
@@ -159,8 +198,18 @@ class PcImmediateStrikeExecutionResult:
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
         from towr.domain.talent_interceptor_models import INTERCEPTOR_RULE_ID
         decision = self.source_request.decision
+        if type(decision) is SwarmStrikeGrant:
+            from towr.domain.swarm_models import SWARM_SERIES_RULE_ID
+            return (SWARM_SERIES_RULE_ID,IMMEDIATE_ATTACK_RULE_ID)
+        if type(decision) is MonstrosityStrikeGrant:
+            rule = (BRUTE_NATURAL_ATTACK_RULE_ID if decision.natural.source_rule_id == BRUTE_NATURAL_ATTACK_RULE_ID
+                    else MONSTROSITY_ATTACK_RULE_ID)
+            return (rule, IMMEDIATE_ATTACK_RULE_ID)
         if type(decision) is StandAndShootGrant:
             return (STAND_AND_SHOOT_RULE_ID, IMMEDIATE_ATTACK_RULE_ID)
+        from towr.domain.pc_detachment_models import DetachmentPermission,SUPPORTING_ACTION_RULE_ID,DETACHMENT_RULE_ID
+        if type(decision) is PcInterceptorDecisionProof and type(decision.grant) is DetachmentPermission:
+            return (SUPPORTING_ACTION_RULE_ID,DETACHMENT_RULE_ID,IMMEDIATE_ATTACK_RULE_ID)
         return (INTERCEPTOR_RULE_ID if type(decision) is PcInterceptorDecisionProof else BASH_ATTACK_RULE_ID,IMMEDIATE_ATTACK_RULE_ID)
 
 
@@ -176,6 +225,10 @@ class PcImmediateStrikeProof:
     magic_weapon:PcMagicWeaponAttackReceipt|None=field(default=None,kw_only=True)
     armour_bane:ArmourBaneApplication|None=field(default=None,kw_only=True)
     nearby_snapshot: PcBlunderbussSnapshot | None = field(default=None, kw_only=True)
+    throwing_inventory: PcThrowingInventoryReceipt | None = field(default=None, kw_only=True)
+    weapon_area: PcWeaponAreaSnapshot | None = field(default=None, kw_only=True)
+    weighted_net_landing: PcNetThrowLanding | None = field(default=None, kw_only=True)
+    hail_arrow: PcHailArrowShot | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if (type(self.request) is not PcImmediateStrikeRequest

@@ -85,7 +85,7 @@ class PcIngestionRequest:
         from towr.domain.talent_actor_models import actor_acquired_talents
         from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test
         from towr.domain.pc_falling_models import prepare_hazard_avoidance,prepare_physical_test,validate_concrete_hazard_mortality
-        from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+        from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
         from towr.domain.pc_oath_models import pc_oath_wound_options,filter_honour_test
         if type(self.source) is not PcMeleeState or type(self.fact) is not ToxinExposure:
             raise TypeError('ingestion retains its actual complete before frame and GM exposure')
@@ -96,7 +96,11 @@ class PcIngestionRequest:
             raise ValueError('ingestion lost its actual clock, selected body, presence or once use')
         injury=pc_actor_injury(self.source,self.actor_id)
         talents=actor_acquired_talents(self.source,self.actor_id)
-        suppressed=iron_gut_prevents_illness(talents,self.fact.kind)
+        from towr.domain.pc_undead_minion_models import undead_physiological_immunity
+        from towr.domain.iron_gut_models import IngestionKind
+        suppressed=(iron_gut_prevents_illness(talents,self.fact.kind)
+            or undead_physiological_immunity(self.source,self.actor_id) and self.fact.kind in (
+                IngestionKind.FOOD_WATER_ILLNESS,IngestionKind.INGESTED_POISON,IngestionKind.ALCOHOL))
         identity=self.source.source.id+':toxin:'+self.fact.id+':'+self.actor_id
         exposure=(HazardExposureRequest(identity,identity+':'+self.fact.avoidance_skill.value,
             self.fact.rating,self.fact.avoidance_skill,self.fact.id,self.fact.failure_causes_wound,
@@ -132,7 +136,7 @@ class PcIngestionRequest:
                 *iron_gut_resistance_modifiers(talents,self.fact.kind,drained=injury.conditions.has(Condition.DRAINED)))))
         for name,value in dict(id=identity,event_id=identity,exposure=exposure,avoidance_test=test,
                 previous_injury=injury,target_injury=target,target_policy=policy,
-                wound_dice_modifiers=hardy_wound_dice_modifiers(talents) if exposure is not None and (pc or champion) else (),
+                wound_dice_modifiers=actor_wound_dice_modifiers(self.source,self.actor_id,talents) if exposure is not None and (pc or champion) else (),
                 wound_negation_options=() if suppressed or exposure is None else pc_oath_wound_options(self.source,self.actor_id),
                 living_profile_harm=permission,suppressed=suppressed).items():object.__setattr__(self,name,value)
 

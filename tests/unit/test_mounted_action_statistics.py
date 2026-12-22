@@ -72,6 +72,14 @@ class MountedActionCapacityTests(TestCase):
         recovered=(replace(rows[0],recover_actions=1),rows[1])
         self.assertEqual(mounted_action_budget(scene,2,recovered),3)
         context=scene.battlefield.faith_context
+        from towr.domain.pc_platter_models import PlatterArrivalKind, PlatterArrivalSource
+        selector = replace(offer, beast_id=None,
+            beast_arrival_source=PlatterArrivalSource(PlatterArrivalKind.MOUNT_COMPANION,'pc'))
+        selected = replace(scene,battlefield=replace(scene.battlefield,faith_context=replace(context,
+            world=replace(context.world,beast_orders=(selector,)))))
+        self.assertEqual(companion_attack_capacity(selected,'pc:mount'),2)
+        with self.assertRaisesRegex(ValueError,'alias'):
+            replace(context.world,beast_orders=(offer,selector))
         narrative=replace(context.world,beast_orders=(replace(offer,combat_goal=None),))
         scene=replace(scene,battlefield=replace(scene.battlefield,faith_context=replace(context,world=narrative)))
         self.assertEqual(companion_attack_capacity(scene,'pc:mount'),0)

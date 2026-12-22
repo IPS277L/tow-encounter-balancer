@@ -171,6 +171,13 @@ def validate_automatic_combat_scenario(scenario: PcMeleeScenario) -> None:
     if scenario.battlefield is None and (not scenario.facts.all_opponents_close or scenario.short_range_opening is not None
             or any(member.pc.weapon in PC_RANGED_WEAPONS and member.pc.weapon not in supported for member in scenario.party)):
         raise ValueError('automatic combat requires all-Close melee or supported one-handed ranged weapons')
+    def protection_count(definition):
+        source=definition.generated_components
+        natural=getattr(definition,'natural_combat',None)
+        if source is None or natural is not None and not natural.usable_hands:return 1
+        return 2+int(source.endurance is not None)+int(source.support is not None and source.support.now_you_see_me)
+
+    from towr.domain.pc_book_npc_test_sources import book_theft_weapon_source
     if any(enemy.definition.injury_policy not in (TargetInjuryPolicy.MINION,TargetInjuryPolicy.BRUTE,
                 TargetInjuryPolicy.MONSTROSITY,TargetInjuryPolicy.CHAMPION)
             or enemy.definition.injury_policy is TargetInjuryPolicy.CHAMPION
@@ -183,11 +190,11 @@ def validate_automatic_combat_scenario(scenario: PcMeleeScenario) -> None:
                 and not (enemy.definition.attacks[0].skill is Skill.THROWING
                     and enemy.definition.generated_components is not None
                     and enemy.definition.generated_components.throwing is not None))
-            or len(enemy.definition.protection) != ((2+int(enemy.definition.generated_components.endurance is not None))
-                if enemy.definition.generated_components is not None else 1)
+            or len(enemy.definition.protection) != protection_count(enemy.definition)
             or enemy.definition.protection[0].skill not in (Skill.ATHLETICS, Skill.DEFENCE, Skill.MELEE)
-            for enemy in scenario.npc_sources):
-        raise ValueError('automatic tactics require ordinary single-Attack Profile NPCs or complete generated Minion/Champion sources')
+            for enemy in scenario.npc_sources
+            if book_theft_weapon_source(scenario,enemy.state.actor_id,enemy.definition) is None):
+        raise ValueError('automatic tactics require ordinary single-Attack Profile NPCs or complete generated NPC sources')
     if any(member.wizard is not None for member in scenario.party):
         if scenario.facts.daylight_confirmed is not True or (scenario.facts.can_leave_zone and scenario.battlefield is None) or any(not enemy.definition.source_rule_id.startswith('authored:')
                 for enemy in scenario.npc_sources):
@@ -314,9 +321,17 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             request = night_dweller_forecast_test(view,actor,enemy_id,Skill.MELEE,request,member.injury.conditions)
             from towr.domain.pc_necromancy_models import vanhel_melee_test
             request = vanhel_melee_test(view, actor, request)
+            from towr.domain.pc_my_will_be_done_models import my_will_melee_test
+            request=my_will_melee_test(view,actor,request)
             if wild:
                 request = pc_wild_test_variant(request,weapon,member.injury.conditions,
                     weapon_use=use,talents=state.source.participant(actor).talents)
+            from towr.domain.swarm_models import is_swarm_injury,swarm_progress_value
+            if is_swarm_injury(enemy.state.injury):
+                value=swarm_progress_value(enemy.state.injury,pc_test_distribution(state,actor,Skill.MELEE,request))
+                if best[1] is None or value > best[0]+1e-12:
+                    best = (value,enemy_id)
+                continue
             from towr.domain.pc_generated_equipment import npc_protection_test
             profile,protection = npc_protection_test(state,enemy_id,actor,'tactics:protection')
             from towr.domain.pc_melee_models import PcTwoHandedGrip
@@ -383,6 +398,9 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 continue
             enemy = pc_actor_npc_snapshot(forecast, enemy_id)
             attack = pc_selected_npc_attack_profile(forecast,enemy_id)
+            from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+            creature = pc_npc_creature_source(forecast,enemy_id)
+            from towr.domain.pc_npc_weapon_inventory import _source_strength
             if attack.skill is Skill.SHOOTING:
                 from towr.domain.pc_generated_ranged_advice import (
                     pc_close_shooting_protection,npc_repeater_bonus)
@@ -390,7 +408,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 from towr.domain.ranged_weapon_profiles import (RangedWeaponId,
                     ranged_weapon_reload_profile,REPEATER_SHOOTING_BONUS_RULE_ID)
                 modifiers = list(pc_npc_attack_modifiers(enemy.definition,enemy.state.injury.conditions,
-                    target_conditions=target_conditions,attacker_wounds=injury_wound_count(enemy.state.injury)))
+                    target_conditions=target_conditions,attacker_wounds=injury_wound_count(enemy.state.injury),skill=Skill.SHOOTING))
                 if target_conditions.has(Condition.PRONE):
                     modifiers.append(DiceModifier('RULE-HEALTH-008:prone-shooting',-1))
                 modifiers.extend(pc_npc_distraction_test_modifiers(forecast,enemy_id,target))
@@ -426,12 +444,11 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                 from towr.domain.pc_rust_models import rust_weapon_impact
                 from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
                 from towr.domain.attack_models import DamageImpactSpec,effective_damage_modifiers,effective_ignores_armour
-                use=(npc_attack_weapon_use(forecast,enemy_id,target)
-                    if enemy.definition.generated_components is not None else None)
+                use=(npc_attack_weapon_use(forecast,enemy_id,target) if creature is not None else None)
                 if use is None:
                     impact=DamageImpactSpec(attack.damage,resilience,ignores_armour=attack.ignores_armour)
                 else:
-                    prepared=weapon_damage_preparation(use,enemy.definition.generated_components.strength+npc_potion_bonus(forecast,enemy_id,'strength'),resilience,
+                    prepared=weapon_damage_preparation(use,_source_strength(creature,forecast,enemy_id),resilience,
                         actor_mounted=pc_is_mounted(forecast,enemy_id),
                         enchanted_item_ids=pc_prayer_enchanted_item_ids(forecast,use))
                     impact=DamageImpactSpec(prepared.damage,resilience,ignores_armour=prepared.ignores_armour,
@@ -457,10 +474,10 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             if attack.skill is not Skill.THROWING and pc_battlefield_allows_outnumbering(forecast,enemy_id,target_id=target):
                 modifiers.append(pc_npc_outnumbering_modifier(enemy.definition))
             modifiers.extend(pc_npc_attack_modifiers(enemy.definition, attack_conditions,
-                target_conditions=target_conditions, attacker_wounds=injury_wound_count(enemy.state.injury)))
+                target_conditions=target_conditions, attacker_wounds=injury_wound_count(enemy.state.injury),skill=attack.skill))
             from towr.domain.pc_generated_equipment import generated_attack_modifiers
             from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
-            npc_use=(npc_attack_weapon_use(forecast,enemy_id,target) if enemy.definition.generated_components is not None else None)
+            npc_use=(npc_attack_weapon_use(forecast,enemy_id,target) if creature is not None else None)
             modifiers.extend(generated_attack_modifiers(enemy.definition,attack_conditions,
                 target_conditions,target_mounted=pc_is_mounted(forecast,target),weapon_use=npc_use))
             modifiers.extend(pc_npc_grudge_melee_modifiers(forecast, enemy_id, target))
@@ -505,13 +522,13 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
                     new = tuple(modifier for modifier in new if modifier.amount <= 0)
                 defender = replace(defender, dice_modifiers=tuple(modifier for modifier in defender.dice_modifiers
                     if modifier.rule_id not in {item.rule_id for item in old})+new)
-            damage = attack.damage if enemy.definition.generated_components is not None else pc_npc_damage_profile(enemy.definition, unopposed=False)
+            damage = attack.damage if creature is not None else pc_npc_damage_profile(enemy.definition, unopposed=False)
             from towr.domain.pc_hammerhand_models import selected_hammerhand_effect,hammerhand_impact
             hammerhand=selected_hammerhand_effect(forecast,enemy_id,npc_use)
             if hammerhand is not None:
                 resilience=pc_shield_resilience(forecast,target)
                 impact=hammerhand_impact(hammerhand,enemy_id,npc_use,
-                    enemy.definition.generated_components.strength+npc_potion_bonus(forecast,enemy_id,'strength'),resilience)
+                    _source_strength(creature,forecast,enemy_id),resilience)
                 from towr.domain.pc_rust_models import rust_weapon_impact
                 from towr.domain.pc_faith_favour_models import pc_faith_weapon_impact
                 from towr.domain.attack_models import effective_damage_modifiers
@@ -546,7 +563,7 @@ def _select_pc_tactic_without_music(state: PcMeleeState, actor_id: str | None = 
             else:
                 from towr.domain.weapon_effect_preparation import weapon_damage_preparation
                 from towr.domain.pc_prayer_effect_models import pc_prayer_enchanted_item_ids
-                prepared=weapon_damage_preparation(npc_use,enemy.definition.generated_components.strength+npc_potion_bonus(forecast,enemy_id,'strength'),resilience,
+                prepared=weapon_damage_preparation(npc_use,_source_strength(creature,forecast,enemy_id),resilience,
                     actor_mounted=pc_is_mounted(forecast,enemy_id),
                     enchanted_item_ids=pc_prayer_enchanted_item_ids(forecast,npc_use))
                 impact=DamageImpactSpec(prepared.damage,resilience,ignores_armour=prepared.ignores_armour,

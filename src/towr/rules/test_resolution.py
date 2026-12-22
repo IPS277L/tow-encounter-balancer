@@ -223,7 +223,8 @@ def automatic_test_failure(request: TestRequest) -> TestResult:
     if rule is None:
         raise ValueError("automatic Test failure requires its actual source rule")
     parameters = _expected_initial_roll_parameters(request)
-    return TestResult(RollTrace(request.id,*parameters,TestQuality.NORMAL,(),(),(),0,0,0,(rule,)))
+    return TestResult(RollTrace(request.id,*parameters,TestQuality.NORMAL,(),(),(),0,0,0,
+        (rule,*(row.rule_id for row in request.professional_pride))))
 
 
 def classify_basic_outcome(successes: int | TestResult) -> BasicOutcome:
@@ -272,6 +273,7 @@ def _validate_completion_request(
         or completion.reroll_locks != source.reroll_locks
         or completion.automatic_failure_rule_id != source.automatic_failure_rule_id
         or completion.luckstone != source.luckstone
+        or completion.professional_pride != source.professional_pride
     ):
         raise ValueError("completion request changes the snapshotted Test")
     if completion.quality_modifiers == source.quality_modifiers:

@@ -35,6 +35,11 @@ from towr.domain.ranged_weapon_profiles import (
     RangedWeaponHands, RangedWeaponRange, RangedWeaponId, ranged_weapon_combat_profile,
 )
 from towr.domain.resolution_models import TargetInjuryPolicy
+from towr.domain.monstrosity_models import MonstrositySource, MONSTROSITY_ATTACK_RULE_ID, BRUTE_NATURAL_ATTACK_RULE_ID
+from towr.domain.npc_natural_combat_models import NpcNaturalCombatSource,NATURAL_ATTACK_RULE_ID
+from towr.domain.brute_wound_models import BruteWoundSource
+from towr.domain.npc_support_models import NpcSupportSource
+from towr.domain.swarm_models import SwarmSource,initial_profile_swarm_state
 from towr.domain.test_models import InlineProfile, Skill, TestProfile
 from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_models import (
@@ -83,6 +88,7 @@ class GeneratedWeapon(str, Enum):
     HANDGUN = 'handgun'
     BLUNDERBUSS = 'blunderbuss'
     HOCHLAND_LONG_RIFLE = 'hochland_long_rifle'
+    HOCHLAND_SHARPSHOOTER_RIFLE = 'hochland_sharpshooter_rifle'
     REPEATER_CROSSBOW = 'repeater_crossbow'
     REPEATER_HANDGUN = 'repeater_handgun'
     WEIGHTED_NET = 'weighted_net'
@@ -107,7 +113,7 @@ class GeneratedWeapon(str, Enum):
 GENERATED_TWO_HANDED_RANGED_WEAPONS = (
     GeneratedWeapon.SHORTBOW, GeneratedWeapon.WARBOW, GeneratedWeapon.LONGBOW,
     GeneratedWeapon.CROSSBOW, GeneratedWeapon.HANDGUN, GeneratedWeapon.BLUNDERBUSS,
-    GeneratedWeapon.HOCHLAND_LONG_RIFLE, GeneratedWeapon.REPEATER_CROSSBOW,
+    GeneratedWeapon.HOCHLAND_LONG_RIFLE, GeneratedWeapon.HOCHLAND_SHARPSHOOTER_RIFLE, GeneratedWeapon.REPEATER_CROSSBOW,
     GeneratedWeapon.REPEATER_HANDGUN, GeneratedWeapon.DRAGON_BOW,
 )
 
@@ -131,7 +137,7 @@ GENERATED_THROWING_WEAPONS = (
 # proposing an unusable two-handed shot in the old stationary scene.
 GENERATED_PHYSICAL_WEAPONS = tuple(weapon for weapon in GeneratedWeapon if weapon is not GeneratedWeapon.UNARMED)
 GENERATED_EXPLICIT_WEAPONS = tuple(weapon for weapon in GENERATED_PHYSICAL_WEAPONS
-    if weapon_profile(WeaponKind(weapon.value)).magical or weapon is GeneratedWeapon.OGRE_PISTOL)
+    if weapon_profile(WeaponKind(weapon.value)).magical or weapon in (GeneratedWeapon.OGRE_PISTOL, GeneratedWeapon.HOCHLAND_SHARPSHOOTER_RIFLE))
 GENERATED_ORDINARY_WEAPONS = tuple(weapon for weapon in GENERATED_PHYSICAL_WEAPONS
     if weapon not in GENERATED_EXPLICIT_WEAPONS)
 GENERATED_NON_CLOSE_RANGED_WEAPONS = (*GENERATED_TWO_HANDED_RANGED_WEAPONS,GeneratedWeapon.SLING)
@@ -253,6 +259,12 @@ class GeneratedNpc:
     wizard: PcWizardProfile | None = field(default=None,kw_only=True)
     dexterity: int | None = field(default=None,kw_only=True)
     injury_policy: TargetInjuryPolicy = field(default=TargetInjuryPolicy.MINION,kw_only=True)
+    wound_limit: int | None = field(default=None,kw_only=True)
+    monstrosity: MonstrositySource | None = field(default=None,kw_only=True)
+    brute_wounds: BruteWoundSource | None = field(default=None,kw_only=True)
+    natural_combat: NpcNaturalCombatSource | None = field(default=None,kw_only=True)
+    support: NpcSupportSource | None = field(default=None, kw_only=True)
+    swarm: SwarmSource | None = field(default=None,kw_only=True)
     mount: CombatMount | None = field(default=None,kw_only=True)
     rider_kind: RiderKind | None = field(default=None,kw_only=True)
     agilulf_code_confirmed: bool | None = field(default=None,kw_only=True)
@@ -308,8 +320,79 @@ class GeneratedNpc:
                 self.dexterity_profile
         if type(self.injury_policy) is not TargetInjuryPolicy:
             raise TypeError('generated injury policy requires its exact typed role')
-        if self.injury_policy not in (TargetInjuryPolicy.MINION,TargetInjuryPolicy.CHAMPION):
-            raise ValueError('generated injury roles support Minion and Champion')
+        if self.injury_policy not in (TargetInjuryPolicy.MINION,TargetInjuryPolicy.BRUTE,
+                TargetInjuryPolicy.CHAMPION,TargetInjuryPolicy.MONSTROSITY):
+            raise ValueError('unsupported generated injury role')
+        if self.injury_policy in (TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.MONSTROSITY):
+            if type(self.wound_limit) is not int or self.wound_limit < 2:
+                raise ValueError('generated profile requires an explicit wound limit of at least two')
+        elif self.wound_limit is not None:
+            raise ValueError('generated profile wound limit is only supplied for a Brute or Monstrosity')
+        if self.injury_policy is TargetInjuryPolicy.MONSTROSITY:
+            if type(self.monstrosity) is not MonstrositySource:
+                raise ValueError('generated Monstrosity requires its explicit reaction and size')
+            self.monstrosity.__post_init__()
+            self.monstrosity.validate_wound_limit(self.wound_limit)
+            if self.mount is not None:
+                raise ValueError('generated Monstrosity requires its implemented unmounted reaction')
+            if self.enchanted_items.flying_carpet:
+                raise ValueError('mounted Monstrosity is awaiting native execution')
+        elif self.monstrosity is not None:
+            raise ValueError('only a Monstrosity may supply a Monstrosity source')
+        if self.swarm is not None:
+            if (type(self.swarm) is not SwarmSource or self.injury_policy is not TargetInjuryPolicy.MINION
+                    or self.mount is not None or self.wizard is not None or self.faith is not None or self.familiar is not None
+                    or self.enchanted_items.flying_carpet):
+                raise ValueError('Swarm needs its actual unmounted Minion source')
+            replace(self.swarm)
+            if self.swarm.protection_threshold is not None:
+                raise ValueError('generated Swarm Athletics uses its actual Skill; printed Protection override requires a full creature')
+        if self.support is not None:
+            if type(self.support) is not NpcSupportSource:
+                raise TypeError('NPC support requires its exact source')
+            replace(self.support)
+            from towr.domain.pc_my_will_be_done_models import validate_my_will_source
+            validate_my_will_source(self.support,self.injury_policy,rider_kind=self.rider_kind)
+            from towr.domain.pc_nehekharan_models import validate_nehekharan_source
+            validate_nehekharan_source(self.support,self.injury_policy,rider_kind=self.rider_kind)
+            from towr.domain.npc_spellcasting_models import validate_npc_spellcasting_source
+            validate_npc_spellcasting_source(self.support,self.injury_policy,wizard=self.wizard,
+                reason=self.reason,willpower=self.willpower,full=True,monstrosity=self.monstrosity,tools=self.tools)
+            if self.support.dirty_coward and self.injury_policy is not TargetInjuryPolicy.MINION:
+                raise ValueError('Dirty Coward requires actual Goblin Minion')
+            if self.support.look_out_sir and getattr(self.talent_facts,'status',None) is None:
+                raise ValueError('Look Out Sir requires actual Status')
+            from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+            if self.support.spellcasting is NpcSpellcastingKind.VAMPIRE and self.brawn is None:
+                raise ValueError('Vampire fangs require actual Brawn')
+            if self.support.charging_bull and self.brawn is None:
+                raise ValueError('Charging Bull requires actual Brawn')
+            if self.support.skulking_menace or self.support.now_you_see_me or self.support.thieving_blighter:
+                self.stealth_profile
+            if self.support.thieving_blighter:self.dexterity_profile
+            if self.support.beacon_of_righteous_virtue:
+                self.willpower_profile
+            if (self.support.cooler_heads or self.support.brayhorn) and (self.fellowship is None or self.leadership is None):
+                raise ValueError('Cooler Heads requires actual Leadership')
+        if self.brute_wounds is not None:
+            if self.injury_policy is not TargetInjuryPolicy.BRUTE or type(self.brute_wounds) is not BruteWoundSource:
+                raise ValueError('only a Brute may supply a Brute wound source')
+            replace(self.brute_wounds)
+            self.brute_wounds.validate_wound_limit(self.wound_limit)
+        if self.natural_combat is not None:
+            if (type(self.natural_combat) is not NpcNaturalCombatSource or self.swarm is not None
+                    or self.monstrosity is not None or self.mount is not None or self.enchanted_items.flying_carpet):
+                raise ValueError('natural combat requires its own compatible unmounted creature source')
+            replace(self.natural_combat)
+            self.natural_combat.validate_wound_limit(self.wound_limit)
+            if not self.natural_combat.usable_hands and (self.weapons or self.tools or self.armour.shield is not None):
+                raise ValueError('handless creature cannot possess physical weapon, tool or Shield sources')
+            if self.brute_wounds is not None and (self.brute_wounds.speed is not None and self.brute_wounds.speed is not self.natural_combat.speed
+                    or set(row.id for row in self.brute_wounds.natural_attacks)&set(row.id for row in self.natural_combat.attacks)):
+                raise ValueError('natural combat and Brute sources disagree on speed or attack identity')
+            ws,melee,_ = _generated_combat_ratings(self)
+            for attack in self.natural_combat.attacks:
+                attack.profile(strength=self.strength,weapon_skill=ws,melee=melee,brawn=self.brawn,source_rule_id=NATURAL_ATTACK_RULE_ID)
         if self.injury_policy is TargetInjuryPolicy.CHAMPION and self.endurance is None:
             raise ValueError('generated Champion requires its actual Endurance skill')
         if self.initiative is not None and (type(self.initiative) is not int or self.initiative < 1):
@@ -349,16 +432,23 @@ class GeneratedNpc:
             replace(item)
             if item.kind.value not in GeneratedWeapon._value2member_map_:
                 raise ValueError('generated weapon item has no implemented encounter owner')
+        if any(item.kind is WeaponKind.HOCHLAND_SHARPSHOOTER_RIFLE for item in self.weapons):
+            if self.support is None or not (self.support.rapid_reload and self.support.snipers_nest):
+                raise ValueError('Sharpshooter rifle requires its Rapid Reload and Snipers Nest source')
         if len({item.id for item in self.weapons}) != len(self.weapons):
             raise ValueError('generated initial weapon item IDs must be unique')
         from towr.domain.enchanted_item_models import validate_consumable_sources
         validate_consumable_sources(self.consumables, (item.id for item in (*self.weapons,*self.tools)))
         if {item.id for item in self.tools} & {item.id for item in self.weapons}:
             raise ValueError('generated tools and weapons require distinct source item IDs')
-        if (not any(item.initial_location is WeaponItemLocation.HELD for item in self.weapons)
+        if (not (self.natural_combat is not None and not self.natural_combat.usable_hands) and not any(item.initial_location is WeaponItemLocation.HELD for item in self.weapons)
                 or any(item.kind in (WeaponKind.KNUCKLEDUSTERS,WeaponKind.GROTARGGS_HAMMER)
                     for item in self.weapons)) and self.brawn is None:
             raise ValueError('Unarmed and Knuckledusters require an explicit Brawn Skill')
+        if self.monstrosity is not None or self.brute_wounds is not None:
+            ws,melee,_ = _generated_combat_ratings(self)
+            for attack in (self.monstrosity or self.brute_wounds).natural_attacks:
+                attack.profile(strength=self.strength,weapon_skill=ws,melee=melee,brawn=self.brawn)
         has_throwing = any(weapon_profile(item.kind).group is WeaponGroup.THROWING for item in self.weapons)
         if has_throwing != (self.throwing is not None):
             raise ValueError('Throwing belongs to the complete inventory containing actual Throwing items')
@@ -381,6 +471,9 @@ class GeneratedNpc:
         elif self.agilulf_code_confirmed is not None:
             raise ValueError('chivalric confirmation belongs to actually worn Agilulf')
         validate_mount_rider(self.mount,self.rider_kind)
+        from towr.domain.pc_mount_models import validate_monster_rider_source
+        from towr.domain.talent_actor_models import generated_talent_owner_facts
+        validate_monster_rider_source(self,generated_talent_owner_facts(self).origin)
         requirements = weapon_ranged_requirements(tuple(item.kind for item in self.weapons))
         if requirements is None:
             if self.ranged is not None:
@@ -491,16 +584,19 @@ class GeneratedNpc:
         definition_id = 'generated:' + actor_id
         resilience, attacks, protection = generated_npc_profiles(self)
         champion = self.injury_policy is TargetInjuryPolicy.CHAMPION
+        limit = generated_wound_limit(self)
         definition = NpcDefinition(definition_id,
-            'authored:generated-champion' if champion else 'authored:generated-minion',self.injury_policy,
-            None if champion else 1, resilience, attacks, protection, generated_components=self,
-            talents=self.talents, talent_facts=self.talent_facts,groups=self.groups,scrutiny=self.scrutiny,perception=self.perception)
+            'authored:generated-'+self.injury_policy.value,self.injury_policy,
+            limit, resilience, attacks, protection, generated_components=self,
+            talents=self.talents, talent_facts=self.talent_facts,groups=self.groups,scrutiny=self.scrutiny,perception=self.perception,
+            monstrosity=self.monstrosity,brute_wounds=self.brute_wounds,support=self.support,swarm=self.swarm,natural_combat=self.natural_combat)
         from towr.domain.talent_vow_models import actor_condition_immunities
-        conditions=ConditionState(frozenset((Condition.BURDENED,))
-            if armour_burden_sources(self.armour,self.strength) else frozenset(),
-            immunities=actor_condition_immunities(self.talents))
+        conditions=ConditionState(immunities=actor_condition_immunities(self.talents,definition))
+        if armour_burden_sources(self.armour,self.strength):
+            conditions=conditions.with_condition(Condition.BURDENED)
         armed = any(item.initial_location is WeaponItemLocation.HELD for item in self.weapons)
-        injury = CharacterInjuryState(conditions=conditions) if champion else ProfileInjuryState(0,1,conditions)
+        injury = CharacterInjuryState(conditions=conditions) if champion else ProfileInjuryState(0,limit,conditions)
+        if self.swarm is not None:injury=initial_profile_swarm_state(actor_id,self.swarm)
         state = NpcParticipantState(actor_id, definition_id, side,
             injury, tuple(attack.id for attack in attacks if armed or attack.hands is None), resilience, armed, self.shield,
             tool_inventory=initial_tool_inventory(actor_id,self.tools))
@@ -682,50 +778,82 @@ def generated_npc_profiles(npc: GeneratedNpc) -> tuple[
     replace(npc)
     bonus = (body_resilience_bonus(npc.armour)+helmet_resilience_bonus(npc.armour)
         +int(npc.shield)+mount_source_resilience_bonus(npc.mount)+int(npc.armour.barding))
-    resilience = ResilienceProfile(npc.toughness,bonus,
+    stone_bonus = int(npc.brute_wounds is not None and npc.brute_wounds.stone_troll)
+    natural_bonus=0 if npc.natural_combat is None else npc.natural_combat.natural_armour
+    resilience = ResilienceProfile(npc.toughness,bonus+stone_bonus+natural_bonus,
         armoured=True if armour_is_worn(npc.armour) and bonus == 0 else None,
         mundane_armour_ward=protects_against_mundane_armour_effects(npc.armour))
     weapon_skill,_,defence = _generated_combat_ratings(npc)
     attacks = tuple(_generated_weapon_attack(npc,item,grip)
         for item in npc.weapons for grip in _generated_item_grips(item))
-    if npc.brawn is not None:
+    if npc.brawn is not None and (npc.natural_combat is None or npc.natural_combat.usable_hands):
         attacks += (_generated_unarmed_profile(npc),)
+    if npc.monstrosity is not None or npc.brute_wounds is not None:
+        _,melee,_ = _generated_combat_ratings(npc)
+        rule_id = MONSTROSITY_ATTACK_RULE_ID if npc.monstrosity is not None else BRUTE_NATURAL_ATTACK_RULE_ID
+        attacks += tuple(attack.profile(strength=npc.strength,weapon_skill=weapon_skill,melee=melee,brawn=npc.brawn,
+            source_rule_id=rule_id) for attack in (npc.monstrosity or npc.brute_wounds).natural_attacks)
+    if npc.natural_combat is not None:
+        _,melee,_ = _generated_combat_ratings(npc)
+        attacks += tuple(attack.profile(strength=npc.strength,weapon_skill=weapon_skill,melee=melee,brawn=npc.brawn,
+            source_rule_id=NATURAL_ATTACK_RULE_ID) for attack in npc.natural_combat.attacks)
+    if npc.monstrosity is not None and npc.monstrosity.giant_attacks:
+        from towr.domain.giant_models import giant_table_profiles
+        attacks += giant_table_profiles()
+    from towr.domain.pc_vampire_models import vampire_source,vampire_fangs_profile
+    if vampire_source(npc.support):
+        attacks += (vampire_fangs_profile(npc.strength,npc.brawn),)
     protection = (
         NpcProtectionProfile('RULE-COMBAT-006:generated-defence',Skill.DEFENCE,
             InlineProfile(weapon_skill,defence)),
         NpcProtectionProfile('RULE-COMBAT-006:generated-athletics',Skill.ATHLETICS,
             InlineProfile(npc.agility,npc.athletics)))
-    if npc.endurance is not None:
+    if npc.natural_combat is not None and not npc.natural_combat.usable_hands:
+        protection=tuple(row for row in protection if row.skill is Skill.ATHLETICS)
+    elif npc.endurance is not None:
         protection += (NpcProtectionProfile('RULE-COMBAT-006:generated-endurance',Skill.ENDURANCE,
             InlineProfile(npc.toughness,npc.endurance)),)
+    if npc.support is not None and npc.support.now_you_see_me:
+        from towr.domain.protection_models import NOW_YOU_SEE_ME_RULE_ID
+        protection += (NpcProtectionProfile(NOW_YOU_SEE_ME_RULE_ID,Skill.STEALTH,InlineProfile(npc.agility,npc.stealth)),)
     return resilience,attacks,protection
+
+
+def generated_wound_limit(npc: GeneratedNpc) -> int | None:
+    if npc.injury_policy is TargetInjuryPolicy.CHAMPION:
+        return None
+    return 1 if npc.injury_policy is TargetInjuryPolicy.MINION else npc.wound_limit
 
 
 def validate_generated_definition(definition: NpcDefinition) -> None:
     """A label alone cannot grant components; rederive every numeric/profile fact."""
     npc = definition.generated_components
     if npc is None:
-        if definition.source_rule_id in ('authored:generated-minion','authored:generated-champion'):
+        if definition.source_rule_id in ('authored:generated-minion','authored:generated-brute','authored:generated-champion','authored:generated-monstrosity'):
             raise ValueError('generated NPC source must retain its complete components')
         return
     resilience,attacks,protection = generated_npc_profiles(npc)
-    champion = npc.injury_policy is TargetInjuryPolicy.CHAMPION
-    if (definition.source_rule_id != ('authored:generated-champion' if champion else 'authored:generated-minion')
+    limit = generated_wound_limit(npc)
+    if (definition.source_rule_id != 'authored:generated-'+npc.injury_policy.value
             or definition.injury_policy is not npc.injury_policy
-            or (definition.wound_limit is not None if champion else
-                type(definition.wound_limit) is not int or definition.wound_limit != 1)
+            or type(definition.wound_limit) is not type(limit) or definition.wound_limit != limit
             or definition.resilience != resilience or definition.attacks != attacks
             or definition.protection != protection
             or type(definition.talents) is not tuple or definition.talents != npc.talents
             or type(definition.talent_facts) is not type(npc.talent_facts)
             or definition.talent_facts != npc.talent_facts
             or definition.groups != npc.groups or definition.scrutiny != npc.scrutiny
-            or definition.perception != npc.perception):
+            or definition.perception != npc.perception or definition.monstrosity != npc.monstrosity
+            or definition.brute_wounds != npc.brute_wounds or definition.support != npc.support or definition.swarm != npc.swarm or definition.natural_combat != npc.natural_combat):
         raise ValueError('NPC combat source differs from its complete generated components')
     # Runtime queries select these stored profiles. Equality alone admits
     # bool/int and str/Enum substitutions in nested impacts and effects.
     _generated_profile_types(definition.attacks, attacks)
     _generated_profile_types(definition.protection, protection)
+    _generated_profile_types(definition.brute_wounds, npc.brute_wounds)
+    _generated_profile_types(definition.support, npc.support)
+    _generated_profile_types(definition.swarm,npc.swarm)
+    _generated_profile_types(definition.natural_combat,npc.natural_combat)
 
 
 def _generated_profile_types(actual, expected):

@@ -5,23 +5,49 @@ import unittest
 from towr.domain.ranged_weapon_profiles import RangedWeaponHands as H, RangedWeaponId, RangedWeaponRange as R
 from towr.domain.test_models import Skill
 from towr.domain.weapon_catalog import (
-    MAGIC_WEAPON_KINDS, WEAPON_PROFILES, WeaponBook, WeaponDamageKind as D,
+    MAGIC_WEAPON_KINDS, NPC_ONLY_WEAPON_KINDS, WEAPON_PROFILES, WeaponBook, WeaponDamageKind as D,
     WeaponGroup as G, WeaponKind as W, WeaponProfile, WeaponTrait as T,
     weapon_is_magical, weapon_is_physical, weapon_printed_damage, weapon_profile,
 )
 
 
 class WeaponCatalogTests(unittest.TestCase):
-    def test_complete_book_inventory_has_fifty_unique_rows_in_source_order(self):
-        self.assertEqual(len(W),50)
-        self.assertEqual(len(WEAPON_PROFILES),50)
-        self.assertEqual(len({profile.kind for profile in WEAPON_PROFILES}),50)
+    def test_complete_book_inventory_has_unique_rows_in_source_order(self):
+        self.assertEqual(len(W),57)
+        self.assertEqual(len(WEAPON_PROFILES),57)
+        self.assertEqual(len({profile.kind for profile in WEAPON_PROFILES}),57)
         self.assertEqual(set(profile.kind for profile in WEAPON_PROFILES),set(W))
         self.assertEqual(tuple(profile.kind for profile in WEAPON_PROFILES),tuple(W))
         self.assertEqual(sum(profile.source_book is WeaponBook.PLAYER_GUIDE for profile in WEAPON_PROFILES),40)
         self.assertEqual(len(MAGIC_WEAPON_KINDS),9)
         self.assertEqual(sum(profile.magical for profile in WEAPON_PROFILES),9)
         self.assertTrue({kind.value for kind in RangedWeaponId} <= {kind.value for kind in W})
+
+    def test_brute_card_weapons_keep_printed_damage_hands_sources_without_pc_traits(self):
+        rows = (
+            (W.LARGE_CLUB, 182, 1, H.ONE_HANDED),
+            (W.HOOKS_BLADES_AND_MACES, 148, 2, H.TWO_HANDED),
+            (W.SCYTHING_HALBERD, 169, 2, H.TWO_HANDED),
+            (W.KHOPESH, 169, 1, H.ONE_HANDED),
+            (W.PLANKS_AND_HAMMERS, 160, 0, H.ONE_HANDED),
+        )
+        self.assertEqual(NPC_ONLY_WEAPON_KINDS, {row[0] for row in rows}|{W.ASSORTED_PROJECTILES,W.HOCHLAND_SHARPSHOOTER_RIFLE})
+        for kind, page, offset, hands in rows:
+            with self.subTest(kind=kind):
+                profile = weapon_profile(kind)
+                self.assertEqual((profile.source_book, profile.source_chapter, profile.source_page),
+                    (WeaponBook.GAMEMASTER_GUIDE, 'VII', page))
+                self.assertEqual((profile.skill, profile.maximum_range, profile.hands,
+                    profile.damage_kind, profile.damage_value, profile.trait_codes),
+                    (Skill.MELEE, R.CLOSE, hands, D.STRENGTH, offset, ()))
+                self.assertFalse(profile.magical)
+                self.assertTrue(profile.physical)
+        projectile = weapon_profile(W.ASSORTED_PROJECTILES)
+        self.assertEqual((projectile.source_book,projectile.source_chapter,projectile.source_page),
+            (WeaponBook.GAMEMASTER_GUIDE,'VII',160))
+        self.assertEqual((projectile.skill,projectile.optimum_range_min,projectile.optimum_range_max,
+            projectile.hands,projectile.damage_kind,projectile.damage_value,projectile.trait_codes),
+            (Skill.THROWING,R.SHORT,R.MEDIUM,H.ONE_HANDED,D.STRENGTH,1,()))
 
     def test_twenty_pg_melee_rows_keep_printed_damage_hands_range_and_skill(self):
         # PG1.4 IV93, in the table's order. Values are the printed S offsets.

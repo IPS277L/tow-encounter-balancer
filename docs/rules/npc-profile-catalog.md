@@ -460,6 +460,12 @@ Native/trials/count search/current JSON1 исполняют полный чан�
 
 Реализация: [catalog](../../src/towr/domain/pc_npc_catalog.py), [Rage](../../src/towr/domain/pc_npc_ability_models.py), [Help](../../src/towr/domain/pc_npc_help_models.py), [W1 Drained](../../src/towr/domain/pc_npc_wound_models.py). Проверки: [catalog/source](../../tests/unit/test_m45_pc_melee_loadout_catalog.py), [native interactions](../../tests/unit/test_m45_pc_melee_loadout_execution.py), [JSON/trials/16составов](../../tests/integration/test_m45_pc_melee_loadout_chunk.py).
 
+### Хохландский стрелок (Hochland Sharpshooter)
+
+Актуальная полная карточка GM1.1 VII114 (`RULE-PROFILE-IMPERIAL-002`): Brute2, WS3/BS4/S3/T4/I4/Ag4/Re3/Fel2, Normal, Resilience5 armoured, W1 Cancel Aim. Default3, Shooting5, Awareness4, Dexterity5, Stealth4, Willpower4; Athletics Protection4d/4. Винтовка (Hochland Long Rifle) Medium–Extreme, 4d/5, Damage6, 2H, Armour ignored, +1d Wounds Table, Reload3, без Aim атака Grim. Axe Close3d/3, Damage3, 1H. Rapid Reload после успешного Dexterity даёт немедленное Aim или Attack тем же оружием при отсутствии Staggered и движения на своём ходу. Sniper’s Nest игнорирует Difficult Terrain в woodland. Общий предел Extreme требует действительного Aim (PG1.4 V114–118).
+
+Полный [книжный источник](../../src/towr/domain/book_brute_sources.py), [общий грант](../../src/towr/domain/pc_rapid_reload_models.py), [профили винтовок](../../src/towr/domain/ranged_weapon_profiles.py), [исполнение и проверка](../../tests/integration/test_sharpshooter_native.py). Для составных NPC и генерации применяется явная пара способностей; исходная фиксированная Axe-only карточка выше остаётся отдельным loadout-примером.
+
 <a id="halfling-stealth-m44"></a>
 
 ## M44 — Halfling Thief и Stealth Protection
@@ -686,7 +692,7 @@ Current PC JSON1 требует attack.secondary_effects:0–1descriptor exactki
 | 144 | Bestigor | Brute (2 Wounds) | при 0 Wounds не может выбрать Give Ground/Prone, при 1 Wound следующая attack Glorious; woodland Difficult Terrain игнорируется; перед attack может добровольно получить Staggered, если его нет; Staggered даёт `+1d к Melee attacks` |
 | 145 | Chaos Warhound | Minion | Pinning Claws запрещают Give Ground; woodland Difficult Terrain игнорируется |
 | 147 | Minotaur | Brute (3 Wounds) | при 1–2 Wounds получает `+1d Melee` за Wound; attacks по Staggered/Prone/Wounded получают `+1d Wounds Table`; Give Ground от attack даёт Broken; action Brawn Opposed лучшим Defence/Endurance врага в выбранной Zone Medium Range: победа Staggered всем остальным, поражение Staggered самому Minotaur |
-| 148 | Dragon Ogre | Brute (4 Wounds) | при 2–3 Wounds теряет Raking Claws; Raking Claws атакуют каждого enemy в Close Range по одному; Give Ground даёт Broken; первый Charge battle разряжает молнию: после Charge attack все остальные в Zone получают Staggered, Dragon Ogre снимает свой; Wound от spell/magical attack перезаряжает следующий Charge |
+| 148 | Dragon Ogre | Brute (4 Wounds) | при 2–3 Wounds теряет Raking Claws; Raking Claws атакуют каждого enemy в Close Range по одному; Give Ground даёт Broken; первый Charge battle разряжает молнию: при разряде все остальные в Zone немедленно получают Staggered, Dragon Ogre снимает свой после Charge attack; Wound от spell/magical attack перезаряжает следующий Charge |
 | 149 | Centigor | Brute (2 Wounds) | при 1 Wound Prone; woodland Difficult Terrain игнорируется; перед Charge attack все существа Close Range, у которых ещё нет Staggered, получают Staggered |
 | 151 | Bray-Shaman | Champion, Level 2 Wizard | woodland Difficult Terrain игнорируется; `+1d Casting`, если у него либо Wizard в Long Range есть Miscast dice; round Willpower opposition; memorised Mantle of Ghorok, Viletide, Devolve |
 | 152 | Beastman Chieftain | Champion | woodland Difficult Terrain игнорируется; перед attack может добровольно получить Staggered; пока Staggered, все Melee attacks Glorious; Brayhorn action + Leadership: за success выбирается слышащий Beastman, который немедленно move на Zone, получает Staggered либо снимает Staggered |
@@ -792,3 +798,39 @@ Current PC JSON1 требует explicit enemy.holds_shield и attack.range_max:
 | 187 | Skin Wolf | Brute (3 Wounds) | перед attack может добровольно получить Staggered, который даёт `+1d Melee`; end turn без Staggered может получить Staggered и вылечить одну неогненную Wound, одновременно накладывая Staggered на всех существ Close Range |
 
 Все ограничения rider и inherited Abilities перечислены явно: например, Dragon Rider не получает все неназванные свойства Dragon profile. `Giant Attacks` требует RNG на каждую Attack action и дальнейший typed resolver выбранной строки; `Stomp`, breaths, Foul Stench и Skin Wolf pulse имеют разные target selectors.
+
+## Профильные пороги ран Брутов (Brutes)
+
+GM1.1, гл. VII, с. 92–93. Полный сверенный перечень основных таблиц и вариантов:
+
+| Страница | Профиль | Порог до поражения |
+| --- | --- | --- |
+| 98, 101 | Имперский чиновник (Empire Official), Имперский рыцарь (Empire Knight) | W1: Broken / Drained соответственно |
+| 103, 104, 107, 114 | Имперский огр (Imperial Ogre), Страж пивовара (Dwarf Brewguard), Эльфийский торговец (Elf Merchant), Хохландский стрелок (Hochland Sharpshooter) | W1: Normal Speed / Distracted от атакующего / Staggered / отмена Aim |
+| 116, 122, 136 | Рыцарь Белого волка (Knight of the White Wolf), Флагеллянт (Flagellant), Белый волк (White Wolf) | W1: Drained / Recover лечит рану, W0 Feel No Pain / Drained |
+| 138, 144, 147 | Разоргор (Razorgor), Медведь (Bear), Бестигор (Bestigor), Минотавр (Minotaur) | +1d Melee за рану / W1–2 Drained / W0 запрет выбранного Give Ground/Prone, W1 Glorious следующей атаки / +1d Melee за рану |
+| 148, 149, 159, 169 | Драконоогр (Dragon Ogre), Центигор (Centigor), Большой орк (Big ’Un), Страж-умертвие (Wight Guard) | W2–3 нет Raking Claws / W1 Prone / W1 Drained / W2 поражение |
+| 175–176 | Демигриф (Demigryph), Великий олень (Great Stag), Пегас (Pegasus) | W1–2 Drained / W2 Drained / W1 утрата Fly и посадка на следующем ходу |
+| 182, 187 | Тролль (Troll), включая Stone/River, Волк-оборотень (Skin Wolf) | W1–2 Regeneration / Warped Form |
+
+Общий компонент `brute_wounds` реализует перечисленные пороги и текущую проверку доступности названной атаки. Состояния применяются на фактической ране/подтверждении последствий. Источники эффекта первой раны и огненных ран остаются в истории. Обычная регенерация использует отдельный от Чудовищной регенерации (Monstrous Regeneration) запрос K1, общий банк происхождения ран. Границы и решения — [ADR-0185](../decisions/ADR-0185-generated-brutes-and-npc-types.md#профильные-пороги-ран-брутов-brutes). Специальные действия и полные книжные loadouts остаются в соответствующих строках текущей матрицы.
+
+
+## Общая интеграция дополнительных способностей NPC
+
+GM1.1 VII97, 100–102, 113–125, 133–138, 143–152, 157–160, 164, 170–174, 180, 183–185. Текущие механизмы составного источника и фактического боя — [ADR-0185](../decisions/ADR-0185-generated-brutes-and-npc-types.md#рои-великан-местность-врождённая-магия-и-верховые-greenskins). Связи с реализацией — в [трассировке](../rule-traceability.md). В частности, Swarms имеют конечный Exacting Test; Giant Attacks имеют реальный d10 и физические последствия; наземное Swallow Whole сохраняет captor/captive; врождённая магия NPC не выдаёт приобретённый Wizard; лесной проход и Greenkin mounts используют общую фактическую геометрию. Актуальные границы и проверки — [статус](../project-status.md#npc--рои-великан-местность-и-врождённая-магия-ночной-режим).
+
+### Природные атаки и врождённые заклинания NPC
+
+GM1.1 VII128–131,136–138,143–153,157,162,171,175,183,186. Подключены реальные природные атаки с общим набором `natural_combat`, Pin and Tear, Enduring Strength, Dark Spirit, полный набор врождённых заклинаний перечисленных в VII магов и отдельный начальный Changeling. Vampire и Troll Hag используют фактические источники типа существа, раны и независимые эффекты. Ограничения Changeling, сроки и точные решения — [ADR-0185](../decisions/ADR-0185-generated-brutes-and-npc-types.md#врождённая-магия-природные-атаки-и-начальный-changeling). Mother Knows Best проверен адресно; иные профильные способности и комбинации остаются в очереди приёмки.
+
+
+### Текущая интеграция питомцев, транспорта и городских способностей
+
+GM1.1 VII96–98,103,107,109,134,160,186; PG1.4 IV91, V124–126,129. Dog и Hunting Bird подключены через общий источник питомца, с собственным состоянием и фактическими защитой/наблюдением. Lurker, Streetwise, Hard Bargain, Professional Pride и Heard It All Before используют действительные проверки и конкретный контекст сцены. Pump Wagon использует общий механизм сухопутного транспорта, реальный Snotling Swarm и профильные Faults. Смена облика (Changeling) допускает явный переход к настоящему печатному боевому профилю и один объявленный возврат к исходной гуманоидной форме на собственном ходу. Раны (Wounds) Чемпиона (Champion) сохраняются, возврат к Приспешнику (Minion) или Бруту (Brute) требует отсутствия принятых ран и несовместимой истории тела. Предметы остаются на земле до фактического подбора. [Принятая процедура](../decisions/ADR-0185-generated-brutes-and-npc-types.md#обратная-смена-облика-changeling--принято), [покрытие](../project-status.md).
+
+GM1.1 VII134, PG1.4 VII145. Собака (Dog) хранит собственную позицию и подтверждённую сторону Порога портала (Portal’s Threshold). Она следует за добровольным фактическим маршрутом хозяина, включая успешную часть коллективного пути и переход внутри зоны. Принудительное перемещение и телепортация хозяина оставляют собаку на её позиции. «Лучший друг человека» (Man’s Best Friend) требует совпадения зоны, подтверждённых местных сторон и положения относительно воды; восстановление контакта происходит при фактическом сближении. У Билокации (Bilocation) используется выбранное физическое тело. [Принятая процедура](../decisions/ADR-0185-generated-brutes-and-npc-types.md#питомцы-у-порога-портала-portals-threshold--принято).
+
+GM1.1 VII96,103 и VI81; PG1.4 IV92, V116–120. Физическая кража (Thieving Blighter) и карманная кража с противодействием Уличной смекалки (Streetwise) передают одну существующую единицу в переносимое снаряжение фактического держателя. Оружейные и инструментальные проверки используют навыки держателя и его разрешения, расход и происхождение предмета сохраняются. Сценарий выбытия и подбор исходным владельцем описаны в [принятом решении](../decisions/ADR-0185-generated-brutes-and-npc-types.md#владение-похищенным-снаряжением--принято).
+
+Повторная передача, GM1.1 VII103 и PG1.4 V116–120: фактический прибывший обладатель переносимой вещи или способности Вора (Thieving Blighter) определяется по объявленному источнику/номеру появления. Новый физический ID следует из его собственного полного инвентаря. Третий подбирающий требует отдельного объявления на раунд, доступной руки и фактического контакта с предметом, с обычной ценой действия. [Принятый контракт](../decisions/ADR-0185-generated-brutes-and-npc-types.md#повторная-передача-и-фактические-появления--принято).

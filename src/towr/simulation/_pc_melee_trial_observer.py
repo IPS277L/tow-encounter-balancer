@@ -59,6 +59,8 @@ def build_pc_melee_trial_record(scenario, trial_index, seed, result, counts, *,
         if policy.actor_id in scenario.enemy_activation_order)
     from towr.domain.pc_fascinating_rift_models import rift_departed_actor_ids
     rift_departures = rift_departed_actor_ids(result.state)
+    from towr.domain.pc_group_retreat_models import retreat_departed_pc_ids,group_retreat_completed
+    retreat_departures=retreat_departed_pc_ids(result.state)
     deaths = result.defeated_pc_ids
     return PcMeleeTrialRecord(scenario, trial_index, seed, result.outcome,
         result.executed_actions, result.started_rounds, result.completed_rounds, deaths,
@@ -85,6 +87,8 @@ def build_pc_melee_trial_record(scenario, trial_index, seed, result, counts, *,
             for enemy in scenario.enemies), aim=aim,potion_use_counts=potion_counts,
         rift_departed_pc_ids=tuple(member.actor_id for member in scenario.party
             if member.actor_id in rift_departures and member.actor_id not in deaths),
+        retreated_pc_ids=tuple(member.actor_id for member in scenario.party if member.actor_id in retreat_departures and member.actor_id not in deaths),
+        group_retreat_completed=group_retreat_completed(result.state),
         magic_counts=magic_counts,
         rapid_reload_counts=rapid_reload_counts,
         immediate_attack_counts=immediate_attack_counts,
@@ -93,7 +97,7 @@ def build_pc_melee_trial_record(scenario, trial_index, seed, result, counts, *,
         oath_counts=oath_counts,
         npc_aim_counts=(tuple(PcAimCount(actor,counts.npc_aim[actor]) for actor in npc_aim_actors)
             if npc_aim_actors else None),
-        pc_extra_attack_counts=(tuple(PcExtraAttackCount(member.actor_id,counts.duellist[member.actor_id])
+        pc_extra_attack_counts=(tuple(PcExtraAttackCount(member.actor_id,counts.pc_extra[member.actor_id])
             for member in scenario.party) if pc_extra_attack_actors(scenario) else None),
         pc_ranged_counts=(tuple(PcRangedCount(actor,counts.pc_shots[actor],counts.pc_bonus_shots[actor],
             counts.pc_ranged_help[actor],counts.pc_bonus_help[actor],counts.pc_reload[actor],counts.pc_swaps[actor])

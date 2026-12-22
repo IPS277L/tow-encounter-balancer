@@ -32,9 +32,13 @@ def validate_pc_hit_effects(effects: tuple[ConditionOnHitSpec | ProneBeforeGiveG
         if type(effect.rule_id) is not str or not effect.rule_id.strip():
             raise TypeError('PC hit effect requires its exact source Rule ID')
         if type(effect) is ProneBeforeGiveGroundSpec:
+            from towr.domain.monstrosity_models import MONSTROSITY_PRONE_RULE_ID
+            from towr.domain.ogre_models import OGRE_THROW_RULE_ID
+            from towr.domain.giant_models import GIANT_THROW_RULE_ID
+            from towr.domain.pc_crown_models import MIGHTY_ANTLERS_CHARGE_RULE_ID
             if type(effect.affects_monstrosities) is not bool:
                 raise TypeError('pre-Stagger Prone requires its exact bool flag')
-            if not ((effect.rule_id==CRUSHING_WEIGHT_PRONE_RULE_ID and effect.affects_monstrosities)
+            if not ((effect.rule_id in (CRUSHING_WEIGHT_PRONE_RULE_ID,MONSTROSITY_PRONE_RULE_ID,GIANT_THROW_RULE_ID,OGRE_THROW_RULE_ID,MIGHTY_ANTLERS_CHARGE_RULE_ID) and effect.affects_monstrosities)
                     or (effect.rule_id==HORSE_NOBLE_STEED_RULE_ID and not effect.affects_monstrosities)
                     or (effect.rule_id in (PEGASUS_KNIGHTS_RULE_ID,GREAT_STAG_KNIGHTS_RULE_ID) and effect.affects_monstrosities)):
                 raise ValueError('pre-Stagger Prone requires its complete Crushing Weight or Noble Steed source')
@@ -54,6 +58,9 @@ def _primary_hit_effects(effects):
     from towr.domain.pc_frightening_models import FRIGHTENING_RULE_ID
     from towr.domain.pc_necromancy_battlefield_models import FACE_OF_DEATH_RULE_ID
     from towr.domain.pc_raise_dead_models import SKELETON_FEARSOME
+    from towr.domain.pc_brute_ability_models import BRUTE_FEARSOME_RULE_ID
+    from towr.domain.pc_nehekharan_models import NEHEKHARAN_FEARSOME_RULE_ID
+    from towr.domain.pc_vampire_models import VAMPIRE_FEARSOME_RULE_ID
     if type(effects) is not tuple or len(set(effects))!=len(effects):
         raise ValueError('primary hit effects require unique complete typed sources')
     primary=[]
@@ -66,18 +73,21 @@ def _primary_hit_effects(effects):
             replace(effect)
             if (effect.condition is not Condition.BROKEN or effect.rule_id not in
                     (DEMIGRYPH_FEARSOME_RULE_ID,GREAT_STAG_FEARSOME_RULE_ID,SKELETAL_STEED_FRIGHTENING_RULE_ID,
-                        WHITE_WOLF_SOURCE+':fearsome',FRIGHTENING_RULE_ID,FACE_OF_DEATH_RULE_ID,SKELETON_FEARSOME)
+                        WHITE_WOLF_SOURCE+':fearsome',FRIGHTENING_RULE_ID,FACE_OF_DEATH_RULE_ID,SKELETON_FEARSOME,
+                        BRUTE_FEARSOME_RULE_ID,NEHEKHARAN_FEARSOME_RULE_ID,VAMPIRE_FEARSOME_RULE_ID)
                     or effect.rule_id != FACE_OF_DEATH_RULE_ID and effect.broken_recovery_threshold != 1):
                 raise ValueError('after-Give-Ground Condition lost its actual creature ability')
             # This conditional reaction is validated against the actual
             # Stagger receipt; it is not an unconditional on-hit effect.
         elif type(effect) is ConditionOnGiveGroundOrWoundSpec:
             from towr.domain.pc_night_dweller_models import NIGHT_DWELLER_RULE_ID
+            from towr.domain.pc_monstrosity_models import TERRIFYING_RULE_ID
             from towr.domain.pc_ignite_missiles_models import IGNITE_MISSILES_ABLAZE
             from towr.domain.pc_fire_spell_models import FLAMING_SWORD_ABLAZE
             replace(effect)
             if effect not in (IGNITE_MISSILES_ABLAZE, FLAMING_SWORD_ABLAZE, ConditionOnGiveGroundOrWoundSpec(
-                    Condition.BROKEN, NIGHT_DWELLER_RULE_ID, EffectClassification.PSYCHOLOGICAL)):
+                    Condition.BROKEN, NIGHT_DWELLER_RULE_ID, EffectClassification.PSYCHOLOGICAL),
+                    ConditionOnGiveGroundOrWoundSpec(Condition.BROKEN,TERRIFYING_RULE_ID,EffectClassification.PSYCHOLOGICAL)):
                 raise ValueError('conditional hit effect lost its actual source')
         else:
             primary.append(effect)
@@ -226,11 +236,15 @@ def morr_attack_wound_sources(state, roll):
 def hit_condition_sources_from_attack(request: AttackActionExecutionRequest,result: ResolutionResult
         ) -> tuple[PcHitConditionSource,...]:
     from towr.domain.pc_net_models import is_net_impact
-    if is_net_impact(request.kernel_request.attack.impact_spec):
-        return ()  # Net has its own primary-impact cause bank.
+    if is_net_impact(request.kernel_request.attack.impact_spec) and result.attack.outcome is AttackOutcome.HIT:
+        result=replace(result,condition_applications=result.condition_applications[1:])
     from towr.domain.weapon_impact_preparation import is_stagger_weapon_impact,is_oil_impact
+    from towr.domain.attack_models import ConditionImpactSpec
+    from towr.domain.ogre_models import OGRE_SHOVE_RULE_ID
+    primary=request.kernel_request.attack.impact_spec
     if (is_stagger_weapon_impact(request.kernel_request.attack.impact_spec)
-            or is_oil_impact(request.kernel_request.attack.impact_spec)) and result.attack.outcome is AttackOutcome.HIT:
+            or is_oil_impact(request.kernel_request.attack.impact_spec)
+            or type(primary) is ConditionImpactSpec and primary.rule_id==OGRE_SHOVE_RULE_ID) and result.attack.outcome is AttackOutcome.HIT:
         # The primary application is authenticated by the impact owner; it is
         # not an additional ongoing Drained source or a second application.
         result=replace(result,condition_applications=result.condition_applications[1:])

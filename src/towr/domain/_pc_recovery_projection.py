@@ -59,7 +59,10 @@ def project_pc_recovery_step(state,proof,finish,pc_actor,member):
         before = state.enemy(actor).state.injury
         expected = PcNpcRecoverProof(request,canonical,before,flagellant_recovered_injury(before,canonical))
         _same(proof,expected,'NPC Recover changed its actor, receipt, heal or source')
-        return finish(round_state=canonical.round_state,enemies=_enemy_update(state,actor,expected.injury))
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        from towr.domain.pc_npc_wound_models import after_brute_healing
+        return finish(round_state=canonical.round_state,**pc_actor_npc_update(state,actor,
+            injury=after_brute_healing(state,actor,before,expected.injury)))
     if type(proof) is PcBattlefieldRecoverProof:
         _ready(state)
         if pc_melee_selected_action(state) is not CombatActionKind.RECOVER:

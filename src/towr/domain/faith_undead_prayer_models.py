@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     from towr.domain.pc_portal_prayer_models import PortalPhysicalView
+    from towr.domain.pc_vehicle_portal_models import PortalVehicleTractionBody
 
 
 LAST_RITES_RULE_ID = 'RULE-FAITH-003:last-rites'
@@ -285,6 +286,7 @@ class PortalCrossingRequest:
     current_caster_willpower: PrayerTestRequest | None = None
     tie_break: TieBreak | None = None
     attached_subject:PortalAttachedBodySource|None=field(default=None,kw_only=True)
+    traction_subject:PortalVehicleTractionBody|None=field(default=None,kw_only=True)
     physical_body_id:str|None=field(default=None,kw_only=True)
 
     def __post_init__(self):
@@ -315,7 +317,8 @@ class PortalCrossingRequest:
         spatial_actor=self.creature.actor_id
         if self.physical_body_id is not None:
             _id(self.physical_body_id,'actual Bilocation threshold body')
-            if self.attached_subject is not None or not self.physical_body_id.endswith(':bilocation-body'):
+            if (self.attached_subject is not None or self.traction_subject is not None
+                    or not self.physical_body_id.endswith(':bilocation-body')):
                 raise ValueError('Portal crossing must identify the actual independent Bilocation body')
         if self.attached_subject is not None:
             _canonical(self.attached_subject,PortalAttachedBodySource,'actual attached threshold creature')
@@ -326,9 +329,25 @@ class PortalCrossingRequest:
             if attached.actor_id in tuple(row.entity_id for row in self.battlefield.spatial.placements):
                 raise ValueError('a ridden body has no second independent Portal Placement')
             spatial_actor=attached.rider_entity_id
+        if self.traction_subject is not None:
+            from towr.domain.pc_vehicle_portal_models import PortalVehicleTractionBody
+            from towr.domain.pc_mount_models import CombatMount
+            traction = self.traction_subject
+            _canonical(traction, PortalVehicleTractionBody, 'actual attached traction creature')
+            if (self.attached_subject is not None or traction.actor_id != self.creature.actor_id
+                    or traction.conditions != self.creature_conditions
+                    or traction.animal.kind is not CombatMount.SKELETAL_STEED
+                    or self.creature.mind is not UndeadMind.MINDLESS):
+                raise ValueError('Portal traction crossing must retain the actual undead animal and own Conditions')
+            if traction.actor_id in tuple(row.entity_id for row in self.battlefield.spatial.placements):
+                raise ValueError('attached traction has no independent Portal Placement')
+            spatial_actor = traction.driver_id
         placement = self.battlefield.spatial.placement_for(spatial_actor)
         if self.attached_subject is not None and placement.side_id!=self.attached_subject.current_body.snapshot.state.side.value:
             raise ValueError('attached Portal body must belong to its actual rider side')
+        if self.traction_subject is not None and (placement.side_id != self.traction_subject.side_id
+                or placement.zone_id != self.traction_subject.vehicle.zone_id):
+            raise ValueError('Portal traction must retain its actual carriage side and Zone')
         if placement.zone_id != geometry.origin_zone_id:
             raise ValueError('threshold crossing changed the creature actual starting Zone')
         if not self.battlefield.spatial.graph.contains(geometry.destination_zone_id):

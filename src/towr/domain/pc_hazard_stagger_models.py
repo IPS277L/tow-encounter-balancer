@@ -111,11 +111,6 @@ class PcHazardStaggerProof:
         from towr.domain.pc_martyr_hazard_models import validate_pc_martyr_hazard_interception
         validate_pc_martyr_hazard_interception(self.source, self.result,self.request.target_id)
         if self.result.profile_wound is not None:
-            from towr.domain.pc_actor_models import pc_actor_npc_snapshot, pc_companion
-            from towr.domain.pc_faith_casting_models import validate_faith_magic_profile_aftermath
-            if pc_companion(self.source, self.request.target_id) is None:
-                validate_faith_magic_profile_aftermath(
-                    pc_actor_npc_snapshot(self.source, self.request.target_id).definition, self.result.profile_wound)
             hazard_stagger_disposition(self)
 
     @property
@@ -241,10 +236,15 @@ def apply_pc_hazard_profile_ack(before, proof, updates):
     if not updates['pending']: updates['pending_actor_id'] = None
     target = proof.target_id
     from towr.domain.pc_actor_models import pc_actor_injury, pc_actor_npc_update, pc_companion
-    if pc_companion(before, target) is not None:
-        from towr.domain.pc_companion_effect_models import companion_profile, companion_wound_band_injury
-        injury=companion_wound_band_injury(companion_profile(before, target), pc_actor_injury(before, target))
-        updates.update(pc_actor_npc_update(before, target,injury=injury))
+    if type(proof.change) is ProfileStateChangeRequest:
+        injury = pc_actor_injury(before,target)
+        if pc_companion(before,target) is not None:
+            from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
+            injury = companion_wound_band_injury(companion_profile(before,target),injury)
+        else:
+            from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+            injury = actor_brute_profile_bands(before,target,injury,proof.change)
+        updates.update(pc_actor_npc_update(before,target,injury=injury))
         from towr.domain.faith_morr_hazard_price_models import MorrHazardProfileAftermath
         from towr.domain.faith_morr_death_models import append_morr_mortality
         bank=list(updates.get('morr_protections',before.morr_protections))

@@ -31,7 +31,8 @@ def npc_equipment_resilience(definition, actor_id, *, shield_held, mount_source,
         bonus=definition.resilience.bonus-int(creature_source.shield_hand is not None)+int(shield_held)
         return ResilienceProfile(definition.resilience.toughness,bonus,
             armoured=(True if armour_is_worn(creature_source.armour) else definition.resilience.armoured)
-                if bonus==0 else None,mundane_armour_ward=definition.resilience.mundane_armour_ward)
+                if bonus==0 else None,non_armour_bonus=definition.resilience.non_armour_bonus,
+                mundane_armour_ward=definition.resilience.mundane_armour_ward)
     if components is None:
         if mount_source is not None:
             raise ValueError('numeric NPC definitions cannot invent a mount component')
@@ -54,14 +55,17 @@ def npc_equipment_resilience(definition, actor_id, *, shield_held, mount_source,
     bonus = (body_resilience_bonus(armour) + helmet_resilience_bonus(armour)
         - int(rusted_body and armour.benefit in MUNDANE_BODY_ARMOUR) + int(shield_held and not rusted_shield)
         + (mount_source_resilience_bonus(components.mount) + int(armour.barding and not rusted_barding) if mounted else 0))
-    return ResilienceProfile(components.toughness, bonus,
+    stone_bonus = int(components.brute_wounds is not None and components.brute_wounds.stone_troll)
+    natural=getattr(components,'natural_combat',None)
+    natural_bonus=0 if natural is None else natural.natural_armour
+    return ResilienceProfile(components.toughness, bonus+stone_bonus+natural_bonus,
         armoured=True if (armour_is_worn(armour) or shield_held) and bonus == 0 else None,
         mundane_armour_ward=definition.resilience.mundane_armour_ward)
 
 
 def npc_mount_resilience_source(state, actor_id, *, mounted=None):
-    from towr.domain.pc_npc_source_registry import pc_npc_source
-    initial=pc_npc_source(state,actor_id)
+    from towr.domain.pc_npc_source_registry import pc_npc_current_source
+    initial=pc_npc_current_source(state,actor_id)
     if mounted is not None and type(mounted) is not bool:
         raise TypeError('mount override must retain an exact mounted boolean')
     definition = initial.definition
@@ -94,7 +98,7 @@ def npc_mount_resilience_source(state, actor_id, *, mounted=None):
     return actual if mounted is None else replace(actual, mounted=mounted)
 
 
-def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=None):
+def _npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=None):
     if shield_held is not None and type(shield_held) is not bool:
         raise TypeError('Shield override must retain an exact held boolean')
     from towr.domain.pc_actor_models import pc_companion
@@ -104,7 +108,7 @@ def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=
         if shield_held is not None or mounted is not None:
             raise ValueError('a summoned natural creature has no equipment or mount override')
         return summon.source.definition.resilience
-    from towr.domain.pc_npc_source_registry import pc_npc_source,pc_npc_actor_ids
+    from towr.domain.pc_npc_source_registry import pc_npc_current_source,pc_npc_actor_ids
     if (actor_id not in pc_npc_actor_ids(state)
             and pc_companion(state,actor_id) is not None):
         if shield_held is not None or mounted is not None:
@@ -115,19 +119,19 @@ def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=
         base = profile.definition.resilience
         if profile.barding and armour_rust_damage(state,pc_companion(state,actor_id).rider_id,
                 RustObjectKind.BARDING) is RustDamage.RUSTED:
-            return replace(base,bonus=0)
+            return replace(base,bonus=base.bonus-1)
         return base
     mount = npc_mount_resilience_source(state, actor_id, mounted=mounted)
-    initial = pc_npc_source(state,actor_id)
+    initial = pc_npc_current_source(state,actor_id)
     enemy = state.enemy(actor_id)
     if initial.state.actor_id != actor_id or enemy.state.actor_id != actor_id:
         raise ValueError('NPC equipment queries cannot alias another actual actor')
     if enemy.definition != initial.definition:
         raise ValueError('NPC equipment cannot replace its immutable initial definition')
-    from towr.domain.pc_reinforcement_models import pc_reinforcement
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
-    arrival=pc_reinforcement(state,actor_id)
-    complete=arrival.source.npc if arrival is not None and type(arrival.source.npc) is FullCreatureSource else None
+    source=pc_npc_creature_source(state,actor_id)
+    complete=source if type(source) is FullCreatureSource else None
     if initial.definition.generated_components is None and complete is None and shield_held is not None:
         raise ValueError('numeric NPC definitions cannot invent a physical Shield transition')
     from towr.domain.pc_npc_weapon_inventory import npc_has_working_shield
@@ -144,6 +148,12 @@ def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=
     if spectral_rider(state,actor_id) is not None and (pc_is_mounted(state,actor_id) if mounted is None else mounted):
         return replace(base,bonus=base.bonus+1,armoured=True)
     return base
+
+
+def npc_base_equipment_resilience(state, actor_id, *, shield_held=None, mounted=None):
+    base=_npc_base_equipment_resilience(state,actor_id,shield_held=shield_held,mounted=mounted)
+    from towr.domain.pc_greenskin_magic_models import morks_curse_armour_resilience
+    return morks_curse_armour_resilience(state,actor_id,base)
 
 
 def npc_current_resilience(state, actor_id, *, shield_held=None, mounted=None):

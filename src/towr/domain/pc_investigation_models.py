@@ -6,6 +6,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from towr.domain.condition_models import Condition
+from towr.domain.faith_favour_models import FaithFavourTestPurpose
 from towr.domain.pc_arcane_observation_models import (
     ArcaneObservationKind, PcArcaneObservation, arcane_observation_skill, instinctive_spite_observation,
     spoken_bargain_reason,
@@ -46,6 +47,7 @@ class PcInvestigationOpportunity:
     sight_required: bool = False
     gm_confirmation_id: str | None = None
     obstacle_confirmation_id: str | None = None
+    wilderness_purpose: FaithFavourTestPurpose | None = None
 
     def __post_init__(self):
         if type(self.applicable_lore_ids) is not tuple:
@@ -71,12 +73,19 @@ class PcInvestigationOpportunity:
             raise ValueError('only a real Test can use or exchange Lore dice')
         if self.kind is InvestigationKind.LORE_TEST and self.skill is None:
             raise ValueError('a Lore Test requires its actual Skill')
-        if self.kind is InvestigationKind.GAMBLING:
+        if self.wilderness_purpose is not None:
+            from towr.domain.pc_taal_priest_models import WILDERNESS_PURPOSES
+            if (type(self.wilderness_purpose) is not FaithFavourTestPurpose or self.wilderness_purpose not in WILDERNESS_PURPOSES
+                    or self.skill is None or self.kind is InvestigationKind.GAMBLING
+                    or self.wilderness_purpose is FaithFavourTestPurpose.WILDERNESS_STEALTH and self.skill is not Skill.STEALTH
+                    or type(self.gm_confirmation_id) is not str or not self.gm_confirmation_id.strip()):
+                raise ValueError('wilderness purpose requires an actual confirmed qualifying Skill Test')
+        elif self.kind is InvestigationKind.GAMBLING:
             if (self.skill is None or type(self.gm_confirmation_id) is not str
                     or not self.gm_confirmation_id.strip()):
                 raise ValueError('gambling requires a GM-confirmed game of chance and its actual Skill')
         elif self.gm_confirmation_id is not None:
-            raise ValueError('only gambling requires this confirmation')
+            raise ValueError('only gambling or a wilderness Test uses the GM confirmation')
 
 
 def validate_investigation_scene(rows, last_zone):
@@ -96,6 +105,9 @@ def validate_investigation_actors(scene, ids, max_rounds, descriptions):
     for row in scene.investigation_opportunities:
         if row.actor_id not in ids or row.round_number > max_rounds:
             raise ValueError('investigation must name an actual initial actor and round')
+        if row.wilderness_purpose is not None and not any(zone.index==row.zone and zone.wilderness
+                for zone in scene.wilderness_zones):
+            raise ValueError('wilderness Test requires its actual confirmed wilderness Zone')
         if row.skill is None or row.actor_id not in descriptions:
             continue
         description = descriptions[row.actor_id]
@@ -244,12 +256,17 @@ def investigation_test(state, opportunity):
         else f'{state.source.id}:{actor}:{opportunity.id}:investigate')
     test = _social_test(state,actor,identifier,opportunity.skill,None,
         sight_required=opportunity.sight_required,ignore_drained=insight_exception,assisted=insight)
+    if opportunity.wilderness_purpose is not None:
+        from towr.domain.pc_taal_priest_models import taal_wilderness_test
+        test=taal_wilderness_test(state,actor,test,opportunity.wilderness_purpose,
+            f'{state.source.facts.zone_id}:zone:{opportunity.zone}')
     if opportunity.kind is InvestigationKind.GAMBLING and not drained and actor_has_talent(state,actor,TalentId.LUCKY):
         from towr.domain.lucky_models import LUCKY_RULE_ID, LuckyGamblingTestPreparationRequest
         from towr.rules.lucky_resolution import prepare_lucky_gambling_test
         test = prepare_lucky_gambling_test(LuckyGamblingTestPreparationRequest(
             test.id+':lucky',actor,opportunity.id,test,(LUCKY_RULE_ID,))).test
-    distraction_rules = (DISTRACTED_TEST_RULE_ID,HATRED_DISTRACTION_RULE_ID)
+    from towr.domain.pc_troll_hag_models import TROLL_BRAINZ_RULE_ID
+    distraction_rules = (DISTRACTED_TEST_RULE_ID,HATRED_DISTRACTION_RULE_ID,TROLL_BRAINZ_RULE_ID)
     dice = test.dice_modifiers
     if insight_exception:
         dice = tuple(row for row in dice if row.rule_id not in distraction_rules)

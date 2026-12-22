@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from towr.domain.bound_spell_object_models import BoundSpellObjectDestructionResult
+    from towr.domain.pc_bound_object_models import PcBoundMagicDestruction
 
 from towr.domain.condition_models import Condition, ConditionState
 from towr.domain.exacting_test_models import (
@@ -187,7 +188,7 @@ class OngoingBoundSpellCompletionRequest:
     """
     id: str
     dispel: OngoingDispelResult
-    destruction: BoundSpellObjectDestructionResult
+    destruction: BoundSpellObjectDestructionResult|PcBoundMagicDestruction
     lifetime: OngoingSpellLifetimeSnapshot
 
     def __post_init__(self):
@@ -199,7 +200,9 @@ class OngoingBoundSpellCompletionRequest:
     @property
     def end_request_id(self):
         # Diagnostic request aliases cannot create a new cleanup entitlement.
-        parts=(self.instance.id,self.dispel.action.id,self.destruction.action.id)
+        from towr.domain.pc_bound_object_models import PcBoundMagicDestruction
+        destruction_id=(self.destruction.id if type(self.destruction) is PcBoundMagicDestruction else self.destruction.action.id)
+        parts=(self.instance.id,self.dispel.action.id,destruction_id)
         return 'bound-spell-end:'+':'.join(str(len(value))+':'+value for value in parts)
 
 
@@ -220,6 +223,7 @@ class OngoingBoundSpellCompletionResult:
 
 def _validate_bound_completion(source):
     from towr.domain.bound_spell_object_models import BoundSpellObjectDestructionResult
+    from towr.domain.pc_bound_object_models import PcBoundMagicDestruction
     if type(source) is not OngoingBoundSpellCompletionRequest:
         raise TypeError('bound completion requires its exact complete typed source')
     _id(source.id)
@@ -228,10 +232,11 @@ def _validate_bound_completion(source):
     if (not source.dispel.progress.completed or not source.dispel.awaiting_object_destruction
             or source.dispel.source.instance.bound_object is None):
         raise ValueError('bound completion requires completed Exacting dispelling of this bound spell')
-    if (type(source.destruction) is not BoundSpellObjectDestructionResult
+    if (type(source.destruction) not in (BoundSpellObjectDestructionResult,PcBoundMagicDestruction)
             or not _same(source.destruction,replace(source.destruction))):
         raise ValueError('bound completion requires canonical physical destruction evidence')
-    if not source.destruction.destroyed or source.destruction.destroyed_object is None:
+    if type(source.destruction) is BoundSpellObjectDestructionResult and (
+            not source.destruction.destroyed or source.destruction.destroyed_object is None):
         raise ValueError('an unsuccessful attempt does not destroy the bound object')
     instance=source.instance
     if (source.destruction.battle_id != instance.battle_id
@@ -245,7 +250,7 @@ def _validate_bound_completion(source):
         raise ValueError('an ended, expired or foreign spell cannot be completed again')
     dispel_action=source.dispel.action
     destruction_action=source.destruction.action
-    if ((dispel_action.actor_id,dispel_action.round_number,dispel_action.slot_index)
+    if destruction_action is not None and ((dispel_action.actor_id,dispel_action.round_number,dispel_action.slot_index)
             == (destruction_action.actor_id,destruction_action.round_number,destruction_action.slot_index)
             or dispel_action.id == destruction_action.id):
         raise ValueError('physical destruction and dispelling cannot reuse the same action slot')

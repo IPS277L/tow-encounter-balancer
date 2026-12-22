@@ -49,6 +49,7 @@ from towr.domain.pc_melee_models import (PcMeleeFacts,PcMeleeWeapon,PcRangedProf
     PcRangedReloadHandPolicy,PcRepeaterBonusPolicy)
 from towr.domain.pc_magic_source_models import PcWizardProfile, PcSpellId
 from towr.domain.resolution_models import TargetInjuryPolicy
+from towr.adapters._pc_melee_scenario_json import parse_npc_support,parse_swarm,parse_natural_combat,parse_brute_wounds,parse_monstrosity,parse_monstrosity_choice,parse_mounted_monster_targets
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
 from towr.domain.pc_single_combat_models import PcSingleCombatPair
 from towr.adapters._pc_melee_scenario_json import parse_scene_features
@@ -112,6 +113,9 @@ def _validate_target_metadata(document):
                     or sum(candidate['outcomes'].values()) != candidate['trials']
                     or candidate['mean_started_rounds'] > maximum):
                 raise ValidationError('target assessment contradicts candidate accounting/budget')
+            retreats=candidate.get('party_retreated_count',0)
+            if retreats>candidate['outcomes']['party_defeated'] or retreats and not candidate['replay']['scenario'].get('battlefield',{}).get('group_retreat'):
+                raise ValidationError('Retreat count requires actual declared retreat and party defeats')
             if candidate['target_assessment'] != asdict(expected):
                 raise ValidationError('joint target metadata differs from the reported aggregate')
             if stage == 'validations':
@@ -300,6 +304,16 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
                 tuple(tuple(GeneratedAbility(a) for a in group) for group in values) if name == 'abilities' else
                 tuple(TalentId(v) for v in values) if name == 'allowed_talents' else
                 tuple(TargetInjuryPolicy(v) for v in values) if name == 'injury_policy' else
+                tuple(parse_monstrosity(v,path_prefix=f'/search_space/allowed_monstrosity_sources/{i}',error_type=DynamicEncounterInputError)
+                    for i,v in enumerate(values)) if name == 'allowed_monstrosity_sources' else
+                tuple(parse_brute_wounds(v,path_prefix=f'/search_space/allowed_brute_wound_sources/{i}',error_type=DynamicEncounterInputError)
+                    for i,v in enumerate(values)) if name == 'allowed_brute_wound_sources' else
+                tuple(parse_swarm(v,path_prefix=f'/search_space/allowed_swarm_sources/{i}',error_type=DynamicEncounterInputError)
+                    for i,v in enumerate(values)) if name == 'allowed_swarm_sources' else
+                tuple(parse_natural_combat(v,path_prefix=f'/search_space/allowed_natural_combat_sources/{i}',error_type=DynamicEncounterInputError)
+                    for i,v in enumerate(values)) if name == 'allowed_natural_combat_sources' else
+                tuple(parse_npc_support(v,path_prefix=f'/search_space/allowed_support_sources/{i}',error_type=DynamicEncounterInputError)
+                    for i,v in enumerate(values)) if name == 'allowed_support_sources' else
                 parse_generated_magic_sources(values,path='/search_space/allowed_magic_sources',error_type=DynamicEncounterInputError) if name == 'allowed_magic_sources' else
                 parse_generated_scrutiny_sources(values,path='/search_space/allowed_scrutiny_sources',error_type=DynamicEncounterInputError) if name=='allowed_scrutiny_sources' else
                 parse_generated_perception_sources(values,path='/search_space/allowed_perception_sources',error_type=DynamicEncounterInputError) if name=='allowed_perception_sources' else
@@ -319,6 +333,9 @@ def parse_dynamic_encounter_request(text: str | bytes) -> DynamicEncounterComman
         search['master_seed'] = parse_seed(search['master_seed'], DynamicEncounterInputError, '/search/master_seed')
         request = build_value(DynamicEncounterInputError, '/', DynamicEncounterRequest,
             party=tuple(party),npc_allies=npc_allies,
+            monstrosity_reactions=tuple(parse_monstrosity_choice(row,path_prefix='/monstrosity_reactions',
+                error_type=DynamicEncounterInputError) for row in document.get('monstrosity_reactions',())),
+            mounted_monster_targets=parse_mounted_monster_targets(document.get('mounted_monster_targets',()),path='/mounted_monster_targets',error_type=DynamicEncounterInputError),
             ongoing_spells=parse_initial_spell_seeds(document.get('ongoing_spells',()),
                 path='/ongoing_spells',error_type=DynamicEncounterInputError),
             player_side_activation_order=(None if document.get('player_side_activation_order') is None
@@ -392,6 +409,7 @@ def candidate_document(request,candidate):
         document['npc_aim_counts'] = [asdict(item) for item in candidate.summary.npc_aim_counts]
     if candidate.summary.magic_counts is not None:
         document['magic_counts'] = [asdict(item) for item in candidate.summary.magic_counts]
+    if candidate.summary.party_retreated_count:document['party_retreated_count']=candidate.summary.party_retreated_count
     return document
 
 

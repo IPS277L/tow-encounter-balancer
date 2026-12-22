@@ -187,11 +187,6 @@ def _broken_removable(state, target, injury):
     if type(injury) is CharacterInjuryState:
         if has_ongoing_condition(injury, Condition.BROKEN):
             return False
-    elif injury.wounds:
-        from towr.domain.pc_actor_models import pc_actor_npc_snapshot
-        from towr.domain.pc_npc_wound_models import OFFICIAL_DEFINITION_IDS
-        if pc_actor_npc_snapshot(state,target).definition.id in OFFICIAL_DEFINITION_IDS:
-            return False
     return Condition.BROKEN not in (
         pc_prayer_ongoing_conditions(state,target) | external_magic_conditions(state,target)
         | pc_ailment_conditions(state,target))
@@ -345,6 +340,8 @@ def _plan(state):
     if state.battlefield is None:return None
     actor=_actor(state,include_apparition=True)
     if actor is None or state.pending or state.pending_wound is not None or state.magic_pending is not None:return None
+    from towr.domain.pc_monster_landing_models import expected_monster_landing
+    if expected_monster_landing(state) is not None:return None
     from towr.domain.pc_pit_of_despair_models import pit_burial
     if pit_burial(state,actor) is not None:return None
     if pc_broken_turn_blocked(state):return None

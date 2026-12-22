@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_bestigor_models import PcNpcBloodRageProof
     from towr.domain.pc_flagellant_models import PcNpcRecoverProof,PcFlagellantMissWoundProof
     from towr.domain.pc_warped_form_models import PcWarpedFormActivationProof,PcWarpedFormTargetProof
+    from towr.domain.pc_monster_regeneration_models import PcTrollRegenerationProof, PcMonstrousRegenerationProof
     from towr.domain.pc_blunderbuss_models import PcBlunderbussNearbyProof,PcBlunderbussTargetProof
     from towr.domain.injury_models import ProfileWoundRequest,ProfileWoundResult
     from towr.domain.minion_defeat_models import NpcDefeatDisposition
@@ -27,7 +28,11 @@ def npc_trait_body_types():
     from towr.domain.pc_bestigor_models import PcNpcBloodRageProof
     from towr.domain.pc_flagellant_models import PcNpcRecoverProof,PcFlagellantMissWoundProof
     from towr.domain.pc_warped_form_models import PcWarpedFormActivationProof
-    return (PcDefensiveStanceProof,PcNpcBloodRageProof,PcNpcRecoverProof,PcFlagellantMissWoundProof,PcWarpedFormActivationProof)
+    from towr.domain.pc_monster_regeneration_models import PcTrollRegenerationProof, PcMonstrousRegenerationProof
+    from towr.domain.pc_troll_stupidity_models import PcTrollStupidityProof
+    from towr.domain.pc_quickening_storm_models import PcQuickeningStormCleanupProof
+    return (PcDefensiveStanceProof,PcNpcBloodRageProof,PcNpcRecoverProof,PcFlagellantMissWoundProof,
+        PcWarpedFormActivationProof,PcMonstrousRegenerationProof,PcTrollRegenerationProof,PcTrollStupidityProof,PcQuickeningStormCleanupProof)
 
 
 def npc_wave_body_types():
@@ -72,7 +77,7 @@ def npc_wave_pre_wound_state(request,result):
 @dataclass(frozen=True,slots=True)
 class MorrNpcTraitBody:
     source:PcMeleeState
-    proof:PcDefensiveStanceProof|PcNpcBloodRageProof|PcNpcRecoverProof|PcFlagellantMissWoundProof|PcWarpedFormActivationProof
+    proof:PcDefensiveStanceProof|PcNpcBloodRageProof|PcNpcRecoverProof|PcFlagellantMissWoundProof|PcWarpedFormActivationProof|PcMonstrousRegenerationProof|PcTrollRegenerationProof
     target_id:str=field(init=False)
     previous_state:CharacterInjuryState|ProfileInjuryState=field(init=False)
     state:CharacterInjuryState|ProfileInjuryState=field(init=False)

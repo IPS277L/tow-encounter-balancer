@@ -47,7 +47,11 @@ def _rapid_reload_observations(result):
             continue
         replace(slot)
         grant=slot.rapid_reload
-        if grant.actor_id in tuple(ally.state.actor_id for ally in result.source.npc_allies):continue
+        if grant.actor_id not in counts:
+            non_roster = {ally.state.actor_id for ally in result.source.npc_allies}
+            non_roster.update(row.source.actor_id for row in result.state.reinforcements)
+            if grant.actor_id in non_roster:
+                continue  # Allied and arrived NPC actions are outside original-roster counters.
         if slot.index!=2 or not slot.executed or grant.actor_id not in counts:
             raise ValueError('Rapid Reload observation lacks its actual executed owned action2')
         key=(grant.actor_id,grant.round_number,grant.slot_request_id)

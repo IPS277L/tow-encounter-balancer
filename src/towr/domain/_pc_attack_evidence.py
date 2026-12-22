@@ -3,14 +3,14 @@
 from dataclasses import replace
 from towr.domain._pc_projection_common import _same
 from towr.domain.attack_models import (
-    AttackOutcome, DamageImpactSpec, ImpactOutcome, MissConsequence, NearbyTargetsStaggerSpec,
+    AttackOutcome, DamageImpactSpec, ConditionImpactSpec, ImpactOutcome, MissConsequence, NearbyTargetsStaggerSpec,
 )
 from towr.domain.condition_models import (
     Condition, ConditionState, StaggerChoice, StaggerOutcome, StaggerResult,
 )
 from towr.domain.injury_models import (
     CharacterInjuryState, CharacterWoundRequest, CharacterWoundType, MinionStaggerDefeatCause,
-    MinionStaggerDefeatResult, ProfileNpcType, ProfileStateChangeRequest, ProfileWoundResult,
+    MinionStaggerDefeatResult,
 )
 from towr.domain.pc_hit_condition_models import (
     expected_pc_hit_target, hit_condition_sources_from_attack, pc_pre_stagger_target,
@@ -29,11 +29,22 @@ from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleRollReques
 
 def _canonical_attack(request, attack):
     from towr.domain.brawn_impact_models import BrawnDisplacementImpactSpec
+    from towr.domain.gullet_models import GulletImpactSpec
+    from towr.domain.giant_models import GiantThrowImpactSpec
+    from towr.domain.ogre_models import OGRE_SHOVE_RULE_ID
     from towr.domain.weapon_impact_preparation import is_stagger_weapon_impact,is_oil_impact,is_blast_impact
+    from towr.domain.swarm_models import SwarmExterminationImpactSpec
+    if type(request.impact_spec) is SwarmExterminationImpactSpec:
+        from towr.rules.attack_resolution import _resolve_attack_after_tests
+        _test_result(request.attacker_test,attack.attacker_test)
+        _same(attack,_resolve_attack_after_tests(request,attack.attacker_test,attack.defender_test),
+            'Extermination changed its actual unopposed Test')
+        return
     if type(attack.request_id) is not str or not (isinstance(attack.impact_spec,DamageImpactSpec)
             or is_net_impact(attack.impact_spec) or is_stagger_weapon_impact(attack.impact_spec)
             or is_oil_impact(attack.impact_spec) or is_blast_impact(attack.impact_spec)
-            or type(attack.impact_spec) is BrawnDisplacementImpactSpec):
+            or type(attack.impact_spec) is ConditionImpactSpec and attack.impact_spec.rule_id==OGRE_SHOVE_RULE_ID
+            or type(attack.impact_spec) in (BrawnDisplacementImpactSpec,GulletImpactSpec,GiantThrowImpactSpec)):
         raise TypeError('PC Attack requires its exact ID and ordinary Damage spec')
     replace(attack.impact_spec)
     if isinstance(attack.impact_spec,DamageImpactSpec):
@@ -97,6 +108,15 @@ class _SufferWoundDecision:
 
 
 def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
+    from towr.domain.swarm_models import is_swarm_injury
+    from towr.domain.gullet_models import GulletImpactSpec
+    from towr.domain.ogre_models import OGRE_SHOVE_RULE_ID
+    shove=type(kernel.attack.impact_spec) is ConditionImpactSpec and kernel.attack.impact_spec.rule_id==OGRE_SHOVE_RULE_ID
+    if is_swarm_injury(kernel.target_state) or type(kernel.attack.impact_spec) is GulletImpactSpec or shove:
+        from towr.rules.kernel import _resolve_kernel_attack_after_test, _NoProfileImpactDice
+        _same(result,_resolve_kernel_attack_after_test(kernel,result.attack,_NoProfileImpactDice()),
+            'Special Attack changed its actual no-damage result')
+        return
     from towr.domain.talisman_protection_models import protection_receipt
     if state is not None:
         from towr.domain.pc_talisman_protection import validate_native_protection
@@ -112,6 +132,18 @@ def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
         canonical = _resolve_kernel_attack_after_test(kernel,result.attack,dice,decisions=choices)
         dice.exhausted()
         _same(result,canonical,'Attack changed its actual Talisman protection and consequences')
+        return
+    if kernel.monstrosity_reaction is not None or kernel.mounted_monstrosity is not None:
+        from towr.rules.kernel import _resolve_kernel_attack_after_test, _RecordedProfileImpactChoices, _NoProfileImpactDice
+        from towr.domain.pc_give_ground_models import pc_attack_decisions
+        choices = _RecordedProfileImpactChoices(result)
+        if state is not None:
+            choices = pc_attack_decisions(state, action_request, choices)
+        from towr.domain.pc_magic_models import _ReplayD10
+        dice = _ReplayD10(result.character_wound.table_roll.values) if result.character_wound is not None else _NoProfileImpactDice()
+        canonical = _resolve_kernel_attack_after_test(kernel, result.attack, dice, decisions=choices)
+        if type(dice) is _ReplayD10:dice.exhausted()
+        _same(result, canonical, 'Monstrosity Attack changed its actual impact or choice')
         return
     if result.bilocation_reveal is not None or kernel.bilocation_target is not None:
         from towr.rules.kernel import _resolve_kernel_attack_after_test, _RecordedProfileImpactChoices
@@ -189,7 +221,8 @@ def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
                 from towr.domain.pc_give_ground_models import pc_attack_decisions
                 decisions=pc_attack_decisions(state,action_request,decisions)
             expected_stagger=resolve_stagger(StaggerRequest(kernel.id+':stagger',conditions,
-                kernel.can_target_leave_zone,kernel.target_has_given_ground_this_round),decisions=decisions)
+                kernel.can_target_leave_zone,kernel.target_has_given_ground_this_round,
+                must_choose_wound=kernel.must_choose_wound),decisions=decisions)
         else:
             expected_stagger = StaggerResult(kernel.id+':stagger',conditions.with_condition(Condition.STAGGERED),
                 StaggerOutcome.CONDITION_ADDED,(),None,False,False)
@@ -206,13 +239,12 @@ def _ordinary_resolution(kernel, result, *, state=None, action_request=None):
 
 def _unarmed_application(kernel,attack):
     if attack.outcome is not AttackOutcome.HIT:return None
-    if kernel.target_effect_immunities:
-        raise ValueError('Unarmed requires its actual ordinary Condition source without unmodelled immunities')
-    from towr.domain.condition_models import ConditionApplicationResult
-    rule=kernel.attack.impact_spec.rule_id
-    conditions=kernel.target_state.conditions
-    return ConditionApplicationResult(kernel.id+':condition-impact',conditions.with_condition(Condition.STAGGERED),
-        Condition.STAGGERED,conditions.has(Condition.STAGGERED),False,rule,None,(rule,))
+    from towr.domain.condition_models import ConditionApplicationRequest
+    from towr.rules.condition_effect_resolution import resolve_condition_application
+    spec=kernel.attack.impact_spec
+    return resolve_condition_application(ConditionApplicationRequest(kernel.id+':condition-impact',
+        kernel.target_state.conditions, spec.condition, spec.rule_id, spec.classification,
+        immunities=kernel.target_effect_immunities))
 
 
 def _expected_brawn_resolution(kernel,attack):
@@ -232,7 +264,7 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
     """Validate and project one real K1 strike, independently of action receipts."""
     expected = request
     member = state.participant(pc_actor) if pc_actor is not None else None
-    from towr.domain.pc_actor_models import pc_actor_npc_update, pc_actor_npc_snapshot, pc_companion
+    from towr.domain.pc_actor_models import pc_actor_npc_update, pc_companion
     companion_target = pc_companion(state, expected.target_id) is not None
     from towr.domain.pc_summon_registry_models import pc_summon
     from towr.domain.pc_reinforcement_models import pc_reinforcement
@@ -272,6 +304,11 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
                     if row.actor_id==expected.target_id else row for row in updates['party'])
             else:updates.update(pc_actor_npc_update(state, expected.target_id, injury=result.target_state))
         return updates
+    from towr.domain.swarm_models import is_swarm_injury
+    if is_swarm_injury(expected.kernel_request.target_state):
+        _ordinary_resolution(expected.kernel_request,result,state=state,action_request=expected)
+        return dict(**target_updates(),pending=result.follow_ups,pending_wound=None,
+            pending_actor_id=pending_owner if result.follow_ups else None)
     before,_ = pc_pre_stagger_target(expected.kernel_request,result.attack.outcome)
     from towr.domain.talisman_protection_models import protection_receipt
     if protection_receipt(result) is not None:
@@ -283,6 +320,12 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
         return dict(**target_updates(hit_sources=hit_sources,net_sources=net_sources),pending=result.follow_ups,
             pending_wound=result.pending_character_wound,pending_actor_id=pending_owner
                 if result.follow_ups or result.pending_character_wound else None)
+    if result.monstrosity_impact is not None and (expected.kernel_request.mounted_monstrosity is None
+            or result.monstrosity_impact.reaction_requested or result.monstrosity_impact.staggered_applied):
+        from towr.domain.resolution_models import MonstrosityReactionRequest
+        reaction = next((row for row in result.follow_ups if type(row) is MonstrosityReactionRequest),None)
+        return dict(**target_updates(), pending=result.follow_ups, pending_wound=None,
+            pending_actor_id=(reaction.target_id if reaction else pending_owner) if result.follow_ups else None)
     if result.bilocation_reveal is not None:
         hit_sources = ((*member.hit_condition_sources, *hit_condition_sources_from_attack(expected, result))
             if member is not None and expected.target_id == pc_actor else None)
@@ -305,14 +348,21 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
         return dict(**target_updates(hit_sources=hit_sources),pending=result.follow_ups,pending_wound=None,
             pending_actor_id=expected.target_id)
     from towr.domain.brawn_impact_models import BrawnDisplacementImpactSpec
-    if type(expected.kernel_request.attack.impact_spec) is BrawnDisplacementImpactSpec:
-        return dict(**target_updates(),
+    from towr.domain.gullet_models import GulletImpactSpec
+    from towr.domain.ogre_models import OGRE_SHOVE_RULE_ID
+    impact=expected.kernel_request.attack.impact_spec
+    if type(impact) in (BrawnDisplacementImpactSpec,GulletImpactSpec) or type(impact) is ConditionImpactSpec and impact.rule_id==OGRE_SHOVE_RULE_ID:
+        hit_sources=((*member.hit_condition_sources,*hit_condition_sources_from_attack(expected,result))
+            if member is not None and expected.target_id==pc_actor else None)
+        return dict(**target_updates(hit_sources=hit_sources),
             pending=result.follow_ups,pending_wound=None,
             pending_actor_id=(expected.target_id if result.attack.outcome is AttackOutcome.HIT else pending_owner)
                 if result.follow_ups else None)
     from towr.domain.weapon_impact_preparation import is_stagger_weapon_impact,is_oil_impact,is_blast_impact
     if is_oil_impact(expected.kernel_request.attack.impact_spec) or is_blast_impact(expected.kernel_request.attack.impact_spec):
-        return dict(**target_updates(), pending=result.follow_ups,pending_wound=None,
+        hit_sources=((*member.hit_condition_sources,*hit_condition_sources_from_attack(expected,result))
+            if member is not None and expected.target_id==pc_actor else None)
+        return dict(**target_updates(hit_sources=hit_sources), pending=result.follow_ups,pending_wound=None,
             pending_actor_id=pending_owner if result.follow_ups else None)
     unarmed=is_stagger_weapon_impact(expected.kernel_request.attack.impact_spec)
     staggered_impact=result.attack.impact is ImpactOutcome.STAGGERED or unarmed
@@ -392,55 +442,22 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
         if pending_wound.wound_result.negated_by_rule_id is not None:
             followups = (ConsumeWoundNegationRequest(expected.kernel_request.id,
                 pending_wound.wound_result.negated_by_rule_id),)
-    elif result.profile_wound is not None and result.profile_wound.negated_by_rule_id is not None:
-        from towr.domain.injury_models import (
-            ProfileWoundRequest, ProfileDecapitationCause, validate_profile_wound_result_provenance,
-        )
-        kernel = expected.kernel_request
-        source = ProfileWoundRequest(kernel.id+':wound',
-            ProfileNpcType(pc_actor_npc_snapshot(state, expected.target_id).definition.injury_policy.value),
-            before, kernel.additional_profile_wounds,
-            negation_options=kernel.wound_negation_options,
-            decapitation_cause=(ProfileDecapitationCause(kernel.id+':wound', expected.target_id)
-                if kernel.fixed_character_wound is not None else None))
-        validate_profile_wound_result_provenance(source, result.profile_wound)
-        base_target = result.profile_wound.state
-        followups = (ConsumeWoundNegationRequest(kernel.id, result.profile_wound.negated_by_rule_id),
-            *((result.profile_wound.state_change,) if result.profile_wound.wounds_inflicted > 0 else ()))
     else:
         if result.character_wound is not None or result.pending_character_wound is not None:
             raise ValueError('NPC profile Wound cannot carry a PLAYER lifecycle branch')
-        wounds = min(before.wounds+1,before.wound_limit)
-        from towr.domain.injury_models import ProfileDecapitationCause
-        decapitation=(ProfileDecapitationCause(expected.kernel_request.id+':wound',expected.target_id)
-            if expected.kernel_request.fixed_character_wound is not None else None)
-        defeated = wounds == before.wound_limit or decapitation is not None
-        target = replace(before,wounds=wounds,defeated=defeated,
-            conditions=before.conditions.without_condition(Condition.STAGGERED),defeat_cause=decapitation)
-        base_target = target
-        _same(getattr(result.profile_wound,'state',None),target,'NPC profile Wound changed unrelated state')
-        npc_type = ProfileNpcType(pc_actor_npc_snapshot(state, expected.target_id).definition.injury_policy.value)
-        change = ProfileStateChangeRequest(npc_type,before.wounds,wounds,defeated)
-        if type(result.profile_wound) is not ProfileWoundResult:
-            raise TypeError('NPC profile Wound requires its typed K1 result')
-        if result.profile_wound.state != target or result.profile_wound.state_change != change:
-            raise ValueError('NPC Wound lacks its exact profile change')
+        from towr.rules.injury_resolution import profile_wound_request_for_impact
+        from towr.domain.injury_models import validate_profile_wound_result_provenance
+        kernel = expected.kernel_request
+        injury = before if result.stagger is None else replace(before,conditions=result.stagger.state)
+        source = profile_wound_request_for_impact(kernel,injury)
         profile = result.profile_wound
-        replace(profile.state)
-        replace(result.target_state)
-        ConditionState(profile.state.conditions.conditions)
-        _same((profile.request_id,profile.wounds_requested,profile.wounds_inflicted,profile.applied_rule_ids),
-            (expected.kernel_request.id+':wound',1,1,() if decapitation is None else (decapitation.rule_id,)),
-            'NPC profile Wound has a foreign source or count')
-        if (type(profile.wounds_requested) is not int or type(profile.wounds_inflicted) is not int
-                or type(profile.state_change.previous_wounds) is not int
-                or type(profile.state_change.current_wounds) is not int
-                or type(profile.state_change.defeated) is not bool
-                or not isinstance(profile.state_change.npc_type,ProfileNpcType)):
-            raise TypeError('NPC profile Wound requires typed source/count fields')
-        if type(profile.request_id) is not str:
-            raise TypeError('NPC profile Wound ID must be a string')
-        followups = (change,)
+        validate_profile_wound_result_provenance(source,profile)
+        base_target = profile.state
+        followups = ()
+        if profile.negated_by_rule_id is not None:
+            followups = (ConsumeWoundNegationRequest(kernel.id,profile.negated_by_rule_id),)
+        if profile.wounds_inflicted > 0:
+            followups = (*followups,profile.state_change)
     kernel = expected.kernel_request
     accepted_profile_wound = result.profile_wound is not None and result.profile_wound.wounds_inflicted > 0
     stagger_wound_apps = ()

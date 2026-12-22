@@ -18,7 +18,8 @@ from towr.domain.action_execution_models import (CastingAttemptExecutionRequest,
     CastingActionPostTestRequest, CastingActionPostTestResult, CastingActionMiscastPreparationRequest,
     CastingActionMiscastPreparationResult, SkippedCastingTestAfterActionRequest,SkippedCastingTestAfterActionResult)
 from towr.domain.magic_models import MiscastPoolResolutionResult,MiscastPreparationResult,MiscastTableEntryId
-from towr.domain.resolution_models import GiveGroundRequest, StaggerImpactResult
+from towr.domain.resolution_models import GiveGroundRequest, StaggerImpactResult, MonstrosityReactionResolutionResult, MonstrosityReactionResolutionRequest
+from towr.domain.injury_models import MonstrosityImpactResult
 from towr.domain.injury_models import ProfileInjuryState, ProfileWoundResult
 from towr.domain.condition_models import ConditionApplicationResult
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
@@ -28,6 +29,7 @@ from towr.domain.pc_magic_source_models import PcSpellId, pc_spell_definition, p
 from towr.domain.pc_improvised_spell_models import (
     PcImprovisedSpell, PettyEffect, PettyHazardTrigger, casting_spells, petty_area_occupants, petty_spell_area,
 )
+from towr.domain.pc_npc_necromancy_models import NPC_HEAL_SPELLS,PcNecromancyHeal
 from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind, pc_spatial_miscast_tasks
 from towr.domain.test_models import TestResult, DiceModifier, QualityModifier, TestQuality, Skill
 from towr.domain.turn_models import CombatActionKind
@@ -111,7 +113,7 @@ class PcMagicModifier:
         if any(type(value) is not str or not value for value in (self.source_id,self.target_id)):
             raise ValueError('magic modifier requires actor/source IDs')
         if type(self.kind) is not PcMagicTaskKind or self.kind not in (PcMagicTaskKind.PRONE,
-                PcMagicTaskKind.NEXT_TEST_PENALTY,
+                PcMagicTaskKind.NEXT_TEST_PENALTY,PcMagicTaskKind.NEXT_TEST_GRIM,
                 PcMagicTaskKind.FELLOWSHIP_GRIM,PcMagicTaskKind.SPELL_CONDITION):
             raise ValueError('unknown supported magic modifier')
         if (self.kind is PcMagicTaskKind.SPELL_CONDITION) != (type(self.spell_condition) is Condition):
@@ -183,6 +185,12 @@ class PcMiscastRollProof:
         return self.request.target_id
 
 
+from towr.domain.swarm_models import SwarmMagicDefeat
+from towr.domain.pc_greenskin_magic_models import GREENSKIN_SPELLS,PcMorksCurseArmour
+from towr.domain.pc_bray_magic_models import BRAY_SPELLS
+from towr.domain.pc_troll_hag_models import TROLL_HAG_SPELLS,PcBigSmartz
+from towr.domain.pc_daemonologist_magic_models import DAEMONOLOGIST_SPELLS
+
 @dataclass(frozen=True, slots=True)
 class PcMagicEffectProof:
     task: PcMagicTask
@@ -194,7 +202,7 @@ class PcMagicEffectProof:
         | PcMiscastTransport | PcMiscastHazardZone | PcMiscastTransfiguration | PcSpellRecast | PcDaemonArrival
         | PcFascinatingRiftOpening | MiscastSunlightBlindnessResult | MiscastTruthboundResult
         | PcArcaneSight | PcFearedFoeAppearance | MiscastSenseOfLossResult | MiscastNauseatingWaveResult
-        | PcShadowChittering | PcFoodSpoilage | PcWeatherChange | None) = None
+        | PcShadowChittering | PcFoodSpoilage | PcWeatherChange | SwarmMagicDefeat | PcNecromancyHeal | PcMorksCurseArmour | PcBigSmartz | None) = None
     decision: MinionDefeatDecision | None = None
     previous_injury: ProfileInjuryState | CharacterInjuryState | None = field(default=None, kw_only=True)
     gm_disposition: NpcDefeatDisposition | None = field(default=None, kw_only=True)
@@ -202,10 +210,20 @@ class PcMagicEffectProof:
     glorious: FateGloriousSpendResult | None = field(default=None, kw_only=True)
 
     talisman_protection: 'TalismanProtectionRoll | None' = field(default=None, kw_only=True)
+    monstrosity_impact: MonstrosityImpactResult | None = field(default=None, kw_only=True)
+    monstrosity_reaction: MonstrosityReactionResolutionResult | None = field(default=None, kw_only=True)
+    monstrosity_request: 'MonstrosityReactionResolutionRequest | None' = field(default=None, kw_only=True)
 
     def __post_init__(self):
+        if (self.monstrosity_request is None) != (self.monstrosity_reaction is None):
+            raise ValueError('magic Reaction requires its actual complete resolution source')
+        if self.monstrosity_request is not None:
+            replace(self.monstrosity_request)
+            if (self.monstrosity_request.id != self.task.id or self.monstrosity_request.source.target_id not in (self.task.target_id,self.task.target_id+':mount')
+                    or self.monstrosity_reaction.request_id != self.task.id):
+                raise ValueError('magic Reaction changed its actual effect or target')
         if self.task.kind not in (PcMagicTaskKind.SPELL_HAZARD,PcMagicTaskKind.RALLY,PcMagicTaskKind.CURSE_RESISTANCE,
-                PcMagicTaskKind.PIT_RESISTANCE,PcMagicTaskKind.MIND_RAZOR_RESISTANCE,
+                PcMagicTaskKind.PIT_RESISTANCE,PcMagicTaskKind.MIND_RAZOR_RESISTANCE,PcMagicTaskKind.DEVOLVE_RESISTANCE,
                 PcMagicTaskKind.RECAST_SMASH_RESISTANCE,PcMagicTaskKind.MISCAST_RIFT_WITNESS) and (
                 type(self.result) is TestResult or self.fate_decline is not None or self.glorious is not None):
             raise TypeError('this magical effect cannot retain a Test or Fate decision')
@@ -353,6 +371,8 @@ def magic_test_modifiers(state, actor, skill):
             continue
         if modifier.kind is PcMagicTaskKind.NEXT_TEST_PENALTY:
             dice.append(DiceModifier(modifier.source_id, -1))
+        elif modifier.kind is PcMagicTaskKind.NEXT_TEST_GRIM:
+            qualities.append(QualityModifier(modifier.source_id,TestQuality.GRIM))
         elif modifier.kind is PcMagicTaskKind.FELLOWSHIP_GRIM and skill in (Skill.CHARM, Skill.LEADERSHIP):
             qualities.append(QualityModifier(modifier.source_id, TestQuality.GRIM))
     return tuple(dice), tuple(qualities)
@@ -390,7 +410,7 @@ def consume_magic_modifiers(modifiers, proof):
                     visit(getattr(value,field.name))
     visit(proof)
     return tuple(modifier for modifier in modifiers
-        if not (modifier.kind is PcMagicTaskKind.NEXT_TEST_PENALTY and modifier.source_id in used)
+        if not (modifier.kind in (PcMagicTaskKind.NEXT_TEST_PENALTY,PcMagicTaskKind.NEXT_TEST_GRIM) and modifier.source_id in used)
         and (modifier.kind is PcMagicTaskKind.SPELL_CONDITION or (modifier.target_id,modifier.condition) not in removed))
 
 
@@ -484,8 +504,17 @@ def _magic_potency_modifiers(state,actor):
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.pc_talisman_models import actor_talisman
     from towr.domain.talisman_models import talisman_potency_modifiers
-    return (*talent_spell_potency_modifiers(actor_acquired_talents(state,actor)),
-        *talisman_potency_modifiers(actor_talisman(state,actor)))
+    from towr.domain.pc_brute_ability_models import actor_brute_source
+    innate=()
+    bands=actor_brute_source(state,actor)
+    if bands is not None and bands.stone_troll:
+        from towr.rules.stone_troll import stone_troll_spell_potency_modifier
+        innate=(stone_troll_spell_potency_modifier(),)
+    from towr.domain.pc_npc_psychology_models import actor_npc_support
+    from towr.domain.pc_npc_command_models import innate_magic_resistance
+    resistance=tuple(dict.fromkeys((*talent_spell_potency_modifiers(actor_acquired_talents(state,actor)),
+        *innate_magic_resistance(actor_npc_support(state,actor)))))
+    return (*resistance,*talisman_potency_modifiers(actor_talisman(state,actor)),*innate)
 
 
 def spell_effect_potency(state,actor,definition,potency):
@@ -531,7 +560,8 @@ def _fireball_choice(state, actor, centres, definition, potency, maximum_targets
     from towr.domain.pc_bilocation_combat import parked_bilocation_bodies, physical_spell_targets
     from towr.domain.pc_battlefield_models import battlefield_nearby, battlefield_range
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-    living=physical_spell_targets(state,pc_active_actor_ids(state))
+    from towr.domain.pc_trained_pet_models import physical_area_targets,area_target_range,pc_pet
+    living=physical_area_targets(state,pc_active_actor_ids(state),origin=actor)
     parked = {body: (owner, conditions) for owner, body, conditions in parked_bilocation_bodies(state)}
     side=pc_actor_side(state,actor)
     best_targets=()
@@ -541,7 +571,10 @@ def _fireball_choice(state, actor, centres, definition, potency, maximum_targets
         if state.battlefield is not None:
             if battlefield_range(state.battlefield,actor,centre) is RangedWeaponRange.EXTREME:
                 continue
-            nearby=battlefield_nearby(state.battlefield,centre,living)
+            nearby=(*battlefield_nearby(state.battlefield,centre,
+                tuple(target for target in living if pc_pet(state,target) is None)),
+                *(target for target in living if pc_pet(state,target) is not None
+                    and area_target_range(state,centre,target) is RangedWeaponRange.CLOSE))
         else:
             nearby=tuple(target for target in living if target!=centre)
         targets=platter_violent_targets(state,actor,(centre,*nearby))
@@ -615,11 +648,53 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
         if (lore_id is not None and definition.lore_id!=lore_id
                 or available_successes is not None and available_successes<definition.casting_value):
             continue
+        from towr.domain.pc_npc_necromancy_models import NPC_BUFF_SPELLS,npc_necromancy_buff_plan
+        if spell in NPC_BUFF_SPELLS:
+            choice=npc_necromancy_buff_plan(state,actor,spell,potency,target_priority,maximum_targets,zone_id=zone_id,recast=recast)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best=choice
+            continue
         if spell in (PcSpellId.DESTROY_UNDEAD, PcSpellId.VANHELS_DANSE_MACABRE):
             from towr.domain.pc_necromancy_models import necromancy_plan
             choice = necromancy_plan(state, actor, spell, potency, target_priority, maximum_targets, recast=recast)
             if choice.spell is not None and (choice.value > best.value + 1e-12 or only_spell is not None):
                 best = choice
+            continue
+        if spell in DAEMONOLOGIST_SPELLS:
+            from towr.domain.pc_daemonologist_magic_models import daemonologist_spell_plan
+            choice=daemonologist_spell_plan(state,actor,spell,potency,target_priority,maximum_targets,zone_id=zone_id,recast=recast)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best=choice
+            continue
+        if spell in TROLL_HAG_SPELLS:
+            from towr.domain.pc_troll_hag_models import troll_hag_spell_plan
+            choice=troll_hag_spell_plan(state,actor,spell,potency,target_priority,maximum_targets,zone_id=zone_id,recast=recast)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best=choice
+            continue
+        if spell in BRAY_SPELLS:
+            from towr.domain.pc_bray_magic_models import bray_spell_plan
+            choice=bray_spell_plan(state,actor,spell,potency,target_priority,maximum_targets,zone_id=zone_id,recast=recast)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best=choice
+            continue
+        if spell in GREENSKIN_SPELLS:
+            from towr.domain.pc_greenskin_magic_models import greenskin_spell_plan
+            choice=greenskin_spell_plan(state,actor,spell,potency,target_priority,maximum_targets,zone_id=zone_id,recast=recast)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best=choice
+            continue
+        if spell is PcSpellId.NIGHTS_DARK_MASTER:
+            from towr.domain.pc_vampire_weakness_models import npc_nights_dark_master_plan
+            choice=npc_nights_dark_master_plan(state,actor,potency,target_priority,recast=recast)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best=choice
+            continue
+        if spell is PcSpellId.NPC_THE_DWELLERS_BELOW:
+            from towr.domain.pc_npc_dwellers_models import npc_dwellers_plan
+            choice=npc_dwellers_plan(state,actor,potency,target_priority,zone_id=zone_id,recast=recast)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best=choice
             continue
         if spell in (PcSpellId.THE_DWELLERS_BELOW, PcSpellId.FACE_OF_DEATH):
             from towr.domain.pc_necromancy_battlefield_models import battlefield_necromancy_plan
@@ -705,12 +780,12 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
             continue
         if spell is PcSpellId.CURSE_OF_COWARDLY_FLIGHT:
             from towr.domain.pc_cowardly_flight_models import cowardly_flight_plan
-            enemies = platter_violent_targets(state,actor,physical_spell_targets(state,opponents))
+            enemies = platter_violent_targets(state,actor,physical_spell_targets(state,opponents,origin=actor,reachable=True))
             if target_priority is not None and not recast:
                 enemies = tuple(target for target in enemies if target in target_priority)
             if recast:
                 spatial = state.battlefield.spatial
-                enemies = platter_violent_targets(state,actor,tuple(target for target in physical_spell_targets(state,_spell_target_ids(state, actor))
+                enemies = platter_violent_targets(state,actor,tuple(target for target in physical_spell_targets(state,_spell_target_ids(state, actor),origin=actor,reachable=True)
                     if spatial.placement_for(target).zone_id == zone_id))
             choice = cowardly_flight_plan(state,actor,enemies,potency,maximum_targets)
             if recast and choice.spell is None:
@@ -720,6 +795,12 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
                     choice = SpellChoice(spell, (), zone_id=zone_id)
             elif recast:
                 choice = replace(choice, zone_id=zone_id)
+            if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
+                best = choice
+            continue
+        if spell in NPC_HEAL_SPELLS:
+            from towr.domain.pc_npc_necromancy_models import npc_necromancy_heal_plan
+            choice = npc_necromancy_heal_plan(state,actor,spell,potency,target_priority,maximum_targets,recast=recast)
             if choice.spell is not None and (choice.value>best.value+1e-12 or only_spell is not None):
                 best = choice
             continue
@@ -773,7 +854,7 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
                 best = choice
             continue
         if spell is PcSpellId.FIREBALL:
-            centres = physical_spell_targets(state,opponents)
+            centres = physical_spell_targets(state,opponents,origin=actor,reachable=True)
             if target_priority is not None:
                 centres = tuple(target for target in target_priority if target in centres)
             targets,utility=_fireball_choice(state,actor,centres,definition,potency,maximum_targets)
@@ -797,12 +878,13 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
         candidates = live
         parked = {}
         if spell in (PcSpellId.FIRE_BREATH,PcSpellId.LIGHTNING_BLAST,PcSpellId.MIND_RAZOR):
-            candidates = physical_spell_targets(state,opponents)
+            candidates = physical_spell_targets(state,opponents,origin=actor,reachable=True)
             if target_priority is not None:
                 candidates = tuple(target for target in target_priority if target in candidates)
             parked = {body: (owner, conditions) for owner, body, conditions in parked_bilocation_bodies(state)}
         standing_hazard = False
         if type(spell) is PcImprovisedSpell:
+            from towr.domain.pc_gullet_models import gullet_area_target_allowed
             standing_hazard = spell.standing_hazard
             present = pc_active_actor_ids(state)
             allowed = present if spell.effect is PettyEffect.NARRATIVE else live
@@ -813,6 +895,9 @@ def spell_plan(state, actor, potency, *, maximum_targets=None, lore_id=None, ava
             if spell.effect is not PettyEffect.NARRATIVE and platter_prevents_violence(state,actor,spell.target_id) and not spell.area_effect:
                 continue
             if spell.target_id not in (present if spell.area_effect else allowed):
+                continue
+            if (spell.target_id!=actor and not spell.area_effect
+                    and not gullet_area_target_allowed(state,actor,spell.target_id)):
                 continue
             from towr.domain.pc_battlefield_models import battlefield_range
             from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -897,7 +982,7 @@ def _wind_blast_plan(state, actor, definition, potency, maximum_targets, committ
     best = SpellChoice(value=float('-inf'))
     from towr.domain.pc_platter_models import platter_violent_targets
     for zones in wind_blast_areas(state,actor,potency,committed_zones):
-        targets = platter_violent_targets(state,actor,wind_blast_occupants(state,zones))
+        targets = platter_violent_targets(state,actor,wind_blast_occupants(state,zones,origin=actor))
         if (not targets and not recast) or maximum_targets is not None and len(targets)>maximum_targets:
             continue
         value = 0.
@@ -919,7 +1004,7 @@ def _combustion_plan(state, actor, enemies, definition, potency, target_priority
     from towr.domain.pc_bilocation_combat import physical_spell_targets, parked_bilocation_bodies
     parked = {body:(owner,conditions) for owner,body,conditions in parked_bilocation_bodies(state)}
     from towr.domain.pc_platter_models import platter_violent_targets
-    for target in platter_violent_targets(state,actor,physical_spell_targets(state,enemies)):
+    for target in platter_violent_targets(state,actor,physical_spell_targets(state,enemies,origin=actor,reachable=True)):
         if target_priority is not None and target not in target_priority:
             continue
         if state.battlefield is not None and battlefield_range(state.battlefield,actor,target) in (
@@ -1043,8 +1128,8 @@ def resolve_native_spell_release(state, source_id, source, definition, choice):
         kind = SpellTargetKind.OBJECT if targets[0] in object_ids else SpellTargetKind.CREATURE
         definition = replace(definition,target_kind=kind)
     affected = tuple(IdentifiedSpellTarget(target,() if definition.target_kind is SpellTargetKind.OBJECT
-        or spell in (BEAST,PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.THROW_VOICE,
-            PcSpellId.THE_DWELLERS_BELOW,PcSpellId.SEANCE_OF_THE_STOLEN_VOICE,*ENVIRONMENT_SPELLS)
+        or spell in (BEAST,PcSpellId.SHIMMERING_TWIN,PcSpellId.PLAGUE_OF_RUST,PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.THROW_VOICE,
+            PcSpellId.THE_DWELLERS_BELOW,PcSpellId.NPC_THE_DWELLERS_BELOW,PcSpellId.FOETID_WHIRLPOOL,PcSpellId.SEANCE_OF_THE_STOLEN_VOICE,*ENVIRONMENT_SPELLS)
         else _magic_potency_modifiers(state,owners.get(target,target)))
         for target in targets)
     if spell is PcSpellId.WIND_BLAST:
@@ -1088,7 +1173,19 @@ def casting_pending(proof, state):
 
 def spell_release_tasks(proof, state):
     tasks = ()
-    if proof.targets is not None and proof.spell_id is PcSpellId.DESTROY_UNDEAD:
+    if proof.targets is not None and proof.spell_id in DAEMONOLOGIST_SPELLS:
+        from towr.domain.pc_daemonologist_magic_models import daemonologist_release_tasks
+        tasks=daemonologist_release_tasks(proof,state)
+    elif proof.targets is not None and proof.spell_id in TROLL_HAG_SPELLS:
+        from towr.domain.pc_troll_hag_models import troll_hag_release_tasks
+        tasks=troll_hag_release_tasks(proof,state)
+    elif proof.targets is not None and proof.spell_id in BRAY_SPELLS:
+        from towr.domain.pc_bray_magic_models import bray_release_tasks
+        tasks=bray_release_tasks(proof,state)
+    elif proof.targets is not None and proof.spell_id in GREENSKIN_SPELLS:
+        from towr.domain.pc_greenskin_magic_models import greenskin_release_tasks
+        tasks=greenskin_release_tasks(proof,state)
+    elif proof.targets is not None and proof.spell_id is PcSpellId.DESTROY_UNDEAD:
         from towr.domain.pc_bilocation_combat import bilocation_body_owners
         from towr.domain.pc_necromancy_models import destroy_undead_kind
         owners = bilocation_body_owners(state)
@@ -1125,6 +1222,12 @@ def spell_release_tasks(proof, state):
     elif proof.targets is not None and proof.spell_id is PcSpellId.CURSE_OF_COWARDLY_FLIGHT:
         from towr.domain.pc_cowardly_flight_models import cowardly_flight_tasks
         tasks = cowardly_flight_tasks(state, proof.targets.follow_ups)
+    elif proof.targets is not None and proof.spell_id is PcSpellId.USEKHPS_INCANTATION_OF_DESICCATION:
+        from towr.domain.pc_npc_necromancy_models import npc_desiccation_tasks
+        tasks=npc_desiccation_tasks(state,proof.targets.follow_ups)
+    elif proof.targets is not None and proof.spell_id in NPC_HEAL_SPELLS:
+        tasks = tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.NPC_NECROMANCY_HEAL,effect.target_id,effect.potency)
+            for effect in proof.targets.follow_ups)
     elif proof.targets is not None and proof.spell_id is PcSpellId.STAUNCH:
         tasks = tuple(PcMagicTask(effect.resolution_id,PcMagicTaskKind.STAUNCH,effect.target_id,effect.potency)
             for effect in proof.targets.follow_ups)
@@ -1190,7 +1293,7 @@ def spell_release_tasks(proof, state):
     if tasks and (proof.spell_id in (PcSpellId.FIREBALL,PcSpellId.FIRE_BREATH,PcSpellId.WIND_BLAST,PcSpellId.DESTROY_UNDEAD,
             PcSpellId.PIT_OF_DESPAIR,PcSpellId.SPONTANEOUS_COMBUSTION,PcSpellId.CURSE_OF_YEARS,PcSpellId.RALLY,
             PcSpellId.LIGHTNING_BLAST,PcSpellId.MIND_RAZOR,PcSpellId.CURSE_OF_COWARDLY_FLIGHT,PcSpellId.STAUNCH,
-            PcSpellId.MORRS_APPARITION)
+            PcSpellId.MORRS_APPARITION,PcSpellId.USEKHPS_INCANTATION_OF_DESICCATION,*NPC_HEAL_SPELLS,*GREENSKIN_SPELLS,*BRAY_SPELLS,*TROLL_HAG_SPELLS,*DAEMONOLOGIST_SPELLS)
             or type(proof.spell_id) is PcImprovisedSpell):
         from towr.domain.pc_bilocation_combat import freeze_bilocation_spell_tasks
         tasks = freeze_bilocation_spell_tasks(state,tasks)
@@ -1428,7 +1531,8 @@ class _ReplayD10:
 def _magic_profile_defeat(state,target,*,task=None):
     """Use a real, unambiguous GM fact; a Miscast never fabricates an attacker."""
     from towr.domain.pc_actor_models import pc_companion
-    if pc_companion(state,target) is not None:
+    from towr.domain.pc_trained_pet_models import pc_pet
+    if pc_companion(state,target) is not None or pc_pet(state,target) is not None:
         return None,None
     decisions=tuple(decision for member in state.source.party for decision in member.defeat_decisions
         if decision.target_id==target)+tuple(decision for decision in state.source.npc_defeat_decisions
@@ -1440,6 +1544,9 @@ def _magic_profile_defeat(state,target,*,task=None):
         return None,task.hazard_defeat_disposition
     from towr.domain.pc_daemon_rift_models import daemon_defeat_disposition
     if (disposition := daemon_defeat_disposition(state, caster, target)) is not None:
+        return None, disposition
+    from towr.domain.pc_whistleblower_models import whistleblower_defeat_disposition
+    if (disposition := whistleblower_defeat_disposition(state, caster, target)) is not None:
         return None, disposition
     from towr.domain.pc_raise_dead_models import raised_skeleton, skeleton_defeat_decision
     if raised_skeleton(state,target) is not None:
@@ -1466,11 +1573,11 @@ def _magic_profile_defeat(state,target,*,task=None):
     if actual_cast is not None and actual_cast.spell_id is PcSpellId.DESTROY_UNDEAD:
         from towr.domain.pc_summon_defeat_models import summon_attack_pair, _outcome
         if summon_attack_pair(state,caster,target):
-            return None,_outcome(state)
+            return None,_outcome(state,caster,target)
     if actual_cast is not None and actual_cast.spell_id is PcSpellId.FIREBALL:
         from towr.domain.pc_summon_defeat_models import summon_attack_pair, _outcome
         if summon_attack_pair(state,caster,target):
-            return None,_outcome(state)
+            return None,_outcome(state,caster,target)
         if not any(decision.attacker_id==caster for decision in decisions):
             from towr.domain.nearby_profile_defeat_models import nearby_profile_defeat_source
             nearby=nearby_profile_defeat_source(state,phase.source_id,caster,target,defeated=True,exact_decision=None)
@@ -1503,7 +1610,7 @@ def _magic_profile_defeat(state,target,*,task=None):
     if skull_hit:
         from towr.domain.pc_summon_defeat_models import summon_attack_pair, _outcome
         if summon_attack_pair(state,caster,target):
-            return None,_outcome(state)
+            return None,_outcome(state,caster,target)
     if (actual_cast is not None or skull_hit) and caster!=target:
         decision=next((value for value in decisions if value.attacker_id==caster),None)
         if decision is None or not decision.gm_approved:
@@ -1519,7 +1626,7 @@ def _magic_profile_defeat(state,target,*,task=None):
 
 def magic_effect_profile_wound_request(state, task=None):
     """The exact current profile Wound source shared with mortality receipts."""
-    from towr.domain.injury_models import ProfileWoundRequest,ProfileNpcType
+    from towr.domain.injury_models import AdditionalProfileWound,ProfileWoundRequest,ProfileNpcType
     from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot
     from towr.domain.pc_oath_models import pc_oath_wound_options
     task=state.magic_pending.tasks[0] if task is None else task
@@ -1530,9 +1637,10 @@ def magic_effect_profile_wound_request(state, task=None):
         ledger=next((row for row in state.morr_protections if row.target_id==task.target_id and not row.dead),None)
         if ledger is None:raise ValueError('further magical harm requires its actual living Profile protection')
         permission=MorrProfileHarmPermission(ledger,task.id+':wound')
-    return ProfileWoundRequest(task.id+':wound',
-        ProfileNpcType(pc_actor_npc_snapshot(state,task.target_id).definition.injury_policy.value),
-        injury,base_wounds=task.value if task.kind is PcMagicTaskKind.SPELL_HAZARD_WOUND else 1,
+    policy=ProfileNpcType(pc_actor_npc_snapshot(state,task.target_id).definition.injury_policy.value)
+    extra=tuple(AdditionalProfileWound(m.rule_id,m.amount) for m in _magic_wound_dice(state,task)) if policy in (ProfileNpcType.BRUTE,ProfileNpcType.MONSTROSITY) else ()
+    return ProfileWoundRequest(task.id+':wound',policy,
+        injury,additional_wounds=extra,base_wounds=task.value if task.kind is PcMagicTaskKind.SPELL_HAZARD_WOUND else 1,
         negation_options=pc_oath_wound_options(state,task.target_id),living_profile_harm=permission,target_id=task.target_id)
 
 
@@ -1543,8 +1651,9 @@ def magic_effect_stagger_request(state, task=None):
     from towr.domain.undead_minion_models import undead_minion_stagger_defeat_spec
     from towr.domain.pc_oath_models import pc_oath_wound_options
     from towr.domain.talent_actor_models import actor_acquired_talents
-    from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+    from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
     from towr.domain.resolution_models import StaggerImpactRequest,TargetInjuryPolicy
+    from towr.domain.injury_models import AdditionalProfileWound
     task=state.magic_pending.tasks[0] if task is None else task
     injury=pc_actor_injury(state,task.target_id)
     is_pc=task.target_id in state.source.pc_activation_order
@@ -1563,13 +1672,19 @@ def magic_effect_stagger_request(state, task=None):
         if ledger is None:raise ValueError('further magical Stagger requires its actual living Profile protection')
         permission=MorrProfileHarmPermission(ledger,task.id+':wound')
     ground=magic_damage_ground_context(state,task)
+    from towr.domain.pc_daemonologist_magic_models import summoning_stagger_effects
+    after_ground,immunities=summoning_stagger_effects(state,task)
+    from towr.domain.pc_npc_wound_models import brute_must_choose_wound
     return StaggerImpactRequest(task.id,task.target_id,policy,injury,
         ground.can_leave if ground is not None else False,ground.given_this_round if ground is not None else False,
+        must_choose_wound=brute_must_choose_wound(state,task.target_id),
         minion_stagger_defeat=minion_defeat,
-        wound_dice_modifiers=_improvised_wound_dice(task) + hardy_wound_dice_modifiers(actor_acquired_talents(state,task.target_id))
+        wound_dice_modifiers=_magic_wound_dice(state,task) + actor_wound_dice_modifiers(state,task.target_id,actor_acquired_talents(state,task.target_id))
             if type(injury) is CharacterInjuryState else (),
+        additional_profile_wounds=tuple(AdditionalProfileWound(m.rule_id,m.amount) for m in _magic_wound_dice(state,task))
+            if policy in (TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.MONSTROSITY) else (),
         wound_negation_options=pc_oath_wound_options(state,task.target_id),living_profile_harm=permission,
-        first_stagger_wound=first,
+        first_stagger_wound=first,after_give_ground_effects=after_ground,target_effect_immunities=immunities,
         bilocation_target=_magic_bilocation_reveal_target(state, task))
 
 
@@ -1581,9 +1696,26 @@ def _magic_bilocation_reveal_target(state, task):
     return active
 
 
-def _improvised_wound_dice(task):
+def _magic_wound_dice(state,task):
     from towr.domain.injury_models import WoundDiceModifier
-    return () if task.wound_die_rule_id is None else (WoundDiceModifier(task.wound_die_rule_id, 1),)
+    modifiers = () if task.wound_die_rule_id is None else (WoundDiceModifier(task.wound_die_rule_id, 1),)
+    pending = state.magic_pending
+    if pending is None or task.kind not in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.STAGGER,
+            PcMagicTaskKind.RANDOM_WOUND,PcMagicTaskKind.SPELL_HAZARD_WOUND):
+        return modifiers
+    from towr.domain.pc_countercasting_models import completed_casting_proofs
+    source = task.hazard_cast_id or pending.spell_source_id
+    cast = next((row for row in reversed(completed_casting_proofs(state.history))
+        if row.source_id == source and row.targets is not None and any(
+            effect.resolution_id in (task.id,task.spell_effect_id)
+            or task.id in (effect.resolution_id+':hazard-harm',effect.resolution_id+':hazard:staggered')
+            for effect in row.targets.follow_ups)),None)
+    from towr.domain.pc_hail_arrow_models import committed_hail_task
+    hail = committed_hail_task(state,task)
+    if cast is not None or hail is not None:
+        from towr.domain.pc_npc_command_models import pass_sentence_wound_modifiers
+        modifiers = (*modifiers,*pass_sentence_wound_modifiers(state,cast.actor_id if cast is not None else pending.caster_id))
+    return modifiers
 
 
 def _improvised_primary_wounded(state, effect_id):
@@ -1602,6 +1734,8 @@ def _improvised_primary_wounded(state, effect_id):
 def magic_damage_ground_context(state, task):
     if task.kind is not PcMagicTaskKind.DAMAGE:
         return None
+    from towr.domain.pc_trained_pet_models import pc_pet
+    if pc_pet(state,task.target_id) is not None:return None
     from towr.domain.pc_give_ground_models import pc_give_ground_context
     from towr.domain.pc_hail_arrow_models import hail_task_shot
     hail = hail_task_shot(state,task)
@@ -1612,6 +1746,9 @@ def magic_damage_ground_context(state, task):
     skull = committed_skull_hit(state, task)
     if skull is not None:
         return pc_give_ground_context(state,task.target_id,skull.order.caster_id)
+    from towr.domain.pc_daemonologist_magic_models import summoning_ground_context
+    summoning=summoning_ground_context(state,task)
+    if summoning is not None:return summoning
     if not _is_monstrosity(state,task.target_id):
         return None
     from towr.domain.pc_countercasting_models import completed_casting_proofs
@@ -1626,30 +1763,39 @@ def magic_hazard_test(state, task):
     from towr.domain.pc_falling_models import prepare_hazard_avoidance
     from towr.domain.pc_fire_spell_models import MUNDANE_FIRE_HAZARD_RULE_ID, fire_ward_potency
     from towr.domain.pc_oath_models import filter_honour_test
-    if task.hazard_rule_id == MUNDANE_FIRE_HAZARD_RULE_ID and fire_ward_potency(state,task.target_id):
+    from towr.domain.pc_vampire_weakness_models import vampire_fire_hazard_skill,vampire_fire_protected
+    if task.hazard_rule_id == MUNDANE_FIRE_HAZARD_RULE_ID and (fire_ward_potency(state,task.target_id)
+            or vampire_fire_protected(state,task.target_id)):
         return None
     if task.ambient_hazard_id is not None:
         from towr.domain.pc_elemental_weather_models import (
             WEATHER_HAZARD_RULE_ID, WATER_NEED_RULE_ID, weather_suppressed, water_need_met,
         )
         scene = state.source.battlefield
-        if task.hazard_rule_id == WEATHER_HAZARD_RULE_ID and weather_suppressed(state,
-                next(row for row in scene.weather_hazards if row.id == task.ambient_hazard_id)):
+        if task.hazard_rule_id == WEATHER_HAZARD_RULE_ID:
+            fact=next(row for row in scene.weather_hazards if row.id == task.ambient_hazard_id)
+            from towr.domain.pc_elemental_weather_models import WeatherKind
+            from towr.domain.pc_npc_psychology_models import actor_npc_support
+            support=actor_npc_support(state,task.target_id)
+            if weather_suppressed(state,fact) or fact.kind is WeatherKind.COLD and support is not None and support.ulrics_favour:
+                return None
+        from towr.domain.pc_undead_minion_models import undead_physiological_immunity
+        if task.hazard_rule_id == WATER_NEED_RULE_ID and (undead_physiological_immunity(state,task.target_id) or water_need_met(state,
+                next(row for row in scene.water_needs if row.id == task.ambient_hazard_id))):
             return None
-        if task.hazard_rule_id == WATER_NEED_RULE_ID and water_need_met(state,
-                next(row for row in scene.water_needs if row.id == task.ambient_hazard_id)):
-            return None
-    return filter_honour_test(prepare_hazard_avoidance(state,task.target_id,
-        task.hazard_exposure(),environmental=True))
+    exposure=task.hazard_exposure()
+    skill=vampire_fire_hazard_skill(state,task)
+    if skill is not exposure.avoidance_skill:
+        exposure=replace(exposure,avoidance_skill=skill)
+    return filter_honour_test(prepare_hazard_avoidance(state,task.target_id,exposure,environmental=True))
 
 
 def magic_condition_request(state,task,conditions):
     from towr.domain.condition_models import ConditionApplicationRequest
-    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-    from towr.domain.undead_minion_models import undead_minion_effect_immunities
+    from towr.domain.pc_undead_minion_models import pc_undead_psychological_immunities
     from towr.domain.pc_fire_spell_models import fire_immunities
 
-    immunities = undead_minion_effect_immunities(pc_undead_minion_source(state,task.target_id),task.target_id)
+    immunities = pc_undead_psychological_immunities(state,task.target_id)
     if task.applied_condition is Condition.ABLAZE:
         immunities = (*immunities,*fire_immunities(state,task.target_id))
     return ConditionApplicationRequest(task.id,conditions,task.applied_condition,task.condition_rule_id,
@@ -1672,7 +1818,7 @@ def build_magic_effect(state, rng):
     from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot,pc_companion,pc_actor_character_body
     from towr.domain.pc_oath_models import pc_oath_wound_options, LadyWoundDecisions
     from towr.domain.talent_actor_models import actor_acquired_talents
-    from towr.domain.talent_injury_models import prepare_hardy_wound,hardy_wound_dice_modifiers
+    from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
     task = state.magic_pending.tasks[0]
     if task.arcane_spill is not None:
         return PcMagicEffectProof(task)
@@ -1745,6 +1891,15 @@ def build_magic_effect(state, rng):
     if task.kind is PcMagicTaskKind.UNNATURAL_WEATHER:
         from towr.domain.pc_miscast_environment_models import build_weather_change
         return PcMagicEffectProof(task,build_weather_change(state,task))
+    if task.kind is PcMagicTaskKind.MORK_CURSE_ARMOUR:
+        from towr.domain.pc_greenskin_magic_models import morks_curse_armour_result
+        return PcMagicEffectProof(task,morks_curse_armour_result(state,task))
+    if task.kind is PcMagicTaskKind.BIG_SMARTZ:
+        from towr.domain.pc_troll_hag_models import big_smartz_result
+        return PcMagicEffectProof(task,big_smartz_result(state,task))
+    if task.kind is PcMagicTaskKind.NPC_NECROMANCY_HEAL:
+        from towr.domain.pc_npc_necromancy_models import npc_necromancy_heal_result
+        return PcMagicEffectProof(task,npc_necromancy_heal_result(state,task))
     if task.kind is PcMagicTaskKind.STAUNCH:
         from towr.domain.pc_staunch_models import staunch_result
         return PcMagicEffectProof(task, staunch_result(state, task))
@@ -1778,15 +1933,16 @@ def build_magic_effect(state, rng):
     talents=actor_acquired_talents(state,task.target_id)
     result = decision = disposition = None
     protection = None
+    monster_impact = monster_reaction = monster_request = None
     bilocation_target = _magic_bilocation_reveal_target(state, task)
 
     def wound(*,fixed=False):
         request=CharacterWoundRequest(task.id+':wound',injury,subject,negation_options=options,
             base_dice=task.value if task.kind is PcMagicTaskKind.SPELL_HAZARD_WOUND else 1,
-            dice_modifiers=_improvised_wound_dice(task),
+            dice_modifiers=_magic_wound_dice(state,task),
             fixed_entry=FixedWoundSelection(WoundEntryId.EARS_RINGING,11,'RULE-MISCAST-TABLE:ear_damage')
                 if fixed else None)
-        if not fixed:request=prepare_hardy_wound(request,talents)
+        if not fixed:request=replace(request,dice_modifiers=(*request.dice_modifiers,*actor_wound_dice_modifiers(state,task.target_id,talents)))
         return roll_character_wound_lifecycle(CharacterWoundLifecycleRollRequest(task.id,task.target_id,request),
             rng,decisions=decisions)
 
@@ -1802,6 +1958,24 @@ def build_magic_effect(state, rng):
             return resolve_stagger_impact(request,rng,decisions=pc_martyr_decisions(state, LadyWoundDecisions(LegalRetreat())))
         return resolve_stagger_impact(request,rng,decisions=decisions)
 
+    from towr.domain.swarm_models import is_swarm_injury,swarm_direct_defeat,SwarmDefeatKind,SwarmMagicDefeat
+    if is_swarm_injury(injury) and task.kind in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.RANDOM_WOUND,
+            PcMagicTaskKind.FIXED_EARS,PcMagicTaskKind.SPELL_HAZARD_WOUND,PcMagicTaskKind.STAGGER,
+            PcMagicTaskKind.DEATH,PcMagicTaskKind.DESTROY_UNDEAD):
+        kind=SwarmDefeatKind.HAZARD if task.kind is PcMagicTaskKind.SPELL_HAZARD_WOUND else None
+        if task.kind is PcMagicTaskKind.DAMAGE:
+            from towr.domain.pc_hail_arrow_models import committed_hail_task
+            from towr.domain.pc_improvised_spell_models import ImprovisedArea
+            from towr.domain.pc_countercasting_models import completed_casting_proofs
+            cast=next((row for row in reversed(completed_casting_proofs(state.history))
+                if row.source_id==state.magic_pending.spell_source_id and row.targets is not None
+                and any(effect.resolution_id==task.id for effect in row.targets.follow_ups)),None)
+            if (committed_hail_task(state,task) is not None or task.whole_zone_spell
+                    or cast is not None and type(cast.spell_id) is PcImprovisedSpell
+                    and cast.spell_id.area is ImprovisedArea.ZONE):
+                kind=SwarmDefeatKind.ZONE_ATTACK
+        result=None if kind is None else SwarmMagicDefeat(task.target_id,injury,swarm_direct_defeat(injury,task.id,kind))
+        return PcMagicEffectProof(task,result,previous_injury=injury)
     if task.kind in (PcMagicTaskKind.DAMAGE,PcMagicTaskKind.FIXED_EARS,PcMagicTaskKind.RANDOM_WOUND,
             PcMagicTaskKind.SPELL_HAZARD_WOUND):
         direct = True
@@ -1811,16 +1985,40 @@ def build_magic_effect(state, rng):
             from towr.domain.pc_hail_arrow_models import committed_hail_task
             if committed_hail_task(state,task) is not None and injury.conditions.has(Condition.DEFENCELESS):
                 direct = True
-        if direct and (character or bilocation_target is not None):
+        from towr.domain.pc_monstrosity_models import actor_monstrosity, magic_monstrosity_impact, mounted_reaction_source
+        mounted_reaction=mounted_reaction_source(state,task.target_id)
+        if (task.kind is PcMagicTaskKind.DAMAGE and not injury_is_defeated(injury)
+                and (actor_monstrosity(state,task.target_id) is not None or mounted_reaction is not None)):
+            monster_impact = magic_monstrosity_impact(state,task)
+            direct = monster_impact.wound_requested or monster_impact.reaction_requested
+        if direct and (character or bilocation_target is not None) and not (monster_impact is not None and monster_impact.reaction_requested):
             protection=roll_talisman_protection(task.id+':wound',task.target_id,1,rng,decisions)
         if not direct:
             result=stagger()
+        elif mounted_reaction is not None and monster_impact is not None and monster_impact.reaction_requested:
+            from towr.domain.pc_monstrosity_models import magic_reaction_attacker,reaction_context,NativeMonstrosityDecisions
+            from towr.domain.resolution_models import MonstrosityReactionRequest
+            from towr.rules.monstrosity_reaction_resolution import resolve_monstrosity_reaction
+            source=MonstrosityReactionRequest(task.id,mounted_reaction.reaction,
+                target_effect_immunities=mounted_reaction.immunities,wound_negation_options=mounted_reaction.wound_negation_options,
+                target_id=mounted_reaction.body_id)
+            monster_request=MonstrosityReactionResolutionRequest(task.id,source,mounted_reaction.injury,
+                reaction_context(state,source,magic_reaction_attacker(state,task),allow_friendly_source=True))
+            monster_reaction=resolve_monstrosity_reaction(monster_request,rng,decisions=NativeMonstrosityDecisions(state,decisions))
         elif protection is not None and protection.prevented:
             return PcMagicEffectProof(task,previous_injury=previous,talisman_protection=protection)
         elif bilocation_target is not None:
             result = BilocationImpactReveal(task.id,bilocation_target,BilocationHarm.WOUND)
         elif not character:
-            result=resolve_profile_wound(magic_effect_profile_wound_request(state,task),rng,decisions=decisions)
+            request = magic_effect_profile_wound_request(state,task)
+            if monster_impact is not None and monster_impact.reaction_requested:
+                from towr.domain.pc_monstrosity_models import magic_monstrosity_request,NativeMonstrosityDecisions
+                from towr.rules.monstrosity_reaction_resolution import resolve_monstrosity_reaction
+                monster_request = magic_monstrosity_request(state,task,request)
+                monster_reaction = resolve_monstrosity_reaction(monster_request,rng,decisions=NativeMonstrosityDecisions(state,decisions))
+                result = monster_reaction.profile_wound
+            else:
+                result=resolve_profile_wound(request,rng,decisions=decisions)
         elif task.kind is not PcMagicTaskKind.FIXED_EARS:
             result=wound()
         elif options:
@@ -1856,7 +2054,8 @@ def build_magic_effect(state, rng):
     if direct_death and not character and bilocation_target is None:
         disposition=NpcDefeatDisposition.KILLED
     return PcMagicEffectProof(task,result,decision,previous_injury=previous,gm_disposition=disposition,
-        talisman_protection=protection)
+        talisman_protection=protection,monstrosity_impact=monster_impact,monstrosity_reaction=monster_reaction,
+        monstrosity_request=monster_request)
 
 
 def effect_replay_dice(proof):
@@ -1908,7 +2107,8 @@ def project_petty_hazard(state, proof):
         raise ValueError('spell Hazard requires its actual avoidance Test')
     if proof.decision is not None or proof.gm_disposition is not None or proof.previous_injury is not None:
         raise ValueError('spell Hazard avoidance cannot decide a separate harm phase')
-    skill = task.spell_hazard.avoidance_skill
+    from towr.domain.pc_vampire_weakness_models import vampire_fire_hazard_skill
+    skill = vampire_fire_hazard_skill(state,task)
     changes = {}
     if task.target_id in state.source.pc_activation_order:
         _, fate = validate_pc_test_fate(state,task.target_id,skill,request,proof.result,
@@ -1921,7 +2121,8 @@ def project_petty_hazard(state, proof):
     shortfall = max(0,exposure.rating - proof.result.effective_successes)
     tasks = []
     if shortfall:
-        if exposure.inflicts_wound:
+        from towr.domain.swarm_models import is_swarm_injury
+        if exposure.inflicts_wound or is_swarm_injury(injury):
             tasks.append(PcMagicTask(task.id+':hazard-harm',PcMagicTaskKind.SPELL_HAZARD_WOUND,task.target_id,shortfall,
                 hazard_cast_id=task.hazard_cast_id,ambient_hazard_id=task.ambient_hazard_id,
                 hazard_defeat_disposition=task.hazard_defeat_disposition,bilocation_target=task.bilocation_target))
@@ -2109,6 +2310,9 @@ def _project_pc_magic_step(state, proof, materialize):
             from towr.domain.pc_cowardly_flight_models import project_curse_resistance
             return finish(magic_pending=replace(pending, tasks=pending.tasks[1:]),
                 **project_curse_resistance(state, proof))
+        if proof.task.kind is PcMagicTaskKind.DEVOLVE_RESISTANCE:
+            from towr.domain.pc_bray_magic_models import project_devolve_test
+            return finish(magic_pending=replace(pending,tasks=pending.tasks[1:]),**project_devolve_test(state,proof))
         if proof.task.kind is PcMagicTaskKind.MIND_RAZOR_RESISTANCE:
             from towr.domain.pc_illusion_spell_models import project_mind_razor_test
             return finish(magic_pending=replace(pending,tasks=pending.tasks[1:]),
@@ -2188,6 +2392,15 @@ def _project_pc_magic_step(state, proof, materialize):
             injury = pc_actor_injury(state, task.target_id)
             _put_injury(state, updates, task.target_id, replace(injury, conditions=result.application.state))
             return finish(**updates)
+        if task.kind is PcMagicTaskKind.MORK_CURSE_ARMOUR:
+            from towr.domain.pc_greenskin_magic_models import apply_morks_curse_armour
+            return finish(**apply_morks_curse_armour(state,task,result,updates))
+        if task.kind is PcMagicTaskKind.BIG_SMARTZ:
+            from towr.domain.pc_troll_hag_models import apply_big_smartz
+            return finish(**apply_big_smartz(state,result,updates))
+        if task.kind is PcMagicTaskKind.NPC_NECROMANCY_HEAL:
+            from towr.domain.pc_npc_necromancy_models import apply_npc_necromancy_heal
+            return finish(**apply_npc_necromancy_heal(state,task,result,updates))
         if task.kind is PcMagicTaskKind.STAUNCH:
             from towr.domain.pc_drowned_prayer_models import _put_injury
             _put_injury(state, updates, task.target_id, result.state)
@@ -2228,6 +2441,13 @@ def _project_pc_magic_step(state, proof, materialize):
             if pc_companion(state,task.target_id) is not None:
                 from towr.domain.pc_companion_effect_models import companion_profile,companion_wound_band_injury
                 changed=companion_wound_band_injury(companion_profile(state,task.target_id),changed)
+            else:
+                from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+                profile = result.profile_wound if type(result) is StaggerImpactResult else result
+                if type(profile) is ProfileWoundResult:
+                    changed = actor_brute_profile_bands(state,task.target_id,changed,profile.state_change)
+                    from towr.domain.pc_npc_distraction_models import apply_nearby_wound_distraction
+                    changed = apply_nearby_wound_distraction(state,proof,changed,updates)
             return pc_actor_npc_update(state,task.target_id,injury=changed)
 
         def exclude_defeated(changed):
@@ -2253,6 +2473,26 @@ def _project_pc_magic_step(state, proof, materialize):
                 updates.update(pending=result.follow_ups,pending_wound=result.pending_character_wound,
                     pending_actor_id=task.target_id if result.follow_ups or result.pending_character_wound is not None else None)
             exclude_defeated(result.state)
+        elif active and proof.monstrosity_reaction is not None and proof.monstrosity_request.source.target_id!=task.target_id:
+            reaction=proof.monstrosity_reaction
+            from towr.domain.pc_monstrosity_models import native_monstrosity_follow_ups
+            body_id=proof.monstrosity_request.source.target_id
+            updates.update(pc_actor_npc_update(state,body_id,injury=reaction.state))
+            # Magic commits the profile Wound itself, just as direct damage
+            # to a Monstrosity does. Only actual remaining movement is queued.
+            from towr.domain.injury_models import ProfileStateChangeRequest
+            follow_ups=tuple(row for row in native_monstrosity_follow_ups(reaction)
+                if type(row) is not ProfileStateChangeRequest)
+            updates.update(pending=follow_ups,pending_actor_id=body_id if follow_ups else None)
+        elif active and proof.monstrosity_reaction is not None and type(result) is not ProfileWoundResult:
+            reaction=proof.monstrosity_reaction
+            from towr.domain.pc_monstrosity_models import native_monstrosity_follow_ups
+            follow_ups = native_monstrosity_follow_ups(reaction)
+            updates.update(changed_health(reaction.state),pending=follow_ups,
+                pending_actor_id=task.target_id if follow_ups else None)
+        elif active and type(result) is SwarmMagicDefeat:
+            updates.update(changed_health(result.state))
+            exclude_defeated(result.state)
         elif active and type(result) is ProfileWoundResult:
             updates.update(changed_health(result.state))
             exclude_defeated(result.state)
@@ -2268,7 +2508,7 @@ def _project_pc_magic_step(state, proof, materialize):
                 updates['magic_modifiers'] = (*state.magic_modifiers,
                     PcMagicModifier(task.id,task.target_id,task.kind,task.spell_condition,
                         effect_placement_id=placement,spell_effect_id=task.spell_effect_id))
-        elif task.kind in (PcMagicTaskKind.DEATH, PcMagicTaskKind.DESTROY_UNDEAD) and active:
+        elif task.kind in (PcMagicTaskKind.DEATH, PcMagicTaskKind.DESTROY_UNDEAD) and active and not getattr(injury,'swarm_progress',None):
             if task.kind is PcMagicTaskKind.DESTROY_UNDEAD:
                 from towr.domain.pc_necromancy_models import destroyed_undead_injury
                 changed = destroyed_undead_injury(injury, task)
@@ -2284,7 +2524,7 @@ def _project_pc_magic_step(state, proof, materialize):
                 changed=replace(injury,defeated=True,defeat_cause=cause)
             updates.update(changed_health(changed))
             exclude_defeated(changed)
-        elif task.kind in (PcMagicTaskKind.NEXT_TEST_PENALTY,PcMagicTaskKind.FELLOWSHIP_GRIM) and active:
+        elif task.kind in (PcMagicTaskKind.NEXT_TEST_PENALTY,PcMagicTaskKind.NEXT_TEST_GRIM,PcMagicTaskKind.FELLOWSHIP_GRIM) and active:
             updates['magic_modifiers'] = (*state.magic_modifiers,PcMagicModifier(task.id,task.target_id,task.kind))
         elif task.kind is PcMagicTaskKind.NOTE:
             updates['magic_notes'] = (*state.magic_notes,task)

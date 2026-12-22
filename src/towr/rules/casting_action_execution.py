@@ -18,7 +18,7 @@ from towr.domain.magic_models import (
     MiscastPoolOutcome,
     MiscastPoolResolutionRequest,
     SpellCastRequest,
-    MIXING_WINDS_RULE_ID, BOOK_OF_ASHUR_RULE_ID, WYRDSTONE_RULE_ID,
+    CASTING_MISCAST_BONUS_RULE_IDS, BOOK_OF_ASHUR_RULE_ID, WYRDSTONE_RULE_ID,
 )
 from towr.domain.turn_models import (
     ActionExecutionReceipt,
@@ -95,7 +95,9 @@ def _complete_casting_attempt_after_test(
     turn, slot = _validate_casting_attempt(request)
     if casting.request_id != request.casting_request.id:
         raise ValueError("Casting Test result does not belong to the request")
-    if casting.mixing_winds_dice != request.casting_request.mixing_winds_dice:
+    if (casting.mixing_winds_dice != request.casting_request.mixing_winds_dice
+            or tuple(rule for rule in casting.applied_rule_ids if rule in CASTING_MISCAST_BONUS_RULE_IDS)
+            != (() if request.casting_request.miscast_bonus_rule_id is None else (request.casting_request.miscast_bonus_rule_id,))):
         raise ValueError("Casting Test result changed its committed Mixing the Winds dice")
     if casting.wyrdstone_successes != request.casting_request.wyrdstone_successes or (
             (BOOK_OF_ASHUR_RULE_ID in casting.applied_rule_ids) != request.casting_request.book_of_ashur):
@@ -267,9 +269,9 @@ def _validate_casting_follow_ups(
 ) -> None:
     casting: CastingTestResult = execution.casting
     mixing = casting.mixing_winds_dice
-    if (type(mixing) is not int or mixing < 0
-            or bool(mixing) != (MIXING_WINDS_RULE_ID in casting.test.trace.applied_rule_ids)
-            or bool(mixing) != (MIXING_WINDS_RULE_ID in casting.applied_rule_ids)):
+    bonus_rules=tuple(rule for rule in casting.applied_rule_ids if rule in CASTING_MISCAST_BONUS_RULE_IDS)
+    if (type(mixing) is not int or mixing < 0 or len(bonus_rules)!=int(bool(mixing))
+            or bonus_rules!=tuple(rule for rule in casting.test.trace.applied_rule_ids if rule in CASTING_MISCAST_BONUS_RULE_IDS)):
         raise ValueError("Casting result changed its Mixing the Winds source")
     ashur = BOOK_OF_ASHUR_RULE_ID in casting.applied_rule_ids
     wyrdstone = casting.wyrdstone_successes
@@ -305,7 +307,7 @@ def _validate_casting_follow_ups(
     if source.resolution_id != (f"{casting.request_id}:casting-pool" if mixing or wyrdstone or ashur else f"{casting.request_id}:rule-of-nine"):
         raise ValueError("Miscast Pool follow-up belongs to another casting")
     if source.rule_id != (WYRDSTONE_RULE_ID if wyrdstone else BOOK_OF_ASHUR_RULE_ID if ashur
-                          else MIXING_WINDS_RULE_ID if mixing else "RULE-MAGIC-003:rule-of-nine"):
+                          else bonus_rules[0] if mixing else "RULE-MAGIC-003:rule-of-nine"):
         raise ValueError("Miscast Pool follow-up uses another rule")
 
 

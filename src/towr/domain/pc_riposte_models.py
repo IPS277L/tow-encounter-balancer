@@ -283,6 +283,8 @@ def project_riposte(state, proof):
                     pc_npc_drained_profile_wound_state, pc_npc_prone_profile_wound_state):
                 injury = operation(definition, injury, change)
             injury = pc_creature_stagger_wound_state(state, target, injury, impact.request, impact.result)
+        from towr.domain.pc_npc_distraction_models import apply_nearby_wound_distraction
+        injury = apply_nearby_wound_distraction(state,proof,injury,updates)
         _put_injury(state, updates, target, injury)
         return updates
     return None

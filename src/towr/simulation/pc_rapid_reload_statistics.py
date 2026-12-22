@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from towr.domain.talent_actor_models import npc_definition_acquired_talents
 from towr.domain.talent_catalog import TalentId
 from towr.domain.talent_models import has_talent
+from towr.domain.npc_support_models import npc_support_source
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,14 +25,15 @@ def rapid_reload_count_actors(scenario):
     return (tuple(member.actor_id for member in scenario.party
         if has_talent(member.talents, TalentId.RAPID_RELOAD))
         + tuple(enemy.state.actor_id for enemy in scenario.enemies
-        if has_talent(npc_definition_acquired_talents(enemy.definition), TalentId.RAPID_RELOAD)))
+        if has_talent(npc_definition_acquired_talents(enemy.definition), TalentId.RAPID_RELOAD)
+        or getattr(npc_support_source(enemy.definition),'rapid_reload',False)))
 
 
 def rapid_reload_count_by_actor(counts, scenario):
     actors = rapid_reload_count_actors(scenario)
     if not actors:
         if counts is not None:
-            raise ValueError('Rapid Reload counts require an acquired Talent source')
+            raise ValueError('Rapid Reload counts require an actual Talent or NPC Ability source')
         return {}
     if (type(counts) is not tuple or any(type(row) is not PcRapidReloadCount for row in counts)
             or tuple(row.actor_id for row in counts) != actors):

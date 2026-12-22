@@ -5,6 +5,7 @@ import unittest
 
 from tests.support.pc_magic_scenarios import magic_scenario
 from tests.support.pc_melee_scripted import ScriptedD10
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind
 from towr.domain.attack_models import ResilienceProfile
 from towr.domain.condition_models import Condition
 from towr.domain.magic_models import MiscastTableEntryId
@@ -120,7 +121,8 @@ class PcMagicExecutionTests(unittest.TestCase):
             spells=(PcSpellId.FIREBALL,))
         monster=source.enemies[1]
         monster=replace(monster,definition=replace(monster.definition,id='authored:monstrosity',
-            injury_policy=TargetInjuryPolicy.MONSTROSITY),
+            injury_policy=TargetInjuryPolicy.MONSTROSITY,
+            monstrosity=MonstrositySource(2,MonstrosityReactionKind.UNDEAD,'gm:fixture-monster')),
             state=replace(monster.state,definition_id='authored:monstrosity'))
         source=replace(source,enemies=(source.enemies[0],monster),
             facts=replace(source.facts,all_opponents_close=False,can_leave_zone=True),

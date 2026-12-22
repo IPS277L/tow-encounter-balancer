@@ -29,14 +29,14 @@ from towr.domain.test_models import Skill
 from towr.domain.turn_models import CombatActionKind
 
 
-def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_intent,bash_strike,demigryph_strike):
+def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_intent,immediate_strike,demigryph_strike):
     combat=state.round_state
     if type(proof) in (PcDemigryphStrikeProof,PcImmediateStrikeProof):
         _ready(state)
         immediate=type(proof) is PcImmediateStrikeProof
-        selected=bash_strike if immediate else demigryph_strike
+        selected=immediate_strike if immediate else demigryph_strike
         if selected is None:
-            raise ValueError('no actual unconsumed Demigryph strike is available')
+            raise ValueError('no actual unconsumed same-action strike is available')
         expected,protection=selected
         from towr.domain.pc_glamourweave_models import strike_glamourweave
         if strike_glamourweave(state,expected,immediate=immediate) is not None:
@@ -46,10 +46,13 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             expected.actor_id,expected.target_id,expected.id,mount_attack=True))
         _same(proof.weapon_intent,intent,'free strike changed its pre-roll physical weapon intent')
         if immediate:
+            from towr.domain.pc_hail_arrow_models import build_hail_arrow_shot,hail_tasks_from_attack
+            _same(proof.hail_arrow,build_hail_arrow_shot(state,expected,proof.execution,intent.attack_use),
+                'immediate Hail of Doom changed its actual shot, use or zone recipients')
             _same(proof.help_applications,pc_attack_help_applications(state,expected.kernel_request.attack,
-                weapon_intent=intent),'free strike Help changed its exact Test/item source')
-            _same(proof.npc_help_applications,pc_npc_attack_help_applications(state,expected.kernel_request.attack,
-                actor_id=expected.actor_id),
+                weapon_intent=intent,mount_attack=intent.mount_attack),'free strike Help changed its exact Test/item source')
+            _same(proof.npc_help_applications,(() if intent.mount_attack else pc_npc_attack_help_applications(state,expected.kernel_request.attack,
+                actor_id=expected.actor_id)),
                 'immediate strike NPC Help changed its intended Test source')
         _same(proof.request,expected,'Demigryph strike changed its committed primary source or current target')
         replace(proof)
@@ -74,7 +77,7 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             # The mount attacks without using the rider's hand. A PC defending
             # against it still incurs the real hand consequences of that Defence.
             caused=((critical_for_action(member,CombatActionKind.ATTACK,
-                used_hand=weapon_use_hand(intent.attack_use)) if immediate else member.injury)
+                used_hand=weapon_use_hand(intent.attack_use)) if immediate and not intent.mount_attack else member.injury)
                 if expected.actor_id==pc_actor else critical_for_hand(member,weapon_use_hand(intent.protection_use)))
             pc_injury=pc_after_test(state,pc_actor,caused)
         _canonical_attack(effective_attack,result.attack)
@@ -82,19 +85,36 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
         if result.request_id!=expected.kernel_request.id:
             raise ValueError('Demigryph result changed its actual K1 source')
         updates=_kernel_impact_updates(state,expected,result,pc_actor,pc_fate,pc_injury,
-            mount_attack=not immediate)
+            mount_attack=not immediate or intent.mount_attack)
         if immediate:
             from towr.domain.pc_magic_weapon_models import magic_weapon_attack_updates
             from towr.domain.pc_armour_bane_models import build_armour_bane_application,armour_bane_attack_updates
             _same(proof.armour_bane,build_armour_bane_application(state,expected,proof.execution,intent.attack_use),
                 'immediate Armour Bane changed its actual acquisition/WeaponUse/HIT')
+            from towr.domain.pc_detachment_models import DetachmentPermission
+            from towr.domain.pc_weapon_area_models import weapon_area_snapshot
+            from towr.domain.pc_throwing_inventory_models import throwing_inventory_updates
+            detachment = type(proof.request.grant) is DetachmentPermission
+            if detachment:
+                _same(proof.weapon_area,weapon_area_snapshot(state,expected,proof.execution,intent.attack_use),
+                    'Detachment changed its actual weapon area')
+                net_updates=weighted_net_updates_from_attack(state,expected,proof.execution,proof.weighted_net_landing)
+                updates.update(net_updates)
+                updates=throwing_inventory_updates(state,expected,proof.execution,intent.attack_use,proof.throwing_inventory,updates)
+            elif proof.weapon_area is not None or proof.throwing_inventory is not None or proof.weighted_net_landing is not None:
+                raise ValueError('immediate strike cannot invent a Detachment inventory or area effect')
             updates=magic_weapon_attack_updates(state,expected,proof.execution,intent,proof.magic_weapon,updates)
             updates=armour_bane_attack_updates(state,proof.armour_bane,updates)
+            from towr.domain.pc_sundering_models import sundering_attack_updates
+            updates=sundering_attack_updates(state,proof,updates)
             _same(proof.nearby_snapshot, pc_blunderbuss_snapshot(state, proof),
                 'immediate shot changed its actual nearby impact source')
             from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant, project_stand_and_shoot_weapon
-            if type(proof.request.decision) is StandAndShootGrant:
+            if type(proof.request.decision) is StandAndShootGrant or detachment and proof.request.grant.skill is Skill.SHOOTING:
                 project_stand_and_shoot_weapon(state, proof.request, updates)
+            if proof.hail_arrow is not None:
+                phase=hail_tasks_from_attack(state,proof)
+                if phase is not None:updates['magic_pending']=phase
         return finish(**updates)
     if isinstance(proof,PcAttackProof):
         _ready(state)
@@ -113,15 +133,16 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             raise ValueError("Attack must settle its actual Glamourweave exposure before Tests")
         expected, protection = build_pc_melee_attack(state,weapon_intent=weapon_intent)
         from towr.domain.pc_mount_attack_models import pc_uses_mount_attack,build_pc_mounted_attack_intent
-        mount_attack=(build_pc_mounted_attack_intent(state,expected.actor_id,expected.target_id)
-            if pc_uses_mount_attack(state,expected.actor_id) else None)
+        mount_attack=(build_pc_mounted_attack_intent(state,expected.actor_id,expected.target_id,mount_weapon=weapon_intent.mount_weapon)
+            if weapon_intent.mount_attack else None)
         _same(proof.mount_attack,mount_attack,'mounted primary changed its actual pre-roll mount intent')
-        _same(proof.npc_glorious_source, pc_bestigor_glorious_source(state, expected.actor_id),
+        traction_attack=weapon_intent.vehicle_animal is not None
+        _same(proof.npc_glorious_source, None if traction_attack else pc_bestigor_glorious_source(state, expected.actor_id),
             'Bestigor Glorious changed its actual first-Wound source or next Attack')
         _same(proof.help_applications,pc_attack_help_applications(state,expected.kernel_request.attack,
-            mount_attack=mount_attack is not None,weapon_intent=weapon_intent),
+            mount_attack=mount_attack is not None or traction_attack,weapon_intent=weapon_intent),
             'Attack Help applications changed their exact intended-Test source/prefix')
-        _same(proof.npc_help_applications,pc_npc_attack_help_applications(state,expected.kernel_request.attack),
+        _same(proof.npc_help_applications,() if traction_attack else pc_npc_attack_help_applications(state,expected.kernel_request.attack),
             'NPC Help applications changed their exact intended-Test source/prefix')
         _same(proof.request,expected,'PC Attack request differs from the current complete source')
         replace(proof.protection)
@@ -137,6 +158,7 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
         _same(execution.applied_rule_ids,('RULE-COMBAT-004:attack-action-execution',),'Attack action rule trace changed')
         pc_test = (None if pc_actor is None else expected.kernel_request.attack.attacker_test
             if expected.actor_id == pc_actor else expected.kernel_request.attack.defender_test)
+        if traction_attack and expected.actor_id==pc_actor:pc_test=None
         if pc_test is None:
             if proof.fate_decline is not None or proof.glorious is not None:
                 raise ValueError('Defenceless Protection cannot invent a Test/Fate window')
@@ -144,7 +166,7 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             effective_attack = expected.kernel_request.attack
         else:
             actual_test = result.attack.attacker_test if expected.actor_id == pc_actor else result.attack.defender_test
-            skill = ((Skill.MELEE if mount_attack is not None else weapon_intent.attack_skill)
+            skill = (weapon_intent.attack_skill
                 if expected.actor_id == pc_actor else proof.protection.source_request.selected_skill)
             effective_test,pc_fate = validate_pc_test_fate(state,pc_actor,skill,
                 pc_test,actual_test,proof.fate_decline,proof.glorious)
@@ -185,6 +207,8 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
             'Armour Bane changed its actual successful Attack, acquisition or effective item sources')
         if pc_test is None:
             pc_injury = None if member is None else member.injury
+            if traction_attack and expected.actor_id==pc_actor:
+                pc_injury=critical_for_action(member,CombatActionKind.ATTACK)
         else:
             attack_hand=weapon_use_hand(weapon_intent.attack_use)
             caused = (critical_for_action(member,CombatActionKind.ATTACK,
@@ -212,6 +236,8 @@ def project_pc_attack_step(state,proof,finish,*,pc_actor,member,selected_attack_
         from towr.domain.pc_magic_weapon_models import magic_weapon_attack_updates
         updates=magic_weapon_attack_updates(state,expected,execution,weapon_intent,proof.magic_weapon,updates)
         updates=armour_bane_attack_updates(state,proof.armour_bane,updates)
+        from towr.domain.pc_sundering_models import sundering_attack_updates
+        updates=sundering_attack_updates(state,proof,updates)
         if proof.hail_arrow is not None:
             phase=hail_tasks_from_attack(state,proof)
             if phase is not None:updates['magic_pending']=phase

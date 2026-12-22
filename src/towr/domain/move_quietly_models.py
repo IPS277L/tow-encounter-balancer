@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from towr.domain.distraction_models import SnakeCharmerProtection
 from towr.domain.condition_models import ConditionState
@@ -12,6 +13,10 @@ from towr.domain.movement_models import (
 )
 from towr.domain.spatial_models import SpatialBattleState
 from towr.domain.short_size_models import ShortSizeHidingPermission
+from towr.domain.pc_skulking_models import SkulkingMenacePermission,SKULKING_MENACE_RULE_ID
+from towr.domain.pc_thieving_blighter_models import ThievingBlighterPermission,THIEVING_BLIGHTER_RULE_ID
+if TYPE_CHECKING:
+    from towr.domain.pc_trained_pet_models import PcPetState
 from towr.domain.test_models import (
     BasicOutcome,
     OpposedOutcome,
@@ -55,6 +60,7 @@ class MoveQuietlyObserver:
     vigilance_priority: int
     awareness_skill: Skill = Skill.AWARENESS
     snake_charmer: SnakeCharmerProtection | None = field(default=None,kw_only=True)
+    hunting_bird: PcPetState | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.entity_id, "observer entity_id")
@@ -63,6 +69,12 @@ class MoveQuietlyObserver:
         if not isinstance(self.awareness_skill, Skill):
             raise TypeError("awareness_skill must be a Skill")
         expected = Skill.AWARENESS
+        if self.hunting_bird is not None:
+            from towr.domain.pc_trained_pet_models import PcPetState,TrainedPetKind
+            if (type(self.hunting_bird) is not PcPetState or self.hunting_bird.source.kind is not TrainedPetKind.HUNTING_BIRD
+                    or self.hunting_bird.source.owner_id!=self.entity_id or self.snake_charmer is not None):
+                raise ValueError('Hunting Bird observation requires its actual owner and pet body')
+            replace(self.hunting_bird)
         if self.snake_charmer is not None:
             if type(self.snake_charmer) is not SnakeCharmerProtection:
                 raise TypeError('Move Quietly retains its exact Snake Charmer permission')
@@ -126,6 +138,8 @@ class MoveQuietlyActionExecutionRequest:
     stealth_skill: Skill = Skill.STEALTH
     rule_id: str = MOVE_QUIETLY_RULE_ID
     short_size_hiding: ShortSizeHidingPermission | None = field(default=None, kw_only=True)
+    skulking_menace: SkulkingMenacePermission | None = field(default=None, kw_only=True)
+    thieving_blighter: ThievingBlighterPermission | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Move Quietly request id")
@@ -206,7 +220,7 @@ class MoveQuietlyActionExecutionRequest:
 
         movement = self.free_movement
         if self.hiding_choice is MoveQuietlyHidingChoice.DECLINE:
-            if movement is not None or self.hiding_position_id is not None or self.short_size_hiding is not None:
+            if movement is not None or self.hiding_position_id is not None or self.short_size_hiding is not None or self.skulking_menace is not None or self.thieving_blighter is not None:
                 raise ValueError("declined hiding cannot include movement or position")
             return
         if self.short_size_hiding is not None:
@@ -217,7 +231,24 @@ class MoveQuietlyActionExecutionRequest:
                     or self.hiding_choice is not MoveQuietlyHidingChoice.HIDE_IN_CURRENT_ZONE):
                 raise ValueError('Short Size hiding requires its confirmed spot and larger observer')
             replace(permission)
-        if not self.has_cover_or_concealment and self.short_size_hiding is None:
+        if self.skulking_menace is not None:
+            permission=self.skulking_menace
+            if (type(permission) is not SkulkingMenacePermission or permission.actor_id!=self.actor_id
+                    or permission.position_id!=self.hiding_position_id or permission.observer_ids!=observer_ids
+                    or self.short_size_hiding is not None or actor.zone_id!=permission.zone_id
+                    or any(self.spatial_state.placement_for(goblin).zone_id!=actor.zone_id for goblin in permission.goblin_ids)
+                    or self.hiding_choice is not MoveQuietlyHidingChoice.HIDE_IN_CURRENT_ZONE):
+                raise ValueError('Skulking Menace requires its actual crowd and observer positions')
+            replace(permission)
+        if self.thieving_blighter is not None:
+            permission=self.thieving_blighter
+            if (type(permission) is not ThievingBlighterPermission or permission.actor_id!=self.actor_id
+                    or permission.position_id!=self.hiding_position_id or permission.observer_ids!=observer_ids
+                    or self.short_size_hiding is not None or self.skulking_menace is not None
+                    or actor.zone_id!=permission.zone_id or self.hiding_choice is not MoveQuietlyHidingChoice.HIDE_IN_CURRENT_ZONE):
+                raise ValueError('Thieving Blighter requires its actual body and observers')
+            replace(permission)
+        if not self.has_cover_or_concealment and self.short_size_hiding is None and self.skulking_menace is None and self.thieving_blighter is None:
             raise ValueError("Move Quietly cannot hide without cover or concealment")
         if self.hiding_position_id is None:
             raise ValueError("conditional movement requires a hiding position ID")
@@ -342,6 +373,10 @@ class MoveQuietlyActionExecutionResult:
         }
         if self.free_movement_result is not None:
             required.update(self.free_movement_result.applied_rule_ids)
+        if source.skulking_menace is not None:
+            required.add(SKULKING_MENACE_RULE_ID)
+        if source.thieving_blighter is not None:
+            required.add(THIEVING_BLIGHTER_RULE_ID)
         if self.outcome is MoveQuietlyOutcome.HIDDEN:
             required.add("RULE-COMBAT-014:free-movement")
         if not required <= set(rule_ids):

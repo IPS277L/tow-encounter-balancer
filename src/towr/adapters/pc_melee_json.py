@@ -199,6 +199,7 @@ def _summary(summary: PcMeleeSimulationSummary) -> dict:
             'second_action_spend_counts':[asdict(row) for row in summary.aim.second_action_spend_counts],
             'total_second_action_spend_count':summary.aim.total_second_action_spend_count,
         }
+    if summary.party_retreated_count:document['party_retreated_count']=summary.party_retreated_count
     return document
 
 

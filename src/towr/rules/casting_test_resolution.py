@@ -7,7 +7,7 @@ from towr.domain.magic_models import (
     CastingTestResult,
     MiscastPoolIncreaseRequest,
     MiscastPoolIncreaseSourceKind,
-    MIXING_WINDS_RULE_ID, BOOK_OF_ASHUR_RULE_ID, WYRDSTONE_RULE_ID,
+    BOOK_OF_ASHUR_RULE_ID, WYRDSTONE_RULE_ID,
 )
 from towr.rules.dice import RandomSource
 from towr.rules.miscast_pool_resolution import (
@@ -58,7 +58,7 @@ def _complete_casting_test(request: CastingTestRequest, test) -> CastingTestResu
     if ashur:
         miscast_dice += test.trace.final_values.count(10)
     increase_rule = (WYRDSTONE_RULE_ID if wyrdstone else BOOK_OF_ASHUR_RULE_ID if ashur
-                     else MIXING_WINDS_RULE_ID if mixing else RULE_OF_NINE_RULE_ID)
+                     else request.miscast_bonus_rule_id if mixing else RULE_OF_NINE_RULE_ID)
     follow_ups = (
         (
             MiscastPoolIncreaseRequest(
@@ -84,7 +84,7 @@ def _complete_casting_test(request: CastingTestRequest, test) -> CastingTestResu
         latest_roll_successes=latest_successes,
         miscast_dice_added=miscast_dice,
         follow_ups=follow_ups,
-        applied_rule_ids=(request.rule_id, RULE_OF_NINE_RULE_ID, *((MIXING_WINDS_RULE_ID,) if mixing else ()),
+        applied_rule_ids=(request.rule_id, RULE_OF_NINE_RULE_ID, *((request.miscast_bonus_rule_id,) if mixing else ()),
                           *((BOOK_OF_ASHUR_RULE_ID,) if ashur else ()), *((WYRDSTONE_RULE_ID,) if wyrdstone else ())),
         mixing_winds_dice=mixing, wyrdstone_successes=wyrdstone,
     )

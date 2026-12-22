@@ -147,6 +147,7 @@ def _portal_movement_scope(state,proof):
     from towr.domain.pc_portal_forced_movement_models import pc_portal_forced_movement_pending
     from towr.domain.pc_falling_models import PcFallingProof
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
+    from towr.domain.pc_monster_landing_models import PcMonsterLandingProof
     from towr.domain.faith_portal_forced_models import PortalForcedPhase
     if pc_portal_forced_movement_pending(state) and type(proof) is not PcPortalForcedMovementProof:
         raise ValueError('the actual forced Portal route must finish before another transition')
@@ -177,8 +178,9 @@ def _portal_movement_scope(state,proof):
     elif type(proof) is PcBitterGiveGroundProof:
         actor=proof.request.mover_id;path=(proof.request.destination_zone_id,)
     elif type(proof) is PcFallingProof and proof.request.forced_movement is None:
+        if proof.request.pet is not None:return
         actor=proof.actor_id;path=(proof.request.battlefield.spatial.placement_for(actor).zone_id,)
-    elif type(proof) is PcCompanionLandingProof:
+    elif type(proof) in (PcCompanionLandingProof,PcMonsterLandingProof):
         actor=proof.actor_id;path=(proof.battlefield.spatial.placement_for(actor).zone_id,)
     else:return
     if pc_portal_touches_route(state,actor,path):
@@ -688,8 +690,26 @@ def _apply_faith_event(source,values,proof,*,initial,physical_source,seen,record
     refresh_pc_familiar_resilience(MorrPhysicalView(physical_source,preceding_values),values)
     from towr.domain.pc_summon_models import refresh_pc_summon_positions
     refresh_pc_summon_positions(values)
+    from towr.domain.pc_gullet_models import project_gullet_positions
+    project_gullet_positions(MorrPhysicalView(physical_source,preceding_values),proof,values)
+    from towr.domain.pc_water_movement_models import refresh_dry_water_positions
+    values['battlefield']=refresh_dry_water_positions(values['battlefield'])
+    from towr.domain.pc_trained_pet_models import refresh_pet_positions
+    refresh_pet_positions(MorrPhysicalView(physical_source,preceding_values),proof,values)
     from towr.domain.pc_reinforcement_models import refresh_pc_reinforcement_positions
     refresh_pc_reinforcement_positions(values)
+    from towr.domain.pc_unsteady_models import unsteady_falls_after
+    before_view = MorrPhysicalView(physical_source,preceding_values)
+    after_view = MorrPhysicalView(physical_source,values)
+    values['unsteady_falls'] = unsteady_falls_after(before_view,after_view)
+    from towr.domain.pc_wyvern_stench_models import wyvern_stench_entries_after
+    values['wyvern_stench_entries'] = wyvern_stench_entries_after(before_view,after_view)
+    from towr.domain.pc_monster_regeneration_models import regeneration_after
+    values['regeneration'] = regeneration_after(before_view,after_view,proof)
+    from towr.domain.pc_monster_landing_models import monster_flight_losses_after
+    values['monster_flight_losses'] = monster_flight_losses_after(before_view,after_view)
+    from towr.domain.pc_necropolis_curse_models import necropolis_curses_after
+    values['necropolis_curses'] = necropolis_curses_after(before_view,after_view,proof)
     return physical_source
 
 

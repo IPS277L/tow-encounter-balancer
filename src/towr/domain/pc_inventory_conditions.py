@@ -130,13 +130,15 @@ def reconcile_npc_inventory_burden(state,enemy,*,weighted_nets=None):
         conditions=conditions.with_condition(Condition.BURDENED)
     elif before is not None and carrying_burden_rule_ids(before,strength,talents=talents):
         from towr.domain.armour_models import armour_burden_sources
+        from towr.domain.pc_armour_models import actor_armour
         from towr.domain.pc_magic_models import external_magic_conditions
         from towr.domain.pc_briarroot_models import external_briarroot_conditions
         from towr.domain.pc_weighted_net_models import PcNetLocation
         from towr.domain.injury_models import CharacterInjuryState
         from towr.domain.pc_heavy_wound_models import has_ongoing_condition
         bank=state.weighted_nets if weighted_nets is None else weighted_nets
-        independent=(armour_burden_sources(source.armour,strength)
+        armour=actor_armour(state,enemy.state.actor_id)
+        independent=(armour is not None and armour_burden_sources(armour,strength)
             or type(enemy.state.injury) is CharacterInjuryState
                 and has_ongoing_condition(enemy.state.injury,Condition.BURDENED)
             or any(item.location is PcNetLocation.BOUND and item.bound_target_id==enemy.state.actor_id for item in bank)

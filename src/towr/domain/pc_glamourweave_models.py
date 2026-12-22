@@ -19,6 +19,7 @@ class GlamourAttackKind(str, Enum):
     INTERCEPTOR = 'interceptor'
     STAND_AND_SHOOT = 'stand_and_shoot'
     DEMIGRYPH = 'demigryph'
+    MONSTROSITY = 'monstrosity'
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,9 +58,15 @@ def pending_glamourweave(state, attack_id=None):
     if not state.history:
         return None
     from towr.domain.pc_melee_result_models import pc_melee_proof_event
-    proof = pc_melee_proof_event(state.history[-1])
-    if type(proof) is PcGlamourweaveProof and (attack_id is None or attack_id==proof.attack_id):
-        return proof
+    from towr.domain.pc_waaagh_models import PcWaaaghProof
+    from towr.domain.pc_enchanted_drinks_models import PcEnchantedDrinkProof
+    for row in reversed(state.history):
+        proof = pc_melee_proof_event(row)
+        if type(proof) is PcWaaaghProof or type(proof) is PcEnchantedDrinkProof and proof.speech == 'waaagh':
+            continue
+        if type(proof) is PcGlamourweaveProof and (attack_id is None or attack_id==proof.attack_id):
+            return proof
+        break
     return None
 
 
@@ -76,6 +83,9 @@ def committed_glamour_target(state, actor, target):
 
 
 def attack_glamourweave(state, intent, kind):
+    if intent.vehicle_animal is not None:
+        from towr.domain.pc_vehicle_traction_models import expected_vehicle_traction_exposure
+        return expected_vehicle_traction_exposure(state,intent)
     from towr.domain.pc_actor_models import pc_actor_injury, pc_actor_side
     from towr.domain.pc_bilocation_combat import portal_physical_body_id
     from towr.domain.pc_companion_models import mount_companion_actor_id
@@ -105,7 +115,10 @@ def strike_glamourweave(state, request, *, immediate):
     if immediate:
         from towr.domain.pc_interceptor_models import PcInterceptorDecisionProof
         from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant
-        kind = (GlamourAttackKind.INTERCEPTOR if type(request.decision) is PcInterceptorDecisionProof
+        from towr.domain.pc_monstrosity_attack_models import MonstrosityStrikeGrant
+        from towr.domain.pc_swarm_models import SwarmStrikeGrant
+        kind = (GlamourAttackKind.MONSTROSITY if type(request.decision) in (MonstrosityStrikeGrant,SwarmStrikeGrant)
+            else GlamourAttackKind.INTERCEPTOR if type(request.decision) is PcInterceptorDecisionProof
             else GlamourAttackKind.STAND_AND_SHOOT if type(request.decision) is StandAndShootGrant
             else GlamourAttackKind.BASH)
         intent = request.weapon_intent
@@ -139,6 +152,9 @@ def selected_glamour_strike(state, kind):
     if kind is GlamourAttackKind.BASH:
         from towr.domain.pc_bash_attack_models import build_pc_bash_strike
         selected = build_pc_bash_strike(state)
+    elif kind is GlamourAttackKind.MONSTROSITY:
+        from towr.domain.pc_monstrosity_attack_models import build_pc_monstrosity_strike
+        selected = build_pc_monstrosity_strike(state)
     elif kind is GlamourAttackKind.INTERCEPTOR:
         from towr.domain.pc_interceptor_models import build_pc_interceptor_strike
         selected = build_pc_interceptor_strike(state)
@@ -177,6 +193,14 @@ def validate_glamourweave_order(state, proof):
     pending = pending_glamourweave(state)
     if pending is None:
         return
+    if pending.kind is GlamourAttackKind.ORDINARY:
+        from towr.domain.pc_waaagh_models import PcWaaaghProof
+        from towr.domain.pc_enchanted_drinks_models import PcEnchantedDrinkProof
+        if type(proof) is PcWaaaghProof and proof.attack_intent == pending.intent:
+            return
+        if (type(proof) is PcEnchantedDrinkProof and proof.speech == 'waaagh'
+                and proof.actor_id == pending.intent.actor_id):
+            return
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types
     if (type(proof) not in pc_kernel_attack_types()
             or proof.weapon_intent != pending.intent):

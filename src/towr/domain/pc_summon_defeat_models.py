@@ -8,7 +8,9 @@ def summon_attack_pair(state, actor, target):
     from towr.domain.pc_reinforcement_models import pc_reinforcement
     from towr.domain.faith_miracle_reinforcement_models import MiracleReinforcementArrival
     from towr.domain.pc_daemon_rift_models import daemon_defeat_disposition
-    if daemon_defeat_disposition(state, actor, target) is not None:
+    from towr.domain.pc_whistleblower_models import whistleblower_defeat_disposition
+    if (daemon_defeat_disposition(state, actor, target) is not None
+            or whistleblower_defeat_disposition(state,actor,target) is not None):
         return True
     return (pc_summon(state,actor) is not None or pc_summon(state,target) is not None
         or any(type(row.source.arrival) is MiracleReinforcementArrival
@@ -19,6 +21,9 @@ def _outcome(state, actor=None, target=None):
     if actor is not None and target is not None:
         from towr.domain.pc_daemon_rift_models import daemon_defeat_disposition
         if (disposition := daemon_defeat_disposition(state, actor, target)) is not None:
+            return disposition
+        from towr.domain.pc_whistleblower_models import whistleblower_defeat_disposition
+        if (disposition := whistleblower_defeat_disposition(state,actor,target)) is not None:
             return disposition
     context=None if state.source.battlefield is None else state.source.battlefield.faith_context
     outcome=None if context is None else context.summon_defeat_disposition
@@ -53,10 +58,10 @@ def validate_pc_summon_defeat_source(state, actor, kernel):
 
 
 def pc_summon_profile_defeat_decision(state, attack):
-    from towr.domain.pc_demigryph_models import pc_kernel_resolution
     request=attack.request
     if not summon_attack_pair(state,request.actor_id,request.target_id):
         raise ValueError('summon defeat source cannot replace an unrelated original Attack pair')
-    result=pc_kernel_resolution(attack).profile_wound
+    from towr.domain.pc_monstrosity_models import actual_profile_attack_wound
+    result=actual_profile_attack_wound(state,attack)
     if result is None or not result.wounds_inflicted or not result.state.defeated:return None
     return MinionDefeatDecision(request.actor_id,request.target_id,_outcome(state, request.actor_id, request.target_id),True)

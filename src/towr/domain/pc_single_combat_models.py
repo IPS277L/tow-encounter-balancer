@@ -37,6 +37,7 @@ def single_combat_active(state,actor,target):
     from towr.domain.pc_npc_aim_models import PcNpcAimProof
     from towr.domain.pc_distraction_models import PcDistractProof
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
     from towr.domain.pc_scrutiny_models import PcScrutinyProof, scrutiny_test_participants
     from towr.domain.pc_investigation_models import PcInvestigationProof
     from towr.domain.pc_hold_line_models import PcHoldLineProof
@@ -59,7 +60,7 @@ def single_combat_active(state,actor,target):
     from towr.domain.pc_magic_models import PcMagicEffectProof
     from towr.domain.pc_countercasting_models import PcCastingCommitProof,PcCastingTestProof,PcCountercastingProof
     from towr.domain.pc_ongoing_spell_models import PcOngoingDispelCommitProof,armour_spell_instance,ongoing_armour_sources
-    from towr.domain.pc_warped_form_models import PcWarpedFormActivationProof
+    from towr.domain.pc_warped_form_models import STAGGER_WAVE_ACTIVATION_TYPES
     explicit=any({fact.actor_id,fact.target_id}==pair for fact in state.source.single_combat_pairs)
     if not explicit:
         if len(live)!=2 or state.pending or state.pending_wound is not None or state.magic_pending is not None:
@@ -81,7 +82,7 @@ def single_combat_active(state,actor,target):
                 tested.add(proof.request.dexterity_test.id)
             if type(proof) in (PcAimProof,PcNpcAimProof):
                 tested.add(proof.request.awareness_test.id)
-            if type(proof) in (PcDistractProof,PcGroupDistractProof):
+            if type(proof) in (PcDistractProof,PcGroupDistractProof,PcCoolerHeadsActionProof):
                 tested.update(test.id for _,test,_ in proof.tests)
             if type(proof) is PcScrutinyProof:
                 tested.update(test.id for _,test,_ in scrutiny_test_participants(proof))
@@ -184,7 +185,7 @@ def single_combat_active(state,actor,target):
             actors={proof.actor_id,proof.comparison.source.casting_source.caster_id}
             if actors&pair and not actors<=pair:
                 return False
-        elif type(proof) is PcWarpedFormActivationProof:
+        elif type(proof) in STAGGER_WAVE_ACTIVATION_TYPES:
             actors={proof.actor_id,*proof.target_ids}
             if actors&pair and not actors<=pair:
                 return False

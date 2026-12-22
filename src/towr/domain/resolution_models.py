@@ -67,6 +67,7 @@ from towr.domain.test_models import Skill, TestQuality, TestRequest, TestResult
 from towr.domain.wound_interception_models import DeferredCharacterWound
 
 if TYPE_CHECKING:
+    from towr.domain.exacting_test_models import ExactingTestContributionResult
     from towr.domain.familiar_lifecycle_models import FamiliarDestructionResult
     from towr.domain.faith_ranald_fall_models import RanaldFallReduction
     from towr.domain.morr_profile_harm_models import MorrProfileHarmPermission
@@ -175,11 +176,17 @@ class GiveGroundResolutionRequest:
     close_after: tuple[str, ...] = field(default=(), kw_only=True)
     ally_entity_ids: tuple[str, ...] = field(default=(), kw_only=True)
     away_from_zone_id: str | None = field(default=None, kw_only=True)
+    monstrosity_enemy_ids: tuple[str, ...] | None = field(default=None, kw_only=True)
+    has_given_ground_this_turn: bool | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         validate_acrobatic_source(self.acrobatic,self.mover_id)
         if not isinstance(self.source, GiveGroundRequest):
             raise TypeError("source must be a GiveGroundRequest")
+        if self.source.destination_preference is GiveGroundDestinationPreference.VERTICAL_MIDAIR_IF_ABLE:
+            _validate_bool(self.has_given_ground_this_turn, "Monstrous Flight turn usage")
+        elif self.has_given_ground_this_turn is not None:
+            raise ValueError("turn-scoped retreat usage requires Monstrous Flight")
         if not isinstance(self.state, SpatialBattleState):
             raise TypeError("state must be a SpatialBattleState")
         _validate_non_empty_string(self.mover_id, "mover_id")
@@ -226,6 +233,11 @@ class GiveGroundResolutionRequest:
                 placement=self.state.placement_for(entity_id)
                 if entity_id==self.mover_id or placement.side_id==mover.side_id:
                     raise ValueError('Give Ground enemy entities must belong to an opposing side')
+        if self.monstrosity_enemy_ids is not None:
+            if (type(self.monstrosity_enemy_ids) is not tuple
+                    or len(set(self.monstrosity_enemy_ids)) != len(self.monstrosity_enemy_ids)
+                    or any(type(actor) is not str or not self.is_enemy_entity(actor) for actor in self.monstrosity_enemy_ids)):
+                raise ValueError('Monstrosity retreat requires its actual opposing Monstrosities')
         for talent, identifier in ((self.resolute, TalentId.RESOLUTE), (self.valour, TalentId.VALOUR_OF_AGES)):
             if talent is not None:
                 if type(talent) is not AcquiredTalent or talent.id is not identifier:
@@ -252,7 +264,9 @@ class GiveGroundResolutionRequest:
 
     @property
     def prevents_zone_broken(self) -> bool:
-        return ((self.resolute is not None and not any(self.is_enemy_entity(actor) for actor in self.close_after))
+        return ((self.monstrosity_enemy_ids is not None and not any(
+                    self.state.placement_for(actor).zone_id == self.destination_zone_id for actor in self.monstrosity_enemy_ids))
+                or (self.resolute is not None and not any(self.is_enemy_entity(actor) for actor in self.close_after))
                 or (self.valour is not None and bool(self.ally_entity_ids)))
 
     def is_enemy_entity(self,entity_id: str) -> bool:
@@ -330,10 +344,15 @@ class GiveGroundResolutionResult:
         )
         if self.state.placements != expected_placements:
             raise ValueError("Give Ground result changed unrelated placements")
-        expected_usage = (
-            *self.previous_state.gave_ground_entity_ids,
-            self.mover_id,
-        )
+        expected_usage = tuple(dict.fromkeys((
+            *self.previous_state.gave_ground_entity_ids, self.mover_id,
+        )))
+        if self.source.destination_preference is GiveGroundDestinationPreference.VERTICAL_MIDAIR_IF_ABLE:
+            if (type(self.source_request) is not GiveGroundResolutionRequest
+                    or self.source_request.has_given_ground_this_turn is not False):
+                raise ValueError('Monstrous Flight requires its actual unused turn retreat source')
+        elif self.mover_id in self.previous_state.gave_ground_entity_ids:
+            raise ValueError('ordinary Give Ground cannot repeat in the same round')
         if self.state.gave_ground_entity_ids != expected_usage:
             raise ValueError("result state does not record exact Give Ground usage")
         if (
@@ -728,7 +747,7 @@ class ZoneHazardRequest:
 
 @dataclass(frozen=True, slots=True)
 class ReactorZoneHazardRequest(ZoneHazardRequest):
-    """Expose the reactor and every other creature in its Zone to a Hazard."""
+    """Expose every other creature in the reactor's Zone to a Hazard."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1284,11 +1303,13 @@ class StaggerImpactRequest:
     fixed_character_wound: FixedWoundSelection | None = field(default=None, kw_only=True)
     living_profile_harm: MorrProfileHarmPermission | None = field(default=None, kw_only=True)
     require_choice: bool = field(default=False, kw_only=True)
+    must_choose_wound: bool = field(default=False, kw_only=True)
     bilocation_target: BilocationImpactTarget | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_bilocation_target(self.target_id, self.bilocation_target)
         _validate_bool(self.require_choice, 'require_choice')
+        _validate_bool(self.must_choose_wound, 'must_choose_wound')
         if self.require_choice and (self.minion_stagger_defeat is not None or self.first_stagger_wound is not None):
             raise ValueError('an explicit retreat/prone/wound choice does not apply Staggered')
         if self.living_profile_harm is not None:
@@ -1607,11 +1628,9 @@ class ReactorZoneHazardResolutionRequest:
             raise TypeError("source must be a ReactorZoneHazardRequest")
         _validate_non_empty_string(self.reactor_target_id, "reactor_target_id")
         targets = _validate_identified_hazard_targets(self.targets)
-        if not targets:
-            raise ValueError("Zone Hazard targets must include the reactor")
         target_ids = tuple(item.target_id for item in targets)
-        if self.reactor_target_id not in target_ids:
-            raise ValueError("Zone Hazard targets must include the reactor")
+        if self.reactor_target_id in target_ids:
+            raise ValueError("Zone Hazard targets must exclude the reactor")
         _validate_zone_hazard_skill_choices(self.source, targets)
         object.__setattr__(self, "targets", targets)
 
@@ -1745,6 +1764,22 @@ class HazardResolutionResult:
 
 
 @dataclass(frozen=True, slots=True)
+class MountedMonstrosityReactionSource:
+    body_id: str
+    reaction: MonstrosityReactionSpec
+    injury: ProfileInjuryState
+    immunities: tuple[EffectImmunity,...] = ()
+    wound_negation_options: tuple[WoundNegationOption,...] = ()
+
+    def __post_init__(self):
+        _validate_non_empty_string(self.body_id,'mounted Monstrosity body')
+        if (type(self.injury) is not ProfileInjuryState or self.injury.defeated
+                or not isinstance(self.reaction,_MONSTROSITY_REACTION_SPEC_TYPES)):
+            raise ValueError('mounted reaction requires its actual surviving profile body')
+        replace(self.injury);replace(self.reaction)
+
+
+@dataclass(frozen=True, slots=True)
 class KernelAttackRequest:
     id: str
     target_id: str
@@ -1772,8 +1807,22 @@ class KernelAttackRequest:
     fixed_character_wound: FixedWoundSelection | None = field(default=None, kw_only=True)
     living_profile_harm: MorrProfileHarmPermission | None = field(default=None, kw_only=True)
     bilocation_target: BilocationImpactTarget | None = field(default=None, kw_only=True)
+    mounted_monstrosity: MountedMonstrosityReactionSource | None = field(default=None,kw_only=True)
+    must_choose_wound: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
+        _validate_bool(self.must_choose_wound, 'must_choose_wound')
+        from towr.domain.swarm_models import SwarmExterminationImpactSpec, is_swarm_injury
+        if type(self.attack) is AttackRequest and type(self.attack.impact_spec) is SwarmExterminationImpactSpec:
+            if (self.attack.impact_spec.target_id != self.target_id or self.target_policy is not TargetInjuryPolicy.MINION
+                    or not is_swarm_injury(self.target_state) or self.target_state.defeated):
+                raise ValueError('Extermination requires its actual surviving Swarm target')
+        if self.mounted_monstrosity is not None:
+            if (type(self.mounted_monstrosity) is not MountedMonstrosityReactionSource
+                    or self.target_policy is TargetInjuryPolicy.MONSTROSITY
+                    or self.mounted_monstrosity.body_id!=self.target_id+':mount'):
+                raise ValueError('mounted reaction must retain the actual separate rider and Monstrosity')
+            replace(self.mounted_monstrosity)
         _validate_bilocation_target(self.target_id, self.bilocation_target)
         if self.living_profile_harm is not None:
             from towr.domain.morr_profile_harm_models import validate_living_profile_harm
@@ -1797,6 +1846,14 @@ class KernelAttackRequest:
             if (not self.physical_attack or not self.attack.is_close_range
                     or self.attack.impact_spec.actor_id == self.target_id):
                 raise ValueError('Brawn displacement requires a real physical Close Attack on another actor')
+        from towr.domain.gullet_models import GulletImpactSpec
+        if type(self.attack.impact_spec) is GulletImpactSpec and (
+                not self.physical_attack or self.attack.impact_spec.actor_id==self.target_id):
+            raise ValueError('Swallow Whole must retain a real physical attack on another body')
+        from towr.domain.giant_models import GiantThrowImpactSpec
+        if type(self.attack.impact_spec) is GiantThrowImpactSpec and (
+                not self.physical_attack or self.attack.impact_spec.actor_id==self.target_id):
+            raise ValueError('Get Lost requires its actual physical attack on another enemy')
         if self.fixed_character_wound is not None and (
                 not self.physical_attack or type(self.attack.impact_spec) is not DamageImpactSpec
                 or not any(mod.rule_id == self.fixed_character_wound.rule_id
@@ -1933,6 +1990,7 @@ class ResolutionResult:
     familiar_destruction: FamiliarDestructionResult | None = field(default=None, kw_only=True)
     bilocation_reveal: BilocationImpactReveal | None = field(default=None, kw_only=True)
     talisman_protection: TalismanProtectionRoll | None = field(default=None, kw_only=True)
+    swarm_extermination: ExactingTestContributionResult | None = field(default=None,kw_only=True)
 
 
 def _validate_bilocation_target(target_id: str, target: BilocationImpactTarget | None) -> None:

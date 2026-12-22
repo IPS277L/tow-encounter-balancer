@@ -36,6 +36,12 @@ def project_heavy_turn_end(state,proof,finish):
     from towr.domain.pc_profile_critical_models import expected_mounted_profile_critical
     if expected_mounted_profile_critical(state) is not None:
         raise ValueError('the attached mount must complete its actual Critical end phase first')
+    from towr.domain.pc_monstrosity_attack_models import build_pc_monstrosity_strike
+    if build_pc_monstrosity_strike(state) is not None:
+        raise ValueError('actual Monstrosity attack series must settle before ending its own turn')
+    from towr.domain.pc_monster_regeneration_models import expected_pc_regeneration
+    if expected_pc_regeneration(state) is not None:
+        raise ValueError('actual Monstrous Regeneration must settle before ending its own turn')
     validate_pc_melee_combat_shape(proof.result.state)
     replace(proof.result.completed_turn)
     if type(proof.result.round_complete) is not bool:
@@ -64,13 +70,16 @@ def project_heavy_turn_end(state,proof,finish):
         burial = pit_burial(state,turn.actor_id)
         buried = burial is not None and (pit_turn_declaration(state,turn.actor_id) is None
             or defenceless or terminal or justice)
-        if turn.action_slots or not (defenceless or blocked or terminal or justice or buried):
+        from towr.domain.pc_bray_magic_models import devolved
+        placid=devolved(state,turn.actor_id)
+        if turn.action_slots or not (defenceless or blocked or terminal or justice or buried or placid):
             raise ValueError('actionless end requires actual incapacity or a source-bound blocked Broken turn')
         rules = ('RULE-COMBAT-001:rounds-sides-turns',
             'RULE-HEALTH-008:defenceless-turn' if defenceless else
             'RULE-FAITH-003:terminal-incapacity-turn' if terminal else
             'RULE-FAITH-003:justice-defeated-turn' if justice else
-            'RULE-SPELL-002:pit-of-despair:buried-turn' if buried else 'RULE-HEALTH-008:broken-blocked-turn')
+            'RULE-SPELL-002:pit-of-despair:buried-turn' if buried else
+            'RULE-SPELL-NPC:devolve:placid-turn' if placid else 'RULE-HEALTH-008:broken-blocked-turn')
     else:
         if not turn.action_slots or any(not slot.closed for slot in turn.action_slots):
             raise ValueError('ordinary turn end requires all its reserved action budgets to be closed')

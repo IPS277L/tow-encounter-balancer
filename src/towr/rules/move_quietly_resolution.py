@@ -13,6 +13,8 @@ from towr.domain.move_quietly_models import (
     MoveQuietlyOutcome,
 )
 from towr.domain.movement_models import MovementSpeed
+from towr.domain.pc_skulking_models import SKULKING_MENACE_RULE_ID
+from towr.domain.pc_thieving_blighter_models import THIEVING_BLIGHTER_RULE_ID
 from towr.domain.test_models import OpposedSide
 from towr.domain.turn_models import (
     ActionExecutionReceipt,
@@ -168,6 +170,8 @@ def complete_move_quietly(request, opposed, slot, prepared_movement):
                 (
                     request.rule_id,
                     MOVE_QUIETLY_TIE_RULE_ID,
+                    *((SKULKING_MENACE_RULE_ID,) if request.skulking_menace is not None else ()),
+                    *((THIEVING_BLIGHTER_RULE_ID,) if request.thieving_blighter is not None else ()),
                     *opposed.initiator.trace.applied_rule_ids,
                     *opposed.opponent.trace.applied_rule_ids,
                     *movement_rule_ids,

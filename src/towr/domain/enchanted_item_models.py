@@ -119,6 +119,12 @@ class GauntletPickup:
         _turn(self.round_number,self.body)
 
 
+class HailArrowWindow(str, Enum):
+    ORDINARY = 'ordinary'
+    STAND_AND_SHOOT = 'stand_and_shoot'
+    DETACHMENT = 'detachment'
+
+
 @dataclass(frozen=True, slots=True)
 class HailArrowUse:
     id: str
@@ -128,12 +134,15 @@ class HailArrowUse:
     sturdy_bow_confirmation_id: str | None = None
     body: BilocationBody | None = None
     target_body: BilocationBody | None = None
+    window: HailArrowWindow = HailArrowWindow.ORDINARY
 
     def __post_init__(self):
         for value in (self.id,self.weapon_source_id,self.target_id):
             _id(value)
         _turn(self.round_number,self.body)
         _turn(self.round_number,self.target_body)
+        if type(self.window) is not HailArrowWindow:
+            raise TypeError('Hail of Doom requires its exact permitted shot window')
         if self.sturdy_bow_confirmation_id is not None:
             _id(self.sturdy_bow_confirmation_id)
 
@@ -199,7 +208,7 @@ class EnchantedItems:
         if len({row.round_number for row in self.whisper_uses}) != len(self.whisper_uses):
             raise ValueError('one Whisper bottle can be consumed per identity per round')
         if len({row.round_number for row in self.hail_arrows}) != len(self.hail_arrows):
-            raise ValueError('Hail of Doom Arrow requires one declared ordinary shot per round')
+            raise ValueError('Hail of Doom Arrow requires one declared shot per round')
         exposures = tuple(row.alcohol_exposure_id for row in self.tankard_events if row.alcohol_exposure_id is not None)
         if len(set(exposures)) != len(exposures):
             raise ValueError('Tankard events cannot repeat the same actual alcohol exposure')

@@ -52,6 +52,61 @@ class MorrStaunchWound:
     def wound_sequence(self): return self.treatment.sequence
 
 
+@dataclass(frozen=True, slots=True)
+class MorrNecromancyHeal:
+    battle_id: str
+    task: PcMagicTask
+    healing: object
+
+    def __post_init__(self):
+        from towr.domain.pc_npc_necromancy_models import PcNecromancyHeal
+        if (type(self.battle_id) is not str or not self.battle_id.strip()
+                or type(self.task) is not PcMagicTask or self.task.kind is not PcMagicTaskKind.NPC_NECROMANCY_HEAL
+                or type(self.healing) is not PcNecromancyHeal or self.healing.revived
+                or self.task.target_id != self.healing.target_id or self.task.value != self.healing.potency
+                or not _same(self.healing,replace(self.healing)) or _same(self.healing.before,self.healing.state)):
+            raise ValueError('Morr necromantic healing requires its actual living body change')
+
+    @property
+    def target_id(self): return self.task.target_id
+    @property
+    def source_id(self): return self.task.id
+    @property
+    def previous_state(self): return self.healing.before
+    @property
+    def state(self): return self.healing.state
+    @property
+    def wound_sequence(self): return self.healing.sequence
+
+
+@dataclass(frozen=True,slots=True)
+class MorrBigSmartz:
+    source:PcMeleeState
+    proof:PcMagicEffectProof
+
+    def __post_init__(self):
+        from towr.domain.pc_melee_result_models import PcMeleeState
+        from towr.domain.pc_magic_models import PcMagicEffectProof
+        from towr.domain.pc_troll_hag_models import big_smartz_result,PcBigSmartz
+        if (type(self.source) is not PcMeleeState or type(self.proof) is not PcMagicEffectProof
+                or self.proof.task.kind is not PcMagicTaskKind.BIG_SMARTZ or type(self.proof.result) is not PcBigSmartz
+                or self.source.magic_pending is None or not self.source.magic_pending.tasks
+                or self.source.magic_pending.tasks[0]!=self.proof.task
+                or not _same(self.proof.result,big_smartz_result(self.source,self.proof.task))):
+            raise ValueError('Morr Big Smartz retains its actual pending magic and canonical condition removal')
+
+    @property
+    def target_id(self):return self.proof.task.target_id
+    @property
+    def source_id(self):return self.proof.task.id
+    @property
+    def battle_id(self):return self.source.source.id
+    @property
+    def previous_state(self):return self.proof.result.before
+    @property
+    def state(self):return self.proof.result.after
+
+
 @dataclass(frozen=True,slots=True)
 class MorrMagicMinionDefeat:
     """Actual intrinsic Minion defeat; only destruction is a mortal cause."""
@@ -96,6 +151,7 @@ class MorrMagicProfileWound:
     proof:PcMagicEffectProof
     request:ProfileWoundRequest
     result:ProfileWoundResult
+    source:PcMeleeState | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         from towr.domain.pc_magic_models import PcMagicEffectProof
@@ -118,6 +174,12 @@ class MorrMagicProfileWound:
         if (self.request.id!=self.proof.task.id+':wound' or not _same(actual,self.result)):
             raise ValueError('magical Profile Wound changed its actual effect/task')
         validate_profile_wound_result_provenance(self.request,self.result)
+        if self.source is not None:
+            from towr.domain.pc_melee_result_models import PcMeleeState
+            if (type(self.source) is not PcMeleeState or self.source.source.id != self.battle_id
+                    or self.source.magic_pending is None or not self.source.magic_pending.tasks
+                    or not _same(self.source.magic_pending.tasks[0],self.proof.task)):
+                raise ValueError('magic Brute aftermath requires the actual pending spell task')
         disposition=self.proof.gm_disposition
         decision=self.proof.decision
         if self.result.state.defeated and self.result.wounds_inflicted:
@@ -137,7 +199,13 @@ class MorrMagicProfileWound:
         permission=self.request.living_profile_harm
         return permission.ledger.state if permission is not None else self.request.state
     @property
-    def state(self):return self.result.state
+    def state(self):
+        if self.source is None:
+            return self.result.state
+        from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+        injury = actor_brute_profile_bands(self.source,self.target_id,self.result.state,self.result.state_change)
+        from towr.domain.pc_npc_distraction_models import apply_nearby_wound_distraction
+        return apply_nearby_wound_distraction(self.source,self.proof,injury,{})
     @property
     def cause_key(self):return ('profile',self.request.id)
     @property

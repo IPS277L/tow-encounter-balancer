@@ -182,6 +182,8 @@ def build_daemon_arrival(state, task):
         if row.zone_id == zone and row.entity_id in declaration.close_actor_ids)
     after = replace(field, spatial=replace(field.spatial, placements=(*field.spatial.placements, placement)),
         close_pairs=(*field.close_pairs, *close))
+    from towr.domain.pc_battlefield_models import add_arriving_mount_aliases
+    after = add_arriving_mount_aliases(after,actor,declaration.npc)
     arrival = PcDaemonArrival(result, declaration, state.source.id, field, after,
         initial_creature_snapshot(declaration.npc, actor, side), placement,
         _arrival_clock(state.round_state, actor, side, declaration.course))

@@ -14,6 +14,7 @@ from towr.application.generated_component_compatibility import (
     ranged_rating_names, common_rating_names, ordinary_component_names, secondary_armour_choices, body_armour_choices, rider_choices, component_values, weapon_grip_choices, initial_weapon_grips, has_throwing_weapons, initial_inventory_pose, contains_generated_components,
 )
 from towr.application.generated_magic_sources import GeneratedMagicSource, matches_magic_source
+from towr.application.generated_pride_tools import required_pride_tool_sources,pride_tool_bundles,tool_bundle_with_pride
 from towr.application.generated_initial_spell_equipment import (
     generated_npc_matches_spell_items, generated_weapon_source_ids, select_initial_spell_equipment,
     initial_spell_equipment_choices,
@@ -45,6 +46,11 @@ from towr.domain.weapon_catalog import WeaponKind,WeaponGroup,weapon_profile,wea
 from towr.domain.weapon_inventory_models import WeaponItemSource,WeaponItemLocation,WeaponGrip,weapon_reload_target
 from towr.domain.weapon_capability_models import weapon_ranged_requirements
 from towr.domain.resolution_models import TargetInjuryPolicy
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionChoice
+from towr.domain.brute_wound_models import BruteWoundSource
+from towr.domain.npc_support_models import NpcSupportSource,npc_support_flag
+from towr.domain.swarm_models import SwarmSource
+from towr.domain.npc_natural_combat_models import NpcNaturalCombatSource
 from towr.domain.surgery_failure_resolution_models import SurgeryRiskPolicy
 from towr.domain.ranged_weapon_profiles import RangedWeaponHands,RangedWeaponId,ranged_weapon_combat_profile
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
@@ -52,6 +58,7 @@ from towr.domain.battlefield_music_models import BattlefieldMusicAcoustics
 from towr.domain.pc_single_combat_models import PcSingleCombatPair
 from towr.domain.talent_actor_models import GENERATED_TALENT_POOL
 from towr.domain.pc_mount_models import CombatMount,RiderKind
+from towr.domain.pc_mounted_monster_target_models import MountedMonsterTarget,validate_mounted_monster_targets
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
 from towr.domain.pc_melee_models import PcMeleeFacts, PcMeleeParticipant, PcMeleeScenario, PC_RANGED_WEAPONS
 from towr.domain.pc_initial_spell_models import PcInitialSpellSeed, initial_spell_item_requirements
@@ -153,6 +160,12 @@ class NpcSearchSpace:
     reason: tuple[int, ...] = (3, 4, 5)
     recall: tuple[int, ...] = (3, 4, 5)
     injury_policy: tuple[TargetInjuryPolicy, ...] = (TargetInjuryPolicy.MINION,)
+    wound_limit: tuple[int, ...] = ()
+    allowed_monstrosity_sources: tuple[MonstrositySource, ...] = ()
+    allowed_brute_wound_sources: tuple[BruteWoundSource, ...] = ()
+    allowed_swarm_sources: tuple[SwarmSource,...] = ()
+    allowed_support_sources: tuple[NpcSupportSource, ...] = ()
+    allowed_natural_combat_sources: tuple[NpcNaturalCombatSource,...] = ()
     fellowship: tuple[int, ...] = (2, 3, 4)
     leadership: tuple[int, ...] = (3, 4, 5)
     charm: tuple[int,...] = (3,4,5)
@@ -261,8 +274,82 @@ class NpcSearchSpace:
         if (type(self.injury_policy) is not tuple or not self.injury_policy
                 or len(set(self.injury_policy)) != len(self.injury_policy)
                 or any(type(value) is not TargetInjuryPolicy or value not in
-                    (TargetInjuryPolicy.MINION,TargetInjuryPolicy.CHAMPION) for value in self.injury_policy)):
-            raise ValueError('injury_policy requires distinct admitted Minion/Champion choices')
+                    (TargetInjuryPolicy.MINION,TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.CHAMPION,TargetInjuryPolicy.MONSTROSITY) for value in self.injury_policy)):
+            raise ValueError('injury_policy requires distinct admitted NPC roles')
+        if (type(self.wound_limit) is not tuple or any(type(value) is not int or value < 2 for value in self.wound_limit)
+                or len(set(self.wound_limit)) != len(self.wound_limit)):
+            raise ValueError('Brute wound limits require distinct exact integers of at least two')
+        if any(role in self.injury_policy for role in (TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.MONSTROSITY)) and not self.wound_limit:
+            raise ValueError('profile search requires explicit allowed wound limits')
+        if (type(self.allowed_monstrosity_sources) is not tuple
+                or any(type(row) is not MonstrositySource for row in self.allowed_monstrosity_sources)
+                or len(set(self.allowed_monstrosity_sources)) != len(self.allowed_monstrosity_sources)):
+            raise ValueError('Monstrosity search requires distinct exact confirmed sources')
+        for row in self.allowed_monstrosity_sources:
+            replace(row)
+            if any(min(self.strength)+attack.damage_modifier < 0 for attack in row.natural_attacks):
+                raise ValueError('Monstrosity natural Damage must be valid across its allowed Strength values')
+        if TargetInjuryPolicy.MONSTROSITY in self.injury_policy:
+            if not self.allowed_monstrosity_sources or self.mount != (None,) or any(item.flying_carpet for item in self.enchanted_items):
+                raise ValueError('Monstrosity search requires confirmed profiles and an unmounted space')
+            if any(row.minimum_wound_limit > max(self.wound_limit) for row in self.allowed_monstrosity_sources):
+                raise ValueError('each Monstrosity source needs a compatible wound limit')
+        if (type(self.allowed_swarm_sources) is not tuple
+                or any(type(row) is not SwarmSource for row in self.allowed_swarm_sources)
+                or len(set(self.allowed_swarm_sources)) != len(self.allowed_swarm_sources)):
+            raise ValueError('allowed Swarms require distinct exact confirmed sources')
+        for row in self.allowed_swarm_sources:
+            replace(row)
+            if row.protection_threshold is not None:
+                raise ValueError('generated Swarm Protection uses its actual Athletics Skill')
+            if TargetInjuryPolicy.MINION not in self.injury_policy or None not in self.mount:
+                raise ValueError('Swarm generation requires an unmounted Minion option')
+        if (type(self.allowed_natural_combat_sources) is not tuple
+                or any(type(row) is not NpcNaturalCombatSource for row in self.allowed_natural_combat_sources)
+                or len(set(self.allowed_natural_combat_sources))!=len(self.allowed_natural_combat_sources)):
+            raise ValueError('natural combat search requires distinct confirmed sources')
+        for row in self.allowed_natural_combat_sources:
+            replace(row)
+            if not any(role is not TargetInjuryPolicy.MONSTROSITY for role in self.injury_policy) or None not in self.mount:
+                raise ValueError('natural combat search requires an eligible unmounted role')
+            if not row.usable_hands and (0 not in self.weapon_count or None not in self.shield):
+                raise ValueError('handless natural combat requires zero physical weapons and no Shield option')
+            for attack in row.attacks:
+                attack.profile(strength=min(self.strength),weapon_skill=min(self.weapon_skill),melee=min(self.melee),brawn=min(self.brawn))
+        if (type(self.allowed_support_sources) is not tuple
+                or any(type(row) is not NpcSupportSource for row in self.allowed_support_sources)
+                or len(set(self.allowed_support_sources)) != len(self.allowed_support_sources)):
+            raise ValueError('allowed NPC support requires distinct exact confirmed sources')
+        for row in self.allowed_support_sources:
+            replace(row)
+            if (row.my_will_be_done or row.nehekharan_immortal or row.curse_of_necropolis) and TargetInjuryPolicy.CHAMPION not in self.injury_policy:
+                raise ValueError('Nehekharan generation requires an allowed Champion role')
+            if row.dirty_coward and TargetInjuryPolicy.MINION not in self.injury_policy:
+                raise ValueError('Dirty Coward generation requires allowed Minion')
+            if row.spellcasting is not None:
+                from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+                if row.spellcasting is NpcSpellcastingKind.TROLL_HAG:
+                    from towr.domain.monstrosity_models import MonstrosityReactionKind
+                    if TargetInjuryPolicy.MONSTROSITY not in self.injury_policy or not any(
+                            monster.reaction is MonstrosityReactionKind.REGENERATION and monster.unwounded_casting_bonus
+                            for monster in self.allowed_monstrosity_sources):
+                        raise ValueError('Troll Hag requires actual compatible Monstrosity source')
+                elif TargetInjuryPolicy.CHAMPION not in self.injury_policy:
+                    raise ValueError('intrinsic magic requires an allowed Champion role')
+            if row.look_out_sir and not any(value is not None for value in self.allowed_statuses):
+                raise ValueError('Look Out Sir generation requires an allowed Status')
+        if (type(self.allowed_brute_wound_sources) is not tuple
+                or any(type(row) is not BruteWoundSource for row in self.allowed_brute_wound_sources)
+                or len(set(self.allowed_brute_wound_sources)) != len(self.allowed_brute_wound_sources)):
+            raise ValueError('Brute wound search requires distinct confirmed sources')
+        for row in self.allowed_brute_wound_sources:
+            replace(row)
+            if TargetInjuryPolicy.BRUTE not in self.injury_policy or not any(
+                    limit >= row.minimum_wound_limit and (not row.feel_no_pain or limit == 2)
+                    for limit in self.wound_limit):
+                raise ValueError('Brute wound source needs a compatible Brute limit')
+            if any(min(self.strength)+attack.damage_modifier < 0 for attack in row.natural_attacks):
+                raise ValueError('Brute natural Damage must be valid across allowed Strength')
         if (type(self.allowed_oath_sources) is not tuple
                 or any(type(source) is not GeneratedOathSource for source in self.allowed_oath_sources)
                 or len(set(self.allowed_oath_sources)) != len(self.allowed_oath_sources)):
@@ -289,6 +376,9 @@ class NpcSearchSpace:
             raise ValueError('Scarab charges must be exact nonnegative integers')
         if self.ogre_fit_confirmed is not None and type(self.ogre_fit_confirmed) is not bool:
             raise TypeError('Ogre Pistol fit confirmation must be an exact bool or None')
+        if GeneratedWeapon.HOCHLAND_SHARPSHOOTER_RIFLE in self.weapon and not any(
+                row.rapid_reload and row.snipers_nest for row in self.allowed_support_sources):
+            raise ValueError('Sharpshooter rifle pool requires its allowed Rapid Reload and Snipers Nest source')
         if GeneratedWeapon.OGRE_PISTOL in self.weapon:
             if self.ogre_fit_confirmed is not True:
                 raise ValueError('Ogre Pistol pool requires explicit GM confirmation of fit')
@@ -428,9 +518,10 @@ class NpcSearchSpace:
             raise ValueError('worn Agilulf choice requires its explicit confirmed chivalric scene')
         if self.agilulf_code_confirmed is False:
             raise ValueError('an unconfirmed chivalric scene cannot enable an Agilulf proposal')
-        if None in self.mount and False not in self.barding:
+        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
+        if any(mount is None or mount in MONSTROSITY_MOUNTS for mount in self.mount) and False not in self.barding:
             raise ValueError('unmounted choices require an admissible no-Barding loadout')
-        if True in self.barding and not any(mount is not None for mount in self.mount):
+        if True in self.barding and not any(mount is not None and mount not in MONSTROSITY_MOUNTS for mount in self.mount):
             raise ValueError('Barding choice has no admissible mounted participant')
         if any(not self._rider_choices(mount) for mount in self.mount):
             raise ValueError('mount choice has no admissible explicit rider ancestry')
@@ -484,7 +575,7 @@ class NpcSearchSpace:
 
     def _build(self,facts,weapons,talents=(),ranged_values=None,*,throwing=None,ballistic_skill=None,rider_kind=None,
                talent_facts=None,tools=(),fellowship=None,leadership=None,oath_context=None,initiative=None,awareness=None,
-               reason=None,recall=None,dexterity=None,willpower=None,wizard=None,injury_policy=TargetInjuryPolicy.MINION,medical=None,faith=None,familiar=None,voice=None,groups=(),scrutiny=None,charm=None,perception=None,stealth=None):
+               reason=None,recall=None,dexterity=None,willpower=None,wizard=None,injury_policy=TargetInjuryPolicy.MINION,wound_limit=None,monstrosity=None,brute_wounds=None,support=None,swarm=None,natural_combat=None,medical=None,faith=None,familiar=None,voice=None,groups=(),scrutiny=None,charm=None,perception=None,stealth=None):
         requirements=weapon_ranged_requirements(tuple(item.kind for item in weapons))
         names=self._ranged_names(weapons)
         values={name:(ranged_values[name] if ranged_values is not None and name in ranged_values
@@ -524,6 +615,34 @@ class NpcSearchSpace:
             facts['helmet'],facts['shield'],facts['barding'])
         ordinary={name:value for name,value in facts.items()
             if name not in ('armour','secondary_armour','helmet','shield','barding')}
+        if brute_wounds is not None and (brute_wounds.broken_from_wounds is not None or brute_wounds.stupidity):
+            if reason is None:
+                reason = getattr(talent_facts,'reason',None) or self.reason[0]
+            if willpower is None:
+                willpower = self.willpower[0]
+        profile = monstrosity or brute_wounds
+        if profile is not None and ordinary.get('brawn') is None and any(row.skill is Skill.BRAWN for row in profile.natural_attacks):
+            ordinary['brawn'] = self.brawn[0]
+        if natural_combat is not None and ordinary.get('brawn') is None and any(row.skill is Skill.BRAWN for row in natural_combat.attacks):
+            ordinary['brawn']=self.brawn[0]
+        if support is not None and support.grimoire is not None:
+            book=support.grimoire.tool_source_id
+            if not any(item.id==book for item in tools):
+                tools=(*tools,ToolItemSource(book,ToolKind.GRIMOIRE,1,WeaponItemLocation.CARRIED,None))
+        from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+        if support is not None and (support.spellcasting is NpcSpellcastingKind.VAMPIRE or support.charging_bull) and ordinary.get('brawn') is None:
+            ordinary['brawn']=self.brawn[0]
+        if support is not None and (support.beacon_of_righteous_virtue or support.spellcasting is not None):
+            reason=reason if reason is not None else getattr(talent_facts,'reason',None) or self.reason[0]
+            willpower=willpower if willpower is not None else self.willpower[0]
+        if support is not None and (support.skulking_menace or support.thieving_blighter or support.now_you_see_me) and stealth is None:
+            stealth=self.stealth[0]
+        if support is not None and support.thieving_blighter:
+            if dexterity is None:dexterity=self.dexterity[0]
+            if initiative is None:initiative=getattr(talent_facts,'initiative',None) or self.initiative[0]
+        if support is not None and (support.cooler_heads or support.brayhorn):
+            fellowship = fellowship if fellowship is not None else getattr(talent_facts,'fellowship',None) or self.fellowship[0]
+            leadership = leadership if leadership is not None else self.leadership[0]
         rider_choices=self._rider_choices(facts['mount'])
         if familiar is not None:
             from towr.application.generated_faith_sources import origin_rider_choices
@@ -534,7 +653,7 @@ class NpcSearchSpace:
         return GeneratedNpc(**ordinary,weapons=weapons,armour=armour,talents=talents,ranged=ranged,
             throwing=throwing,ballistic_skill=ballistic_skill,rider_kind=rider_kind,
             initiative=initiative,awareness=awareness,
-            reason=reason,recall=recall,dexterity=dexterity,willpower=willpower,wizard=wizard,injury_policy=injury_policy,
+            reason=reason,recall=recall,dexterity=dexterity,willpower=willpower,wizard=wizard,injury_policy=injury_policy,wound_limit=wound_limit,monstrosity=monstrosity,brute_wounds=brute_wounds,support=support,swarm=swarm,natural_combat=natural_combat,
             medical=medical,faith=faith,familiar=familiar,voice=voice,groups=groups,scrutiny=scrutiny,charm=charm,perception=perception,stealth=stealth,
             talent_facts=talent_facts,tools=tools,fellowship=fellowship,leadership=leadership,oath_context=oath_context,
             agilulf_code_confirmed=self.agilulf_code_confirmed if BodyArmour.AGILULF in armour.body else None)
@@ -592,7 +711,20 @@ class NpcSearchSpace:
     def sample(self,rng:Random,*,required_magic:GeneratedMagicSource|None=None,required_faith:GeneratedFaithSource|None=None,
             required_familiar:GeneratedFamiliarSource|None=None,required_voice:GeneratedVoiceSource|None=None,required_scrutiny:GeneratedScrutinySource|None=None,required_perception:GeneratedPerceptionSource|None=None,
             required_spell_items=(),required_spectral_steed=None,required_rust_armour=frozenset(),
-            required_touched_lore=None,forbidden_arcane_staff_ids=frozenset(),allow_arcane_body_choices=True,required_ring=False)->GeneratedNpc:
+            required_touched_lore=None,forbidden_arcane_staff_ids=frozenset(),allow_arcane_body_choices=True,required_ring=False,
+            required_river_troll=False,required_support_flags=frozenset(),required_support=None,required_swarm=False,required_ogre=False,required_pride_tools=frozenset())->GeneratedNpc:
+        pride_medical=pride_kit=None
+        pride_musician=False
+        if required_pride_tools:
+            bundles=pride_tool_bundles(self,required_pride_tools,magic=required_magic,familiar=required_familiar,
+                support=required_support,faith=required_faith,voice=required_voice,scrutiny=required_scrutiny,perception=required_perception,
+                required_support_flags=required_support_flags,required_spell_items=required_spell_items,
+                required_rust_armour=required_rust_armour,required_touched_lore=required_touched_lore)
+            if not bundles:raise ValueError('Professional Pride requires its actual compatible permitted tool source')
+            mage,pride_medical,fam,innate,pride_kit,pride_musician=bundles[0] if len(bundles)==1 else rng.choice(bundles)
+            required_magic=required_magic or mage or (None if fam is None else fam.wizard)
+            required_familiar=required_familiar or fam
+            required_support=required_support or innate
         from towr.application.generated_faith_sources import origin_rider_choices
         from towr.domain.talent_actor_models import wizard_talent_facts
         from towr.domain.pc_taal_ring_models import ring_faith_compatible
@@ -607,9 +739,10 @@ class NpcSearchSpace:
             raise ValueError('required Magic sample needs a permitted Wizard source')
         magic_origin = (None if required_magic is None else
             wizard_talent_facts(required_magic.talent_facts, required_magic.wizard).origin)
+        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
         mount_choices = tuple(mount for mount in self.mount
             if (required_spectral_steed is None or mount is None)
-            and (RustObjectKind.BARDING not in required_rust_armour or mount is not None))
+            and (RustObjectKind.BARDING not in required_rust_armour or mount is not None and mount not in MONSTROSITY_MOUNTS))
         origins=tuple(origin for origin in self.allowed_origins if self._spectral_origin_compatible(required_spectral_steed,origin,
             required_magic,required_faith,required_familiar,required_voice,required_scrutiny,required_perception)
             and origin_sources_compatible(origin,
@@ -640,12 +773,19 @@ class NpcSearchSpace:
 
         def compatible(*sources):
             magic = sources[0] or (None if sources[4] is None else sources[4].wizard)
+            if pride_medical is not None and sources[1] is None:
+                sources=(*sources[:1],pride_medical,*sources[2:])
             tools = tuple(dict.fromkeys(tool for source in (magic,sources[1],sources[4])
                 if source is not None for tool in source.tools))
+            if required_pride_tools:
+                tools=tool_bundle_with_pride(tools,required_support,pride_kit)
+                if tools is None or pride_musician and any(tool.kind is ToolKind.MUSICIANS_GEAR for tool in tools):
+                    return False
             requirements = (*required_spell_items,*_arcane_staff_requirements(magic))
             return ((not required_ring or ring_faith_compatible(sources[3]))
                 and (magic is None or magic.wizard.arcane_items.staff_of_power not in forbidden_arcane_staff_ids)
                 and _arcane_body_compatible(None if magic is None else magic.wizard,allow_arcane_body_choices)
+                and (required_support is None or required_support.grimoire is None or magic is None)
                 and _compatible_preparation_sources(*sources) and origin_sources_compatible(selected_origin,*sources)
                 and self._spectral_origin_compatible(required_spectral_steed,selected_origin,*sources)
                 and bool(enchanted_choices(tools,requirements))
@@ -694,18 +834,26 @@ class NpcSearchSpace:
             raise ValueError('required Wizard conflicts with another required source')
         magic_source=(required_magic if required_magic is not None else
             familiar_source.wizard if familiar_source is not None and familiar_source.wizard is not None
-            else rng.choice((None,*magic_sources)) if self.allowed_magic_sources else None)
+            else rng.choice((None,*magic_sources)) if self.allowed_magic_sources and (required_support is None or required_support.grimoire is None) else None)
         faith_source=(None if required_touched_lore is not None else required_faith if required_faith is not None else
             (rng.choice((None,*tuple(source for source in self.allowed_faith_sources
                 if compatible(magic_source,None,None,source,familiar_source,required_voice,scrutiny_source,perception_source)))) if self.allowed_faith_sources else None))
-        medical_source=(rng.choice((None,*tuple(source for source in self.allowed_medical_sources
-            if compatible(magic_source,source,None,faith_source,familiar_source,required_voice,scrutiny_source,perception_source)))) if self.allowed_medical_sources else None)
+        medical_choices=tuple(source for source in self.allowed_medical_sources
+            if compatible(magic_source,source,None,faith_source,familiar_source,required_voice,scrutiny_source,perception_source))
+        if pride_medical is not None and pride_medical not in medical_choices:
+            raise ValueError('Professional Pride medical source conflicts with the selected complete bundle')
+        medical_source=pride_medical if pride_medical is not None else rng.choice((None,*medical_choices)) if self.allowed_medical_sources else None
         medical=None if medical_source is None else medical_source.medical
         medical_tools=() if medical_source is None else medical_source.tools
         if familiar_source is not None:
             medical_tools=tuple(dict.fromkeys((*medical_tools,*familiar_source.tools)))
         if magic_source is not None:
             medical_tools=tuple(dict.fromkeys((*medical_tools,*magic_source.tools)))
+        if required_support is not None and required_support.grimoire is not None:
+            item=ToolItemSource(required_support.grimoire.tool_source_id,ToolKind.GRIMOIRE,1,WeaponItemLocation.CARRIED,None)
+            if not any(row.id==item.id for row in medical_tools):medical_tools=(*medical_tools,item)
+        if pride_kit is not None:
+            medical_tools=(*medical_tools,pride_kit)
         oath=(rng.choice((None,*tuple(source for source in self.allowed_oath_sources
             if compatible(magic_source,medical_source,source,faith_source,familiar_source,required_voice,scrutiny_source,perception_source)))) if self.allowed_oath_sources else None)
         voices=tuple(source for source in self.allowed_voice_sources if compatible(
@@ -811,7 +959,8 @@ class NpcSearchSpace:
             for index,kind in enumerate(kinds))
         weapons=self._pose(items,facts['shield'],chivalric=chivalric,tools=medical_tools)
         facts['abilities']=rng.choice(((),) if all(weapon_printed_damage(WeaponKind(kind.value),strength=1) is None for kind in kinds) else self.abilities)
-        barding_choices=tuple(value for value in self.barding if (not value or facts['mount'] is not None)
+        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
+        barding_choices=tuple(value for value in self.barding if (not value or facts['mount'] is not None and facts['mount'] not in MONSTROSITY_MOUNTS)
             and (RustObjectKind.BARDING not in required_rust_armour or value))
         if not barding_choices:
             raise ValueError('rust target requires permitted Barding on an actual mount')
@@ -908,7 +1057,7 @@ class NpcSearchSpace:
             initial_initiative=declared if declared is not None else rng.choice(choices)
         horn_needs_music=(facts['enchanted_items'].silver_horn
             and TalentLoreFact('music',False) not in getattr(talent_facts,'lores',()))
-        selected_music=TalentId.BATTLEFIELD_MUSICIAN in self.allowed_talents and (horn_needs_music or bool(rng.randrange(2)))
+        selected_music=pride_musician or TalentId.BATTLEFIELD_MUSICIAN in self.allowed_talents and (horn_needs_music or bool(rng.randrange(2)))
         prerequisite_facts=wizard_talent_facts(talent_facts,None if magic_source is None else magic_source.wizard)
         acquired_prerequisites=() if magic_source is None else (magic_source.talent,)
         throwing_ballistic = ranged_values.get('ballistic_skill')
@@ -952,7 +1101,9 @@ class NpcSearchSpace:
             bloodline=rng.choice((None,*self.allowed_bloodlines))
             if bloodline is not None:
                 talents=(*talents,generated_bloodline(bloodline))
-        if self.allowed_grooming_kits:
+        if pride_kit is not None:
+            talents=(*talents,generated_talent_acquisition(TalentId.QUICK_CHANGE))
+        elif self.allowed_grooming_kits:
             used_ids={tool.id for tool in music['tools']} | {item.id for item in weapons}
             kit=rng.choice((None,*(tool for tool in self.allowed_grooming_kits if tool.id not in used_ids)))
             if kit is not None:
@@ -1000,10 +1151,89 @@ class NpcSearchSpace:
         touched = any(t.id is TalentId.TOUCHED_BY_THE_WINDS for t in talents)
         if touched and 'reason' not in common:
             common['reason'] = rng.choice(self.reason)
-        role=self.injury_policy[0] if len(self.injury_policy)==1 else rng.choice(self.injury_policy)
-        return self._build(facts,weapons,talents,ranged_values,
+        if required_support is not None and required_support.spellcasting is not None:
+            from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+            role=TargetInjuryPolicy.MONSTROSITY if required_support.spellcasting is NpcSpellcastingKind.TROLL_HAG else TargetInjuryPolicy.CHAMPION
+            if role not in self.injury_policy:raise ValueError('Professional Pride intrinsic book requires its actual permitted caster role')
+        else:
+            role=TargetInjuryPolicy.BRUTE if required_river_troll else (self.injury_policy[0] if len(self.injury_policy)==1 else rng.choice(self.injury_policy))
+        limits = self.wound_limit if role in (TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.MONSTROSITY) else (None,)
+        if role is TargetInjuryPolicy.MONSTROSITY:
+            limits = tuple(limit for limit in limits if any(row.minimum_wound_limit <= limit
+                for row in self.allowed_monstrosity_sources))
+        if required_river_troll:
+            if TargetInjuryPolicy.BRUTE not in self.injury_policy:
+                raise ValueError('River Troll requires its permitted Brute source')
+            limits = tuple(limit for limit in limits if any(row.river_troll
+                and row.minimum_wound_limit <= limit and (not row.feel_no_pain or limit == 2)
+                for row in self.allowed_brute_wound_sources))
+            if not limits:
+                raise ValueError('River Troll requires its compatible wound limit')
+        limit = limits[0] if len(limits) == 1 else rng.choice(limits)
+        profiles = tuple(row for row in self.allowed_monstrosity_sources if row.minimum_wound_limit <= limit) if role is TargetInjuryPolicy.MONSTROSITY else (None,)
+        monster = profiles[0] if len(profiles) == 1 else rng.choice(profiles)
+        brute_profiles = (None, *(row for row in self.allowed_brute_wound_sources
+            if row.minimum_wound_limit <= limit and (not row.feel_no_pain or limit == 2))) if role is TargetInjuryPolicy.BRUTE else (None,)
+        if required_river_troll:
+            brute_profiles = tuple(row for row in brute_profiles if row is not None and row.river_troll)
+        bands = brute_profiles[0] if len(brute_profiles) == 1 else rng.choice(brute_profiles)
+        from towr.domain.pc_mount_models import RiderKind
+        from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+        from towr.domain.monstrosity_models import MonstrosityReactionKind
+        support_choices = (None,*(row for row in self.allowed_support_sources
+            if (not row.look_out_sir or getattr(talent_facts,'status',None) is not None)
+            and (row.spellcasting is None or magic_source is None and (
+                role is TargetInjuryPolicy.CHAMPION and row.spellcasting is not NpcSpellcastingKind.TROLL_HAG
+                or role is TargetInjuryPolicy.MONSTROSITY and row.spellcasting is NpcSpellcastingKind.TROLL_HAG
+                and monster.reaction is MonstrosityReactionKind.REGENERATION and monster.unwounded_casting_bonus))
+            and (not row.dirty_coward or role is TargetInjuryPolicy.MINION)
+            and not (facts['mount'] in (CombatMount.GIANT_WOLF,CombatMount.GIANT_SPIDER) and npc_support_flag(row,'orc')
+                or facts['mount'] is CombatMount.GIANT_BOAR and npc_support_flag(row,'goblin'))
+            and (not (row.my_will_be_done or row.nehekharan_immortal or row.curse_of_necropolis)
+                or role is TargetInjuryPolicy.CHAMPION and any(rider in (
+                    (None,RiderKind.TOMB_KING) if row.my_will_be_done or row.curse_of_necropolis
+                    else (None,RiderKind.TOMB_KING,RiderKind.LICHE)) for rider in riders))))
+        if any(item.kind is WeaponKind.HOCHLAND_SHARPSHOOTER_RIFLE for item in weapons):
+            support_choices = tuple(row for row in support_choices if row is not None
+                and row.rapid_reload and row.snipers_nest)
+            if not support_choices:
+                raise ValueError('Sharpshooter rifle requires its compatible allowed support source')
+        if required_support is not None:
+            support_choices=tuple(row for row in support_choices if row==required_support)
+            if not support_choices:
+                raise ValueError("required intrinsic caster has no compatible actual support")
+        if required_support_flags:
+            support_choices = tuple(row for row in support_choices if row is not None
+                and all(npc_support_flag(row,flag) for flag in required_support_flags))
+            if not support_choices:
+                raise ValueError('declared NPC ability needs its compatible allowed support source')
+        support = support_choices[0] if len(support_choices)==1 else rng.choice(support_choices)
+        if support is not None and (support.my_will_be_done or support.curse_of_necropolis):
+            riders=tuple(rider for rider in riders if rider in (None,RiderKind.TOMB_KING))
+        elif support is not None and support.nehekharan_immortal:
+            riders=tuple(rider for rider in riders if rider in (None,RiderKind.TOMB_KING,RiderKind.LICHE))
+        swarm_choices=(None,*self.allowed_swarm_sources) if (
+            role is TargetInjuryPolicy.MINION and facts['mount'] is None and not facts['enchanted_items'].flying_carpet
+            and magic_source is None and faith_source is None and familiar_source is None) else (None,)
+        if required_swarm:
+            swarm_choices=tuple(row for row in swarm_choices if row is not None)
+            if not swarm_choices:raise ValueError('declared environmental target needs its actual Swarm')
+        swarm=swarm_choices[0] if len(swarm_choices)==1 else rng.choice(swarm_choices)
+        natural_choices=(None,*(row for row in self.allowed_natural_combat_sources
+            if monster is None and swarm is None and facts['mount'] is None and not facts['enchanted_items'].flying_carpet
+            and (row.usable_hands or not weapons and not music.get('tools') and facts['shield'] is None
+                and (support is None or support.grimoire is None))
+            and (bands is None or (bands.speed is None or bands.speed is row.speed)
+                and not {attack.id for attack in bands.natural_attacks}&{attack.id for attack in row.attacks})
+            and all(attack.disabled_from_wounds is None or limit is not None and attack.disabled_from_wounds<limit
+                for attack in row.attacks)))
+        if required_ogre:
+            natural_choices=tuple(row for row in natural_choices if row is not None and any(attack.rough_shove for attack in row.attacks))
+            if not natural_choices:raise ValueError('Mighty Throw requires an actual compatible Ogre source')
+        natural=natural_choices[0] if len(natural_choices)==1 else rng.choice(natural_choices)
+        candidate=self._build(facts,weapons,talents,ranged_values,
             **common,
-            injury_policy=role,groups=groups,
+            injury_policy=role,wound_limit=limit,monstrosity=monster,brute_wounds=bands,support=support,swarm=swarm,natural_combat=natural,groups=groups,
             scrutiny=None if scrutiny_source is None else scrutiny_source.scrutiny,
             charm=rng.choice(self.charm) if Skill.CHARM in scrutiny_skills else None,
             perception=None if perception_source is None else perception_source.perception,
@@ -1012,6 +1242,7 @@ class NpcSearchSpace:
             voice=None if voice_source is None else voice_source.voice,
             wizard=None if magic_source is None else magic_source.wizard,
             willpower=(rng.choice(self.willpower) if touched or magic_source is not None or faith_source is not None
+                or bands is not None and (bands.broken_from_wounds is not None or bands.stupidity)
                 or any(t.id in (TalentId.VALOUR_OF_AGES,TalentId.LONGBEARD) for t in talents) else None),
             oath_context=None if oath is None else oath.context,
             throwing=rng.choice(self.throwing) if self._has_throwing(weapons) else None,
@@ -1019,8 +1250,11 @@ class NpcSearchSpace:
                 for source in (oath,faith_source) if source is not None and source.talent_facts.ballistic_skill is not None),
                 None) or rng.choice(self.ballistic_skill))
                 if self._has_throwing(weapons) else None),rider_kind=rng.choice(riders),**music)
+        if required_pride_tools and not required_pride_tools <= {tool.id for tool in candidate.tools}:
+            raise ValueError('Professional Pride selected source must retain its actual tool')
+        return candidate
 
-    def mutate(self,npc:GeneratedNpc,rng:Random,*,required_lores:frozenset[str]=frozenset(),required_spell_items=(),minimum_wizard_level=0,required_spectral_steed=None,required_rust_armour=frozenset(),forbidden_talents=frozenset(),required_casting_choice=False,human_wizard_required=False,abandonment_touched_lores=frozenset(),required_scroll_actor=None,required_scroll_rounds=(),forbidden_arcane_staff_ids=frozenset(),allow_arcane_body_choices=True,required_ring=False)->GeneratedNpc:
+    def mutate(self,npc:GeneratedNpc,rng:Random,*,required_lores:frozenset[str]=frozenset(),required_spell_items=(),minimum_wizard_level=0,required_spectral_steed=None,required_rust_armour=frozenset(),forbidden_talents=frozenset(),required_casting_choice=False,human_wizard_required=False,abandonment_touched_lores=frozenset(),required_scroll_actor=None,required_scroll_rounds=(),forbidden_arcane_staff_ids=frozenset(),allow_arcane_body_choices=True,required_ring=False,required_river_troll=False,required_support_flags=frozenset(),required_swarm=False,required_intrinsic_spells=frozenset(),required_vampire=False,required_hag=False,required_ogre=False,required_pride_tools=frozenset())->GeneratedNpc:
         if type(npc) is not GeneratedNpc or not self.contains(npc):
             raise ValueError('mutation requires an admitted member of this component space')
         facts=self._source_facts(npc)
@@ -1037,7 +1271,7 @@ class NpcSearchSpace:
                 candidate=self._build(newfacts,weapons,npc.talents,ranged_values,
                     throwing=npc.throwing,ballistic_skill=npc.ballistic_skill,rider_kind=npc.rider_kind,
                     initiative=npc.initiative,awareness=npc.awareness,
-                    reason=npc.reason,recall=npc.recall,dexterity=npc.dexterity,injury_policy=npc.injury_policy,
+                    reason=npc.reason,recall=npc.recall,dexterity=npc.dexterity,injury_policy=npc.injury_policy,wound_limit=npc.wound_limit,monstrosity=npc.monstrosity,brute_wounds=npc.brute_wounds,support=npc.support,swarm=npc.swarm,natural_combat=npc.natural_combat,
                     medical=npc.medical,willpower=npc.willpower,wizard=npc.wizard,faith=npc.faith,familiar=npc.familiar,voice=npc.voice,
                     groups=npc.groups,scrutiny=npc.scrutiny,charm=npc.charm,perception=npc.perception,stealth=npc.stealth,
                     talent_facts=npc.talent_facts,tools=npc.tools,fellowship=npc.fellowship,
@@ -1090,7 +1324,10 @@ class NpcSearchSpace:
             elif count<size:
                 for start in range(size-count+1):
                     admit('remove',items=npc.weapons[:start]+npc.weapons[start+size-count:])
-        for kind in self._rider_choices(npc.mount):
+        from towr.application.generated_faith_sources import origin_rider_choices
+        from towr.domain.talent_actor_models import wizard_talent_facts
+        origin=getattr(wizard_talent_facts(npc.talent_facts,npc.wizard),'origin',None)
+        for kind in origin_rider_choices(origin,self._rider_choices(npc.mount)):
             if kind is not npc.rider_kind:
                 variable.append(replace(npc,rider_kind=kind))
         if npc.ranged is not None:
@@ -1169,9 +1406,27 @@ class NpcSearchSpace:
                     except (ValueError,TypeError):
                         pass
         for role in self.injury_policy:
-            if role is not npc.injury_policy:
-                variable.append(replace(npc,injury_policy=role,
-                    endurance=self.endurance[0] if role is TargetInjuryPolicy.CHAMPION and npc.endurance is None else npc.endurance))
+            limits = self.wound_limit if role in (TargetInjuryPolicy.BRUTE,TargetInjuryPolicy.MONSTROSITY) else (None,)
+            profiles = self.allowed_monstrosity_sources if role is TargetInjuryPolicy.MONSTROSITY else (None,)
+            brute_profiles = (None,*self.allowed_brute_wound_sources) if role is TargetInjuryPolicy.BRUTE else (None,)
+            for limit in limits:
+                for monster in profiles:
+                    for bands in brute_profiles:
+                        if (role,limit,monster,bands) == (npc.injury_policy,npc.wound_limit,npc.monstrosity,npc.brute_wounds):
+                            continue
+                        special = monster or bands
+                        brawn = self.brawn[0] if (special is not None and npc.brawn is None
+                            and any(row.skill is Skill.BRAWN for row in special.natural_attacks)) else npc.brawn
+                        try:
+                            needs_willpower = bands is not None and (bands.broken_from_wounds is not None or bands.stupidity)
+                            variable.append(replace(npc,injury_policy=role,wound_limit=limit,monstrosity=monster,
+                                brute_wounds=bands,brawn=brawn,swarm=npc.swarm if role is TargetInjuryPolicy.MINION else None,
+                                reason=npc.reason or (getattr(npc.talent_facts,'reason',None) or self.reason[0] if needs_willpower else None),
+                                willpower=npc.willpower or (self.willpower[0] if needs_willpower else None),
+                                endurance=self.endurance[0]
+                                if role is TargetInjuryPolicy.CHAMPION and npc.endurance is None else npc.endurance))
+                        except (ValueError,TypeError):
+                            continue
         if self.allowed_medical_sources or npc.medical is not None:
             previous=next((source for source in self.allowed_medical_sources
                 if matches_medical_source(npc,source)),None)
@@ -1456,6 +1711,60 @@ class NpcSearchSpace:
                     continue
                 if candidate != npc and self.contains(candidate):
                     variable.append(candidate)
+        for swarm in (None,*self.allowed_swarm_sources):
+            if swarm == npc.swarm:
+                continue
+            try:
+                candidate=replace(npc,swarm=swarm)
+                if self.contains(candidate):variable.append(candidate)
+            except (TypeError,ValueError):
+                continue
+        for natural in (None,*self.allowed_natural_combat_sources):
+            if natural==npc.natural_combat:continue
+            try:
+                brawn=npc.brawn
+                if natural is not None and any(row.skill is Skill.BRAWN for row in natural.attacks) and brawn is None:
+                    brawn=self.brawn[0]
+                candidate=replace(npc,natural_combat=natural,brawn=brawn)
+                if self.contains(candidate):variable.append(candidate)
+            except (TypeError,ValueError):
+                continue
+        for support in (None,*self.allowed_support_sources):
+            if support == npc.support:
+                continue
+            try:
+                fellowship = npc.fellowship
+                leadership = npc.leadership
+                if support is not None and (support.cooler_heads or support.brayhorn):
+                    fellowship = fellowship if fellowship is not None else getattr(npc.talent_facts,'fellowship',None) or self.fellowship[0]
+                    leadership = leadership if leadership is not None else self.leadership[0]
+                reason=npc.reason
+                willpower=npc.willpower
+                if support is not None and (support.beacon_of_righteous_virtue or support.spellcasting is not None):
+                    reason=reason if reason is not None else getattr(npc.talent_facts,'reason',None) or self.reason[0]
+                    willpower=willpower if willpower is not None else self.willpower[0]
+                from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+                brawn=npc.brawn
+                if support is not None and (support.spellcasting is NpcSpellcastingKind.VAMPIRE or support.charging_bull) and brawn is None:
+                    brawn=self.brawn[0]
+                stealth=npc.stealth
+                if support is not None and (support.skulking_menace or support.thieving_blighter or support.now_you_see_me) and stealth is None:
+                    stealth=self.stealth[0]
+                tools=npc.tools
+                if npc.support is not None and npc.support.grimoire is not None:
+                    tools=tuple(item for item in tools if item.id!=npc.support.grimoire.tool_source_id)
+                if support is not None and support.grimoire is not None:
+                    book=support.grimoire.tool_source_id
+                    if not any(item.id==book for item in tools):
+                        tools=(*tools,ToolItemSource(book,ToolKind.GRIMOIRE,1,WeaponItemLocation.CARRIED,None))
+                candidate = replace(npc,support=support,fellowship=fellowship,leadership=leadership,
+                    reason=reason,willpower=willpower,stealth=stealth,brawn=brawn,tools=tools,
+                    dexterity=npc.dexterity or (self.dexterity[0] if support is not None and support.thieving_blighter else None),
+                    initiative=npc.initiative or (self.initiative[0] if support is not None and support.thieving_blighter else None))
+                if self.contains(candidate):
+                    variable.append(candidate)
+            except (TypeError,ValueError):
+                continue
         if required_lores:
             if npc.wizard is None or not required_lores.issubset(npc.wizard.lores) or npc.wizard.wizard_level < minimum_wizard_level:
                 raise ValueError('mutation source lacks a required Magic Lore')
@@ -1463,11 +1772,16 @@ class NpcSearchSpace:
                 and member.wizard.wizard_level >= minimum_wizard_level]
         if required_casting_choice:
             from towr.domain.pc_casting_choice_models import casting_choice_compatible
-            if not casting_choice_compatible(npc.wizard,npc.talents,human_required=human_wizard_required,
+            from towr.domain.npc_spellcasting_models import npc_spellcasting_profile
+            if not casting_choice_compatible(npc.wizard or npc_spellcasting_profile(npc.support),npc.talents,human_required=human_wizard_required,
                     touched_lores=abandonment_touched_lores):
                 raise ValueError('mutation source lacks its required Casting choice source')
-            variable = [candidate for candidate in variable if casting_choice_compatible(candidate.wizard,
+            variable = [candidate for candidate in variable if casting_choice_compatible(candidate.wizard or npc_spellcasting_profile(candidate.support),
                 candidate.talents, human_required=human_wizard_required,touched_lores=abandonment_touched_lores)]
+        if required_pride_tools:
+            if not required_pride_tools <= {item.id for item in npc.tools}:
+                raise ValueError('mutation source lacks required Professional Pride tool')
+            variable=[candidate for candidate in variable if required_pride_tools <= {item.id for item in candidate.tools}]
         if required_spell_items or required_rust_armour:
             if not generated_npc_matches_spell_items(npc,required_spell_items,required_rust_armour=required_rust_armour):
                 raise ValueError('mutation source lacks required spell equipment')
@@ -1497,6 +1811,27 @@ class NpcSearchSpace:
             if not initial_ring_available(npc):
                 raise ValueError('mutation source lacks its confirmed initial Ring of Taal')
             variable = [candidate for candidate in variable if initial_ring_available(candidate)]
+        if required_river_troll:
+            variable = [candidate for candidate in variable if candidate.brute_wounds is not None and candidate.brute_wounds.river_troll]
+        if required_support_flags:
+            variable = [candidate for candidate in variable if candidate.support is not None
+                and all(npc_support_flag(candidate.support,flag) for flag in required_support_flags)]
+        if required_ogre:
+            from towr.domain.ogre_models import ogre_source
+            variable=[candidate for candidate in variable if ogre_source(candidate)]
+        if required_hag:
+            from towr.domain.pc_troll_hag_models import troll_hag_source
+            variable=[candidate for candidate in variable if troll_hag_source(candidate.support)]
+        if required_vampire:
+            from towr.domain.pc_vampire_models import vampire_source
+            variable=[candidate for candidate in variable if vampire_source(candidate.support)]
+        if required_intrinsic_spells:
+            from towr.domain.npc_spellcasting_models import npc_spellcasting_profile
+            from towr.domain.pc_magic_source_models import wizard_knows_spell
+            variable=[candidate for candidate in variable if all(wizard_knows_spell(npc_spellcasting_profile(candidate.support),spell)
+                for spell in required_intrinsic_spells)]
+        if required_swarm:
+            variable=[candidate for candidate in variable if candidate.swarm is not None]
         return rng.choice(variable) if variable else npc
 
     def contains(self, npc: GeneratedNpc):
@@ -1724,8 +2059,20 @@ class DynamicEncounterRequest:
     npc_allies: tuple[NpcParticipantSnapshot,...] = field(default=(),kw_only=True)
     player_side_activation_order: tuple[str,...] | None = field(default=None,kw_only=True)
     ongoing_spells: tuple[PcInitialSpellSeed,...] = field(default=(),kw_only=True)
+    monstrosity_reactions: tuple[MonstrosityReactionChoice,...] = field(default=(),kw_only=True)
+    mounted_monster_targets: tuple[MountedMonsterTarget,...] = field(default=(),kw_only=True)
 
     def __post_init__(self):
+        from towr.domain.brute_wound_models import BruteRegenerationKind
+        possible_stagger_wave = any(row.regeneration is BruteRegenerationKind.WARPED_FORM or row.quickening_storm for row in self.space.allowed_brute_wound_sources)
+        allied_stagger_wave = any(row.definition.brute_wounds is not None and (row.definition.brute_wounds.regeneration is BruteRegenerationKind.WARPED_FORM or row.definition.brute_wounds.quickening_storm) for row in self.npc_allies)
+        if possible_stagger_wave or allied_stagger_wave:
+            if self.battlefield is None:
+                raise ValueError('composed Stagger wave requires the actual battlefield')
+            context = self.battlefield.faith_context
+            if (possible_stagger_wave and self.maximum_npcs > 1 or allied_stagger_wave and len(self.npc_allies) > 1) and (
+                    context is None or context.nearby_profile_defeat_disposition is None):
+                raise ValueError('Stagger wave search requires confirmed same-side nearby NPC defeat outcome')
         if type(self.party) is not tuple or not self.party or any(type(p) is not PcMeleeParticipant for p in self.party):
             raise TypeError('party must be a nonempty tuple of typed PC participants')
         if len({p.actor_id for p in self.party}) != len(self.party):
@@ -1737,6 +2084,35 @@ class DynamicEncounterRequest:
             if ally.definition.generated_components is None or ally.state.side is not CombatSide.PLAYERS_AND_ALLIES:
                 raise ValueError('NPC allies require actual generated components and the player side')
             replace(ally)
+        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
+        generated_ids=tuple(f'generated-npc:{i+1}' for i in range(self.minimum_npcs))
+        mounted_ids=tuple(row.actor_id for row in self.party if row.mount in MONSTROSITY_MOUNTS)+tuple(
+            row.state.actor_id for row in self.npc_allies if row.definition.generated_components.mount in MONSTROSITY_MOUNTS)
+        if any(mount in MONSTROSITY_MOUNTS for mount in self.space.mount):
+            mounted_ids+=tuple(actor for actor in generated_ids if all(mount in MONSTROSITY_MOUNTS for mount in self.space.mount)
+                or any(row.rider_id==actor for row in self.mounted_monster_targets)
+                or any(row.target_id==actor+':mount' or row.target_id==actor and row.undead_outcome is not None
+                    for row in self.monstrosity_reactions))
+        validate_mounted_monster_targets(self.mounted_monster_targets,
+            (*tuple(row.actor_id for row in self.party),*ally_ids),generated_ids,mounted_ids,self.max_rounds)
+        if (type(self.monstrosity_reactions) is not tuple
+                or any(type(row) is not MonstrosityReactionChoice for row in self.monstrosity_reactions)
+                or len({row.impact_id for row in self.monstrosity_reactions})!=len(self.monstrosity_reactions)):
+            raise ValueError('reaction choices require distinct actual impact IDs')
+        for row in self.monstrosity_reactions:
+            replace(row)
+            if row.target_id in (*mounted_ids,*(rider+':mount' for rider in mounted_ids)):continue
+            if row.arrival_source is not None:
+                row.validate_arrival(self.battlefield,(*tuple(p.actor_id for p in self.party),*ally_ids,
+                    *tuple(f'generated-npc:{i+1}' for i in range(self.minimum_npcs))))
+                continue
+            ally=next((ally for ally in self.npc_allies if ally.state.actor_id==row.target_id),None)
+            if ally is not None:
+                if ally.definition.monstrosity is None:raise ValueError('reaction choice target must be a Monstrosity')
+            elif (TargetInjuryPolicy.MONSTROSITY not in self.space.injury_policy
+                    or self.space.injury_policy!=(TargetInjuryPolicy.MONSTROSITY,)
+                    or row.target_id not in tuple(f'generated-npc:{i+1}' for i in range(self.minimum_npcs))):
+                raise ValueError('reaction choice requires a guaranteed generated Monstrosity position')
         player_ids=(*tuple(p.actor_id for p in self.party),*ally_ids)
         if len(set(player_ids))!=len(player_ids):
             raise ValueError('PC and fixed NPC ally actor IDs must be distinct')
@@ -1810,8 +2186,245 @@ class DynamicEncounterRequest:
             raise ValueError('count bounds/top_k are inconsistent')
         if type(self.ongoing_spells) is not tuple:
             raise TypeError('dynamic initial spells require an ordered tuple of semantic GM facts')
+        from towr.domain.pc_mount_models import RiderKind
+        from towr.domain.pc_necropolis_curse_models import source_is_tomb_king
+        may_king=(CombatMount.BONE_DRAGON in self.space.mount and RiderKind.TOMB_KING in self.space.rider_kind) or any(
+            row.my_will_be_done or row.curse_of_necropolis for row in self.space.allowed_support_sources)
+        from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+        may_bray=any(row.spellcasting in (NpcSpellcastingKind.BRAY_SHAMAN,NpcSpellcastingKind.HERMIT_WITCH) and row.arcane_paraphernalia
+            for row in self.space.allowed_support_sources)
+        from towr.domain.pc_platter_models import PlatterArrivalKind
+        if self.battlefield is not None and (any(row.skulking_menace or row.thieving_blighter
+                for row in self.space.allowed_support_sources) or any(
+                (reference.owner_id in player_ids)==(reference.kind is PlatterArrivalKind.DAEMON_RIFT)
+                for row in self.battlefield.thieving_blighter_attempts if (reference:=row.thief_arrival_source) is not None)):
+            for member in self.party:member.pc.awareness_profile
+            for row in self.npc_allies:
+                if row.definition.generated_components is not None:row.definition.generated_components.awareness_profile
+        if may_king or may_bray:
+            for member in self.party:
+                member.pc.willpower_profile
+            for row in self.npc_allies:
+                components=row.definition.generated_components
+                if components is not None:components.willpower_profile
         generated_ids=tuple(f'generated-npc:{index+1}' for index in range(self.minimum_npcs))
         guaranteed_ids=(*player_ids,*generated_ids)
+        if self.battlefield is not None:
+            fixed_support={row.state.actor_id:row.definition.support for row in self.npc_allies}
+            for link in self.battlefield.noble_service_links:
+                if (link.helper_id not in guaranteed_ids or link.knight_id not in guaranteed_ids
+                        or (link.helper_id in player_ids)!=(link.knight_id in player_ids)
+                        or link.helper_id not in generated_ids and not getattr(fixed_support.get(link.helper_id),'noble_service',False)):
+                    raise ValueError('Noble Service requires a guaranteed actual squire and allied knight')
+            for use in self.battlefield.cooler_heads_uses:
+                if (use.actor_id not in guaranteed_ids or not set(use.target_ids)<=set(guaranteed_ids)
+                        or use.round_number>self.max_rounds or use.actor_id not in generated_ids
+                        and not getattr(fixed_support.get(use.actor_id),'cooler_heads',False)):
+                    raise ValueError('Cooler Heads requires its guaranteed source, targets and round')
+            from towr.domain.pc_cunning_plan_models import CunningPlanDeclaration
+            plans=self.battlefield.cunning_plans
+            if type(plans) is not tuple or any(type(row) is not CunningPlanDeclaration for row in plans):
+                raise TypeError('Cunning Plan requires its exact ordered declarations')
+            if len({row.actor_id for row in plans}) != len(plans):
+                raise ValueError('Cunning Plan is once per battle')
+            if plans:
+                from towr.domain.pc_battlefield_models import build_pc_battlefield
+                field=build_pc_battlefield(self.battlefield,player_ids,generated_ids,self.facts.zone_id)
+                for row in plans:
+                    replace(row)
+                    if (row.actor_id not in guaranteed_ids or row.round_number>self.max_rounds
+                            or row.actor_id not in generated_ids and not getattr(fixed_support.get(row.actor_id),'cunning_plan',False)
+                            or row.zone_id not in field.spatial.graph.zone_ids):
+                        raise ValueError('Cunning Plan needs an actual guaranteed Goblin Boss, Zone and round')
+            if self.battlefield.wilderness_zones or self.battlefield.innate_tanglefoot:
+                from towr.domain.pc_taal_priest_models import validate_wilderness_scene
+                validate_wilderness_scene(self.battlefield.wilderness_zones,self.battlefield.innate_tanglefoot,self.battlefield.initial_range)
+                for row in self.battlefield.innate_tanglefoot:
+                    if (row.actor_id not in guaranteed_ids or row.round_number>self.max_rounds or
+                            row.actor_id not in generated_ids and not getattr(fixed_support.get(row.actor_id),'tanglefoot',False)):
+                        raise ValueError('Tanglefoot requires the actual guaranteed priest and round')
+            if self.battlefield.npc_dwellers_hazards:
+                from towr.domain.pc_npc_dwellers_models import validate_npc_dwellers_hazards
+                validate_npc_dwellers_hazards(self.battlefield,guaranteed_ids)
+            from towr.domain.pc_magic_source_models import NPC_ONLY_SPELLS,wizard_knows_spell
+            from towr.domain.npc_spellcasting_models import npc_spellcasting_profile
+            intrinsic_declared={row.caster_id: (PcSpellId.NPC_THE_DWELLERS_BELOW,) for row in self.battlefield.npc_dwellers_hazards}
+            for row in self.battlefield.shimmering_twins:
+                intrinsic_declared[row.caster_id]=(*intrinsic_declared.get(row.caster_id,()),PcSpellId.SHIMMERING_TWIN)
+            from towr.domain.pc_vampire_models import vampire_source
+            vampire_declarations=(*self.battlefield.vampire_sunlight,*self.battlefield.vampire_weaknesses,*self.battlefield.vampire_dark_master_choices)
+            from towr.domain.pc_battlefield_models import _INITIAL_ZONE_OFFSETS
+            maximum_zone=_INITIAL_ZONE_OFFSETS[self.battlefield.initial_range]+3
+            for row in vampire_declarations:
+                replace(row)
+                profiles=self.space.allowed_support_sources if row.caster_id in generated_ids else (fixed_support.get(row.caster_id),)
+                if (row.caster_id not in guaranteed_ids or not any(vampire_source(profile) for profile in profiles)
+                        or getattr(row,'round_number',1)>self.max_rounds
+                        or any(number>self.max_rounds for number in getattr(row,'rounds',()))
+                        or any(not -3<=zone<=maximum_zone for zone in getattr(row,'zones',()))):
+                    raise ValueError('Vampire weakness needs guaranteed actual Vampire, Zone and round')
+            for row in self.battlefield.vampire_dark_master_choices:
+                intrinsic_declared[row.caster_id]=(*intrinsic_declared.get(row.caster_id,()),PcSpellId.NIGHTS_DARK_MASTER)
+            for row in self.battlefield.runtime_dispel_access:
+                if row.spell in NPC_ONLY_SPELLS:
+                    intrinsic_declared[row.caster_id]=(*intrinsic_declared.get(row.caster_id,()),row.spell)
+            for actor,spells in intrinsic_declared.items():
+                profiles=tuple(npc_spellcasting_profile(row) for row in self.space.allowed_support_sources) if actor in generated_ids else (
+                    npc_spellcasting_profile(fixed_support.get(actor)),)
+                if not any(all(wizard_knows_spell(profile,spell) for spell in spells) for profile in profiles):
+                    raise ValueError('intrinsic NPC magic declaration requires a compatible actual caster')
+            if self.battlefield.swarm_environmental_tests:
+                from towr.domain.pc_swarm_environment_models import validate_swarm_environmental_tests
+                validate_swarm_environmental_tests(self.battlefield,
+                    {**{row.actor_id:row.pc for row in self.party},
+                     **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}},
+                    {row.state.actor_id:row.definition.swarm for row in self.npc_allies},
+                    player_ids,guaranteed_ids,self.max_rounds,generated_ids=generated_ids)
+                if any(row.target_id in generated_ids for row in self.battlefield.swarm_environmental_tests) and not self.space.allowed_swarm_sources:
+                    raise ValueError('environmental extermination needs an allowed Swarm source')
+                for row in self.battlefield.swarm_environmental_tests:
+                    if row.actor_id in generated_ids and row.skill in (Skill.SHOOTING,Skill.THROWING):
+                        group=WeaponGroup.SHOOTING if row.skill is Skill.SHOOTING else WeaponGroup.THROWING
+                        if not any(weapon_profile(WeaponKind(kind.value)).group is group for kind in self.space.weapon) or not any(self.space.weapon_count):
+                            raise ValueError('environmental extermination needs a compatible weapon Skill in generation')
+            if self.battlefield.brayhorn_uses:
+                from towr.domain.pc_brayhorn_models import validate_brayhorn_uses
+                from towr.domain.pc_battlefield_models import build_pc_battlefield
+                validate_brayhorn_uses(self.battlefield,fixed_support,player_ids,guaranteed_ids,self.max_rounds,
+                    build_pc_battlefield(self.battlefield,player_ids,generated_ids,self.facts.zone_id),generated_ids=generated_ids)
+            if self.battlefield.charging_bulls:
+                from towr.domain.pc_charging_bull_models import ChargingBullDeclaration
+                from towr.domain.pc_battlefield_models import build_pc_battlefield
+                rows=self.battlefield.charging_bulls
+                field=build_pc_battlefield(self.battlefield,player_ids,generated_ids,self.facts.zone_id)
+                if (type(rows) is not tuple or any(type(row) is not ChargingBullDeclaration for row in rows)
+                        or len({(row.actor_id,row.round_number) for row in rows})!=len(rows)):
+                    raise ValueError('Charging Bull requires distinct actual actor and round declarations')
+                for row in rows:
+                    replace(row)
+                    context=self.battlefield.faith_context
+                    possible_profile=(row.actor_id in generated_ids and any(role is not TargetInjuryPolicy.CHAMPION for role in self.space.injury_policy)
+                        or row.actor_id not in generated_ids and any(ally.definition.injury_policy is not TargetInjuryPolicy.CHAMPION for ally in self.npc_allies))
+                    if possible_profile and (context is None or context.nearby_profile_defeat_disposition is None):
+                        raise ValueError('Charging Bull needs confirmed potential nearby profile defeat outcome')
+                    if (row.actor_id not in guaranteed_ids or row.round_number>self.max_rounds
+                            or row.actor_id not in generated_ids and not getattr(fixed_support.get(row.actor_id),'charging_bull',False)
+                            or row.zone_id not in field.spatial.graph.zone_ids):
+                        raise ValueError('Charging Bull requires its actual guaranteed source, Zone and round')
+            if self.battlefield.giant_throws:
+                from towr.domain.giant_models import validate_giant_throws
+                from towr.domain.pc_battlefield_models import build_pc_battlefield
+                validate_giant_throws(self.battlefield,{row.state.actor_id:row.definition.monstrosity for row in self.npc_allies},
+                    guaranteed_ids,self.max_rounds,build_pc_battlefield(self.battlefield,player_ids,generated_ids,self.facts.zone_id),generated_ids=generated_ids)
+                if any(row.actor_id in generated_ids for row in self.battlefield.giant_throws) and (
+                        TargetInjuryPolicy.MONSTROSITY not in self.space.injury_policy or None not in self.space.mount
+                        or not any(row.giant_attacks and any(limit >= row.minimum_wound_limit for limit in self.space.wound_limit)
+                            for row in self.space.allowed_monstrosity_sources)):
+                    raise ValueError("Get Lost needs a compatible Giant in the allowed generation space")
+            from towr.domain.pc_battle_howl_models import BattleHowlDeclaration
+            howls=self.battlefield.battle_howls
+            if type(howls) is not tuple or any(type(row) is not BattleHowlDeclaration for row in howls):
+                raise TypeError('Battle Howl requires its exact declarations')
+            if len({(row.actor_id,row.round_number) for row in howls}) != len(howls):
+                raise ValueError('Battle Howl declaration repeats an actor and round')
+            for row in howls:
+                replace(row)
+                if (row.actor_id not in guaranteed_ids or row.round_number>self.max_rounds
+                        or row.actor_id not in generated_ids and not getattr(fixed_support.get(row.actor_id),'battle_howl',False)
+                        or not set(row.listener_ids)<=set(guaranteed_ids)
+                        or any((row.actor_id in player_ids)!=(listener in player_ids) for listener in row.listener_ids)):
+                    raise ValueError('Battle Howl needs a guaranteed actual source, allied listeners and round')
+            for call in self.battlefield.whistleblower_calls:
+                if (call.actor_id not in guaranteed_ids or call.round_number>self.max_rounds
+                        or call.actor_id not in generated_ids and not getattr(fixed_support.get(call.actor_id),'whistleblower',False)
+                        or any(target not in guaranteed_ids for spec in call.reinforcements for target in spec.close_actor_ids)):
+                    raise ValueError('Whistleblower requires a guaranteed actual source and declared Close witnesses')
+            if self.battlefield.whistleblower_calls:
+                from towr.domain.pc_whistleblower_models import validate_whistleblower_geometry
+                from towr.domain.pc_battlefield_models import build_pc_battlefield
+                validate_whistleblower_geometry(self.battlefield,build_pc_battlefield(self.battlefield,
+                    player_ids,generated_ids,self.facts.zone_id))
+            for index in range(self.minimum_npcs):
+                flags=self._required_support_flags(index)
+                if flags and not any(all(npc_support_flag(row,flag) for flag in flags) for row in self.space.allowed_support_sources):
+                    raise ValueError('declared support action needs an allowed compatible ability source')
+            if (self.battlefield.thieving_blighter_attempts or self.battlefield.thievable_items
+                    or self.battlefield.stolen_item_pickups):
+                from towr.domain.pc_thieving_blighter_models import _arrival_creature,ThievablePhysicalKind
+
+                def check_actor(actor,reference):
+                    if reference is None:
+                        if actor not in guaranteed_ids:
+                            raise ValueError('theft scene requires a guaranteed original actor')
+                        return None
+                    reference.validate_scene(self.battlefield,guaranteed_ids)
+                    return _arrival_creature(self.battlefield,reference)
+
+                items={row.id:row for row in self.battlefield.thievable_items}
+                if len(items)!=len(self.battlefield.thievable_items):
+                    raise ValueError('thievable items require distinct identities')
+                for item in items.values():
+                    source=check_actor(item.owner_id,item.owner_arrival_source)
+                    if source is not None:
+                        stock=source.weapons if item.physical.kind is ThievablePhysicalKind.WEAPON else source.tools
+                        if not any(row.id==item.physical.source_item_id
+                                and item.physical.unit_index<getattr(row,'quantity',1) for row in stock):
+                            raise ValueError('theft arrival needs its declared physical stock and unit index')
+                for row in self.battlefield.thieving_blighter_attempts:
+                    thief=check_actor(row.thief_id,row.thief_arrival_source)
+                    owner_source=check_actor(row.owner_id,row.owner_arrival_source)
+                    support=(fixed_support.get(row.thief_id) if thief is None else
+                        thief.support if type(thief) is GeneratedNpc else thief.definition.support)
+                    if (row.item_id not in items or row.round_number>self.max_rounds
+                            or row.thief_id not in generated_ids and not npc_support_flag(support,'thieving_blighter')):
+                        raise ValueError('declared theft requires actual thief, owner, item and round')
+                    if type(thief) is GeneratedNpc:thief.dexterity_profile
+                    if type(owner_source) is GeneratedNpc:owner_source.awareness_profile
+                    if row.owner_id in player_ids:
+                        owner=next((member.pc for member in self.party if member.actor_id==row.owner_id),None)
+                        if owner is None:owner=next(member.definition.generated_components for member in self.npc_allies if member.state.actor_id==row.owner_id)
+                        owner.awareness_profile
+                for row in self.battlefield.stolen_item_pickups:
+                    check_actor(row.actor_id,row.actor_arrival_source)
+                    if row.item_id not in items or items[row.item_id].physical is None or row.round_number>self.max_rounds:
+                        raise ValueError('declared pickup requires its actual physical trapping and round')
+            for row in self.battlefield.npc_grudge_policies:
+                if (row.actor_id not in guaranteed_ids or row.focus_actor_id not in guaranteed_ids or (row.actor_id in player_ids)==(row.focus_actor_id in player_ids)
+                        or row.actor_id not in generated_ids and not npc_support_flag(fixed_support.get(row.actor_id),'grudges_to_settle')):
+                    raise ValueError('Grudges to Settle requires actual opposing focus and confirmed source')
+            if self.battlefield.ogre_throws:
+                from towr.domain.ogre_models import validate_ogre_throws
+                from towr.domain.pc_battlefield_models import build_pc_battlefield
+                validate_ogre_throws(self.battlefield,{row.state.actor_id:row.definition for row in self.npc_allies},guaranteed_ids,self.max_rounds,
+                    build_pc_battlefield(self.battlefield,player_ids,generated_ids,self.facts.zone_id),generated_ids=generated_ids)
+            allowed_breaths=(CombatMount.BONE_DRAGON,CombatMount.FOREST_DRAGON)
+            fixed_mounts={**{row.actor_id:row.mount for row in self.party},
+                **{row.state.actor_id:row.definition.generated_components.mount for row in self.npc_allies}}
+            def physical_owner(actor):
+                return actor.removesuffix(':mount') if actor not in guaranteed_ids else actor
+            from towr.domain.pc_troll_hag_models import troll_hag_source
+            for row in self.battlefield.monster_breaths:
+                owner=physical_owner(row.actor_id)
+                if row.actor_id==owner and (troll_hag_source(fixed_support.get(owner)) or owner in generated_ids
+                        and any(troll_hag_source(source) for source in self.space.allowed_support_sources)):
+                    if row.round_number>self.max_rounds:raise ValueError('Swamp Breath requires its actual round')
+                    continue
+                if (owner not in guaranteed_ids or row.round_number>self.max_rounds
+                        or (owner in fixed_mounts and fixed_mounts[owner] not in allowed_breaths)
+                        or (owner in generated_ids and not set(self.space.mount).intersection(allowed_breaths))):
+                    raise ValueError('Dragon breath requires a guaranteed eligible source and round')
+            fixed_rivers={row.state.actor_id for row in self.npc_allies
+                if row.definition.brute_wounds is not None and row.definition.brute_wounds.river_troll}
+            for row in self.battlefield.wyvern_stench_drops:
+                owner=physical_owner(row.wyvern_id)
+                river = row.wyvern_id == owner and (owner in fixed_rivers or owner in generated_ids
+                    and any(source.river_troll for source in self.space.allowed_brute_wound_sources)
+                    and TargetInjuryPolicy.BRUTE in self.space.injury_policy)
+                if (owner not in guaranteed_ids or row.target_id not in guaranteed_ids or row.round_number>self.max_rounds
+                        or (owner in player_ids)==(row.target_id in player_ids)
+                        or (not river and owner in fixed_mounts and fixed_mounts[owner] is not CombatMount.WYVERN)
+                        or (not river and owner in generated_ids and CombatMount.WYVERN not in self.space.mount)):
+                    raise ValueError('Foul Stench requires a guaranteed actual Wyvern or River Troll, enemy and round')
         if self.battlefield is not None and self.battlefield.platter_of_peace is not None:
             from towr.domain.pc_platter_models import validate_platter_scene
             validate_platter_scene(self.battlefield.platter_of_peace,guaranteed_ids,self.max_rounds,
@@ -1928,6 +2541,44 @@ class DynamicEncounterRequest:
         profiles = {**{row.actor_id:row.pc for row in self.party},
             **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}}
         validate_beast_observers(self.battlefield,profiles)
+        if self.battlefield is not None:
+            from towr.domain.pc_trained_pet_models import validate_trained_pet_actors
+            from towr.domain.pc_vehicle_models import validate_combat_vehicle_scene
+            from towr.domain.pc_prebattle_people_models import _roles
+            validate_trained_pet_actors(self.battlefield,guaranteed_ids,self.facts.zone_id)
+            from towr.domain.pc_persuade_models import validate_persuade_scene
+            validate_persuade_scene(self.battlefield,tuple(row.actor_id for row in self.party),
+                (*tuple(row.state.actor_id for row in self.npc_allies),*generated_ids),self.max_rounds,profiles=profiles,
+                definitions={row.state.actor_id:row.definition for row in self.npc_allies})
+            validate_combat_vehicle_scene(self.battlefield,player_ids,generated_ids,self.max_rounds,descriptions={
+                **{row.actor_id:row for row in self.party},**{row.state.actor_id:row.definition.generated_components or row.definition for row in self.npc_allies}},generated_ids=generated_ids)
+            for row in (*self.battlefield.prebattle_spots,*self.battlefield.prebattle_pickpockets,*self.battlefield.prebattle_barters):
+                first,_,second,_=_roles(row)
+                if first not in guaranteed_ids or second not in guaranteed_ids:
+                    raise ValueError('prebattle opportunity needs its actual guaranteed actors')
+            for row in self.battlefield.prebattle_pickpockets:
+                if not any(item.id==row.item_id and item.owner_arrival_source is None for item in self.battlefield.thievable_items):
+                    raise ValueError('prebattle pickpocket needs its confirmed initial item')
+            for row in self.battlefield.professional_pride_purchases:
+                if row.buyer_id not in guaranteed_ids or row.artisan_id not in guaranteed_ids:
+                    raise ValueError('Professional Pride needs its guaranteed buyer and creator')
+            for row in self.battlefield.combat_vehicles:
+                if row.kind.value=='pump_wagon' and row.driver_id in generated_ids and not any(
+                        source.extermination_successes==6 for source in self.space.allowed_swarm_sources):
+                    raise ValueError('Pump Wagon needs a permitted Snotling Swarm')
+        from towr.domain.pc_group_retreat_models import validate_group_retreat_scene
+        validate_group_retreat_scene(self.battlefield,tuple(row.actor_id for row in self.party),tuple(row.state.actor_id for row in self.npc_allies),
+            generated_ids,self.max_rounds,dict((row.actor_id,row) for row in self.party))
+        if self.battlefield is not None:
+            from towr.domain.pc_changeling_models import validate_changeling_disguises
+            validate_changeling_disguises(self.battlefield,
+                {row.state.actor_id:row.definition.generated_components for row in self.npc_allies},guaranteed_ids,self.max_rounds,generated_ids=generated_ids)
+            if any(row.actor_id in generated_ids for row in self.battlefield.changelings) and not any(
+                    role is not TargetInjuryPolicy.MONSTROSITY for role in self.space.injury_policy):
+                raise ValueError('Changeling requires an allowed actual humanoid profile')
+            for disguise in self.battlefield.changelings:
+                for observation in disguise.observations:
+                    if observation.observer_id not in generated_ids:profiles[observation.observer_id].awareness_profile
         from towr.domain.pc_social_illusion_models import validate_social_illusion_actors
         validate_social_illusion_actors(self.battlefield,guaranteed_ids,self.max_rounds,profiles)
         from towr.domain.pc_apparition_models import validate_apparition_actors
@@ -1958,7 +2609,8 @@ class DynamicEncounterRequest:
         validate_social_illusion_body_sources(self.battlefield,social_illusions,initial_bilocators)
         from towr.domain.pc_necromancy_models import validate_undead_creatures
         validate_undead_creatures(self.battlefield, guaranteed_ids,
-            ((row.state.actor_id, row.definition.generated_components) for row in self.npc_allies))
+            (*((member.actor_id,member) for member in self.party),
+                *((row.state.actor_id, row.definition.generated_components) for row in self.npc_allies)))
         from towr.domain.pc_cowardly_flight_models import validate_formal_willpower_profiles
         validate_formal_willpower_profiles(self.party, self.npc_allies, (),
             opposing_wizards=tuple(row.wizard for row in self.space.allowed_magic_sources))
@@ -2045,9 +2697,11 @@ class DynamicEncounterRequest:
                 {**{row.actor_id:row.pc for row in self.party},
                     **{row.state.actor_id:row.definition.generated_components for row in self.npc_allies}},
                 {**{row.actor_id:row.talents for row in self.party},
-                    **{row.state.actor_id:row.definition.talents for row in self.npc_allies}},self.max_rounds)
-            if (any(row.mover_id not in player_ids for row in self.battlefield.move_quietly_help)
-                    and not supported_hiding_talents(self.battlefield).intersection(self.space.allowed_talents)):
+                    **{row.state.actor_id:row.definition.talents for row in self.npc_allies}},self.max_rounds,
+                generated_skulking=any(row.skulking_menace for row in self.space.allowed_support_sources))
+            if (any(row.mover_id in generated_ids for row in self.battlefield.move_quietly_help)
+                    and not supported_hiding_talents(self.battlefield).intersection(self.space.allowed_talents)
+                    and not any(row.skulking_menace for row in self.space.allowed_support_sources)):
                 raise ValueError('generated Move Quietly Help needs an applicable Talent in the permitted pool')
         if self.battlefield is not None and self.battlefield.aftermath:
             from towr.domain.pc_aftermath_models import validate_aftermath_actors
@@ -2103,12 +2757,18 @@ class DynamicEncounterRequest:
         if self.battlefield is not None and self.battlefield.faith_context is not None:
             from towr.application.generated_faith_sources import validate_dynamic_faith_context
             possible_ids=(*player_ids,*(f'generated-npc:{index+1}' for index in range(self.maximum_npcs)))
-            validate_dynamic_faith_context(self.battlefield.faith_context,guaranteed_ids,possible_ids)
+            validate_dynamic_faith_context(self.battlefield.faith_context,guaranteed_ids,possible_ids,
+                portal_traction_ids=tuple(animal.id for vehicle in self.battlefield.combat_vehicles for animal in vehicle.traction_animals))
+            from towr.domain.pc_beast_command_models import validate_beast_arrival_offers
+            validate_beast_arrival_offers(self.battlefield, guaranteed_ids)
         if self.battlefield is not None and self.battlefield.water is not None:
             self.battlefield.water.validate_world(None if self.battlefield.faith_context is None
                 else self.battlefield.faith_context.world)
             self.battlefield.water.validate_actors(guaranteed_ids,offers=(
                 () if self.battlefield.faith_context is None else self.battlefield.faith_context.miracle_offers))
+            if any(row.initial_dry_actor_ids for row in self.battlefield.water.zones):
+                from towr.domain.pc_battlefield_models import build_pc_battlefield
+                build_pc_battlefield(self.battlefield,player_ids,generated_ids,self.facts.zone_id)
         if type(self.master_seed) is not int or not 0 <= self.master_seed < 2**64:
             raise ValueError('master seed must fit uint64')
         for name in ('target_win_rate', 'target_rounds'):
@@ -2223,6 +2883,22 @@ class DynamicEncounterRequest:
         return tuple(row.round_number for row in self.battlefield.action_help
             if row.recipient_id==actor and row.action is AssistedAction.DISPEL)
 
+    def _requires_vampire(self,index):
+        actor=f'generated-npc:{index+1}'
+        scene=self.battlefield
+        return scene is not None and any(row.caster_id==actor for row in (
+            *scene.vampire_sunlight,*scene.vampire_weaknesses,*scene.vampire_dark_master_choices))
+
+    def _required_intrinsic_spells(self,index):
+        actor=f'generated-npc:{index+1}'
+        scene=self.battlefield
+        if scene is None:return frozenset()
+        from towr.domain.pc_magic_source_models import NPC_ONLY_SPELLS
+        return frozenset((*((PcSpellId.SHIMMERING_TWIN,) if any(row.caster_id==actor for row in scene.shimmering_twins) else ()),
+            *((PcSpellId.NPC_THE_DWELLERS_BELOW,) if any(row.caster_id==actor for row in scene.npc_dwellers_hazards) else ()),
+            *((PcSpellId.NIGHTS_DARK_MASTER,) if any(row.caster_id==actor for row in scene.vampire_dark_master_choices) else ()),
+            *(row.spell for row in scene.runtime_dispel_access if row.caster_id==actor and row.spell in NPC_ONLY_SPELLS)))
+
     def _required_casting_choice(self, index):
         actor = f'generated-npc:{index+1}'
         scene = self.battlefield
@@ -2286,7 +2962,24 @@ class DynamicEncounterRequest:
             if row.owner_id == actor and row.weapon_source_id is not None)
         if any(row.unit_index != 0 for row in targets):
             raise ValueError('generated spell target must name a physical quantity-one weapon unit')
-        return (*requirements, *((row.weapon_source_id, mundane) for row in targets))
+        stench_items=tuple((row.item_id, frozenset(WeaponKind(kind.value) for kind in self.space.weapon))
+            for row in self.battlefield.wyvern_stench_drops if row.target_id==actor and row.item_id!='shield')
+        from towr.domain.weapon_inventory_models import weapon_unit_id
+        prefix=f'weapon-unit:{len(actor)}:{actor}:'
+        physical_ids=tuple(row.item_id for row in self.battlefield.professional_pride_purchases if row.buyer_id==actor)
+        physical_ids+=tuple(row.weapon_id for row in self.battlefield.vehicle_luggage if row.owner_id==actor)
+        physical_ids+=tuple(row.physical.unit_id for row in self.battlefield.thievable_items
+            if row.owner_id==actor and row.physical is not None and row.physical.kind.value=='weapon')
+        required_owned=[]
+        for item_id in physical_ids:
+            if not item_id.startswith(prefix):
+                continue
+            size,separator,tail=item_id[len(prefix):].partition(':')
+            if not separator or not size.isdigit():raise ValueError('declared generated weapon must be an actual quantity-one physical item ID')
+            source_id=tail[:int(size)]
+            if item_id!=weapon_unit_id(actor,source_id,0):raise ValueError('declared generated weapon must be an actual quantity-one physical item ID')
+            required_owned.append((source_id,frozenset(WeaponKind(kind.value) for kind in self.space.weapon)))
+        return (*requirements, *((row.weapon_source_id, mundane) for row in targets),*stench_items,*required_owned)
 
     def _allow_arcane_body_choices(self,index):
         return self.battlefield is not None and any(row.caster_id==f'generated-npc:{index+1}'
@@ -2326,8 +3019,51 @@ class DynamicEncounterRequest:
             participants.update(actor for row in self.battlefield.smash_objects
                 for actor in (row.caster_id, row.owner_id) if actor is not None)
             participants.update(row.actor_id for row in self.battlefield.initial_burning_actors)
+            participants.update(row.actor_id.removesuffix(':mount') for row in self.battlefield.monster_breaths)
+            participants.update(row.wyvern_id.removesuffix(':mount') for row in self.battlefield.wyvern_stench_drops)
+            participants.update(row.target_id for row in self.battlefield.wyvern_stench_drops)
+            participants.update(actor for row in self.battlefield.noble_service_links for actor in (row.helper_id,row.knight_id))
+            participants.update(actor for row in self.battlefield.cooler_heads_uses for actor in (row.actor_id,*row.target_ids))
+            participants.update(row.actor_id for row in self.battlefield.innate_tanglefoot)
+            participants.update(row.actor_id for row in self.battlefield.charging_bulls)
+            participants.update(actor for row in self.battlefield.brayhorn_uses for actor in (row.actor_id,*(recipient.actor_id for recipient in row.recipients)))
+            participants.update(row.caster_id for row in (*self.battlefield.npc_dwellers_hazards,*self.battlefield.shimmering_twins))
+            participants.update(actor for row in self.battlefield.changelings for actor in (row.actor_id,*(obs.observer_id for obs in row.observations)))
+            participants.update(row.caster_id for row in (*self.battlefield.vampire_sunlight,*self.battlefield.vampire_weaknesses,*self.battlefield.vampire_dark_master_choices))
+            participants.update(actor for row in self.battlefield.swarm_environmental_tests for actor in (row.actor_id,row.target_id))
+            if self.battlefield.group_retreat is not None:
+                participants.update(self.battlefield.group_retreat.pursuer_ids)
+                participants.update(row.owner_id for row in self.battlefield.group_retreat.arrival_pursuers)
+            participants.update(actor if reference is None else reference.owner_id
+                for row in self.battlefield.thieving_blighter_attempts
+                for actor,reference in ((row.thief_id,row.thief_arrival_source),(row.owner_id,row.owner_arrival_source)))
+            participants.update(row.actor_id if row.actor_arrival_source is None else row.actor_arrival_source.owner_id
+                for row in self.battlefield.stolen_item_pickups)
+            participants.update(row.owner_id for row in self.battlefield.trained_pets)
+            participants.update(actor for row in self.battlefield.prebattle_spots for actor in (row.observer_id,row.footpad_id))
+            participants.update(actor for row in self.battlefield.prebattle_pickpockets for actor in (row.thief_id,row.owner_id))
+            participants.update(actor for row in self.battlefield.prebattle_barters for actor in (row.buyer_id,row.merchant_id))
+            participants.update(actor for row in self.battlefield.persuade_opportunities for actor in (row.actor_id,row.target_id))
+            participants.update(actor for row in self.battlefield.professional_pride_purchases for actor in (row.buyer_id,row.artisan_id))
+            participants.update(actor for row in self.battlefield.combat_vehicles for actor in row.occupant_ids)
+            participants.update(row.target_id for row in self.battlefield.vehicle_drives if row.target_id is not None)
+            participants.update(row.attacker_id for row in self.battlefield.vehicle_attacks)
+            participants.update(row.actor_id for row in (*self.battlefield.vehicle_boardings,*self.battlefield.vehicle_douses))
+            participants.update(row.driver_id for row in (*self.battlefield.vehicle_animal_attacks,*self.battlefield.vehicle_skittish,*self.battlefield.vehicle_traction_recoveries))
+            participants.update(row.target_id for row in self.battlefield.vehicle_animal_attacks)
+            participants.update(row.owner_id if row.owner_arrival_source is None else row.owner_arrival_source.owner_id
+                for row in self.battlefield.thievable_items)
+            participants.update(actor for row in self.battlefield.npc_grudge_policies for actor in (row.actor_id,row.focus_actor_id))
+            participants.update(row.actor_id for row in self.battlefield.ogre_throws)
+            participants.update(actor for row in self.battlefield.giant_throws for actor in (row.actor_id,row.on_top_actor_id) if actor is not None)
+            participants.update(row.actor_id for row in self.battlefield.cunning_plans)
+            participants.update(actor for row in self.battlefield.battle_howls for actor in (row.actor_id,*row.listener_ids))
+            participants.update(actor for row in self.battlefield.whistleblower_calls
+                for actor in (row.actor_id,*(target for spec in row.reinforcements for target in spec.close_actor_ids)))
             participants.update(row.actor_id for row in (*self.battlefield.mixing_winds,
                 *self.battlefield.casting_abandonments))
+        participants.update(row.actor_id for row in self.mounted_monster_targets)
+        participants.update(row.rider_id for row in self.mounted_monster_targets)
         participants.update(f'generated-npc:{index+1}' for index in range(self.minimum_npcs)
             if self._required_spectral_steed(index) is not None or self._enchanted_choices(index)!=self.space.enchanted_items)
         return max((index for index in range(1,self.minimum_npcs+1)
@@ -2370,9 +3106,10 @@ class DynamicEncounterRequest:
                     and status not in space.allowed_statuses for source in sources):
                 continue
             magic_origin = wizard_talent_facts(magic.talent_facts, magic.wizard).origin
+            from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
             mount_choices = tuple(mount for mount in space.mount
                 if (required_spectral_steed is None or mount is None)
-                and (RustObjectKind.BARDING not in required_rust_armour or mount is not None))
+                and (RustObjectKind.BARDING not in required_rust_armour or mount is not None and mount not in MONSTROSITY_MOUNTS))
             if any(space._spectral_origin_compatible(required_spectral_steed,origin,*sources)
                     and origin_sources_compatible(origin,*sources)
                     and any(origin_rider_choices(magic_origin, origin_rider_choices(origin,space._rider_choices(mount)))
@@ -2430,8 +3167,161 @@ class DynamicEncounterRequest:
                 choices.append(source)
         return tuple(choices)
 
+    def _required_support_flags(self,index):
+        if self.battlefield is None:
+            return frozenset()
+        actor=f'generated-npc:{index+1}'
+        return frozenset(flag for flag,present in (
+            ('noble_service',any(row.helper_id==actor for row in self.battlefield.noble_service_links)),
+            ('cooler_heads',any(row.actor_id==actor for row in self.battlefield.cooler_heads_uses)),
+            ('whistleblower',any(row.actor_id==actor for row in self.battlefield.whistleblower_calls)),
+            ('battle_howl',any(row.actor_id==actor for row in self.battlefield.battle_howls)),
+            ('cunning_plan',any(row.actor_id==actor for row in self.battlefield.cunning_plans)),
+            ('tanglefoot',any(row.actor_id==actor for row in self.battlefield.innate_tanglefoot)),
+            ('charging_bull',any(row.actor_id==actor for row in self.battlefield.charging_bulls)),
+            ('brayhorn',any(row.actor_id==actor for row in self.battlefield.brayhorn_uses)),
+            ('beastman',any(recipient.actor_id==actor for row in self.battlefield.brayhorn_uses for recipient in row.recipients)),
+            ('thieving_blighter',any(row.thief_id==actor for row in self.battlefield.thieving_blighter_attempts)),
+            ('grudges_to_settle',any(row.actor_id==actor for row in self.battlefield.npc_grudge_policies)),
+            ('lurker',any(row.footpad_id==actor for row in self.battlefield.prebattle_spots)),
+            ('professional_pride',any(row.artisan_id==actor for row in self.battlefield.professional_pride_purchases))) if present)
+
+    def _requires_ogre(self,index):
+        actor=f'generated-npc:{index+1}'
+        return self.battlefield is not None and any(row.actor_id==actor for row in self.battlefield.ogre_throws)
+
+    def _requires_swamp_breath(self,index):
+        if self.battlefield is None:return False
+        actor=f'generated-npc:{index+1}'
+        from towr.domain.pc_troll_hag_models import troll_hag_source
+        return any(row.actor_id==actor for row in self.battlefield.monster_breaths) and any(
+            troll_hag_source(row) for row in self.space.allowed_support_sources) and (not set(self.space.mount).intersection(
+                (CombatMount.BONE_DRAGON,CombatMount.FOREST_DRAGON)))
+
+    def _requires_river_troll(self,index):
+        actor=f'generated-npc:{index+1}'
+        return (self.battlefield is not None and CombatMount.WYVERN not in self.space.mount
+            and any(row.wyvern_id==actor for row in self.battlefield.wyvern_stench_drops))
+
+    def _requires_swarm(self,index):
+        actor=f'generated-npc:{index+1}'
+        return self.battlefield is not None and (any(row.target_id==actor for row in self.battlefield.swarm_environmental_tests)
+            or any(row.driver_id==actor and row.kind.value=='pump_wagon' for row in self.battlefield.combat_vehicles))
+
+    def _mounted_scene_space(self,space,index):
+        actor=f'generated-npc:{index+1}'
+        mounts=space.mount
+        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
+        from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+        if any(row.rider_id==actor for row in self.mounted_monster_targets) or any(
+                row.target_id==actor+':mount' for row in self.monstrosity_reactions):
+            mounts=tuple(mount for mount in mounts if mount in MONSTROSITY_MOUNTS)
+        if any(row.undead_outcome is not None and row.target_id in (actor,actor+':mount')
+                for row in self.monstrosity_reactions):
+            mounts=tuple(mount for mount in mounts if mount is CombatMount.BONE_DRAGON)
+        if self.battlefield is None:return space
+        statuses={row.buyer_status for row in self.battlefield.prebattle_barters if row.buyer_id==actor}
+        if statuses:
+            if len(statuses)!=1:raise ValueError('Barter requires one actual buyer Status in the same scene')
+            status=next(iter(statuses))
+            if space.allowed_statuses!=(None,) and status not in space.allowed_statuses:
+                raise ValueError('Barter buyer Status is outside the permitted generation pool')
+            # A source-confirmed buyer may supply the previously unspecified tier.
+            if space.allowed_statuses!=(None,):space=replace(space,allowed_statuses=(status,))
+        vehicle=next((row for row in self.battlefield.combat_vehicles if actor in row.occupant_ids or any(
+            offer.actor_id==actor and offer.vehicle_id==row.id and offer.mode.value=='board' for offer in self.battlefield.vehicle_boardings)),None)
+        if vehicle is not None:
+            mounts=tuple(mount for mount in mounts if mount is None)
+            if vehicle.kind.value=='pump_wagon':
+                space=replace(space,allowed_swarm_sources=tuple(row for row in space.allowed_swarm_sources if row.extermination_successes==6))
+            else:
+                space=replace(space,allowed_swarm_sources=(),allowed_monstrosity_sources=(),allowed_natural_combat_sources=(),
+                    injury_policy=tuple(role for role in space.injury_policy if role is not TargetInjuryPolicy.MONSTROSITY),
+                    mount=(None,),enchanted_items=tuple(row for row in space.enchanted_items if not row.flying_carpet))
+        if any(row.actor_id==actor for row in self.battlefield.changelings):
+            roles=tuple(role for role in space.injury_policy if role is not TargetInjuryPolicy.MONSTROSITY)
+            space=replace(space,injury_policy=roles,allowed_swarm_sources=(),allowed_natural_combat_sources=(),allowed_monstrosity_sources=(),
+                allowed_support_sources=tuple(row for row in space.allowed_support_sources if row.spellcasting is not NpcSpellcastingKind.TROLL_HAG))
+            if any(row.actor_id==actor and row.murder_aspect_round is not None for row in self.battlefield.changelings):
+                from towr.domain.weapon_catalog import MAGIC_WEAPON_KINDS
+                from towr.domain.armour_models import MUNDANE_BODY_ARMOUR
+                space=replace(space,weapon=tuple(kind for kind in space.weapon if WeaponKind(kind.value) not in MAGIC_WEAPON_KINDS),
+                    armour=tuple(row for row in space.armour if row is None or row in MUNDANE_BODY_ARMOUR),secondary_armour=tuple(row for row in space.secondary_armour if row is None or row in MUNDANE_BODY_ARMOUR),
+                    helmet=tuple(row for row in space.helmet if row in (None,HelmetKind.HELMET)),shield=tuple(row for row in space.shield if row in (None,ShieldKind.SHIELD)),
+                    mount=tuple(row for row in mounts if row is None),barding=tuple(row for row in space.barding if not row),
+                    abilities=tuple(row for row in space.abilities if not row),allowed_talents=(),allowed_oath_sources=(),
+                    allowed_medical_sources=(),allowed_magic_sources=(),allowed_faith_sources=(),allowed_familiar_sources=(),
+                    allowed_voice_sources=(),allowed_scrutiny_sources=(),allowed_perception_sources=(),allowed_support_sources=(),
+                    allowed_group_sources=(),allowed_brute_wound_sources=(),allowed_hatred_sources=(),allowed_grooming_kits=(),
+                    talisman=tuple(row for row in space.talisman if row is None),
+                    enchanted_items=tuple(row for row in space.enchanted_items if row==EnchantedItems()),consumables=tuple(row for row in space.consumables if not row))
+                mounts=space.mount
+        if self._requires_ogre(index):
+            mounts=tuple(mount for mount in mounts if mount is None)
+            sources=tuple(row for row in space.allowed_natural_combat_sources if any(attack.rough_shove for attack in row.attacks))
+            if not sources:raise ValueError('Mighty Throw needs an allowed Ogre source')
+            roles=tuple(role for role in space.injury_policy if role is not TargetInjuryPolicy.MONSTROSITY)
+            space=replace(space,injury_policy=roles,allowed_swarm_sources=(),allowed_monstrosity_sources=(),
+                allowed_natural_combat_sources=sources,mount=(None,),allowed_support_sources=tuple(row for row in space.allowed_support_sources
+                    if row.spellcasting is not NpcSpellcastingKind.TROLL_HAG),
+                enchanted_items=tuple(row for row in space.enchanted_items if not row.flying_carpet))
+        if self._requires_swarm(index):
+            mounts=tuple(mount for mount in mounts if mount is None)
+            space=replace(space,injury_policy=(TargetInjuryPolicy.MINION,),mount=(None,),
+                allowed_magic_sources=(),allowed_faith_sources=(),allowed_familiar_sources=(),
+                allowed_monstrosity_sources=(),allowed_brute_wound_sources=(),
+                allowed_support_sources=tuple(row for row in space.allowed_support_sources if not (
+                    row.spellcasting or row.my_will_be_done or row.nehekharan_immortal or row.curse_of_necropolis)),
+                enchanted_items=tuple(row for row in space.enchanted_items if not row.flying_carpet))
+        environmental_skills={row.skill for row in self.battlefield.swarm_environmental_tests if row.actor_id==actor}
+        ranged_skills=environmental_skills.intersection((Skill.SHOOTING,Skill.THROWING))
+        if ranged_skills:
+            if len(ranged_skills)>1:
+                raise ValueError('generated environmental actor currently needs one ranged Skill group')
+            group=WeaponGroup.SHOOTING if Skill.SHOOTING in ranged_skills else WeaponGroup.THROWING
+            weapons=tuple(kind for kind in space.weapon if weapon_profile(WeaponKind(kind.value)).group is group)
+            space=replace(space,weapon=weapons,weapon_count=tuple(count for count in space.weapon_count if count>0))
+        if any(row.actor_id==actor for row in self.battlefield.giant_throws):
+            mounts=tuple(mount for mount in mounts if mount is None)
+            space=replace(space,injury_policy=(TargetInjuryPolicy.MONSTROSITY,),mount=(None,),
+                allowed_swarm_sources=(),allowed_brute_wound_sources=(),allowed_natural_combat_sources=(),
+                allowed_support_sources=tuple(row for row in space.allowed_support_sources if not (
+                    row.spellcasting or row.my_will_be_done or row.nehekharan_immortal or row.curse_of_necropolis or row.dirty_coward)),
+                allowed_monstrosity_sources=tuple(row for row in space.allowed_monstrosity_sources if row.giant_attacks))
+        if any(row.actor_id in (actor,actor+':mount') for row in self.battlefield.monster_breaths):
+            if self._requires_swamp_breath(index):
+                mounts=tuple(mount for mount in mounts if mount is None)
+            else:
+                mounts=tuple(mount for mount in mounts if mount in (CombatMount.BONE_DRAGON,CombatMount.FOREST_DRAGON))
+        if any(row.wyvern_id in (actor,actor+':mount') for row in self.battlefield.wyvern_stench_drops):
+            required_mount = None if self._requires_river_troll(index) else CombatMount.WYVERN
+            mounts=tuple(mount for mount in mounts if mount is required_mount)
+        shields=space.shield
+        if any(row.target_id==actor and row.item_id=='shield' for row in self.battlefield.wyvern_stench_drops):
+            shields=tuple(shield for shield in shields if shield is not None)
+        if not mounts or not shields:
+            raise ValueError('declared mounted ability has no compatible generated components')
+        barding=(False,) if all(mount in MONSTROSITY_MOUNTS for mount in mounts) else space.barding
+        enchanted=tuple(row for row in space.enchanted_items if None in mounts or not row.flying_carpet)
+        if not enchanted:
+            raise ValueError('declared mounted ability has no compatible Enchanted Items choices')
+        if (mounts,shields,barding,enchanted)==(space.mount,space.shield,space.barding,space.enchanted_items):return space
+        return replace(space,mount=mounts,shield=shields,barding=barding,enchanted_items=enchanted)
+
+    def _pride_bundles(self,space,index,*,magic=None,familiar=None,support=None,touched=None,**required):
+        tools=required_pride_tool_sources(self.battlefield,f'generated-npc:{index+1}')
+        if not tools:return True
+        return bool(pride_tool_bundles(space,tools,magic=magic or required.get('required_magic'),
+            familiar=familiar or required.get('required_familiar'),support=support or required.get('required_support'),
+            faith=required.get('required_faith'),voice=required.get('required_voice'),
+            scrutiny=required.get('required_scrutiny'),perception=required.get('required_perception'),
+            required_touched_lore=touched or required.get('required_touched_lore'),
+            required_support_flags=self._required_support_flags(index),required_spell_items=self._required_spell_items(index),
+            required_rust_armour=self._required_rust_armour(index)))
+
     def _sample_npc_at(self, space, rng, index, **required):
-        choices=self._enchanted_choices(index)
+        space=self._mounted_scene_space(space,index)
+        choices=tuple(row for row in self._enchanted_choices(index) if row in space.enchanted_items)
         if self._enchanted_required_champion(index):
             space=replace(space,injury_policy=(TargetInjuryPolicy.CHAMPION,))
         if choices!=space.enchanted_items:
@@ -2445,7 +3335,12 @@ class DynamicEncounterRequest:
             allow_arcane_body_choices=self._allow_arcane_body_choices(index))
         lores = self._required_magic_lores(index)
         scroll_rounds = self._required_scroll_help_rounds(index)
-        if lores or self._required_casting_choice(index) or scroll_rounds:
+        intrinsic_spells=self._required_intrinsic_spells(index)
+        requires_vampire=self._requires_vampire(index)
+        requires_hag=self._requires_swamp_breath(index)
+        if (intrinsic_spells or requires_vampire or requires_hag) and (lores or scroll_rounds):
+            raise ValueError('intrinsic and acquired magic requirements conflict')
+        if lores or self._required_casting_choice(index) or scroll_rounds or intrinsic_spells or requires_vampire or requires_hag:
             sources = self._initial_magic_choices(space, lores, minimum_wizard_level=self._required_wizard_level(index),
                 required_casting_choice=self._required_casting_choice(index),
                 human_wizard_required=self._human_wizard_required(index), **required)
@@ -2455,16 +3350,50 @@ class DynamicEncounterRequest:
                 sources = tuple(pair for pair in sources if all(declared_ongoing_scrolls(pair[0].wizard,actor,number)
                     for number in scroll_rounds))
             touched = () if scroll_rounds else self._touched_casting_choices(space,index,**required)
-            choices = (*sources,*((lore,None) for lore in touched))
+            intrinsic = ()
+            if not lores and not scroll_rounds and (self._required_casting_choice(index) or intrinsic_spells or requires_vampire or requires_hag) and required.get('required_familiar') is None:
+                from towr.domain.npc_spellcasting_models import npc_spellcasting_profile
+                from towr.domain.pc_casting_choice_models import choice_wizard_compatible
+                from towr.domain.pc_magic_source_models import wizard_knows_spell
+                from towr.domain.pc_vampire_models import vampire_source
+                from towr.domain.pc_troll_hag_models import troll_hag_source
+                intrinsic = tuple((support,None) for support in space.allowed_support_sources
+                    if (not self._required_casting_choice(index) or choice_wizard_compatible(npc_spellcasting_profile(support),human_required=self._human_wizard_required(index)))
+                    and (not requires_vampire or vampire_source(support))
+                    and (not requires_hag or troll_hag_source(support))
+                    and all(wizard_knows_spell(npc_spellcasting_profile(support),spell) for spell in intrinsic_spells)
+                    and all(npc_support_flag(support,flag) for flag in self._required_support_flags(index)))
+            choices = intrinsic if intrinsic_spells or requires_vampire or requires_hag else (*sources,*((lore,None) for lore in touched),*intrinsic)
+            if required_pride_tool_sources(self.battlefield,f'generated-npc:{index+1}'):
+                choices=tuple((magic,familiar) for magic,familiar in choices if self._pride_bundles(space,index,
+                    magic=magic if type(magic) is GeneratedMagicSource else None,familiar=familiar,
+                    support=magic if type(magic) is NpcSupportSource else None,touched=magic if type(magic) is str else None,
+                    **required))
             if not choices:
                 raise ValueError(f'generated-npc:{index+1} requires an allowed compatible Wizard with '
                     f'{", ".join(sorted(lores))} for its confirmed magic declarations')
             magic, familiar = choices[0] if len(choices) == 1 else rng.choice(choices)
             if type(magic) is str:
                 required.update(required_touched_lore=magic)
+            elif type(magic) is NpcSupportSource:
+                from towr.domain.pc_troll_hag_models import troll_hag_source
+                from towr.domain.monstrosity_models import MonstrosityReactionKind
+                hag=troll_hag_source(magic)
+                role=TargetInjuryPolicy.MONSTROSITY if hag else TargetInjuryPolicy.CHAMPION
+                monsters=tuple(row for row in space.allowed_monstrosity_sources if hag
+                    and row.reaction is MonstrosityReactionKind.REGENERATION and row.unwounded_casting_bonus)
+                space=replace(space,injury_policy=(role,),allowed_magic_sources=(),allowed_support_sources=(magic,),
+                    allowed_swarm_sources=(),allowed_brute_wound_sources=(),allowed_natural_combat_sources=(),allowed_monstrosity_sources=monsters,
+                    mount=(None,) if hag else space.mount,
+                    enchanted_items=tuple(row for row in space.enchanted_items if not hag or not row.flying_carpet),
+                    allowed_familiar_sources=tuple(row for row in space.allowed_familiar_sources if row.wizard is None))
+                required.update(required_support=magic)
             else:
                 required.update(required_magic=magic, required_familiar=familiar)
-        npc = space.sample(rng, required_ring=self._required_ring(index), **required)
+        npc = space.sample(rng, required_ring=self._required_ring(index),
+            required_river_troll=self._requires_river_troll(index),
+            required_support_flags=self._required_support_flags(index), required_swarm=self._requires_swarm(index),required_ogre=self._requires_ogre(index),
+            required_pride_tools=required_pride_tool_sources(self.battlefield,f'generated-npc:{index+1}'), **required)
         return self._prepare_generated_test_profiles(npc, rng, index=index)
 
     def _probe_composition(self, space, rng, **required):
@@ -2475,7 +3404,8 @@ class DynamicEncounterRequest:
             steed = self._required_spectral_steed(index)
             familiar = required.get('required_familiar')
             wizard = None if familiar is None or familiar.wizard is None else familiar.wizard.wizard
-            coexists = ((not self._required_ring(index) or ring_faith_compatible(required.get('required_faith')))
+            coexists = (self._pride_bundles(space,index,**required)
+                and (not self._required_ring(index) or ring_faith_compatible(required.get('required_faith')))
                 and _arcane_body_compatible(wizard,self._allow_arcane_body_choices(index))
                 and (wizard is None or wizard.arcane_items.staff_of_power not in self._forbidden_arcane_staff_ids(index))
                 and any(space._spectral_origin_compatible(steed,origin,*required.values())
@@ -2514,8 +3444,26 @@ class DynamicEncounterRequest:
     def _prepare_generated_test_profiles(self,npc,rng,*,index=None):
         """Generate missing declared resistance/scene Skills before simulation."""
         needed=set()
-        if npc.enchanted_items.flying_carpet:
+        from towr.domain.pc_necropolis_curse_models import source_is_tomb_king
+        if any(source_is_tomb_king(owner) for owner in self.party) or any(
+                source_is_tomb_king(row.definition.generated_components,row.definition) for row in self.npc_allies):
+            needed.update(('reason','willpower'))
+        from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+        if any(row.definition.support is not None and row.definition.support.spellcasting in (NpcSpellcastingKind.BRAY_SHAMAN,NpcSpellcastingKind.HERMIT_WITCH)
+                and row.definition.support.arcane_paraphernalia for row in self.npc_allies):
+            needed.update(('reason','willpower'))
+        possible_brutes = (*self.space.allowed_brute_wound_sources,
+            *(row.definition.brute_wounds for row in self.npc_allies if row.definition.brute_wounds is not None))
+        if npc.enchanted_items.flying_carpet or any(row.vomit for row in possible_brutes):
             needed.add('endurance')
+        if any(row.fearsome for row in (*possible_brutes,*self.space.allowed_natural_combat_sources,
+                *(row.definition.natural_combat for row in self.npc_allies if row.definition.natural_combat is not None))):
+            needed.update(('reason','willpower','fellowship','leadership'))
+        if any(row.stupidity for row in possible_brutes):
+            needed.update(('fellowship','leadership'))
+        if any(row.skulking_menace or row.thieving_blighter for row in (*self.space.allowed_support_sources,
+                *(ally.definition.support for ally in self.npc_allies if ally.definition.support is not None))):
+            needed.update(('initiative','awareness'))
         if any(source is not None and source.kind is TalismanKind.GLAMOURWEAVE for source in _potential_talismans(self)):
             needed.update(('initiative', 'awareness'))
         from towr.domain.pc_magic_source_models import wizard_knows_spell
@@ -2545,9 +3493,17 @@ class DynamicEncounterRequest:
         if self.battlefield is not None:
             from towr.domain.condition_models import Condition
             from towr.domain.pc_mount_models import CombatMount
+            if any((row.owner_id or '').startswith('generated-npc:') if index is None else row.owner_id==f'generated-npc:{index+1}' for row in self.battlefield.thieving_blighter_attempts):needed.update(('initiative','awareness'))
+            if any(row.thief_arrival_source is not None for row in self.battlefield.thieving_blighter_attempts):
+                needed.update(('initiative','awareness'))
+            if any(observation.observer_id.startswith('generated-npc:') if index is None else observation.observer_id==f'generated-npc:{index+1}'
+                    for row in self.battlefield.changelings for observation in row.observations):needed.update(('initiative','awareness'))
             if any(actor.startswith('generated-npc:') for row in self.battlefield.fascinating_rifts
                     for actor in row.witness_ids):
                 needed.update(('reason', 'willpower'))
+            if self.battlefield.monster_breaths:
+                # The declared zone may contain any actual participant, including allies.
+                needed.update(('reason','willpower','endurance'))
             fearsome_mounts = (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG,CombatMount.SKELETAL_STEED)
             if (TalentId.FRIGHTENING in self.space.allowed_talents
                     or any(row.mount in fearsome_mounts or any(talent.id is TalentId.FRIGHTENING
@@ -2573,6 +3529,27 @@ class DynamicEncounterRequest:
                 Skill.RECALL:('reason','recall'),Skill.DEXTERITY:('initiative','dexterity'),
                 Skill.AWARENESS:('initiative','awareness'),Skill.LEADERSHIP:('fellowship','leadership'),
                 Skill.BRAWN:('brawn',),Skill.STEALTH:('stealth',),Skill.CHARM:('fellowship','charm')}
+            from towr.domain.pc_prebattle_people_models import _roles
+            def generated_here(actor):
+                return actor.startswith('generated-npc:') if index is None else actor==f'generated-npc:{index+1}'
+            for row in (*self.battlefield.prebattle_spots,*self.battlefield.prebattle_pickpockets,*self.battlefield.prebattle_barters):
+                first,left,second,right=_roles(row)
+                if generated_here(first):needed.update(dependencies[left])
+                if right is not None and generated_here(second):needed.update(dependencies[right])
+            for row in self.battlefield.persuade_opportunities:
+                if generated_here(row.actor_id):needed.update(dependencies[row.skill])
+                if row.opposed and generated_here(row.target_id):needed.update(dependencies[Skill.WILLPOWER])
+            if self.battlefield.combat_vehicles:
+                if (any(generated_here(actor) for row in self.battlefield.combat_vehicles for actor in row.occupant_ids)
+                        or any(generated_here(row.actor_id) for row in self.battlefield.vehicle_boardings)):
+                    needed.update(('initiative','dexterity','agility','athletics','endurance'))
+                if any(generated_here(row.catcher_id) for row in self.battlefield.vehicle_luggage if row.catcher_id is not None):
+                    needed.update(('initiative','dexterity'))
+                if any(generated_here(row.driver_id) for row in self.battlefield.vehicle_skittish):
+                    needed.update(('fellowship','leadership'))
+            for row in self.battlefield.swarm_environmental_tests:
+                if index is None and row.actor_id.startswith('generated-npc:') or row.actor_id==f'generated-npc:{(index or 0)+1}':
+                    needed.update(dependencies.get(row.skill,()))
             if self.battlefield.initial_burning_actors:
                 needed.add('endurance')
             if any(row.kind.requires_test and row.actor_id.startswith('generated-npc:')
@@ -2694,7 +3671,8 @@ class DynamicEncounterRequest:
         return replace(npc,**updates) if updates else npc
 
     def sample_npc(self,rng,*,index=None):
-        if index is None and self.space.enchanted_items==(EnchantedItems(),):
+        if index is None and self.space.enchanted_items==(EnchantedItems(),) and not self.mounted_monster_targets and not any(row.undead_outcome is not None or (row.target_id or '').endswith(':mount')
+                for row in self.monstrosity_reactions) and (self.battlefield is None or not (self.battlefield.combat_vehicles or self.battlefield.prebattle_spots or self.battlefield.prebattle_barters or self.battlefield.persuade_opportunities or self.battlefield.prebattle_pickpockets or self.battlefield.professional_pride_purchases or self.battlefield.monster_breaths or self.battlefield.wyvern_stench_drops or self.battlefield.giant_throws or self.battlefield.ogre_throws or self.battlefield.thieving_blighter_attempts or self.battlefield.thievable_items or self.battlefield.stolen_item_pickups or self.battlefield.npc_grudge_policies or self.battlefield.charging_bulls or self.battlefield.brayhorn_uses or self.battlefield.swarm_environmental_tests or self.battlefield.innate_tanglefoot or self.battlefield.npc_dwellers_hazards or self.battlefield.shimmering_twins or self.battlefield.changelings or self.battlefield.vampire_sunlight or self.battlefield.vampire_weaknesses or self.battlefield.vampire_dark_master_choices or self.battlefield.runtime_dispel_access or self.battlefield.mixing_winds or self.battlefield.casting_abandonments)):
             return self._prepare_generated_test_profiles(self.space.sample(rng),rng)
         return self._sample_npc_at(self.space,rng,0 if index is None else index)
 
@@ -2703,6 +3681,39 @@ class DynamicEncounterRequest:
         if set(actors) & {*(p.actor_id for p in self.party),*(a.state.actor_id for a in self.npc_allies)}:
             raise ValueError('generated actor IDs collide with party IDs')
         for index, npc in enumerate(composition):
+            mounted_space=self._mounted_scene_space(self.space,index)
+            if mounted_space is not self.space and (npc.mount not in mounted_space.mount
+                    or npc.armour.shield not in mounted_space.shield):
+                raise ValueError(f'{actors[index]} lacks its declared mounted ability components')
+            if self.battlefield is not None and any(row.actor_id==actors[index] for row in self.battlefield.changelings) and (
+                    npc.natural_combat is not None or npc.swarm is not None or npc.monstrosity is not None):
+                raise ValueError(f'{actors[index]} requires actual humanoid disguise')
+            if self.battlefield is not None and any(row.actor_id==actors[index] and row.murder_aspect_round is not None for row in self.battlefield.changelings):
+                from towr.domain.pc_changeling_models import validate_transformable_disguise
+                validate_transformable_disguise(npc)
+            if self._requires_ogre(index):
+                from towr.domain.ogre_models import ogre_source
+                if not ogre_source(npc):raise ValueError(f'{actors[index]} requires actual Ogre source')
+            if self._requires_swamp_breath(index):
+                from towr.domain.pc_troll_hag_models import troll_hag_source
+                if not troll_hag_source(npc.support):raise ValueError(f'{actors[index]} requires actual Troll Hag source')
+            if self._requires_vampire(index):
+                from towr.domain.pc_vampire_models import vampire_source
+                if not vampire_source(npc.support):
+                    raise ValueError(f'{actors[index]} requires actual Vampire source')
+            intrinsic_spells=self._required_intrinsic_spells(index)
+            if intrinsic_spells:
+                from towr.domain.npc_spellcasting_models import npc_spellcasting_profile
+                from towr.domain.pc_magic_source_models import wizard_knows_spell
+                if not all(wizard_knows_spell(npc_spellcasting_profile(npc.support),spell) for spell in intrinsic_spells):
+                    raise ValueError(f'{actors[index]} requires actual intrinsic spell source')
+            if self._requires_swarm(index) and npc.swarm is None:
+                raise ValueError(f"{actors[index]} requires an actual Swarm source")
+            support_flags = self._required_support_flags(index)
+            if support_flags and (npc.support is None or not all(npc_support_flag(npc.support,flag) for flag in support_flags)):
+                raise ValueError(f'{actors[index]} requires its actual declared support abilities')
+            if self._requires_river_troll(index) and (npc.brute_wounds is None or not npc.brute_wounds.river_troll):
+                raise ValueError(f'{actors[index]} requires its actual River Troll ability')
             if self._required_ring(index):
                 from towr.domain.pc_taal_ring_models import initial_ring_available
                 if not initial_ring_available(npc) or not self.space.contains(npc):
@@ -2714,7 +3725,8 @@ class DynamicEncounterRequest:
                     f'{", ".join(sorted(lores))} for its confirmed magic declarations')
             if self._required_casting_choice(index):
                 from towr.domain.pc_casting_choice_models import casting_choice_compatible
-                if not casting_choice_compatible(npc.wizard,npc.talents,human_required=self._human_wizard_required(index),
+                from towr.domain.npc_spellcasting_models import npc_spellcasting_profile
+                if not casting_choice_compatible(npc.wizard or npc_spellcasting_profile(npc.support),npc.talents,human_required=self._human_wizard_required(index),
                         touched_lores=self._abandonment_touched_lores(index)) or not self.space.contains(npc):
                     raise ValueError(f'{actors[index]} lacks its allowed source for Casting choices')
             scroll_rounds = self._required_scroll_help_rounds(index)
@@ -2724,6 +3736,9 @@ class DynamicEncounterRequest:
                     raise ValueError(f'{actors[index]} lacks its declared scroll for paid Help')
             if npc.wizard is not None and npc.wizard.arcane_items.staff_of_power in self._forbidden_arcane_staff_ids(index):
                 raise ValueError(f'{actors[index]} requires an ordinary weapon for its material spell declaration')
+            required_tools=required_pride_tool_sources(self.battlefield,actors[index])
+            if not required_tools <= {item.id for item in npc.tools}:
+                raise ValueError(f'{actors[index]} lacks its actual Professional Pride tool source')
             requirements = self._required_spell_items(index)
             armour = self._required_rust_armour(index)
             if (requirements or armour) and (not self.space.contains(npc)
@@ -2762,7 +3777,7 @@ class DynamicEncounterRequest:
         scenario = PcMeleeScenario(candidate_id, party, self.day_id,
             enemies, actual_facts,
             tuple(p.actor_id for p in party), actors, (*tuple(p.actor_id for p in party),*(a.state.actor_id for a in self.npc_allies)), self.max_rounds,
-            None, (), npc_extra_attack_actor_ids=(), npc_grudge_policies=(), npc_blood_rage_actor_ids=(),
+            None, (), npc_extra_attack_actor_ids=(), npc_grudge_policies=() if self.battlefield is None else self.battlefield.npc_grudge_policies, npc_blood_rage_actor_ids=(),
             npc_flagellant_policies=(), npc_warped_form_policies=(),
             npc_ranged_policies=tuple(pc_npc_ranged_policy_for_generated(npc,actor)
                 for npc,actor in (*tuple(zip(composition,actors)),
@@ -2771,7 +3786,8 @@ class DynamicEncounterRequest:
             battlefield=battlefield,music_acoustics=self.music_acoustics,
             surgery_risk=self.surgery_risk,npc_allies=allies,npc_defeat_decisions=npc_pairs,
             player_side_activation_order=self.player_side_activation_order,
-            single_combat_pairs=self.single_combat_pairs)
+            single_combat_pairs=self.single_combat_pairs,monstrosity_reactions=self.monstrosity_reactions,
+            mounted_monster_targets=self.mounted_monster_targets)
         bound=(replace(scenario,ongoing_spells=tuple(seed.bind(scenario) for seed in self.ongoing_spells))
             if self.ongoing_spells else scenario)
         if (any(member.familiar is not None for member in bound.party)
@@ -2979,10 +3995,12 @@ def _propose(request: DynamicEncounterRequest, explored: list[GeneratedCandidate
         applied = _ProposalOperation.COUNT
     else:
         index = rng.randrange(len(composition))
+        space=request._mounted_scene_space(request.space,index)
         composition[index] = request._prepare_generated_test_profiles(
-            replace(request.space,enchanted_items=request._enchanted_choices(index),
-                injury_policy=(TargetInjuryPolicy.CHAMPION,) if request._enchanted_required_champion(index) else request.space.injury_policy).mutate(composition[index], rng, required_lores=request._required_magic_lores(index),
+            replace(space,enchanted_items=tuple(row for row in request._enchanted_choices(index) if row in space.enchanted_items),
+                injury_policy=(TargetInjuryPolicy.CHAMPION,) if request._enchanted_required_champion(index) else space.injury_policy).mutate(composition[index], rng, required_lores=request._required_magic_lores(index),
                 required_spell_items=request._required_spell_items(index),
+                required_pride_tools=required_pride_tool_sources(request.battlefield,f'generated-npc:{index+1}'),
                 minimum_wizard_level=request._required_wizard_level(index),
                 required_spectral_steed=request._required_spectral_steed(index),
                 required_rust_armour=request._required_rust_armour(index),
@@ -2994,7 +4012,9 @@ def _propose(request: DynamicEncounterRequest, explored: list[GeneratedCandidate
                 required_scroll_rounds=request._required_scroll_help_rounds(index),
                 forbidden_arcane_staff_ids=request._forbidden_arcane_staff_ids(index),
                 allow_arcane_body_choices=request._allow_arcane_body_choices(index),
-                required_ring=request._required_ring(index)),
+                required_ring=request._required_ring(index),required_river_troll=request._requires_river_troll(index),
+                required_support_flags=request._required_support_flags(index),required_swarm=request._requires_swarm(index),
+                required_intrinsic_spells=request._required_intrinsic_spells(index),required_vampire=request._requires_vampire(index),required_hag=request._requires_swamp_breath(index),required_ogre=request._requires_ogre(index)),
             rng, index=index)
         applied = _ProposalOperation.COMPONENT
     return _Proposal(operation, applied, tuple(composition))

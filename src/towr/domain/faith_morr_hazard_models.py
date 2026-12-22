@@ -119,6 +119,15 @@ def hazard_profile_outcome_at(history,index,actor):
         if proof.npc_disposition is not disposition:
             raise ValueError('water Hazard defeat changed its concrete GM outcome')
         return None if disposition is None else (disposition,proof.request.id+':defeat')
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof, _canonical_hazard as canonical_area
+    from towr.domain.pc_unsteady_models import UNSTEADY_RULE_ID
+    if (type(proof) is PcWeaponHazardProof and proof.request.actor_id == actor
+            and proof.request.exposure.rule_id == UNSTEADY_RULE_ID):
+        wound = proof.result.profile_wound
+        if wound is None or not wound.wounds_inflicted or not wound.state.defeated:
+            return None
+        canonical_area(proof.request,proof.test,proof.result)
+        return None if proof.npc_disposition is None else (proof.npc_disposition,proof.request.id+':defeat')
     if type(proof) is PcFallingProof and proof.actor_id==actor:
         result=proof.result
         if result is None or result.profile_wound is None:return None

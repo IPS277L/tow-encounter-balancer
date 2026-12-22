@@ -13,15 +13,15 @@ def actor_arcane_items(state, actor):
 
 
 def staff_of_power_bonus(state, actor):
-    items = actor_arcane_items(state, actor)
-    if items is None or items.staff_of_power is None:
+    from towr.domain.pc_magic_actor_models import actor_wizard_level
+    if not actor_wizard_level(state,actor):
         return 0
     from towr.domain.pc_actor_models import pc_actor_inventory
     from towr.domain.pc_hand_use_models import pc_actor_usable_hands
     inventory = pc_actor_inventory(state, actor)
     if inventory is None:return 0
     usable = pc_actor_usable_hands(state, actor)
-    return int(any(unit.source_item_id == items.staff_of_power and unit.initial_actor_id == actor
+    return int(any(is_staff_of_power(state,unit)
         and unit.location is WeaponItemLocation.HELD
         and (all(hand in usable for hand in (WeaponGrip.LEFT, WeaponGrip.RIGHT))
              if unit.grip is WeaponGrip.BOTH else unit.grip in usable)
@@ -29,7 +29,12 @@ def staff_of_power_bonus(state, actor):
 
 
 def is_staff_of_power(state, unit):
-    items = actor_arcane_items(state, unit.initial_actor_id)
+    from towr.domain.pc_magic_actor_models import source_actor_wizard
+    if unit.initial_actor_id in (*state.source.pc_activation_order,*state.source.npc_activation_order):
+        wizard=source_actor_wizard(state.source,unit.initial_actor_id)
+        items=None if wizard is None else wizard.arcane_items
+    else:
+        items=actor_arcane_items(state,unit.initial_actor_id)
     return items is not None and items.staff_of_power == unit.source_item_id
 
 

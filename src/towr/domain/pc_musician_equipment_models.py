@@ -164,12 +164,12 @@ def _tool_sources(state, actor, value):
     from towr.domain.pc_melee_result_models import PcMeleeParticipantState
     if type(value) is PcMeleeParticipantState:sources=state.source.participant(actor).pc.tools
     else:
-        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
-        source=pc_npc_creature_source(state,actor)
-        if source is None:raise ValueError('NPC tool origins require their actual complete source')
-        sources=source.tools
-    from towr.domain.pc_tool_models import _tool_origins
-    _tool_origins(_participant(value).tool_inventory, initial_tool_inventory(actor, sources))
+        from towr.domain.pc_npc_source_registry import pc_npc_source
+        source=pc_npc_source(state,actor)
+        sources=tuple(item.source for item in source.state.tool_inventory.items)
+    from towr.domain.pc_tool_models import _tool_origins,tool_custody_membership
+    expected=tool_custody_membership(state,actor,initial_tool_inventory(actor,sources))
+    _tool_origins(_participant(value).tool_inventory,expected)
 
 
 def _touched(before_tools, tools, before_weapons, weapons):
@@ -219,7 +219,8 @@ def plan_musician_equipment(state, actor_id: str, item_id: str | None, *, pickup
             if (selected.location is not WeaponItemLocation.DROPPED
                     or selected.dropped_zone_id != actor_tool_zone(state, actor_id)):
                 return None
-        elif selected.location in (WeaponItemLocation.DROPPED,WeaponItemLocation.UNAVAILABLE):
+        elif selected.location in (WeaponItemLocation.DROPPED,WeaponItemLocation.UNAVAILABLE,
+                WeaponItemLocation.STOLEN):
             return None
         if selected.location is WeaponItemLocation.HELD and all(hand in usable for hand in selected.occupied_hands):
             return None

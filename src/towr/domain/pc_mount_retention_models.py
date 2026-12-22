@@ -10,9 +10,35 @@ from dataclasses import dataclass, replace
 from towr.domain.pc_battlefield_models import PcBattlefieldState, _close_key
 from towr.domain.pc_companion_models import PcMountCompanionState
 from towr.domain.pc_mount_models import PcDismountProof
+from towr.domain.npc_roster_models import NpcDefinition
 from towr.domain.talent_actor_models import actor_acquired_talents
 from towr.domain.talent_back_in_saddle_models import BackInSaddleSource
 from towr.domain.talent_catalog import TalentId
+
+
+@dataclass(frozen=True, slots=True)
+class MonstrosityRetentionSource:
+    actor_id: str
+    mount_id: str
+    definition: NpcDefinition
+
+    def __post_init__(self):
+        from towr.domain.pc_companion_models import mount_companion_actor_id
+        from towr.domain.resolution_models import TargetInjuryPolicy
+        if (type(self.actor_id) is not str or not self.actor_id.strip()
+                or self.mount_id != mount_companion_actor_id(self.actor_id)
+                or type(self.definition) is not NpcDefinition
+                or self.definition.injury_policy is not TargetInjuryPolicy.MONSTROSITY
+                or self.definition.monstrosity is None):
+            raise ValueError('Monstrosity retention requires its own confirmed independent creature')
+        replace(self.definition)
+
+
+def actor_forced_retention_source(state,rider):
+    row = next((row for row in state.companions if row.rider_id == rider), None)
+    if row is not None and row.snapshot.definition.monstrosity is not None:
+        return MonstrosityRetentionSource(rider,row.snapshot.state.actor_id,row.snapshot.definition)
+    return actor_back_in_saddle_source(state,rider)
 
 
 def actor_back_in_saddle_source(state, rider):
@@ -42,6 +68,8 @@ def _retained_battlefield(previous, rider, companion, stored_usage):
     replace(previous)
     if companion in tuple(row.entity_id for row in previous.spatial.placements):
         raise ValueError('retained mount already has a separate physical placement')
+    from towr.domain.pc_battlefield_models import detach_battlefield_alias
+    previous = detach_battlefield_alias(previous,rider)
     origin = previous.spatial.placement_for(rider)
     neighbours = [rider]
     for first, second in previous.close_pairs:
@@ -50,7 +78,9 @@ def _retained_battlefield(previous, rider, companion, stored_usage):
     placement = replace(origin, entity_id=companion)
     battlefield = replace(previous,
         spatial=replace(previous.spatial, placements=(*previous.spatial.placements, placement)),
-        close_pairs=(*previous.close_pairs, *(_close_key(companion, other) for other in neighbours)))
+        close_pairs=(*previous.close_pairs, *(_close_key(companion, other) for other in neighbours)),
+        dry_water_positions=(*previous.dry_water_positions,*((companion,zone) for actor,zone in
+            previous.dry_water_positions if actor==rider)))
     from towr.domain.pc_companion_usage_models import restore_companion_usage
     return battlefield if stored_usage is None else restore_companion_usage(battlefield, companion, stored_usage)
 
@@ -58,7 +88,7 @@ def _retained_battlefield(previous, rider, companion, stored_usage):
 @dataclass(frozen=True, slots=True)
 class PcMountRetentionProof:
     source_dismount: PcDismountProof
-    source: BackInSaddleSource
+    source: BackInSaddleSource | MonstrosityRetentionSource
     history_index: int
     round_number: int
     previous: PcMountCompanionState
@@ -67,8 +97,9 @@ class PcMountRetentionProof:
     battlefield: PcBattlefieldState
 
     def __post_init__(self):
-        if type(self.source_dismount) is not PcDismountProof or type(self.source) is not BackInSaddleSource:
-            raise TypeError('retention requires its exact dismount and acquired Talent sources')
+        if type(self.source_dismount) is not PcDismountProof or type(self.source) not in (
+                BackInSaddleSource,MonstrosityRetentionSource):
+            raise TypeError('retention requires its exact dismount and entitlement sources')
         replace(self.source_dismount); replace(self.source)
         if type(self.history_index) is not int or self.history_index != self.source_dismount.history_index + 1:
             raise ValueError('retention must immediately follow its actual dismount')
@@ -85,6 +116,8 @@ class PcMountRetentionProof:
             raise ValueError('retention source does not own an available living detached mount')
         if self.state != replace(self.previous, retained_since_round=self.round_number):
             raise ValueError('retention may not heal, replace or re-equip the mount')
+        if type(self.source) is MonstrosityRetentionSource and self.source.definition != self.previous.snapshot.definition:
+            raise ValueError('Monstrosity retention changed its actual creature source')
         expected = _retained_battlefield(self.previous_battlefield, self.source.actor_id, self.source.mount_id,
             self.previous.stored_spatial_usage)
         if type(self.battlefield) is not PcBattlefieldState or self.battlefield != expected:
@@ -97,13 +130,13 @@ def expected_pc_mount_retention(state):
     dismount = state.history[-1]
     if dismount.spectral_field is not None:
         return None
-    source = actor_back_in_saddle_source(state, dismount.actor_id)
+    source = actor_forced_retention_source(state, dismount.actor_id)
     if source is None:
         return None
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.injury_models import CharacterInjuryState
     injury = pc_actor_injury(state, source.actor_id)
-    if ((type(injury) is CharacterInjuryState and injury.dead)
+    if type(source) is BackInSaddleSource and ((type(injury) is CharacterInjuryState and injury.dead)
             or (type(injury) is not CharacterInjuryState and injury.defeated)):
         return None
     row = next(row for row in state.companions if row.rider_id == source.actor_id)

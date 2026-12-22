@@ -131,7 +131,11 @@ def _journal(state):
     pending_key = None
     replacement = None
     from towr.domain.pc_stand_and_shoot_models import spent_stand_and_shoot_aim
-    for proof in state.history:
+    from towr.domain.brute_wound_models import brute_wound_source
+    from towr.domain.pc_npc_source_registry import pc_npc_source_snapshots
+    cancel_owners = {row.state.actor_id for row in pc_npc_source_snapshots(state)
+        if (bands := brute_wound_source(row.definition)) is not None and bands.cancel_aim}
+    for index,proof in enumerate(state.history):
         if pending is not None:
             if update_focus is not None and type(proof) in (PcBilocationRevealProof,PcBilocationEnd):
                 update_focus(proof)
@@ -159,6 +163,12 @@ def _journal(state):
             consumed.add(spent.request_id)
             bank[key] = None
             continue
+        if cancel_owners:
+            from towr.domain.pc_npc_wound_models import acknowledged_brute_crossing,crosses_first_wound
+            crossing = acknowledged_brute_crossing(state.history,index)
+            if crossing is not None and crossing[0] in cancel_owners and crosses_first_wound(crossing[1]):
+                key = focused.get(crossing[0],crossing[0])
+                bank[key] = None
         receipt = _action(proof)
         if receipt is None:
             continue
@@ -277,6 +287,8 @@ def npc_aim_awareness_test(state, actor, target, *, assisted=True):
         raise ValueError('NPC Aim Awareness requires the actual ranged weapon')
     from towr.domain.pc_npc_potion_models import npc_enhanced_profile
     test = TestRequest(aim_test_id(state,actor,target,use.primary_item_id), npc_enhanced_profile(state,actor,Skill.AWARENESS,profile), modifiers, qualities)
+    from towr.domain.pc_professional_pride_models import weapon_pride_test
+    test=weapon_pride_test(state,actor,test,use)
     if assisted:
         test = apply_aim_help(state,actor,test,drained=drained)
     from towr.domain.miscast_effect_models import MiscastArcaneSightTestContext

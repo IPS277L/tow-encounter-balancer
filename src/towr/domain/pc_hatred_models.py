@@ -262,6 +262,8 @@ def require_settled_hatred(state):
 
 def pc_hatred_distraction_modifiers(state, actor, focus_actor_ids=()):
     """One focused penalty; an actual replacing source owns its own modifier."""
+    from towr.domain.pc_troll_stupidity_models import active_stupidity
+    if active_stupidity(state,actor):return ()
     talent = _talent(state, actor)
     if talent is None or _external_focus(state, actor) is not None:
         return ()

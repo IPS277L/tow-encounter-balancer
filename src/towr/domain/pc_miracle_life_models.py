@@ -40,13 +40,20 @@ def _actual_return(history,index,target):
 
 def current_life_start(history,target):
     """Keep original indexes: other receipts authenticate full history prefixes."""
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.pc_npc_necromancy_models import PcNecromancyHeal
     for index in range(len(history)-1,-1,-1):
+        proof=history[index]
+        if (type(proof) is PcMagicEffectProof and type(proof.result) is PcNecromancyHeal
+                and proof.result.target_id==target and proof.result.revived):
+            return index+1
         if _actual_return(history,index,target) is not None:return index+1
     return 0
 
 
 def current_morr_return(history,target):
-    for index in range(len(history)-1,-1,-1):
+    start=max(0,current_life_start(history,target)-1)
+    for index in range(len(history)-1,start-1,-1):
         actual=_actual_return(history,index,target)
         if actual is not None:return actual
     return None

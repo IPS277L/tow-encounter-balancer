@@ -52,7 +52,7 @@ class PcJournalCounts:
     npc_extra:Counter=field(default_factory=Counter)
     npc_recover:Counter=field(default_factory=Counter)
     warped_form:Counter=field(default_factory=Counter)
-    duellist:Counter=field(default_factory=Counter)
+    pc_extra:Counter=field(default_factory=Counter)
     pc_shots:Counter=field(default_factory=Counter)
     pc_bonus_shots:Counter=field(default_factory=Counter)
     pc_ranged_help:Counter=field(default_factory=Counter)
@@ -110,8 +110,8 @@ def observe_pc_journal_step(totals, ranged_actors, step):
             totals.npc_extra[actor]+=1
     if kind is PcAttackProof:
         actor=proof.request.actor_id
-        if proof.execution.slot.duellist_blades is not None:
-            totals.duellist[actor]+=1
+        if proof.execution.slot.duellist_blades is not None or proof.execution.slot.furious_charge is not None:
+            totals.pc_extra[actor]+=1
         if proof.ranged_shot is not None:
             totals.pc_shots[actor]+=1
             totals.pc_bonus_shots[actor]+=int(proof.ranged_shot.execution.source_request.uses_optional_reload_bonus)

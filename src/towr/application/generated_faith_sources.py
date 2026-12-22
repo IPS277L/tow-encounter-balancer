@@ -60,14 +60,11 @@ def faith_rider_choices(source: GeneratedFaithSource | None, choices):
 
 def origin_rider_choices(origin,choices):
     """Apply an already established Origin to a physical mount's rider set."""
-    if origin is None:return choices
-    wanted = (RiderKind.HUMAN if origin in (TalentOrigin.HUMAN, TalentOrigin.EMPIRE_HUMAN,
-        TalentOrigin.BRETONNIAN_HUMAN) else RiderKind.ELF if origin in (
-        TalentOrigin.HIGH_ELF, TalentOrigin.WOOD_ELF) else RiderKind.OTHER)
-    return tuple(choice for choice in choices if choice is None or choice is wanted)
+    from towr.domain.pc_mount_models import rider_origin_matches
+    return tuple(choice for choice in choices if rider_origin_matches(choice,origin))
 
 
-def validate_dynamic_faith_context(context, guaranteed_ids, possible_ids):
+def validate_dynamic_faith_context(context, guaranteed_ids, possible_ids, *, portal_traction_ids=()):
     """C58: only four initial fact banks may name optional composition slots."""
     from towr.domain.faith_scene_models import FaithSceneContext
     if type(context) is not FaithSceneContext or replace(context)!=context:
@@ -101,13 +98,17 @@ def validate_dynamic_faith_context(context, guaranteed_ids, possible_ids):
             raise ValueError('world actors and objects cannot alias optional generated bodies; C58 only conditions its initial fact banks')
         for offer in context.world.beast_orders:
             if offer.combat_goal is None:continue
-            if offer.beast_id not in guaranteed or any(goal is not None and goal.target_id is not None
-                    and goal.target_id not in guaranteed for goal in (offer.combat_goal,offer.misunderstood_goal)):
+            goal_rows=(offer.combat_goal,offer.misunderstood_goal)
+            references=tuple(row for row in (getattr(offer,'beast_arrival_source',None),
+                *(getattr(goal,'target_arrival_source',None) for goal in goal_rows if goal is not None)) if row is not None)
+            if (offer.beast_id is not None and offer.beast_id not in guaranteed
+                    or any(row.owner_id not in guaranteed for row in references)
+                    or any(goal is not None and goal.target_id is not None and goal.target_id not in guaranteed for goal in goal_rows)):
                 raise ValueError('a concrete combat beast order still requires actors present in every candidate')
     if context.portal_scene is not None:
         portal=context.portal_scene
         guaranteed=set(guaranteed_ids)
-        if (any(row.actor_id not in guaranteed for row in (*portal.initial_sides,*portal.undead_minds))
+        if (any(row.actor_id not in guaranteed.union(portal_traction_ids) for row in (*portal.initial_sides,*portal.undead_minds))
                 or any(not set(row.accessible_actor_ids)<=guaranteed for row in portal.boundaries)):
             raise ValueError('concrete Portal actor facts still require bodies present in every candidate')
 

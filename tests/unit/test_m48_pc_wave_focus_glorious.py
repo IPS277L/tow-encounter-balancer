@@ -35,7 +35,7 @@ def activation(actor='skin_wolf1',targets=('pc1','brewguard1'),wave='wave1'):
 
 def receipt(act,target,*,wounds=0,limit=2,disposition=None):
     before=ProfileInjuryState(wounds,limit,conditions=ConditionState((Condition.STAGGERED,)))
-    request=StaggerImpactRequest(act.activation_id+':'+target,target,TargetInjuryPolicy.BRUTE,before,False,False)
+    request=StaggerImpactRequest(act.activation_id+':target:'+target,target,TargetInjuryPolicy.BRUTE,before,False,False)
     rng=ScriptedD10(())
     result=resolve_stagger_impact(request,rng,decisions=WoundPrice())
     rng.assert_exhausted()
@@ -137,7 +137,7 @@ class WaveFocusTests(unittest.TestCase):
                 expiry=expected_pc_npc_distraction_expiry(current)
                 if disposition is NpcDefeatDisposition.KILLED:
                     self.assertIs(type(expiry),PcNpcDistractionExpiredProof)
-                    self.assertEqual(expiry.death_source_id,'wave2:skin_wolf1:defeat')
+                    self.assertEqual(expiry.death_source_id,'wave2:target:skin_wolf1:defeat')
                     # A new bank with the actual expiry no longer carries Distracted.
                     after=state(self.source,(*history,expiry),wounded=('brewguard1',),defeated=('skin_wolf1',))
                     validate_pc_npc_distractions(after)

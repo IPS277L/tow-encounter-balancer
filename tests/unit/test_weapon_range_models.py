@@ -46,6 +46,7 @@ class WeaponRangeModelsTests(unittest.TestCase):
             W.CROSSBOW: (R.SHORT, R.LONG), W.PISTOL: (R.CLOSE, R.SHORT),
             W.HANDGUN: (R.MEDIUM, R.LONG), W.BLUNDERBUSS: (R.SHORT, R.SHORT),
             W.HOCHLAND_LONG_RIFLE: (R.MEDIUM, R.EXTREME),
+            W.HOCHLAND_SHARPSHOOTER_RIFLE: (R.MEDIUM, R.EXTREME),
             W.REPEATER_HANDBOW: (R.CLOSE, R.SHORT),
             W.REPEATER_CROSSBOW: (R.SHORT, R.MEDIUM),
             W.REPEATER_PISTOL: (R.CLOSE, R.SHORT),
@@ -112,7 +113,7 @@ class WeaponRangeModelsTests(unittest.TestCase):
 
     def test_two_handed_shooting_requires_an_actual_gm_maximum_even_within_optimum(self):
         kinds = (W.SHORTBOW, W.WARBOW, W.LONGBOW, W.CROSSBOW, W.HANDGUN,
-            W.HOCHLAND_LONG_RIFLE, W.REPEATER_CROSSBOW, W.REPEATER_HANDGUN, W.DRAGON_BOW)
+            W.HOCHLAND_LONG_RIFLE, W.HOCHLAND_SHARPSHOOTER_RIFLE, W.REPEATER_CROSSBOW, W.REPEATER_HANDGUN, W.DRAGON_BOW)
         for kind in kinds:
             with self.subTest(kind=kind):
                 self.assert_range(assess(kind, R.MEDIUM), False,

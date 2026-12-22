@@ -48,7 +48,8 @@ def _grip(hands_required, location, grip):
     if type(location) is not WeaponItemLocation:
         raise TypeError('tool location requires its exact typed value')
     if location not in (WeaponItemLocation.HELD, WeaponItemLocation.CARRIED,
-            WeaponItemLocation.DROPPED,WeaponItemLocation.FAMILIAR_HELD,WeaponItemLocation.UNAVAILABLE):
+            WeaponItemLocation.DROPPED,WeaponItemLocation.FAMILIAR_HELD,WeaponItemLocation.UNAVAILABLE,
+            WeaponItemLocation.STOLEN):
         raise ValueError('a physical tool requires its actual supported location')
     if grip is not None and type(grip) is not WeaponGrip:
         raise TypeError('tool grip requires its exact typed value or None')

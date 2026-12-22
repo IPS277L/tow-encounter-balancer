@@ -100,6 +100,11 @@ class MiracleReinforcementSpec:
         known=self.npc.undead if type(self.npc) is FullCreatureSource else self.undead
         if type(self.npc) is FullCreatureSource and self.undead is not None and self.undead is not known:
             raise ValueError('Miracle cannot contradict its complete creature undeath source')
+        bands = getattr(self.npc,'brute_wounds',None)
+        if bands is not None and bands.undead_warlord:
+            if self.undead is False or self.undead_mind is UndeadMind.MINDLESS:
+                raise ValueError('Undead Warlord requires its actual sentient undeath')
+            known = True
         if self.undead_mind is not None:
             if type(self.undead_mind) is not UndeadMind or known is not True:
                 raise ValueError('Miracle undead mind requires an explicitly undead creature source')
@@ -153,6 +158,8 @@ class MiracleReinforcementArrival:
         after=replace(self.battlefield,spatial=replace(self.battlefield.spatial,
             placements=(*self.battlefield.spatial.placements,placement)),
             close_pairs=(*self.battlefield.close_pairs,*((actor,target) for target in arrival.close_actor_ids)))
+        from towr.domain.pc_battlefield_models import add_arriving_mount_aliases
+        after = add_arriving_mount_aliases(after,actor,self.spec.npc)
         for name,value in (('actor_id',actor),('initial_snapshot',snapshot),('initial_placement',placement),
                 ('battlefield_after',after),('first_turn_round',self.round_number+1)):
             object.__setattr__(self,name,value)

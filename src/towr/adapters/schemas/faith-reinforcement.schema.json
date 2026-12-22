@@ -599,6 +599,8 @@
             }
           ]
         },
+        "gullet_impact": {"type":"boolean"},
+        "giant_throw_impact": {"type":"boolean"},
         "hazard_impact": {
           "anyOf": [
             {
@@ -686,6 +688,11 @@
                 "champion"
               ]
             },
+            "support": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/support"},
+            "natural_combat":{"$ref":"urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/natural_combat"},
+            "brute_wounds": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/brute_wounds"},
+            "swarm": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/swarm"},
+            "monstrosity": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/monstrosity"},
             "wound_limit": {
               "anyOf": [
                 {
@@ -817,7 +824,26 @@
             "weapons": {
               "type": "array",
               "items": {
-                "$ref": "urn:towr:pc-melee:common:1#/$defs/generated_weapon_item"
+                "oneOf": [
+                  {"$ref": "urn:towr:pc-melee:common:1#/$defs/generated_weapon_item"},
+                  {"type": "object", "additionalProperties": false,
+                    "required": ["id","weapon","location","hand"],
+                    "properties": {
+                      "id": {"$ref": "#/$defs/identifier"},
+                      "weapon": {"enum": ["large_club","hooks_blades_and_maces","scything_halberd","khopesh","planks_and_hammers","assorted_projectiles"]},
+                      "location": {"enum": ["held","carried"]},
+                      "hand": {"enum": [null,"left","right","both"]},
+                      "quantity": {"type":"integer","minimum":1}
+                    },
+                    "allOf": [
+                      {"if": {"required":["quantity"]}, "then":{"properties":{"weapon":{"const":"assorted_projectiles"}}}},
+                      {"if": {"properties": {"location": {"const": "carried"}}},
+                       "then": {"properties": {"hand": {"const": null}}},
+                       "else": {"if": {"properties": {"weapon": {"enum": ["hooks_blades_and_maces","scything_halberd"]}}},
+                         "then": {"properties": {"hand": {"const": "both"}}},
+                         "else": {"properties": {"hand": {"enum": ["left","right"]}}}}}
+                    ]}
+                ]
               }
             },
             "armour": {

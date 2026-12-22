@@ -21,20 +21,7 @@ OFFICIAL_DEFINITION_IDS = (OFFICIAL_DEFINITION_ID,'pc-book-npc:empire_official_p
 OFFICIAL_BROKEN_RULE_ID = 'RULE-PROFILE-TALABEC-007:first-wound-broken'
 ELF_MERCHANT_DEFINITION_ID = 'pc-book-npc:elf_merchant_jewelled_blade'
 CENTIGOR_DEFINITION_ID = 'pc-book-npc:centigor_spear'
-_FIRST_WOUND_DRAINED_DEFINITIONS = (
-    'faith:white-wolf',
-    'pc-book-npc:white_wolf_clamping_jaws',
-    'pc-book-npc:empire_knight_lance',
-    'pc-book-npc:empire_knight_lance_shield',
-    'pc-book-npc:knight_white_wolf_hammer',
-    'pc-book-npc:big_un_choppas',
-    'pc-book-npc:big_un_spear_shield',
-    'pc-book-npc:big_un_spear',
-    'pc-book-npc:bear_sweeping_claws',
-    'pc-book-npc:bear_crushing_weight',
-    'pc-book-npc:demigryph',
-    'pc-book-npc:white_wolf_rending_claws',
-)
+
 
 
 def _first_wound(change: ProfileStateChangeRequest) -> bool:
@@ -42,6 +29,25 @@ def _first_wound(change: ProfileStateChangeRequest) -> bool:
         and change.npc_type is ProfileNpcType.BRUTE and type(change.previous_wounds) is int
         and change.previous_wounds==0 and type(change.current_wounds) is int and change.current_wounds==1
         and type(change.defeated) is bool and not change.defeated)
+
+
+def crosses_first_wound(change):
+    return (type(change) is ProfileStateChangeRequest and change.npc_type is ProfileNpcType.BRUTE
+        and type(change.previous_wounds) is int and change.previous_wounds == 0
+        and type(change.current_wounds) is int and change.current_wounds >= 1
+        and change.defeated is False)
+
+
+def brute_must_choose_wound(state, actor):
+    """GM1.1 VII144: an unwounded Bestigor may neither retreat nor choose Prone."""
+    if actor in state.source.pc_activation_order:
+        return False
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+    snapshot = pc_actor_npc_snapshot(state, actor)
+    from towr.domain.brute_wound_models import brute_wound_source
+    source = brute_wound_source(snapshot.definition)
+    return source is not None and (source.undead_warlord
+        or source.must_choose_wound_at_zero and snapshot.state.injury.wounds == 0)
 
 
 def _broken_source(actor_id: str, attack_id: str) -> str:
@@ -85,74 +91,60 @@ class PcNpcBrokenWaveTurnUnsupported:
             raise ValueError('Broken wave stop requires its actual first Wound source')
 
 
-def official_profile_wound_state(definition: NpcDefinition, injury: ProfileInjuryState,
-        change: ProfileStateChangeRequest) -> ProfileInjuryState:
-    """Called only while acknowledging the actual mandatory profile-Wound receipt."""
-    if definition.id not in OFFICIAL_DEFINITION_IDS:
+def _condition_band(definition, injury, change, condition, threshold_name):
+    from towr.domain.brute_wound_models import brute_wound_source
+    source = brute_wound_source(definition)
+    threshold = None if source is None else getattr(source, threshold_name)
+    if threshold is None:
         return injury
-    validate_pc_book_npc_definition(definition)
-    if not _first_wound(change):
+    if (type(change) is not ProfileStateChangeRequest or change.npc_type is not ProfileNpcType.BRUTE
+            or type(change.previous_wounds) is not int or type(change.current_wounds) is not int
+            or type(change.defeated) is not bool):
+        raise TypeError('Brute wound band requires its actual typed profile change')
+    if not change.previous_wounds < threshold <= change.current_wounds or change.defeated:
         return injury
-    if injury.wounds!=1 or injury.defeated:
-        raise ValueError('Official first-Wound effect requires its actual updated injury')
-    return replace(injury,conditions=injury.conditions.with_condition(Condition.BROKEN))
+    if injury.wounds != change.current_wounds or injury.defeated or injury.wound_limit != definition.wound_limit:
+        raise ValueError('Brute wound band requires its actual updated injury')
+    return replace(injury,conditions=injury.conditions.with_condition(condition))
 
 
-def elf_merchant_profile_wound_state(definition: NpcDefinition, injury: ProfileInjuryState,
-        change: ProfileStateChangeRequest) -> ProfileInjuryState:
-    """Apply the profile's new Staggered after the actual Wound removed the old condition."""
-    if definition.id!=ELF_MERCHANT_DEFINITION_ID:
-        return injury
-    validate_pc_book_npc_definition(definition)
-    if not _first_wound(change):
-        return injury
-    if injury.wounds!=1 or injury.defeated:
-        raise ValueError('Elf Merchant first-Wound effect requires its actual updated injury')
-    return replace(injury,conditions=injury.conditions.with_condition(Condition.STAGGERED))
+def official_profile_wound_state(definition, injury, change):
+    return _condition_band(definition,injury,change,Condition.BROKEN,'broken_from_wounds')
 
 
-def pc_npc_drained_profile_wound_state(definition: NpcDefinition,injury: ProfileInjuryState,
-        change: ProfileStateChangeRequest) -> ProfileInjuryState:
-    """Apply printed Brute Drained bands at their actual Wound acknowledgement."""
-    if definition.id=='pc-book-npc:great_stag':
-        validate_pc_book_npc_definition(definition)
-        if (type(change) is not ProfileStateChangeRequest or type(change.npc_type) is not ProfileNpcType
-                or change.npc_type is not ProfileNpcType.BRUTE or type(change.previous_wounds) is not int
-                or type(change.current_wounds) is not int or type(change.defeated) is not bool):
-            raise TypeError('Great Stag Drained requires its exact typed profile change')
-        if change.previous_wounds!=1 or change.current_wounds!=2 or change.defeated:
-            return injury
-        if injury.wounds!=2 or injury.defeated:
-            raise ValueError('Great Stag W2 Drained requires its actual updated injury')
-        return replace(injury,conditions=injury.conditions.with_condition(Condition.DRAINED))
-    if definition.id not in _FIRST_WOUND_DRAINED_DEFINITIONS:
-        return injury
-    from towr.domain.pc_npc_ability_models import validate_pc_npc_ability_definition
-    validate_pc_npc_ability_definition(definition)
-    if not _first_wound(change):
-        return injury
-    if injury.wounds!=1 or injury.defeated:
-        raise ValueError('profile first-Wound Drained requires its actual updated injury')
-    return replace(injury,conditions=injury.conditions.with_condition(Condition.DRAINED))
+def elf_merchant_profile_wound_state(definition, injury, change):
+    return _condition_band(definition,injury,change,Condition.STAGGERED,'staggered_from_wounds')
+
+
+def pc_npc_drained_profile_wound_state(definition, injury, change):
+    return _condition_band(definition,injury,change,Condition.DRAINED,'drained_from_wounds')
+
+
+def pc_npc_prone_profile_wound_state(definition, injury, change):
+    return _condition_band(definition,injury,change,Condition.PRONE,'prone_from_wounds')
 
 
 def pc_npc_wound_band_retains_drained(definition, injury):
-    return type(injury) is ProfileInjuryState and (
-        definition.id in _FIRST_WOUND_DRAINED_DEFINITIONS and injury.wounds >= 1
-        or definition.id == 'pc-book-npc:great_stag' and injury.wounds >= 2)
+    from towr.domain.brute_wound_models import brute_wound_source
+    source = brute_wound_source(definition)
+    return (type(injury) is ProfileInjuryState and source is not None
+        and source.drained_from_wounds is not None and injury.wounds >= source.drained_from_wounds)
 
 
-def pc_npc_prone_profile_wound_state(definition: NpcDefinition,injury: ProfileInjuryState,
-        change: ProfileStateChangeRequest) -> ProfileInjuryState:
-    """Centigor falls Prone only while acknowledging its actual first Wound."""
-    if definition.id != CENTIGOR_DEFINITION_ID:
-        return injury
-    validate_pc_book_npc_definition(definition)
-    if not _first_wound(change):
-        return injury
-    if injury.wounds != 1 or injury.defeated:
-        raise ValueError('Centigor first-Wound Prone requires its actual updated injury')
-    return replace(injury,conditions=injury.conditions.with_condition(Condition.PRONE))
+def after_brute_healing(state,actor,before,after):
+    """A removed wound releases its ongoing Drained band, preserving other causes."""
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+    definition = pc_actor_npc_snapshot(state,actor).definition
+    if not pc_npc_wound_band_retains_drained(definition,before) or pc_npc_wound_band_retains_drained(definition,after):
+        return after
+    from towr.domain.pc_prayer_effect_models import _independent_conditions
+    from towr.domain.pc_condition_recover_models import active_transient_conditions
+    from towr.domain.pc_hit_condition_models import active_hit_condition_sources
+    independent = (_independent_conditions(state,actor) | active_transient_conditions(state,actor)
+        | frozenset(row.condition for row in active_hit_condition_sources(state,{actor})))
+    if Condition.DRAINED not in independent:
+        return replace(after,conditions=after.conditions.without_condition(Condition.DRAINED))
+    return after
 
 
 def pc_creature_profile_wound_state(source,injury,request,result):
@@ -179,7 +171,7 @@ def pc_creature_profile_wound_state(source,injury,request,result):
             or injury.defeated is not result.state.defeated):
         raise ValueError('creature Wound ACK changed its actual current injury')
     if type(source) is PcReinforcementSource and source.abilities is None:
-        return injury
+        return apply_brute_profile_bands(source.initial_snapshot.definition,injury,result.state_change)
     application=white_wolf_wound_application(source,request,result)
     if application is None or application.blocked:return injury
     return replace(injury,conditions=injury.conditions.with_condition(application.condition))
@@ -214,9 +206,28 @@ def profile_wound_condition_sources(definition: NpcDefinition,injury: ProfileInj
     return intrinsic.conditions.conditions
 
 
+def apply_brute_profile_bands(definition, injury, change):
+    """Apply the same confirmed condition bands at any actual wound owner."""
+    if type(injury) is not ProfileInjuryState or type(change) is not ProfileStateChangeRequest:
+        return injury
+    for apply in (official_profile_wound_state,elf_merchant_profile_wound_state,
+            pc_npc_drained_profile_wound_state,pc_npc_prone_profile_wound_state):
+        injury = apply(definition,injury,change)
+    return injury
+
+
+def actor_brute_profile_bands(state, actor, injury, change):
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+    if actor in state.source.pc_activation_order:
+        return injury
+    return apply_brute_profile_bands(pc_actor_npc_snapshot(state,actor).definition,injury,change)
+
+
 def pc_npc_broken_turn_unsupported(state: PcMeleeState) -> PcNpcBrokenTurnUnsupported | PcNpcBrokenWaveTurnUnsupported | None:
     """Keep the observed prefix; stop before a Broken Official's own unstarted turn."""
     combat = state.round_state
+    if state.battlefield is not None:
+        return None  # The ordinary spatial Broken owner executes actual movement and recovery.
     if (state.pending or state.pending_wound is not None or combat.active_turn is not None
             or combat.round_complete or not state.live_party or not state.live_enemies):
         return None
@@ -240,7 +251,7 @@ def pc_npc_broken_turn_unsupported(state: PcMeleeState) -> PcNpcBrokenTurnUnsupp
     wave_cause = False
     for index,proof in enumerate(state.history):
         if type(proof) is PcWarpedFormProfileProof and proof.target_id==actor and _first_wound(proof.source):
-            if cause is not None:
+            if cause is not None and cause[0] == proof.activation_id:
                 raise ValueError('Official first-Wound Broken was acknowledged twice')
             cause=(proof.activation_id,proof.source)
             wave_cause = True
@@ -248,7 +259,7 @@ def pc_npc_broken_turn_unsupported(state: PcMeleeState) -> PcNpcBrokenTurnUnsupp
             wave,_=cleaving_wave_receipt(state.history[:index],proof)
             if proof.decision is not None:
                 raise ValueError('living Broken Official cannot receive a defeat disposition')
-            if cause is not None:
+            if cause is not None and cause[0] == wave.wave_id:
                 raise ValueError('Official first-Wound Broken was acknowledged twice')
             cause=(wave.wave_id,proof.source)
             wave_cause=True
@@ -259,7 +270,7 @@ def pc_npc_broken_turn_unsupported(state: PcMeleeState) -> PcNpcBrokenTurnUnsupp
             wound=pc_kernel_resolution(attack).profile_wound
             if (proof.decision is not None or wound is None or proof.source!=wound.state_change):
                 raise ValueError('Broken-turn cause lacks its exact profile-Wound acknowledgement')
-            if cause is not None:
+            if cause is not None and cause[0] == attack.request.id:
                 raise ValueError('Official first-Wound Broken cause cannot be acknowledged twice')
             cause = (attack.request.id,proof.source)
     if cause is None:
@@ -271,3 +282,62 @@ def pc_npc_broken_turn_unsupported(state: PcMeleeState) -> PcNpcBrokenTurnUnsupp
     if wave_cause:
         return PcNpcBrokenWaveTurnUnsupported(actor,_broken_source(actor,attack_id),attack_id,change)
     return PcNpcBrokenTurnUnsupported(actor,_broken_source(actor,attack_id),attack_id,change)
+
+
+def acknowledged_brute_crossing(history,index):
+    """Return the actual target, wound change and receipt ID for an accepted wound.
+
+    Attack and wave results wait for their own ACK. Direct magic and Hazards
+    apply the profile injury in their original receipt.
+    """
+    from towr.domain.pc_melee_result_models import PcProfileWoundProof
+    from towr.domain.pc_demigryph_models import pc_kernel_resolution
+    from towr.domain.pc_warped_form_models import PcWarpedFormProfileProof
+    from towr.domain.pc_cleaving_blow_models import PcCleavingProfileProof
+    from towr.domain.pc_blunderbuss_models import PcBlunderbussProfileProof
+    from towr.domain.pc_drowned_prayer_models import PcDrownedProfileProof
+    from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProfileAck
+    from towr.domain.pc_last_rites_models import PcLastRitesProfileAck
+    from towr.domain.pc_hazard_stagger_models import PcHazardProfileAck
+    from towr.domain.pc_bitter_stagger_models import PcBitterProfileAck
+    from towr.domain.pc_riposte_models import PcRiposteProfileAck,PcRiposteProof
+    from towr.domain.pc_martyr_models import PcMartyrProfileAck,PcMartyrWoundProof
+    from towr.domain.pc_flagellant_models import PcFlagellantMissWoundProof
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.pc_falling_models import PcFallingProof
+    from towr.domain.pc_water_hazard_models import PcWaterHazardProof
+    from towr.domain.pc_ingestion_models import PcIngestionProof
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof
+    from towr.domain.injury_models import ProfileWoundResult
+    proof = history[index]
+    if type(proof) is PcProfileWoundProof:
+        attack = next((row for row in reversed(history[:index]) if type(row) in pc_kernel_attack_types()),None)
+        if attack is None or pc_kernel_resolution(attack).profile_wound is None:
+            return None
+        if pc_kernel_resolution(attack).profile_wound.state_change != proof.source:
+            return None
+        return attack.request.target_id,proof.source,attack.request.id
+    if type(proof) in (PcWarpedFormProfileProof,PcCleavingProfileProof,PcBlunderbussProfileProof):
+        identifier = (proof.activation_id if type(proof) is PcWarpedFormProfileProof else
+            proof.wave_id if type(proof) is PcCleavingProfileProof else proof.resolution_id)
+        return proof.target_id,proof.source,identifier
+    if type(proof) in (PcDrownedProfileProof,PcPortalGiveGroundProfileAck,PcLastRitesProfileAck,
+            PcHazardProfileAck,PcBitterProfileAck):
+        return proof.target_id,proof.change,proof.id
+    if type(proof) is PcRiposteProfileAck:
+        impact = next(row for row in reversed(history[:index]) if type(row) is PcRiposteProof and row.id==proof.impact_id)
+        return proof.target_id,impact.result.profile_wound.state_change,proof.id
+    if type(proof) is PcMartyrProfileAck:
+        transfer = next(row for row in reversed(history[:index]) if type(row) is PcMartyrWoundProof and row.id==proof.transfer_id)
+        return transfer.target_id,transfer.result.state_change,proof.id
+    if type(proof) is PcFlagellantMissWoundProof:
+        return proof.actor_id,proof.wound.state_change,proof.wound.request_id
+    if type(proof) is PcMagicEffectProof:
+        result = proof.result if type(proof.result) is ProfileWoundResult else getattr(proof.result,'profile_wound',None)
+        if result is not None:
+            return proof.task.target_id,result.state_change,proof.task.id
+    if type(proof) in (PcFallingProof,PcWaterHazardProof,PcIngestionProof,PcWeaponHazardProof):
+        result = getattr(proof.result,'profile_wound',None)
+        if result is not None:
+            return proof.request.actor_id,result.state_change,proof.request.id
+    return None

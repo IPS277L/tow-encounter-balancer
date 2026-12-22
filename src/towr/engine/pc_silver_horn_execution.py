@@ -23,7 +23,7 @@ def expected_silver_horn_step(state,rng,decisions):
         state=canonical_pc_bound_frame(state)
         from towr.engine.pc_prayer_test_execution import resolve_pc_prayer_test
         effect,request=terrain
-        return PcSilverHornTerrainProof(state,effect.id,resolve_pc_prayer_test(state,request,rng,decisions))
+        return PcSilverHornTerrainProof(state,effect.id,resolve_pc_prayer_test(state,request,rng,decisions),action.request.rule_id)
     response=_next_response(state,action)
     if response is None:return PcSilverHornEndProof(action.id+':end',action.actor_id)
     proof,request=_response(state,action,*response)

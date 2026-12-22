@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from towr.domain.dispeller_countercasting_models import DispellerCountercastingResult, DispellerCountercastingProjection
     from towr.domain.fate_models import FateGloriousSpendResult
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeExecutionResult
+    from towr.domain.pc_bestigor_models import PcNpcBloodRageProof
     from towr.domain.pc_smash_models import PcSmashOpposition
 
 from towr.domain.magic_models import (
@@ -46,7 +47,9 @@ class AttackActionExecutionRequest:
     # The rider owns movement/action slots; a natural strike uses the animal's
     # own Conditions (ADR-0141 C13), readmitted and bound to that same rider.
     mount_attacker: PcMountCompanionState | None = field(default=None,kw_only=True)
+    mount_defender: PcMountCompanionState | None = field(default=None,kw_only=True)
     charge_reaction: PcImmediateStrikeExecutionResult | None = field(default=None, kw_only=True)
+    charge_rage: PcNpcBloodRageProof | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "attack action execution id")
@@ -70,6 +73,21 @@ class AttackActionExecutionRequest:
             raise TypeError("kernel_request must be a KernelAttackRequest")
         if self.kernel_request.target_id != self.target_id:
             raise ValueError("kernel request belongs to another target")
+        from towr.domain.swarm_models import SwarmExterminationImpactSpec
+        if (type(self.kernel_request.attack.impact_spec) is SwarmExterminationImpactSpec
+                and self.kernel_request.attack.impact_spec.actor_id != self.actor_id):
+            raise ValueError('Swarm extermination belongs to another actual contributor')
+        movement_target=self.target_id
+        if self.mount_defender is not None:
+            from towr.domain.pc_companion_models import PcMountCompanionState
+            if type(self.mount_defender) is not PcMountCompanionState:
+                raise TypeError('mounted defender requires its exact physical Monstrosity source')
+            body=replace(self.mount_defender)
+            if (body.retained_since_round is not None or body.snapshot.state.actor_id!=self.target_id
+                    or body.snapshot.definition.monstrosity is None or body.snapshot.state.injury.defeated
+                    or body.snapshot.state.injury!=self.kernel_request.target_state):
+                raise ValueError('mounted defender changed its actual target or body')
+            movement_target=body.rider_id
         from towr.domain.brawn_impact_models import BrawnDisplacementImpactSpec
         if (type(self.kernel_request.attack.impact_spec) is BrawnDisplacementImpactSpec
                 and self.kernel_request.attack.impact_spec.actor_id!=self.actor_id):
@@ -96,24 +114,36 @@ class AttackActionExecutionRequest:
                 raise TypeError('Charge attack requires its exact completed movement phase')
             phase = replace(self.charge_movement)
             if (not phase.attack_allowed or phase.actor_id != self.actor_id
-                    or phase.target_id != self.target_id or phase.slot_index != self.slot_index
+                    or phase.target_id != movement_target or phase.slot_index != self.slot_index
                     or not charge_movement_clock_matches(phase,self.state) or not self.kernel_request.attack.is_close_range):
                 raise ValueError('Charge attack is detached from its actual movement, actor, target or slot')
             staggered = phase.conditions.has(Condition.STAGGERED)
             if self.charge_reaction is not None:
                 from towr.domain.pc_immediate_attack_models import PcImmediateStrikeExecutionResult
                 from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant
+                from towr.domain.pc_detachment_models import detachment_is_charge_reaction
                 if type(self.charge_reaction) is not PcImmediateStrikeExecutionResult:
-                    raise TypeError('Charge reaction requires its actual immediate Shooting result')
+                    raise TypeError('Charge reaction requires its actual immediate strike result')
                 reaction = replace(self.charge_reaction)
                 grant = reaction.source_request.decision
-                if (type(grant) is not StandAndShootGrant or grant.charge.id != phase.source_request.id
-                        or grant.target_id != self.actor_id or grant.actor_id != self.target_id):
+                stand_and_shoot=(type(grant) is StandAndShootGrant and grant.charge.id==phase.source_request.id
+                    and grant.target_id==self.actor_id and grant.actor_id==movement_target)
+                if not stand_and_shoot and not detachment_is_charge_reaction(reaction,phase):
                     raise ValueError('Charge reaction belongs to another actual route or participant')
                 staggered = reaction.resolution.target_state.conditions.has(Condition.STAGGERED)
+            if self.charge_rage is not None:
+                from towr.domain.pc_bestigor_models import PcNpcBloodRageProof
+                if type(self.charge_rage) is not PcNpcBloodRageProof:
+                    raise TypeError('Charge Rage retains its actual voluntary Staggered source')
+                rage=replace(self.charge_rage)
+                if (rage.charge_id!=phase.source_request.id or rage.actor_id!=self.actor_id
+                        or rage.action_id+':execute'!=self.id or rage.weapon_intent.target_id!=self.target_id
+                        or rage.weapon_intent.mount_attack or self.mount_attacker is not None):
+                    raise ValueError('Charge Rage belongs to another actual attack')
+                staggered=True
             if self.mount_attacker is None and self.kernel_request.attack.attacker_is_staggered is not staggered:
                 raise ValueError('Charge attack must retain current Staggered from its movement or reaction')
-        elif self.charge_reaction is not None:
+        elif self.charge_reaction is not None or self.charge_rage is not None:
             raise ValueError('a Charge reaction requires the original completed movement')
         turn = self.state.active_turn
         if turn is not None and self.slot_index <= len(turn.action_slots):
@@ -166,6 +196,8 @@ class AttackActionExecutionResult:
         if (self.slot.enduring_strength is not None
                 and self.target_id != self.slot.enduring_strength.target_id):
             raise ValueError("Enduring Strength result requires its granted target")
+        if self.slot.furious_charge is not None and self.target_id != self.slot.furious_charge.target_id:
+            raise ValueError('Furious Charge result requires its granted different target')
         if self.slot.pin_and_tear is not None:
             replace(self.slot)
             replace(self.previous_state)

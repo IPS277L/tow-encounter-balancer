@@ -71,6 +71,8 @@ def project_pc_frame_step(state,proof):
     def finish(**updates):
         from towr.domain.pc_ongoing_lifetime_models import refresh_petty_spell_conditions
         refresh_petty_spell_conditions(state,updates)
+        from towr.domain.pc_gullet_models import project_gullet_positions
+        project_gullet_positions(state,proof,updates)
         if 'battlefield' in updates and state.reinforcements:
             from towr.domain.pc_reinforcement_models import refresh_pc_reinforcement_positions
             updates.setdefault('reinforcements',state.reinforcements)
@@ -129,8 +131,86 @@ def _project_pc_step_updates(state,proof):
 
 
 def _project_pc_step(state,proof,materialize,delegate):
+    from towr.domain.turn_models import CombatTurnStartResult,CombatActionSlotResult
+    from towr.domain.pc_melee_result_models import pc_proof_executes_action
+    from towr.domain.pc_giant_models import (PcGiantRollProof,PcGiantJumpProof,PcGiantThrowProof,PcGiantUnavailableProof,
+        validate_giant_order,project_giant_roll,project_giant_jump,project_giant_throw,project_giant_unavailable)
+    validate_giant_order(state,proof)
+    from towr.domain.pc_vehicle_models import VEHICLE_PROOFS,project_vehicle_step,validate_vehicle_order
+    validate_vehicle_order(state,proof)
+    if type(proof) in VEHICLE_PROOFS:return materialize(history=(*state.history,proof),**project_vehicle_step(state,proof))
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof,PcGroupRetreatProof,project_group_retreat,validate_group_retreat_order
+    validate_group_retreat_order(state,proof)
+    from towr.domain.pc_persuade_models import PcPersuadeProof,project_persuade
+    if type(proof) is PcPersuadeProof:return materialize(history=(*state.history,proof),**project_persuade(state,proof))
+    from towr.domain.pc_prebattle_people_models import PcPrebattlePeopleProof,project_prebattle_people,expected_prebattle_people
+    if type(proof) is PcPrebattlePeopleProof:return materialize(history=(*state.history,proof),**project_prebattle_people(state,proof))
+    if type(proof) is CombatTurnStartResult and expected_prebattle_people(state) is not None:
+        raise ValueError('settle the declared prebattle opportunity before first turn')
+    from towr.domain.pc_thieving_blighter_models import PcThievingBlighterTheftProof,expected_thieving_blighter_attempt,project_thieving_blighter_theft
+    if type(proof) is PcThievingBlighterTheftProof:return project_thieving_blighter_theft(state,proof,lambda **changes:materialize(history=(*state.history,proof),**changes))
+    if type(proof) in (CombatTurnStartResult,CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) and expected_thieving_blighter_attempt(state) is not None:
+        raise ValueError('settle the actual theft opportunity before continuing')
+    from towr.domain.pc_thieving_blighter_models import (PcStolenItemDropProof,PcStolenItemPickupProof,
+        expected_stolen_item_drop,expected_stolen_item_pickup,project_stolen_item_step)
+    if type(proof) in (PcStolenItemDropProof,PcStolenItemPickupProof):
+        return materialize(history=(*state.history,proof),**project_stolen_item_step(state,proof))
+    if type(proof) in (CombatTurnStartResult,CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof):
+        if expected_stolen_item_drop(state) is not None or expected_stolen_item_pickup(state) is not None:
+            raise ValueError('settle the actual stolen item ground consequence before continuing')
+    if type(proof) in (PcRetreatCoverProof,PcGroupRetreatProof):return materialize(history=(*state.history,proof),**project_group_retreat(state,proof))
+    from towr.domain.pc_troll_hag_models import PcWhirlpoolDragProof,project_whirlpool_drag,validate_whirlpool_order
+    validate_whirlpool_order(state,proof)
+    if type(proof) is PcWhirlpoolDragProof:return materialize(history=(*state.history,proof),**project_whirlpool_drag(state,proof))
+    if type(proof) is PcGiantRollProof:return materialize(history=(*state.history,proof),**project_giant_roll(state,proof))
+    if type(proof) is PcGiantJumpProof:return materialize(history=(*state.history,proof),**project_giant_jump(state,proof))
+    if type(proof) is PcGiantUnavailableProof:return materialize(history=(*state.history,proof),**project_giant_unavailable(state,proof))
+    if type(proof) is PcGiantThrowProof:return materialize(history=(*state.history,proof),**project_giant_throw(state,proof))
+    from towr.domain.pc_gullet_models import PcGulletCaptureProof,PcGulletReleaseProof,project_gullet_transition,validate_gullet_order
+    validate_gullet_order(state,proof)
+    if type(proof) in (PcGulletCaptureProof,PcGulletReleaseProof):
+        return materialize(history=(*state.history,proof),**project_gullet_transition(state,proof))
+    from towr.domain.pc_cunning_plan_models import (PcCunningPlanSignalProof,PcCunningPlanRetreatProof,
+        validate_cunning_plan_order,project_cunning_plan_signal,project_cunning_plan_retreat)
+    validate_cunning_plan_order(state,proof)
+    if type(proof) is PcCunningPlanSignalProof:
+        return materialize(history=(*state.history,proof),**project_cunning_plan_signal(state,proof))
+    if type(proof) is PcCunningPlanRetreatProof:
+        return materialize(history=(*state.history,proof),**project_cunning_plan_retreat(state,proof))
+    from towr.domain.pc_necropolis_curse_models import expected_necropolis_curse
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.turn_models import CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult
+    if type(proof) in (PcMagicEffectProof,CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult,
+            PcTurnEndProof,PcIncapacitatedTurnEndProof) or pc_proof_executes_action(proof):
+        if expected_necropolis_curse(state) is not None:
+            raise ValueError('settle the actual Necropolis curse before continuing the clock or Magic')
+    from towr.domain.pc_battle_howl_models import (expected_battle_howl,expected_battle_howl_echo,
+        PcBattleHowlProof,PcBattleHowlEchoProof,project_battle_howl)
+    from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
+    from towr.domain.pc_interceptor_models import PcInterceptorAdvanceProof
+    from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldChargeProof
+    from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
+    from towr.domain.pc_portal_prayer_models import PcPortalMovementProof
+    from towr.domain.pc_portal_manoeuvre_models import PcPortalManoeuvreProof
+    if type(proof) in (PcInterceptorMovementProof,PcInterceptorAdvanceProof,PcBattlefieldChargeProof,
+            PcPortalMovementProof,PcPortalManoeuvreProof,PcWaterManoeuvreCompletionProof):
+        if expected_battle_howl(state) is not None or expected_battle_howl_echo(state) is not None:
+            raise ValueError('settle the actual Battle Howl before Charge movement or reaction advance')
     from towr.domain.pc_glamourweave_models import PcGlamourweaveProof, project_glamourweave, validate_glamourweave_order
     validate_glamourweave_order(state,proof)
+    from towr.domain.pc_waaagh_models import PcWaaaghProof,expected_waaagh
+    if type(proof) is PcWaaaghProof:
+        _same(proof,expected_waaagh(state),'Waaagh changed its actual committed Attack and battle scope')
+        from towr.domain.pc_melee_result_models import build_pc_melee_attack
+        from towr.domain.pc_glamourweave_models import attack_glamourweave,GlamourAttackKind
+        from towr.domain.pc_enchanted_drinks_models import validate_whisper_speech_order
+        validate_whisper_speech_order(state,proof)
+        build_pc_melee_attack(state,weapon_intent=proof.attack_intent)
+        if attack_glamourweave(state,proof.attack_intent,GlamourAttackKind.ORDINARY) is not None:
+            raise ValueError('settle the actual Glamourweave exposure before the cry')
+        return materialize(history=(*state.history,proof))
+    if type(proof) is PcAttackProof and expected_waaagh(state) is not None:
+        raise ValueError('settle the actual Waaagh cry before its Attack')
     if type(proof) is PcGlamourweaveProof:
         return materialize(history=(*state.history,proof),**project_glamourweave(state,proof))
     from towr.domain.pc_faith_combat_models import pc_uses_faith_journal
@@ -240,6 +320,9 @@ def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.turn_models import CombatActionSlotResult
     if type(proof) is CombatActionSlotResult and state.round_state.active_turn is not None:
         actor = state.round_state.active_turn.actor_id
+        from towr.domain.pc_bray_magic_models import devolved
+        if devolved(state,actor):
+            raise ValueError('Devolve placid body cannot reserve a voluntary action')
         burial = pit_burial(state,actor)
         selected = pit_turn_declaration(state,actor)
         if (burial is not None or selected is not None) and proof.slot.declaration != selected:
@@ -362,6 +445,13 @@ def _project_pc_step(state,proof,materialize,delegate):
         from towr.domain.pc_enchanted_drinks_models import validate_enchanted_drink_order
         validate_enchanted_drink_order(state,proof)
         return materialize(history=(*state.history,proof),**project_pc_perception(state,proof))
+    from towr.domain.pc_troll_stupidity_models import PcTrollStupidityProof,project_troll_stupidity,expected_troll_stupidity
+    if type(proof) is PcTrollStupidityProof:
+        return materialize(history=(*state.history,proof),**project_troll_stupidity(state,proof))
+    if type(proof) is PcNpcDistractionExpiredProof:
+        return project_pc_npc_status_step(state,proof,lambda **changes:materialize(history=(*state.history,proof),**changes),
+            blood_rage=None,grudge_encounter=None,distraction_expiry=expected_pc_npc_distraction_expiry(state),
+            exit_actor=None,exit_proof=None)
     from towr.domain.pc_hatred_models import PcHatredProof, project_pc_hatred
     if type(proof) is PcHatredProof:
         return materialize(history=(*state.history,proof),**project_pc_hatred(state,proof))
@@ -382,6 +472,8 @@ def _project_pc_step(state,proof,materialize,delegate):
     if type(proof) in (CombatTurnStartResult,CombatActionSlotResult) or pc_proof_executes_action(proof):
         from towr.domain.pc_hatred_models import require_settled_hatred
         require_settled_hatred(state)
+        if expected_troll_stupidity(state) is not None:
+            raise ValueError('settle actual Troll Stupidity before a Test/action')
     from towr.domain.pc_feigned_flight_models import (
         PcFeignedFlightProof,project_pc_feigned_flight,validate_feigned_flight_order,
     )
@@ -412,6 +504,16 @@ def _project_pc_step(state,proof,materialize,delegate):
     from towr.domain.pc_social_illusion_models import (
         PcSocialIllusionInspectionProof, prepare_social_illusion_inspection, project_social_illusion_inspection,
     )
+    from towr.domain.pc_changeling_models import ChangelingObservationProof,prepare_changeling_observation,project_changeling_observation
+    from towr.domain.pc_changeling_models import ChangelingTransformationProof,expected_changeling_transformation,project_changeling_transformation
+    if type(proof) is ChangelingTransformationProof:
+        return materialize(history=(*state.history,proof),**project_changeling_transformation(state,proof))
+    if type(proof) in (CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) and expected_changeling_transformation(state) is not None:
+        raise ValueError('settle the actual Changeling transformation before continuing')
+    if type(proof) is ChangelingObservationProof:
+        return materialize(history=(*state.history,proof),**project_changeling_observation(state,proof))
+    if type(proof) in (CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) and prepare_changeling_observation(state) is not None:
+        raise ValueError('settle the actual Changeling observation before continuing')
     if type(proof) is PcSocialIllusionInspectionProof:
         return materialize(history=(*state.history,proof),**project_social_illusion_inspection(state,proof))
     from towr.domain.pc_apparition_models import (
@@ -428,9 +530,15 @@ def _project_pc_step(state,proof,materialize,delegate):
     projected=project_pc_priority_step(state,proof,materialize,delegate)
     if projected is not None:
         return projected
+    from towr.domain.pc_monster_breath_models import PcMonsterBreathProof,project_monster_breath
+    if type(proof) is PcMonsterBreathProof:
+        return materialize(history=(*state.history,proof),**project_monster_breath(state,proof))
     from towr.domain.pc_profile_critical_models import project_mounted_profile_critical
     critical=project_mounted_profile_critical(state,proof)
     if critical is not None:return materialize(history=(*state.history,proof),**critical)
+    from towr.domain.pc_monster_regeneration_models import PcTrollRegenerationProof, PcMonstrousRegenerationProof, project_pc_regeneration
+    if type(proof) in (PcTrollRegenerationProof,PcMonstrousRegenerationProof):
+        return materialize(history=(*state.history,proof),**project_pc_regeneration(state,proof))
     from towr.domain.pc_beast_command_models import project_pc_beast_step
     beast=project_pc_beast_step(state,proof)
     if beast is not None:return materialize(history=(*state.history,proof),**beast)
@@ -516,6 +624,13 @@ def _project_pc_step(state,proof,materialize,delegate):
             or state.ongoing_dispel_window is not None or expected_ongoing_miscast(state) is not None
             or expected_countercasting_miscast(state) is not None or expected_magic_interruption(state) is not None):
         raise ValueError('mandatory magic or skipped Casting must precede ordinary continuation')
+    from towr.domain.pc_hail_arrow_models import PcReactionChargeAbandonedProof,expected_reaction_charge_abandonment
+    if type(proof) is PcReactionChargeAbandonedProof:
+        _same(proof,expected_reaction_charge_abandonment(state),'abandoned Charge must retain the actual completed reaction')
+        return materialize(history=(*state.history,proof),round_state=proof.round_state)
+    if (type(proof) in (PcTurnEndProof,PcIncapacitatedTurnEndProof,CombatActionSlotResult)
+            or pc_proof_executes_action(proof)) and expected_reaction_charge_abandonment(state) is not None:
+        raise ValueError('settle the original Charge slot after its actual completed reaction')
     if type(proof) is PcAimConsumptionProof:
         return delegate(project_pc_aim_step,state,proof)
     if expected_pc_aim_consumption(state) is not None:
@@ -568,6 +683,41 @@ def _project_pc_step(state,proof,materialize,delegate):
         return materialize(history=(*state.history,proof),**project_distract_recovery(state,proof))
     if type(proof) is PcDistractProof:
         return materialize(history=(*state.history,proof),**project_pc_distract(state,proof))
+    from towr.domain.pc_whistleblower_models import (PcWhistleblowerSignalProof, PcWhistleblowerArrivalProof,
+        project_whistleblower, expected_whistleblower_signal, expected_whistleblower_arrival)
+    if type(proof) in (PcWhistleblowerSignalProof,PcWhistleblowerArrivalProof):
+        return materialize(history=(*state.history,proof),**project_whistleblower(state,proof))
+    if type(proof) in (CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) or pc_proof_executes_action(proof):
+        if expected_whistleblower_signal(state) is not None or expected_whistleblower_arrival(state) is not None:
+            raise ValueError('settle the actual Whistleblower signal or arrival before continuing the clock')
+    from towr.domain.pc_battle_howl_models import (PcBattleHowlProof,PcBattleHowlEchoProof,
+        expected_battle_howl,expected_battle_howl_echo,project_battle_howl)
+    if type(proof) in (PcBattleHowlProof,PcBattleHowlEchoProof):
+        return materialize(history=(*state.history,proof),**project_battle_howl(state,proof))
+    if type(proof) in (CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) or pc_proof_executes_action(proof):
+        if expected_battle_howl(state) is not None or expected_battle_howl_echo(state) is not None:
+            raise ValueError('settle the actual Battle Howl before continuing the clock')
+    from towr.domain.pc_vampire_models import PcVampireFeedingProof,expected_vampire_feeding,project_vampire_feeding
+    if type(proof) is PcVampireFeedingProof:
+        return materialize(history=(*state.history,proof),**project_vampire_feeding(state,proof))
+    if type(proof) in (CombatTurnStartResult,CombatActionSlotResult,CombatRoundAdvanceResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) or pc_proof_executes_action(proof):
+        if expected_vampire_feeding(state) is not None:
+            raise ValueError('settle the actual Vampire feeding before continuing')
+    from towr.domain.pc_innate_priest_models import (PcInnateSigmarProof,PcInnateBeaconProof,
+        expected_innate_sigmar,project_innate_sigmar,project_innate_beacon)
+    if type(proof) is PcInnateSigmarProof:return materialize(history=(*state.history,proof),**project_innate_sigmar(state,proof))
+    if type(proof) is PcInnateBeaconProof:return materialize(history=(*state.history,proof),**project_innate_beacon(state,proof))
+    from towr.domain.pc_taal_priest_models import PcInnateTanglefootProof,project_innate_tanglefoot
+    if type(proof) is PcInnateTanglefootProof:return materialize(history=(*state.history,proof),**project_innate_tanglefoot(state,proof))
+    from towr.domain.pc_charging_bull_models import PcChargingBullProof,project_charging_bull
+    if type(proof) is PcChargingBullProof:return materialize(history=(*state.history,proof),**project_charging_bull(state,proof))
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalProof,project_swarm_environment_test
+    if type(proof) is PcSwarmEnvironmentalProof:return materialize(history=(*state.history,proof),**project_swarm_environment_test(state,proof))
+    if type(proof) in (CombatActionSlotResult,PcTurnEndProof) and expected_innate_sigmar(state) is not None:
+        raise ValueError('settle the actual innate Sigmar Favour before continuing')
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof, project_cooler_heads_action
+    if type(proof) is PcCoolerHeadsActionProof:
+        return materialize(history=(*state.history,proof),**project_cooler_heads_action(state,proof))
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof, project_group_distract
     if type(proof) is PcGroupDistractProof:
         return materialize(history=(*state.history,proof),**project_group_distract(state,proof))
@@ -625,6 +775,10 @@ def _project_pc_step(state,proof,materialize,delegate):
         ready=expected_bash_pc_shield_release(state) or expected_bash_pc_swap(state)
         if ready is None or proof!=ready:
             raise ValueError('Bash must complete its committed physical equipment readiness')
+    from towr.domain.pc_monstrosity_attack_models import build_pc_monstrosity_strike
+    monster_strike = None if bash_pending is not None else build_pc_monstrosity_strike(state)
+    if monster_strike is not None and type(proof) is not PcImmediateStrikeProof:
+        raise ValueError('actual Monstrosity strike must precede turn continuation')
     demigryph_strike=build_pc_demigryph_strike(state)
     if bash_pending is None and demigryph_strike is not None and type(proof) is not PcDemigryphStrikeProof:
         raise ValueError('the committed same-action Demigryph strike must precede turn end')
@@ -658,14 +812,25 @@ def _project_pc_step(state,proof,materialize,delegate):
         raise ValueError('selected Blood Rage must precede the reserved Attack')
     from towr.domain._pc_warped_form_projection import WARPED_PROOFS, project_warped_form_step
     from towr.domain.pc_warped_form_models import current_warped_form, expected_pc_warped_form_activation
+    from towr.domain.pc_drunken_rampage_models import expected_drunken_rampage,expected_drunken_abandonment
+    from towr.domain.pc_daemonologist_magic_models import expected_daemon_vessel_price
+    from towr.domain.pc_quickening_storm_models import (expected_quickening_storm_activation,
+        expected_quickening_storm_cleanup, expected_quickening_storm_charge_abandonment)
     if type(proof) in WARPED_PROOFS:
         return delegate(project_warped_form_step,state,proof)
     if type(proof) is not PcNpcDistractionExpiredProof and not state.pending and state.pending_wound is None and (current_warped_form(state) is not None
-            or expected_pc_warped_form_activation(state) is not None):
+            or expected_pc_warped_form_activation(state) is not None
+            or expected_daemon_vessel_price(state) is not None
+            or expected_quickening_storm_activation(state) is not None
+            or expected_drunken_rampage(state) is not None or expected_drunken_abandonment(state) is not None
+            or expected_quickening_storm_cleanup(state) is not None
+            or expected_quickening_storm_charge_abandonment(state) is not None):
         raise ValueError('own end phase cannot skip the selected Warped Form wave')
     from towr.domain.pc_companion_attack_models import companion_attack_pending_owner
     companion_pending = companion_attack_pending_owner(state)
-    if state.pending_actor_id in scenario.npc_activation_order and companion_pending is None:
+    from towr.domain.pc_monstrosity_models import monstrosity_pending_actor
+    if (state.pending_actor_id in scenario.npc_activation_order and companion_pending is None
+            and monstrosity_pending_actor(state) != state.pending_actor_id):
         raise ValueError('wave NPC pending work requires its target-scoped acknowledgement')
     selected_attack_intent = None
     pc_actor = state.pending_actor_id
@@ -686,12 +851,14 @@ def _project_pc_step(state,proof,materialize,delegate):
                     or combat.active_turn.action_slots[-1].crown_of_antlers is not None
                     or combat.active_turn.action_slots[-1].duellist_blades is not None
                     or combat.active_turn.action_slots[-1].quick_throw is not None
-                    or combat.active_turn.action_slots[-1].fight_as_one is not None)):
+                    or combat.active_turn.action_slots[-1].fight_as_one is not None
+                    or combat.active_turn.action_slots[-1].furious_charge is not None)):
             pc_actor = (combat.active_turn.action_slots[-1].enduring_strength
                 or combat.active_turn.action_slots[-1].crown_of_antlers
                 or combat.active_turn.action_slots[-1].duellist_blades
                 or combat.active_turn.action_slots[-1].quick_throw
-                or combat.active_turn.action_slots[-1].fight_as_one).target_id
+                or combat.active_turn.action_slots[-1].fight_as_one
+                or combat.active_turn.action_slots[-1].furious_charge).target_id
         elif (combat.active_turn.action_slots and combat.active_turn.action_slots[0].executed
                 and combat.active_turn.action_slots[0].declaration.kind is CombatActionKind.ATTACK):
             # A lethal result can remove this target from live priority before
@@ -699,7 +866,8 @@ def _project_pc_step(state,proof,materialize,delegate):
             receipt = combat.active_turn.action_slots[0].execution
             from towr.domain.pc_spatial_illusion_models import BEAST_RULE_ID
             from towr.domain.pc_necromancy_item_models import SKULL_RULE_ID
-            pc_actor = (None if receipt.executor_rule_id in (BEAST_RULE_ID, SKULL_RULE_ID) else
+            from towr.domain.pc_vehicle_models import VEHICLE_RULE_ID
+            pc_actor = (None if receipt.executor_rule_id in (BEAST_RULE_ID, SKULL_RULE_ID,VEHICLE_RULE_ID+':attack') else
                 proof.request.target_id if type(proof) in (PcDemigryphStrikeProof,PcImmediateStrikeProof) else
                 next(p.request.target_id for p in reversed(state.history)
                     if type(p) in pc_kernel_attack_types() and p.request.actor_id==actor))
@@ -790,12 +958,15 @@ def _project_pc_step(state,proof,materialize,delegate):
     if projected is not None:
         return projected
     projected=project_pc_attack_step(state,proof,finish,pc_actor=pc_actor,member=member,
-        selected_attack_intent=selected_attack_intent,bash_strike=bash_strike,demigryph_strike=demigryph_strike)
+        selected_attack_intent=selected_attack_intent,immediate_strike=bash_strike or monster_strike,demigryph_strike=demigryph_strike)
     if projected is not None:
         return projected
     projected=project_pc_help_step(state,proof,finish)
     if projected is not None:
         return projected
+    from towr.domain.pc_monstrosity_models import PcMonstrosityReactionProof, project_monstrosity_reaction
+    if type(proof) is PcMonstrosityReactionProof:
+        return finish(**project_monstrosity_reaction(state,proof))
     projected=project_pc_wound_step(state,proof,finish,pc_actor=pc_actor,member=member,draw_hand=draw_hand)
     if projected is not None:
         return projected

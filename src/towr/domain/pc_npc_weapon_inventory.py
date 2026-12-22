@@ -27,15 +27,19 @@ def _has_unarmed(source):
     from towr.domain.faith_creature_source_models import FullCreatureSource
     # Full natural attacks retain their own declared primary impact. They
     # are not the generated humanoid Unarmed WeaponUse.
-    return type(source) is not FullCreatureSource and source.brawn is not None
+    natural=getattr(source,'natural_combat',None)
+    return (type(source) is not FullCreatureSource and source.brawn is not None
+        and (natural is None or natural.usable_hands))
 
 
 def _has_natural(source):
     from towr.domain.faith_creature_source_models import FullCreatureSource
-    return any(profile.hands is None for profile in source.definition.attacks) if type(source) is FullCreatureSource else _has_unarmed(source)
+    return (any(profile.hands is None for profile in source.definition.attacks) if type(source) is FullCreatureSource
+        else _has_unarmed(source) or getattr(source,'natural_combat',None) is not None
+            or bool((source.monstrosity or source.brute_wounds) and (source.monstrosity or source.brute_wounds).natural_attacks))
 
 
-def npc_equipped_attack_profile(source,item_id,grip):
+def npc_equipped_attack_profile(source,item_id,grip,*,foreign_item=None):
     """Bind physical items to existing typed combat mechanics, never a fake NPC.
 
     A full creature retains its declared profile identity and secondary effects.
@@ -46,13 +50,24 @@ def npc_equipped_attack_profile(source,item_id,grip):
     from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
     from towr.domain.faith_prayer_test_models import _same
     validate_creature_source(source)
-    if type(source) is GeneratedNpc:return generated_weapon_attack_profile(source,item_id,grip)
+    if foreign_item is not None:
+        from towr.domain.weapon_inventory_models import WeaponUnitState
+        if type(foreign_item) is not WeaponUnitState or foreign_item.id!=item_id:
+            raise ValueError('transferred Attack requires its exact physical unit')
+        replace(foreign_item)
+        _validate_transferred_weapon_capability(source,foreign_item,grip)
+    if type(source) is GeneratedNpc:
+        if foreign_item is None:return generated_weapon_attack_profile(source,item_id,grip)
+        from towr.domain.generated_npc_models import _generated_weapon_attack
+        profile=_generated_weapon_attack(source,foreign_item.source,grip)
+        return replace(profile,id='transferred:'+foreign_item.id+':'+grip.value)
     if type(source) is not FullCreatureSource:raise TypeError('equipped Attack requires its complete actual creature source')
     if type(grip) is not WeaponGrip:raise TypeError('equipped Attack requires its exact physical WeaponGrip')
     required=(WeaponGrip.LEFT,WeaponGrip.RIGHT) if grip is WeaponGrip.BOTH else (grip,)
     if any(hand not in source.usable_hands for hand in required):
         raise ValueError('equipped Attack requires its actual source-declared usable hands')
-    item=next((item for item in source.weapons if item.id==item_id),None)
+    item=(foreign_item.source if foreign_item is not None else
+        next((item for item in source.weapons if item.id==item_id),None))
     if item is None:raise ValueError('equipped Attack cannot borrow a foreign physical item')
     from towr.domain.npc_attack_preparation_models import NpcAttackProfile
     from towr.domain.attack_models import DamageProfile,ConditionImpactSpec,HazardImpactSpec
@@ -89,10 +104,19 @@ def npc_equipped_attack_profile(source,item_id,grip):
             condition_impact=condition,hazard_impact=hazard)
     else:
         hands=RangedWeaponHands.TWO_HANDED if grip is WeaponGrip.BOTH else RangedWeaponHands.ONE_HANDED
-        expected=NpcAttackProfile('physical:binding','RULE-EQUIPMENT-003:'+item.kind.value,weapon.skill,
+        rule=('RULE-MAGIC-ITEM-003:' if foreign_item is not None and weapon.magical else 'RULE-EQUIPMENT-003:')+item.kind.value
+        expected=NpcAttackProfile('physical:binding',rule,weapon.skill,
             InlineProfile(source.characteristic_for_skill(weapon.skill),source.skill_rating(weapon.skill)),
             DamageProfile(weapon_printed_damage(item.kind,strength=strength,two_handed=hands is RangedWeaponHands.TWO_HANDED)),
             RangedWeaponRange.CLOSE,weapon.maximum_range,hands)
+        from towr.domain.ogre_models import ogre_greathammer_profile
+        printed=ogre_greathammer_profile(source.definition)
+        if item.kind is WeaponKind.GREATHAMMER and printed is not None:
+            expected=replace(expected,test_profile=printed.test_profile)
+    if foreign_item is not None:
+        if item.kind is WeaponKind.DRAGON_BOW:
+            expected=replace(expected,source_rule_id='RULE-MAGIC-ITEM-003:'+item.kind.value)
+        return replace(expected,id='transferred:'+foreign_item.id+':'+grip.value)
     def matches(profile):
         if profile.hands is None:return False
         if (profile.test_profile.base_dice,profile.test_profile.threshold,profile.test_profile.maximum_dice)!=(
@@ -105,18 +129,65 @@ def npc_equipped_attack_profile(source,item_id,grip):
     return candidates[0]
 
 
+def _validate_transferred_weapon_capability(source,item,grip):
+    """The holder's real skills/preparation authorize use of the acquired unit."""
+    from towr.domain.generated_npc_models import GeneratedNpc
+    from towr.domain.weapon_inventory_models import weapon_reload_target
+    from towr.domain.weapon_capability_models import weapon_ranged_requirements
+    from towr.domain.ranged_weapon_profiles import RangedWeaponHands
+    profile=weapon_profile(item.kind)
+    if item.kind is WeaponKind.OGRE_PISTOL:
+        raise ValueError('transferred Ogre Pistol needs new holder fit confirmation')
+    if item.kind is WeaponKind.HOCHLAND_SHARPSHOOTER_RIFLE:
+        from towr.domain.npc_support_models import npc_support_source
+        support=source.support if type(source) is GeneratedNpc else npc_support_source(source.definition)
+        if support is None or not (support.rapid_reload and support.snipers_nest):
+            raise ValueError('Sharpshooter rifle requires its confirmed holder capabilities')
+    if type(source) is GeneratedNpc:
+        if profile.skill is Skill.BRAWN and source.brawn is None:
+            raise ValueError('transferred Brawn weapon requires actual Brawn')
+        if profile.group is WeaponGroup.THROWING and (source.throwing is None or (source.ballistic_skill is None and source.ranged is None)):
+            raise ValueError('transferred throwing weapon requires actual Throwing and Ballistic Skill')
+    if profile.group is not WeaponGroup.SHOOTING:return
+    requirements=weapon_ranged_requirements((item.kind,))
+    facts=source.ranged
+    if facts is None or not facts.ammunition_supply_confirmed:
+        raise ValueError('transferred shooting weapon requires actual ammunition supply')
+    if requirements.firearm and not (facts.has_blackpowder_lore and facts.has_blackpowder_kit):
+        raise ValueError('transferred firearm requires actual Blackpowder Lore and Kit')
+    if type(source) is GeneratedNpc:
+        if weapon_reload_target(item.kind) is not None and (source.initiative is None or source.dexterity is None):
+            raise ValueError('transferred Exacting weapon requires actual Dexterity')
+        if profile.hands is RangedWeaponHands.TWO_HANDED and (source.initiative is None or source.awareness is None):
+            raise ValueError('transferred two-handed Shooting requires actual Awareness')
+
+
+def npc_unit_attack_profile(state,actor,item,grip):
+    """Select mechanics from the holder, with the original unit as witness."""
+    source=_creature_source(state,actor)
+    if source is None:raise ValueError('physical NPC attack requires its complete actual source')
+    if item.initial_actor_id==actor:
+        return npc_equipped_attack_profile(source,item.source_item_id,grip)
+    return npc_equipped_attack_profile(source,item.id,grip,foreign_item=item)
+
+
 def npc_selected_weapon_profile(state,actor):
     enemy=state.enemy(actor)
     source=_creature_source(state,actor)
     if source is None:return None
+    from towr.domain.pc_monstrosity_attack_models import selected_natural_primary
+    natural=selected_natural_primary(state,actor)
+    if natural is not None:return natural
     from towr.domain.faith_creature_source_models import FullCreatureSource
     if type(source) is FullCreatureSource:
         inventory=enemy.state.weapon_inventory
         item=None if inventory is None else inventory.active
         if item is None or item.location is not WeaponItemLocation.HELD:
+            from towr.domain.pc_monstrosity_attack_models import monster_attack_enabled
             return next((profile for profile in source.definition.attacks
-                if profile.hands is None and profile.id in enemy.state.available_attack_ids),None)
-        return npc_equipped_attack_profile(source,item.source_item_id,item.grip)
+                if profile.hands is None and profile.id in enemy.state.available_attack_ids
+                and monster_attack_enabled(state,actor,profile)),None)
+        return npc_unit_attack_profile(state,actor,item,item.grip)
     # Admission independently rederives/binds every item/grip profile. Query
     # the actual stored profile instead of rebuilding its complete source for
     # every range/risk calculation. Constructors keep their full validation.
@@ -129,7 +200,7 @@ def npc_selected_weapon_profile(state,actor):
     inventory=enemy.state.weapon_inventory
     item=None if inventory is None else inventory.active
     if item is None or item.location is not WeaponItemLocation.HELD:
-        if source.brawn is not None:
+        if _has_unarmed(source):
             if not query_scope:
                 from towr.domain.generated_npc_models import generated_unarmed_attack_profile
                 return generated_unarmed_attack_profile(source)
@@ -140,6 +211,8 @@ def npc_selected_weapon_profile(state,actor):
     if grip is None:
         from towr.domain.ranged_weapon_profiles import RangedWeaponHands
         grip=(WeaponGrip.BOTH if weapon_profile(item.kind).hands is RangedWeaponHands.TWO_HANDED else WeaponGrip.LEFT)
+    if item.initial_actor_id!=actor:
+        return npc_unit_attack_profile(state,actor,item,grip)
     if not query_scope:
         from towr.domain.generated_npc_models import generated_weapon_attack_profile
         return generated_weapon_attack_profile(source,item.source_item_id,grip)
@@ -185,9 +258,11 @@ def _npc_attack_weapon_use(state,actor,target):
     inventory=enemy.state.weapon_inventory
     primary=None if inventory is None else inventory.active
     if primary is None or primary.location is not WeaponItemLocation.HELD:
+        from towr.domain.pc_monstrosity_attack_models import selected_natural_primary
+        if selected_natural_primary(state,actor) is not None:return None
         return build_weapon_use(actor,inventory,None,usable_hands=_usable_npc_grips(state,enemy)) if _has_unarmed(source) else None
     # Validate the selected physical item before constructing its K1 use.
-    npc_equipped_attack_profile(source,primary.source_item_id,primary.grip)
+    npc_unit_attack_profile(state,actor,primary,primary.grip)
     from towr.domain.pc_armour_models import actor_bound_to_chivalric_combat
     if (weapon_profile(primary.kind).group in (WeaponGroup.SHOOTING,WeaponGroup.THROWING)
             and actor_bound_to_chivalric_combat(state,actor)):
@@ -323,7 +398,7 @@ def _plan(state,actor,item,grip,*,reload=False):
     return transition
 
 
-def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
+def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False,automatic_help=None):
     from towr.domain.pc_oath_models import npc_oath_attack_blocked
     if npc_oath_attack_blocked(view, actor):
         return -1.0
@@ -342,6 +417,8 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
     target=next(iter(_enemies(view,actor)),None)
     if profile is None or target is None:return -1.0
     use=npc_attack_weapon_use(view,actor,target)
+    from towr.domain.ogre_models import OGRE_SHOVE_RULE_ID
+    if getattr(profile.condition_impact,'rule_id',None)==OGRE_SHOVE_RULE_ID:use=None
     if use is None and profile.hands is not None:return -1.0
     # Movement is a genuine subsequent transition. A melee approach is useful;
     # a Close-forbidden shot cannot be manufactured in the stationary scene.
@@ -356,8 +433,12 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
         talents=enemy.definition.talents).modifiers
     from towr.domain.pc_hatred_models import pc_hatred_melee_modifiers
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
-    mods=(*mods,*pc_hatred_melee_modifiers(view,actor,target,profile.skill),
+    from towr.domain.pc_troll_stupidity_models import stupidity_modifiers
+    mods=(*mods,*stupidity_modifiers(view,actor),*pc_hatred_melee_modifiers(view,actor,target,profile.skill),
         *pc_npc_distraction_test_modifiers(view,actor,target))
+    if profile.skill is Skill.MELEE:
+        from towr.domain.pc_npc_grudge_models import pc_npc_grudge_melee_modifiers
+        mods=(*mods,*pc_npc_grudge_melee_modifiers(view,actor,target))
     if actor_conditions.has(Condition.DRAINED):mods=tuple(mod for mod in mods if mod.amount<=0)
     if help_successes and not actor_conditions.has(Condition.DRAINED):
         from towr.domain.help_models import HELP_BONUS_RULE_ID
@@ -371,9 +452,32 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
             mods = (*mods, *npc_aim_attack_modifiers(view, actor, target))
     from towr.domain.pc_npc_potion_models import npc_enhanced_profile
     attacker=TestRequest('tactics:npc-inventory',npc_enhanced_profile(view,actor,profile.skill,profile.test_profile),mods)
+    if use is not None and use.kind is WeaponKind.HOCHLAND_SHARPSHOOTER_RIFLE:
+        from towr.domain.pc_npc_aim_models import current_npc_aim
+        from towr.domain.ranged_weapon_attack_preparation_models import SHARPSHOOTER_UNAIMED_RULE_ID
+        from towr.domain.test_models import QualityModifier, TestQuality
+        aim = None if ignore_aim else current_npc_aim(view, actor)
+        if not aim_bonus and (aim is None or aim.bonus.target_id != target):
+            attacker = replace(attacker, quality_modifiers=(*attacker.quality_modifiers,
+                QualityModifier(SHARPSHOOTER_UNAIMED_RULE_ID, TestQuality.GRIM)))
+    from towr.domain.pc_npc_help_models import forecast_automatic_help
+    attacker=forecast_automatic_help(view,actor,profile.skill,attacker,automatic_help)
     if profile.skill is Skill.MELEE:
         from towr.domain.pc_necromancy_models import vanhel_melee_test
         attacker=vanhel_melee_test(view,actor,attacker)
+        from towr.domain.pc_greenskin_magic_models import greenskin_attack_modifiers
+        attacker=replace(attacker,dice_modifiers=(*attacker.dice_modifiers,*greenskin_attack_modifiers(view,actor,profile.skill)))
+        from towr.domain.pc_my_will_be_done_models import my_will_melee_test
+        attacker=my_will_melee_test(view,actor,attacker)
+    from towr.domain.pc_npc_command_models import offensive_command_test
+    from towr.domain.pc_battlefield_manoeuvre_models import current_pc_charge
+    from towr.domain.pc_battlefield_movement_models import pc_battlefield_allows_outnumbering
+    if profile.skill is Skill.MELEE and (view.source.facts.outnumbering_bonus_approved or enemy.definition.swarm is not None) and pc_battlefield_allows_outnumbering(view,actor,target_id=target) and not actor_conditions.has(Condition.DRAINED):
+        from towr.domain.pc_npc_ability_models import pc_npc_outnumbering_modifier
+        attacker=replace(attacker,dice_modifiers=(*attacker.dice_modifiers,pc_npc_outnumbering_modifier(enemy.definition)))
+    attacker=offensive_command_test(view,actor,attacker,profile.skill,charging=current_pc_charge(view,actor) is not None)
+    from towr.domain.pc_professional_pride_models import weapon_pride_test
+    attacker=weapon_pride_test(view,actor,attacker,use)
     from towr.domain.pc_night_dweller_models import night_dweller_forecast_test
     attacker=night_dweller_forecast_test(view,actor,target,profile.skill,attacker,actor_conditions)
     target_is_pc=target in view.source.pc_activation_order
@@ -392,6 +496,16 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
     opposed=(1.0,) if member.injury.conditions.has(Condition.DEFENCELESS) else _distribution(protection)
     from towr.domain.pc_hammerhand_models import selected_hammerhand_effect,hammerhand_impact
     hammerhand=None if use is None else selected_hammerhand_effect(view,actor,use)
+    from towr.domain.swarm_models import is_swarm_injury,swarm_progress_value
+    swarm_target=is_swarm_injury(member.injury)
+    if swarm_target and hammerhand is None and profile.damage is None and (
+            use is None or use.kind is not WeaponKind.BLASTING_CHARGE):
+        return 0.0
+    from towr.domain.ogre_models import OGRE_SHOVE_RULE_ID
+    if getattr(profile.condition_impact,'rule_id',None)==OGRE_SHOVE_RULE_ID:
+        from towr.domain.pc_tactical_models import stagger_attack_value
+        return stagger_attack_value(_distribution(attacker),opposed,member.injury.conditions.has(Condition.STAGGERED),
+            defender_wins_ties=special_attack_defender_wins_tie(view,target))*(1 if available else .5)
     if (use is not None and use.kind is WeaponKind.UNARMED or use is None
             and profile.condition_impact is not None and profile.condition_impact.condition is Condition.STAGGERED) and hammerhand is None:
         from towr.domain.pc_tactical_models import stagger_attack_value
@@ -425,12 +539,12 @@ def _utility(view,actor,*,help_successes=0,aim_bonus=0,ignore_aim=False):
     damage_profile=impact.damage
     base=damage_profile.base+sum(mod.amount for mod in effective_damage_modifiers(impact))
     resistance=resilience.without_armour if effective_ignores_armour(impact) else resilience.total
-    value=_impact_value(_distribution(attacker),opposed,
+    value=swarm_progress_value(member.injury,_distribution(attacker)) if swarm_target else _impact_value(_distribution(attacker),opposed,
         base,resistance,
         damage_profile.success_multiplier,member.injury.conditions.has(Condition.STAGGERED),
         member.injury.conditions.has(Condition.DEFENCELESS),
         defender_wins_ties=special_attack_defender_wins_tie(view,target))
-    if profile.skill is Skill.BRAWN and use is not None:
+    if profile.skill is Skill.BRAWN and use is not None and not swarm_target:
         from towr.domain.pc_bash_advice import bash_follow_up_value
         value+=bash_follow_up_value(view,actor,target,_distribution(attacker),opposed,
             parent_damage=(base,damage_profile.success_multiplier,resilience.total))
@@ -501,9 +615,8 @@ def expected_npc_weapon_equip(state):
     from towr.domain.pc_help_models import selected_scene_help
     if selected_scene_help(state) is not None:
         return None
-    from towr.domain.pc_raise_dead_models import raised_skeleton
     from towr.domain.pc_npc_help_models import pc_npc_help_beneficiary
-    if raised_skeleton(state,actor) is not None and pc_npc_help_beneficiary(state) is not None:
+    if pc_npc_help_beneficiary(state) is not None:
         return None
     source=_creature_source(state,actor)
     from towr.domain.pc_medical_models import effective_medical_injury
@@ -541,7 +654,7 @@ def expected_npc_weapon_equip(state):
             try:plan=_plan(state,actor,item,grip,reload=empty)
             except ValueError:continue
             if plan is None:continue
-            try:npc_equipped_attack_profile(source,item.source_item_id,grip)
+            try:npc_unit_attack_profile(state,actor,item,grip)
             except ValueError:continue
             candidate=_utility(_view(state,actor,plan.after),actor)
             # Reload really needs a free other hand even at an equal score.

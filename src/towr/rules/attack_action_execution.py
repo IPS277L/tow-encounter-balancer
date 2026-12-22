@@ -82,6 +82,8 @@ def _validate_attack_action_slot(request: AttackActionExecutionRequest) -> None:
         raise ValueError("the Attack action slot has already been executed")
     if slot.enduring_strength is not None and request.target_id != slot.enduring_strength.target_id:
         raise ValueError("Enduring Strength Attack requires its granted different target")
+    if slot.furious_charge is not None and request.target_id != slot.furious_charge.target_id:
+        raise ValueError('Furious Charge Attack requires its granted different Close target')
 
 
 def _complete_attack_action(

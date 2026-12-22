@@ -41,9 +41,10 @@ def _mandatory_before_manoeuvre(before):
     from towr.domain.pc_mount_retention_models import expected_pc_mount_retention
     from towr.domain.pc_falling_models import expected_pc_falling_request,falling_acknowledgement_source
     from towr.domain.pc_companion_landing_models import expected_companion_landing
+    from towr.domain.pc_monster_landing_models import expected_monster_landing
     if (expected_pc_terrain_traversal(before) is not None or expected_pc_dismount(before) is not None
             or expected_pc_mount_retention(before) is not None or expected_pc_falling_request(before) is not None
-            or falling_acknowledgement_source(before) is not None or expected_companion_landing(before) is not None):
+            or falling_acknowledgement_source(before) is not None or expected_companion_landing(before) is not None or expected_monster_landing(before) is not None):
         raise ValueError('actual terrain, dismount, retained body, fall or compulsory landing precedes this manoeuvre')
 
 
@@ -65,14 +66,17 @@ def _canonical_intent(before,intent=None):
             raise ValueError('Portal Broken movement needs its actual mandatory free or Run phase')
     else:
         from towr.domain.pc_actor_models import pc_companion
-        if pc_companion(before,turn.actor_id) is not None:
+        from towr.domain.pc_beast_command_models import beast_charge_proposal
+        charge=beast_charge_proposal(before)
+        companion=pc_companion(before,turn.actor_id)
+        if companion is not None and charge is None:
             raise ValueError('the chosen passive companion policy does not grant a voluntary Portal manoeuvre')
         from towr.domain.pc_faith_models import actor_faith
         owner=actor_faith(before,turn.actor_id)
         if owner is not None and owner.current_consciousness is not None and not owner.current_consciousness.conscious:
             raise ValueError('actual unconsciousness prohibits a voluntary Portal manoeuvre')
         from towr.domain.pc_beast_command_models import pc_beast_command,pc_beast_selected_action
-        if (pc_beast_command(before,turn.actor_id) is not None
+        if (pc_beast_command(before,turn.actor_id) is not None and charge is None
                 and pc_beast_selected_action(before) is CombatActionKind.MANOEUVRE):
             from towr.domain.pc_beast_movement_models import build_beast_movement
             goal=build_beast_movement(before,run=True)

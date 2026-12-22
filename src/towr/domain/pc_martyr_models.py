@@ -72,15 +72,17 @@ def _own_preparation(state,actor,original):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_oath_models import pc_oath_wound_options
     from towr.domain.talent_actor_models import actor_acquired_talents
-    from towr.domain.talent_injury_models import HARDY_RULE_ID,hardy_wound_dice_modifiers
+    from towr.domain.talent_injury_models import HARDY_RULE_ID
+    from towr.domain.pc_nehekharan_models import NEHEKHARAN_IMMORTAL_RULE_ID,actor_wound_dice_modifiers
     body=pc_actor_injury(state,actor)
     identifier=original.id+':martyr:'+actor
     options=pc_oath_wound_options(state,actor)
     if type(body) is CharacterInjuryState:
         # Source effects (e.g. a weapon's Wounds Table bonus) remain the
         # original cause. Hardy and negations belong to this recipient.
-        modifiers=tuple(row for row in original.wound.dice_modifiers if row.rule_id!=HARDY_RULE_ID)
-        modifiers=(*modifiers,*hardy_wound_dice_modifiers(actor_acquired_talents(state,actor)))
+        modifiers=tuple(row for row in original.wound.dice_modifiers if row.rule_id not in (
+            HARDY_RULE_ID,NEHEKHARAN_IMMORTAL_RULE_ID))
+        modifiers=(*modifiers,*actor_wound_dice_modifiers(state,actor,actor_acquired_talents(state,actor)))
         return CharacterWoundLifecycleRollRequest(identifier,actor,CharacterWoundRequest(
             identifier+':wound',body,CharacterWoundType.PLAYER if actor in state.source.pc_activation_order
                 else CharacterWoundType.CHAMPION,modifiers,options,base_dice=original.wound.base_dice))

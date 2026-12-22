@@ -7,6 +7,7 @@ from towr.domain.condition_models import Condition, ConditionState
 from towr.domain.resolution_models import (
     GiveGroundRequest,
     GiveGroundResolutionRequest,
+    GiveGroundDestinationPreference,
 )
 from towr.domain.spatial_models import (
     SpatialBattleState,
@@ -109,6 +110,18 @@ class K1SpatialModelTests(unittest.TestCase):
 
 
 class K1GiveGroundSpatialResolutionTests(unittest.TestCase):
+    def test_monster_turn_usage_is_distinct_from_ordinary_round_usage(self):
+        source=state(gave_ground=('mover',))
+        retreat=replace(request(source),source=GiveGroundRequest('flight',
+            destination_preference=GiveGroundDestinationPreference.VERTICAL_MIDAIR_IF_ABLE),
+            has_given_ground_this_turn=False)
+        result=resolve_give_ground(retreat)
+        self.assertEqual(result.state.gave_ground_entity_ids,('mover',))
+        with self.assertRaises(ValueError):
+            resolve_give_ground(replace(retreat,has_given_ground_this_turn=True))
+        with self.assertRaises(TypeError):
+            replace(retreat,has_given_ground_this_turn=None)
+
     def test_moves_to_adjacent_zone_away_from_attacker_and_marks_round(self) -> None:
         source = state()
 

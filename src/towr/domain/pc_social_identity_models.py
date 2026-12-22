@@ -111,6 +111,9 @@ def expected_quick_change(state):
         if status is not None and status is not preparation.apparent_status and use is not None:
             identifier = f'{state.source.id}:{actor}:{preparation.id}:quick-change'
             test = _social_test(state,actor,identifier,Skill.DEXTERITY,None)
+            from towr.domain.pc_professional_pride_models import professional_pride_test
+            from towr.domain.pc_luckstone_models import prepare_luckstone_test
+            test=prepare_luckstone_test(state,actor,professional_pride_test(state,actor,test,(use[0],)))
             return PcQuickChangeRequest(preparation,*use,test)
     return None
 

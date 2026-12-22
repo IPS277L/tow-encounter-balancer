@@ -7,7 +7,7 @@ This owner spends neither a combat action nor the once-per-turn free move.
 """
 from __future__ import annotations
 from towr.domain.pc_acrobatic_models import actor_acrobatic_source
-from towr.domain.pc_movement_block_models import pc_enemy_path_blockers
+from towr.domain.pc_movement_block_models import pc_enemy_path_blockers, pc_physical_path_blockers
 
 from towr.domain.pc_demigryph_models import pc_kernel_attack_types
 
@@ -19,7 +19,7 @@ from towr.domain.injury_models import CharacterInjuryState,ProfileInjuryState,Wo
 from towr.domain.pc_battlefield_models import PcBattlefieldState,with_actor_placement,battlefield_is_midair
 from towr.domain.resolution_models import (
     GiveGroundRequest,GiveGroundResolutionRequest,GiveGroundResolutionResult,
-    ConditionAfterGiveGroundRequest,ConditionAfterGiveGroundResult,
+    ConditionAfterGiveGroundRequest,ConditionAfterGiveGroundResult,GiveGroundDestinationPreference,
 )
 from towr.rules.spatial_resolution import resolve_give_ground
 from towr.rules.condition_effect_resolution import resolve_condition_after_give_ground
@@ -52,7 +52,8 @@ def _known_pair(state,actor,attacker,*,allow_friendly_source=False):
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
     actors=(*state.source.pc_activation_order,*pc_npc_actor_ids(state),
         *(row.snapshot.state.actor_id for row in state.companions
-          if row.retained_since_round is not None),
+          if row.retained_since_round is not None or row.snapshot.definition.monstrosity is not None
+            and any(mount.actor_id==row.rider_id and mount.mounted for mount in state.mounts)),
         *(row.source.actor_id for row in getattr(state,'summons',()) if not row.vanished))
     if actor not in actors or attacker is not None and attacker not in actors:
         raise ValueError('Give Ground requires two actual source participants')
@@ -75,12 +76,15 @@ def give_ground_allies_in_zone(state, actor, zone):
 
 
 def give_ground_request(state, source, actor, attacker, destination, *, away_from_zone_id=None):
-    from towr.domain.pc_actor_models import pc_combatant_actor_ids
+    from towr.domain.pc_actor_models import pc_combatant_actor_ids,pc_spatial_actor_id
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.talent_catalog import TalentId
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
-    talents = {row.id: row for row in actor_acquired_talents(state, actor)}
+    injury_actor=actor
+    actor=pc_spatial_actor_id(state,actor)
+    attacker=None if attacker is None else pc_spatial_actor_id(state,attacker)
+    talents = {row.id: row for row in actor_acquired_talents(state, injury_actor)}
     resolute = talents.get(TalentId.RESOLUTE)
     valour = talents.get(TalentId.VALOUR_OF_AGES)
     spatial = state.battlefield.spatial
@@ -89,13 +93,34 @@ def give_ground_request(state, source, actor, attacker, destination, *, away_fro
     close = tuple(other for other in pc_combatant_actor_ids(state)
         if other != actor and battlefield_range(state.battlefield, actor, other)
         is RangedWeaponRange.CLOSE) if resolute is not None and not path else ()
-    return GiveGroundResolutionRequest(source, spatial, actor, destination, _injury(state, actor).conditions,
+    from towr.domain.pc_monstrosity_models import effective_actor_monstrosity
+    enemies = _enemies(state,actor)
+    monsters = (tuple(other for other in enemies if effective_actor_monstrosity(state,other) is not None)
+        if effective_actor_monstrosity(state,actor) is not None else None)
+    return GiveGroundResolutionRequest(source, spatial, actor, destination, _injury(state, injury_actor).conditions,
         away_from_entity_id=None if actor == attacker else attacker,
         away_from_zone_id=away_from_zone_id,
-        enemy_entity_ids=_enemies(state, actor), acrobatic=actor_acrobatic_source(state, actor),
+        enemy_entity_ids=enemies, monstrosity_enemy_ids=monsters, acrobatic=actor_acrobatic_source(state, actor),
+        crosses_obstacle=bool(pc_physical_path_blockers(state, actor, path)),
         path_entity_ids=pc_enemy_path_blockers(state, actor, path), resolute=resolute, valour=valour,
         close_before=close, ally_entity_ids=give_ground_allies_in_zone(state, actor, destination)
-        if valour is not None else ())
+        if valour is not None else (),
+        has_given_ground_this_turn=given_ground_this_turn(state,actor)
+        if source.destination_preference is GiveGroundDestinationPreference.VERTICAL_MIDAIR_IF_ABLE else None)
+
+
+def given_ground_this_turn(state, actor):
+    from towr.domain.pc_turn_start_models import pc_turn_start_evidence
+    from towr.domain.pc_melee_result_models import pc_melee_proof_event
+    from towr.domain.pc_interceptor_models import _ground
+    for entry in reversed(state.history):
+        proof = pc_melee_proof_event(entry)
+        if pc_turn_start_evidence(proof) is not None:
+            break
+        ground = _ground(proof)
+        if ground is not None and ground.mover_id == actor:
+            return True
+    return False
 
 
 def give_ground_path(request):
@@ -120,7 +145,8 @@ class PcGiveGroundContext:
             raise ValueError('Give Ground requires its actual available destination')
 
 
-def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False, away_from_zone_id=None):
+def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False, away_from_zone_id=None,
+        destination_preference=GiveGroundDestinationPreference.ANY_VALID_ADJACENT):
     """Choose a real destination, preferring to avoid entering enemy Zones.
 
     The secondary-impact owner may retain a friendly/self source. A self
@@ -128,11 +154,25 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False, a
     Primary Attack callers keep the strict opposing-participant guard.
     """
     _known_pair(state,actor,attacker,allow_friendly_source=allow_friendly_source)
+    from towr.domain.pc_actor_models import pc_spatial_actor_id
+    mover=pc_spatial_actor_id(state,actor)
     before=state.battlefield
-    given=before is not None and actor in before.spatial.gave_ground_entity_ids
+    given=before is not None and mover in before.spatial.gave_ground_entity_ids
+    monstrous = destination_preference is GiveGroundDestinationPreference.VERTICAL_MIDAIR_IF_ABLE
+    if monstrous:
+        from towr.domain.pc_monstrosity_models import effective_actor_monstrosity
+        from towr.domain.monstrosity_models import MonstrosityReactionKind
+        monster=effective_actor_monstrosity(state,actor)
+        if monster is None or monster.reaction is not MonstrosityReactionKind.FLIGHT:
+            raise ValueError('Monstrous Flight retreat requires its actual creature source')
+        given = given_ground_this_turn(state,mover)
     blocked=PcGiveGroundContext(actor,attacker,False,given,None)
+    from towr.domain.pc_npc_wound_models import brute_must_choose_wound
+    if brute_must_choose_wound(state,actor):
+        return blocked
     from towr.domain.pc_pit_of_despair_models import pit_burial
-    if pit_burial(state,actor) is not None:
+    from towr.domain.pc_gullet_models import gullet_containment
+    if pit_burial(state,actor) is not None or gullet_containment(state,actor) is not None:
         return blocked
     from towr.domain.pc_drowned_prayer_models import pc_drowned_give_ground_prohibited
     if pc_drowned_give_ground_prohibited(state,actor):return blocked
@@ -161,7 +201,8 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False, a
     from towr.domain.pc_battlefield_movement_models import battlefield_path_available,movement_keeps_briarroot_close
     from towr.domain.pc_scene_feature_models import difficult_terrain_crossed
     origin=before.spatial.placement_for(actor).zone_id
-    source=GiveGroundRequest(state.source.id+':give-ground-query:'+actor+':'+(attacker or 'environment'))
+    source=GiveGroundRequest(state.source.id+':give-ground-query:'+actor+':'+(attacker or 'environment'),
+        destination_preference=destination_preference)
     candidates=[]
     from towr.domain.talent_actor_models import actor_has_talent
     from towr.domain.talent_catalog import TalentId
@@ -170,10 +211,10 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False, a
         else adjacent)
     for destination in destinations:
         path = () if destination == origin else (destination,)
-        if not battlefield_path_available(state,actor,path):
+        if not battlefield_path_available(state,mover,path,monstrous_retreat=monstrous):
             continue
         from towr.domain.pc_portal_give_ground_models import portal_give_ground_route_unavailable
-        if portal_give_ground_route_unavailable(state,actor,destination):
+        if portal_give_ground_route_unavailable(state,mover,destination):
             continue
         flying=any(battlefield_is_midair(before,zone,zone=True) for zone in (origin,destination))
         if difficult_terrain_crossed(state,actor,before,path,moved=True,flying=flying):
@@ -183,13 +224,17 @@ def pc_give_ground_context(state,actor,attacker,*,allow_friendly_source=False, a
             actual=resolve_give_ground(request)
         except ValueError:
             continue
-        following=with_actor_placement(before,actor,destination)
+        following=with_actor_placement(before,mover,destination)
         following=replace(following,spatial=actual.state)
-        if not movement_keeps_briarroot_close(state,actor,following):
+        if not movement_keeps_briarroot_close(state,mover,following):
             continue
         candidates.append((actual.entered_enemy_zone,destination))
     if not candidates:
         return blocked
+    if monstrous:
+        vertical = tuple(air for air, ground in before.air_to_ground if ground == origin)
+        destination = min(candidates,key=lambda row:(row[1] not in vertical,row[0],row[1]))[1]
+        return PcGiveGroundContext(actor,attacker,True,given,destination)
     from towr.domain.pc_fight_as_one_models import pc_crown_give_ground_destination
     selected=pc_crown_give_ground_destination(state,actor,attacker,candidates)
     destination = min(candidates, key=lambda row: (row[0], row[1] != origin, row[1]))[1] if selected is None else selected
@@ -216,6 +261,10 @@ class _AttackDecisions:
 
     def __getattr__(self,name):
         return getattr(self.base,name)
+
+    def choose_monstrosity_impact(self, *, request, owner, choices):
+        from towr.domain.pc_monstrosity_models import monstrosity_impact_choice
+        return monstrosity_impact_choice(self.state, request, self.request.target_id)
 
     def choose_repeated_stagger(self,*,request,allowed_choices):
         if request.id!=self.request.kernel_request.id+':stagger':

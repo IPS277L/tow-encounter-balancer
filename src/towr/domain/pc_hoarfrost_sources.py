@@ -64,12 +64,12 @@ def pc_hoarfrost_staggers(state):
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types,pc_kernel_resolution
     from towr.domain.pc_blunderbuss_models import PcBlunderbussTargetProof,PcBlunderbussNearbyProof
     from towr.domain.pc_cleaving_blow_models import PcCleavingStartProof,PcCleavingTargetProof
-    from towr.domain.pc_warped_form_models import PcWarpedFormActivationProof,PcWarpedFormTargetProof
+    from towr.domain.pc_warped_form_models import STAGGER_WAVE_ACTIVATION_TYPES,PcWarpedFormTargetProof
     from towr.domain.pc_generated_talents import PcWildAttackProof,WildAttackBodyPrice
     attacks={proof.request.kernel_request.id:proof for proof in state.history
         if type(proof) in pc_kernel_attack_types()}
     cleaving={proof.wave_id:proof.trigger.actor_id for proof in state.history if type(proof) is PcCleavingStartProof}
-    warped={proof.activation_id:proof.actor_id for proof in state.history if type(proof) is PcWarpedFormActivationProof}
+    warped={proof.activation_id:proof.actor_id for proof in state.history if type(proof) in STAGGER_WAVE_ACTIVATION_TYPES}
     found=[]
 
     def add(index,actor,request,result):

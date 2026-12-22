@@ -157,7 +157,8 @@ def project_pc_melee_candidate(request: PcMeleeBalanceRequest, counts: tuple[int
         npc_help_policies=tuple(policy for policy in template.npc_help_policies
             if policy.helper_id in keep and policy.beneficiary_id in keep),
         npc_extra_attack_actor_ids=tuple(actor for actor in template.npc_extra_attack_actor_ids if actor in keep),
-        npc_grudge_policies=tuple(policy for policy in template.npc_grudge_policies if policy.actor_id in keep),
+        npc_grudge_policies=tuple(policy for policy in template.npc_grudge_policies
+            if {policy.actor_id,policy.focus_actor_id} <= keep | set(template.player_activation_order)),
         npc_blood_rage_actor_ids=tuple(actor for actor in template.npc_blood_rage_actor_ids if actor in keep),
         npc_flagellant_policies=tuple(policy for policy in template.npc_flagellant_policies if policy.actor_id in keep),
         npc_net_policies=tuple(policy for policy in template.npc_net_policies if policy.actor_id in keep),

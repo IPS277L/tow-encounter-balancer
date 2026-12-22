@@ -20,9 +20,11 @@ if TYPE_CHECKING:
     from towr.domain.pc_weighted_net_models import PcNetIncidentalPickupProof,PcNetApproachProof
     from towr.domain.pc_briarroot_weapon_models import PcBriarrootWeaponApproachProof
     from towr.domain.pc_short_opening_models import PcNpcApproachProof
-    InventoryPreparationProof=(PcHandSwapProof|PcBackupWeaponDrawProof|PcWeaponSwapProof|PcNpcWeaponEquipProof
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof
+    from towr.domain.pc_changeling_models import ChangelingTransformationProof
+    InventoryPreparationProof=(PcRetreatCoverProof|PcHandSwapProof|PcBackupWeaponDrawProof|PcWeaponSwapProof|PcNpcWeaponEquipProof
         |PcShieldReleaseProof|PcShieldDropProof|PcShieldApproachProof|PcNpcShieldDropProof|PcNpcNetDrawProof
-        |PcNetIncidentalPickupProof|PcNetApproachProof|PcBriarrootWeaponApproachProof|PcNpcApproachProof)
+        |PcNetIncidentalPickupProof|PcNetApproachProof|PcBriarrootWeaponApproachProof|PcNpcApproachProof|ChangelingTransformationProof)
 
 
 def inventory_preparation_types():
@@ -35,9 +37,11 @@ def inventory_preparation_types():
     from towr.domain.pc_weighted_net_models import PcNetIncidentalPickupProof,PcNetApproachProof
     from towr.domain.pc_briarroot_weapon_models import PcBriarrootWeaponApproachProof
     from towr.domain.pc_short_opening_models import PcNpcApproachProof
-    return (PcHandSwapProof,PcBackupWeaponDrawProof,PcWeaponSwapProof,PcNpcWeaponEquipProof,
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof
+    from towr.domain.pc_changeling_models import ChangelingTransformationProof
+    return (PcRetreatCoverProof,PcHandSwapProof,PcBackupWeaponDrawProof,PcWeaponSwapProof,PcNpcWeaponEquipProof,
         PcShieldReleaseProof,PcShieldDropProof,PcShieldApproachProof,PcNpcShieldDropProof,PcNpcNetDrawProof,
-        PcNetIncidentalPickupProof,PcNetApproachProof,PcBriarrootWeaponApproachProof,PcNpcApproachProof)
+        PcNetIncidentalPickupProof,PcNetApproachProof,PcBriarrootWeaponApproachProof,PcNpcApproachProof,ChangelingTransformationProof)
 
 
 def inventory_preparation_actor(state,proof):
@@ -103,7 +107,8 @@ class MorrInventoryPreparation:
     @property
     def voluntary(self):
         from towr.domain.pc_shield_models import PcShieldDropProof
-        return type(self.proof) is not PcShieldDropProof
+        from towr.domain.pc_group_retreat_models import PcRetreatCoverProof
+        return type(self.proof) not in (PcShieldDropProof,PcRetreatCoverProof)
     @property
     def source_id(self):
         from towr.domain.pc_faith_combat_models import faith_combat_proof_id

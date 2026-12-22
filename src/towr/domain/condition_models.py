@@ -121,19 +121,34 @@ class ConditionImmunity:
     condition: Condition
     source_talent: object = None
     source_profile: object = field(default=None, kw_only=True)
+    source_swarm: object = field(default=None, kw_only=True)
 
     def __post_init__(self):
         from towr.domain.talent_catalog import TalentId
         from towr.domain.talent_models import AcquiredTalent
         from dataclasses import replace
+        if self.source_swarm is not None:
+            from towr.domain.swarm_models import SwarmSource
+            if (self.source_talent is not None or self.source_profile is not None
+                    or type(self.source_swarm) is not SwarmSource or type(self.condition) is not Condition):
+                raise ValueError('Swarm immunity requires its actual source and typed Condition')
+            replace(self.source_swarm)
+            return
         if self.source_profile is not None:
             from towr.domain.npc_roster_models import NpcDefinition
-            from towr.domain.pc_flagellant_policy_models import FLAGELLANT_DEFINITION_IDS
-            from towr.domain.pc_npc_catalog import validate_pc_book_npc_definition
+            from towr.domain.npc_support_models import npc_support_source
             if (self.source_talent is not None or type(self.source_profile) is not NpcDefinition
-                    or self.source_profile.id not in FLAGELLANT_DEFINITION_IDS or self.condition is not Condition.BROKEN):
-                raise ValueError('printed immunity requires its exact Flagellant definition')
-            validate_pc_book_npc_definition(self.source_profile)
+                    or type(self.condition) is not Condition):
+                raise ValueError('printed immunity requires its actual NPC definition and typed Condition')
+            source = npc_support_source(self.source_profile)
+            if source is not None:
+                replace(source)
+            generated = self.source_profile.generated_components
+            if generated is not None and generated.support != self.source_profile.support:
+                raise ValueError('printed immunity changed its generated ability source')
+            if (source is None or not (source.paragons and self.condition in (Condition.BROKEN,Condition.DISTRACTED)
+                    or source.unbreakable and self.condition is Condition.BROKEN)):
+                raise ValueError('printed immunity requires its exact source ability and Condition')
             return
         if type(self.source_talent) is not AcquiredTalent:
             raise TypeError('Condition immunity retains its complete acquired Talent')
@@ -146,7 +161,14 @@ class ConditionImmunity:
 
     @property
     def rule_id(self):
+        if self.source_swarm is not None:
+            from towr.domain.swarm_models import SWARM_RULE_ID
+            return SWARM_RULE_ID + ':condition-immunity'
         if self.source_profile is not None:
+            from towr.domain.npc_support_models import npc_support_source
+            if npc_support_source(self.source_profile).paragons:
+                from towr.domain.pc_npc_psychology_models import PARAGONS_RULE_ID
+                return PARAGONS_RULE_ID
             from towr.domain.pc_flagellant_policy_models import UNBREAKABLE_RULE_ID
             return UNBREAKABLE_RULE_ID
         return 'RULE-TALENT-002:' + self.source_talent.id.value + '-immunity'
@@ -292,6 +314,7 @@ class StaggerRequest:
     can_leave_zone: bool
     has_given_ground_this_round: bool
     require_choice: bool = field(default=False, kw_only=True)
+    must_choose_wound: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str):
@@ -302,6 +325,7 @@ class StaggerRequest:
             raise TypeError("state must be a ConditionState")
         _validate_bool(self.can_leave_zone, "can_leave_zone")
         _validate_bool(self.require_choice, "require_choice")
+        _validate_bool(self.must_choose_wound, "must_choose_wound")
         _validate_bool(
             self.has_given_ground_this_round,
             "has_given_ground_this_round",

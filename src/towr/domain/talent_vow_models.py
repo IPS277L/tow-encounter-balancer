@@ -17,14 +17,21 @@ def vow_talent(talents, identifier):
 
 
 def actor_condition_immunities(talents, definition=None):
+    swarm = getattr(definition,'swarm',None)
+    if swarm is not None:
+        return tuple(ConditionImmunity(condition,source_swarm=swarm) for condition in Condition)
     distracted = vow_talent(talents, TalentId.QUESTING_VOW)
     broken = vow_talent(talents, TalentId.GRAIL_VOW) or vow_talent(talents, TalentId.UNBREAKABLE)
     immunities = tuple(ConditionImmunity(condition, row) for condition, row in (
         (Condition.DISTRACTED, distracted), (Condition.BROKEN, broken)) if row is not None)
-    if definition is not None and broken is None:
-        from towr.domain.pc_flagellant_policy_models import FLAGELLANT_DEFINITION_IDS
-        if definition.id in FLAGELLANT_DEFINITION_IDS:
-            immunities += (ConditionImmunity(Condition.BROKEN, source_profile=definition),)
+    if definition is not None:
+        from towr.domain.npc_support_models import npc_support_source
+        source = npc_support_source(definition)
+        if source is not None:
+            if distracted is None and source.paragons:
+                immunities += (ConditionImmunity(Condition.DISTRACTED, source_profile=definition),)
+            if broken is None and (source.paragons or source.unbreakable):
+                immunities += (ConditionImmunity(Condition.BROKEN, source_profile=definition),)
     return immunities
 
 

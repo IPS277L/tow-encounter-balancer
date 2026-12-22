@@ -36,6 +36,7 @@ _CONDITION_RECOVER_ACTIONS = {
     (Condition.BLINDED, Skill.AWARENESS): AssistedAction.BLINDED,
     (Condition.DEAFENED, Skill.AWARENESS): AssistedAction.DEAFENED,
     (Condition.DRAINED, Skill.ENDURANCE): AssistedAction.DRAINED,
+    (Condition.DISTRACTED, Skill.WILLPOWER): AssistedAction.REFOCUS,
 }
 
 RECOVER_HELP_SKILLS = {

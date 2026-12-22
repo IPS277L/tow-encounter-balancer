@@ -87,6 +87,8 @@ class PcFaithBattleEndProof:
 
 
 def expected_pc_faith_battle_end(state,outcome=None):
+    from towr.domain.pc_unsteady_models import current_unsteady_fall
+    if current_unsteady_fall(state) is not None:return None
     if _ending(state) is not None or not _expired_ids(state):return None
     from towr.domain.pc_melee_result_models import pc_melee_unsupported
     if pc_melee_unsupported(state) is not None:return None

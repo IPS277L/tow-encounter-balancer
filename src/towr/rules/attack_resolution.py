@@ -64,6 +64,11 @@ def _resolve_attack_after_tests(
         _validate_completed_test(request.defender_test, defender_test)
         assert defender_test is not None
         defender_successes = defender_test.effective_successes
+    from towr.domain.swarm_models import SwarmExterminationImpactSpec
+    if type(request.impact_spec) is SwarmExterminationImpactSpec:
+        return AttackResult(request.id,attacker_test,None,AttackOutcome.EXTERMINATION,
+            attacker_test.effective_successes,request.impact_spec,None,None,None,
+            MissConsequence.NONE,False,(request.impact_spec.rule_id,))
     own_grant = attacker_test.honour_bound
     opposing_grant = defender_test.honour_bound if defender_test is not None else None
     if own_grant is not None and opposing_grant is not None:

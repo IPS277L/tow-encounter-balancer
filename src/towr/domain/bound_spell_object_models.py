@@ -189,7 +189,7 @@ def _same_permission_binding(first,second):
     if (first.id!=second.id or first.gm_confirmation_id!=second.gm_confirmation_id
             or first.method is not second.method or first.required_successes!=second.required_successes
             or left.id!=right.id or not _same(left.reference,right.reference)
-            or left.inventory_owner_actor_id!=right.inventory_owner_actor_id):
+            ):
         return False
     return all(_same(getattr(left.weapon,name),getattr(right.weapon,name))
         for name in ('source','id','initial_actor_id','source_item_id','unit_index'))
@@ -288,7 +288,7 @@ def _validate_request(source,*,history=True):
         if (old.round_state.round_number>source.round_state.round_number
                 or index and old.round_state.round_number<source.previous_attempts[index-1].source.round_state.round_number):
             raise ValueError('object destruction history contains future or nonchronological actions')
-        if old.round_state.round_number==source.round_state.round_number:
+        if old.round_state.round_number==source.round_state.round_number and old.round_state.active_turn.actor_id==actor:
             if old.slot_index>=source.slot_index or not _same(turn.action_slots[old.slot_index-1].execution,previous.action):
                 raise ValueError('object progress lost its actual earlier paid action in this turn')
         used_ids=set(_attempt_ids(old))

@@ -124,7 +124,7 @@ def _skull_order_target(state):
     if item is None or order.target_id not in pc_opponent_ids(state, actor):
         return None
     bodies = bilocation_targets_by_placement(state)
-    for placement in physical_spell_targets(state,(order.target_id,)):
+    for placement in physical_spell_targets(state,(order.target_id,),origin=actor,reachable=True):
         if battlefield_range(state.battlefield,actor,placement) is RangedWeaponRange.EXTREME:
             continue
         body = bodies.get(placement)
@@ -167,6 +167,8 @@ def prepare_skull_attack(state, selected):
     quality = (QualityModifier(SKULL_RULE_ID + ':known-shot', TestQuality.GRIM),) if sight.known_column_shot else ()
     attack = TestRequest(identifier + ':attack', InlineProfile(3, 3), sight.modifiers, quality)
     from towr.domain.pc_platter_models import platter_attack_test
+    from towr.domain.pc_npc_psychology_models import npc_psychology_attack_test
+    attack = npc_psychology_attack_test(state,target,attack)
     attack = platter_attack_test(state,actor,target,attack)
     skill = protection = None
     if not pc_actor_injury(state, target).conditions.has(Condition.DEFENCELESS):

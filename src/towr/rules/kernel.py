@@ -123,6 +123,30 @@ def _resolve_kernel_attack_after_test(
     ADR-0056 uses this private seam only after validating the selected Protection
     and consuming its pre-Test Crushed Rib. It never rolls either Test again.
     """
+    from towr.domain.swarm_models import (is_swarm_injury, complete_swarm_progress,
+        SwarmExterminationImpactSpec, SWARM_RULE_ID, swarm_direct_defeat, SwarmDefeatKind)
+    if type(request.attack.impact_spec) is SwarmExterminationImpactSpec:
+        from towr.domain.exacting_test_models import ExactingTestContributionRequest
+        from towr.rules.exacting_test_resolution import complete_exacting_test_contribution
+        spec = request.attack.impact_spec
+        contribution = complete_exacting_test_contribution(ExactingTestContributionRequest(
+            request.id+':extermination',request.target_state.swarm_progress,spec.actor_id,
+            request.attack.attacker_test),attack.attacker_test)
+        return ResolutionResult(request.id,attack,None,complete_swarm_progress(request.target_state,contribution),
+            None,None,None,None,None,(),swarm_extermination=contribution,
+            applied_secondary_rule_ids=(spec.rule_id,))
+    if is_swarm_injury(request.target_state) and attack.outcome is AttackOutcome.HIT:
+        from towr.domain.pc_hail_arrow_models import is_hail_impact
+        kind = SwarmDefeatKind.ZONE_ATTACK if is_hail_impact(attack.impact_spec) else None
+        if kind is not None:
+            return ResolutionResult(request.id,attack,None,swarm_direct_defeat(request.target_state,request.id,kind),
+                None,None,None,None,None,(),applied_secondary_rule_ids=(SWARM_RULE_ID+':zone_attack',))
+        # A non-exterminating physical or magical single-target attack cannot
+        # take away individual Wounds or Conditions from a Swarm. Hazard
+        # attacks still retain their genuine avoidance continuation.
+        if not isinstance(attack.impact_spec,HazardImpactSpec):
+            return ResolutionResult(request.id,attack,None,request.target_state,None,None,None,None,None,(),
+                applied_secondary_rule_ids=(SWARM_RULE_ID+':wound-immunity',))
     if attack.outcome is AttackOutcome.MISS:
         follow_ups = ()
         if attack.miss_consequence is MissConsequence.STAGGER_ATTACKER:
@@ -140,10 +164,20 @@ def _resolve_kernel_attack_after_test(
             follow_ups=follow_ups,
         )
 
+    from towr.domain.gullet_models import GulletImpactSpec
+    if type(attack.impact_spec) is GulletImpactSpec:
+        if attack.impact_spec!=request.attack.impact_spec:
+            raise ValueError('Swallow Whole changed its actual successful Attack')
+        return ResolutionResult(request.id,attack,None,request.target_state,None,None,None,None,None,(),
+            applied_secondary_rule_ids=(attack.impact_spec.rule_id,))
+
     effective_request, applied_secondary_rule_ids = (
         _apply_pre_stagger_secondary(request)
     )
-    if isinstance(attack.impact_spec, BrawnDisplacementImpactSpec):
+    from towr.domain.giant_models import GiantThrowImpactSpec
+    if type(attack.impact_spec) is GiantThrowImpactSpec:
+        result=_resolve_wound(effective_request,attack,effective_request.target_state,rng,decisions)
+    elif isinstance(attack.impact_spec, BrawnDisplacementImpactSpec):
         if (type(attack.impact_spec) is not BrawnDisplacementImpactSpec
                 or attack.impact_spec != request.attack.impact_spec
                 or attack.request_id != request.attack.id):
@@ -178,7 +212,7 @@ def _resolve_kernel_attack_after_test(
                 rng,
                 decisions,
             )
-        elif effective_request.target_policy is TargetInjuryPolicy.MONSTROSITY:
+        elif effective_request.target_policy is TargetInjuryPolicy.MONSTROSITY or effective_request.mounted_monstrosity is not None:
             result = _resolve_monstrosity(
                 effective_request,
                 attack,
@@ -409,6 +443,7 @@ def stagger_impact_request_for_kernel(request: KernelAttackRequest,
         target_effect_immunities=request.target_effect_immunities,
         minion_stagger_defeat=request.minion_stagger_defeat,
         first_stagger_wound=request.first_stagger_wound,
+        must_choose_wound=request.must_choose_wound,
         fixed_character_wound=request.fixed_character_wound,
         living_profile_harm=request.living_profile_harm,
         bilocation_target=request.bilocation_target,
@@ -676,7 +711,7 @@ def _resolve_monstrosity(
     rng: RandomSource,
     decisions: ResolutionDecisionProvider | None,
 ) -> ResolutionResult:
-    assert isinstance(request.target_state, ProfileInjuryState)
+    assert isinstance(request.target_state, ProfileInjuryState) or request.mounted_monstrosity is not None
     assert attack.damage is not None
     assert attack.effective_resilience is not None
     impact = resolve_monstrosity_impact(
@@ -689,7 +724,9 @@ def _resolve_monstrosity(
         decisions=decisions,
     )
     if impact.reaction_requested:
-        assert request.monstrosity_reaction is not None
+        mounted=request.mounted_monstrosity
+        reaction=request.monstrosity_reaction if mounted is None else mounted.reaction
+        assert reaction is not None
         return ResolutionResult(
             request_id=request.id,
             attack=attack,
@@ -703,9 +740,9 @@ def _resolve_monstrosity(
             follow_ups=(
                 MonstrosityReactionRequest(
                     resolution_id=request.id,
-                    reaction=request.monstrosity_reaction,
+                    reaction=reaction,
                     additional_profile_wounds=(
-                        request.additional_profile_wounds
+                        request.additional_profile_wounds if mounted is None else ()
                     ),
                     give_ground_or_wound_effects=tuple(
                         effect
@@ -716,10 +753,10 @@ def _resolve_monstrosity(
                         )
                     ),
                     target_effect_immunities=(
-                        request.target_effect_immunities
+                        request.target_effect_immunities if mounted is None else mounted.immunities
                     ),
-                    wound_negation_options=request.wound_negation_options,
-                    target_id=request.target_id,
+                    wound_negation_options=request.wound_negation_options if mounted is None else mounted.wound_negation_options,
+                    target_id=request.target_id if mounted is None else mounted.body_id,
                 ),
             ),
         )

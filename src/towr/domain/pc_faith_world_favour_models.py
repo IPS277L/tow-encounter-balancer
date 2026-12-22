@@ -51,10 +51,15 @@ class PcFaithWorldFavours:
             ('witnesses','ranald_witnesses',favour.ranald_witnesses_cannot_agree),
             ('speech','verena_speech',favour.verena_credible_to),
             ('references','verena_references',favour.verena_reference))
+        from towr.domain.pc_taal_priest_models import innate_taal_favour
         for name,collection,query in queries:
-            rows=() if owner is None or world is None else tuple(
-                (fact,query(owner.observance,fact)) for fact in getattr(world,collection)
-                if fact.actor_id==self.actor_id)
+            if name=='following' and world is not None and innate_taal_favour(self.source,self.actor_id):
+                rows=tuple((fact,fact.being_followed if fact.in_wilderness else None)
+                    for fact in world.taal_following if fact.actor_id==self.actor_id)
+            else:
+                rows=() if owner is None or world is None else tuple(
+                    (fact,query(owner.observance,fact)) for fact in getattr(world,collection)
+                    if fact.actor_id==self.actor_id)
             object.__setattr__(self,name,rows)
         water=() if owner is None or world is None else tuple(
             favour.manann_water_protection(owner.observance,fact)

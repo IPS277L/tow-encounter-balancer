@@ -5,6 +5,7 @@ injury witness against its real Near Miss, spell and condition prefix.
 """
 from tests.support.generated_weapon_sources import initial_generated_weapons
 from tests.support.armour_fixtures import light_loadout
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind
 from towr.domain.armour_models import BodyArmour
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
@@ -174,7 +175,8 @@ class PcMountTests(unittest.TestCase):
         self.assertEqual(pc_mounted_attack_effects(state, 'pc2', 'minion1', is_charge=True), ())
         original=state.source.enemies[0]
         definition=replace(original.definition,id='authored:monstrosity',source_rule_id='authored:monstrosity',
-            injury_policy=TargetInjuryPolicy.MONSTROSITY,generated_components=None,
+            injury_policy=TargetInjuryPolicy.MONSTROSITY,
+            monstrosity=MonstrositySource(2,MonstrosityReactionKind.UNDEAD,'gm:fixture-monster'),generated_components=None,
             attacks=original.definition.attacks[:1],protection=original.definition.protection[-1:])
         monster=replace(original,definition=definition,state=replace(original.state,definition_id=definition.id,
             available_attack_ids=(definition.attacks[0].id,)))

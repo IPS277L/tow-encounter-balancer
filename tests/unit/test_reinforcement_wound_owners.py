@@ -8,6 +8,7 @@ from dataclasses import replace
 from unittest import TestCase
 
 from tests.helpers import SequenceRandom
+from towr.domain.brute_wound_models import BruteWoundSource
 from tests.unit.test_faith_miracle_reinforcements import authored,components
 from tests.unit.test_summon_defeat_consumer import prepare_attack,execute,NoRoll
 from towr.domain._pc_wound_projection import project_pc_wound_step
@@ -66,7 +67,9 @@ class ReinforcementWoundOwnerTests(TestCase):
         template=offer.reinforcements[0]
         specs=(*offer.reinforcements,
             replace(template,id='generic-brute',npc=authored()),
-            replace(template,id='champion',npc=components(champion=True)))
+            replace(template,id='champion',npc=components(champion=True)),
+            replace(template,id='banded-brute',npc=replace(authored(),definition=replace(authored().definition,
+                brute_wounds=BruteWoundSource('gm:band',drained_from_wounds=1)))))
         offer=replace(offer,reinforcements=specs)
         def birth(outcome):
             selected=replace(context,miracle_offers=(offer,),summon_defeat_disposition=outcome)
@@ -102,6 +105,15 @@ class ReinforcementWoundOwnerTests(TestCase):
         updates=project(state,PcProfileWoundProof(result.state_change,None))
         self.assertEqual(updates['reinforcements'][2].snapshot.state.injury,result.state)
         self.assertFalse(updates['reinforcements'][2].snapshot.state.injury.conditions.has(Condition.DRAINED))
+
+    def test_actual_arrival_uses_its_confirmed_brute_band(self):
+        row=self.birth.reinforcements[4]
+        proof=execute(prepare_attack(self.birth,self.foe,row.source.actor_id))
+        state=after_attack(self.birth,proof)
+        result=proof.execution.resolution.profile_wound
+        updates=project(state,PcProfileWoundProof(result.state_change,None))
+        self.assertEqual(updates['reinforcements'][4].snapshot.state.injury.wounds,1)
+        self.assertTrue(updates['reinforcements'][4].snapshot.state.injury.conditions.has(Condition.DRAINED))
 
     def test_wolf_helper_preserves_current_independent_condition_and_rejects_foreign_source(self):
         row=self.birth.reinforcements[0]

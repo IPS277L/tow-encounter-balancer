@@ -102,7 +102,7 @@ def _requires_canonical_frame(template):
     from towr.domain.pc_social_illusion_models import has_social_illusions
     if (active_environment_scene(source.battlefield) or source.battlefield.ignite_missiles or source.battlefield.smash_objects
             or source.battlefield.fire_zones or source.battlefield.rust_objects or source.battlefield.earth_spirit_orders
-            or source.battlefield.crystal_columns or source.battlefield.shimmering_beasts
+            or source.battlefield.crystal_columns or source.battlefield.shimmering_beasts or source.battlefield.shimmering_twins
             or has_social_illusions(source.battlefield) or source.battlefield.apparitions or source.battlefield.throw_voices
             or source.battlefield.bilocations or source.battlefield.undead_creatures
             or source.battlefield.necromancy_corpses or source.battlefield.age_facts or source.battlefield.seances or source.battlefield.spectral_steeds):

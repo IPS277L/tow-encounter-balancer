@@ -20,6 +20,7 @@ from towr.domain.pc_last_rites_models import (
 from towr.domain.pc_melee_result_models import prepare_pc_melee_state
 from towr.domain.pc_prayer_action_models import build_pc_prayer_action,execute_pc_prayer_action
 from towr.domain.resolution_models import TargetInjuryPolicy
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind
 from towr.domain.test_models import Skill
 from towr.domain.wound_lifecycle_models import CharacterWoundLifecycleRollRequest,CharacterWoundLifecycleRollResult
 from towr.rules.injury_resolution import resolve_profile_wound
@@ -37,6 +38,7 @@ def scene(*,policy=TargetInjuryPolicy.MINION,corpse=False,undead=True):
         protection=replace(old.definition.protection[0],skill=Skill.ATHLETICS,
             source_rule_id='authored:undead:athletics')
         enemy=replace(old,definition=replace(old.definition,injury_policy=policy,wound_limit=3,
+            monstrosity=MonstrositySource(2,MonstrosityReactionKind.UNDEAD,'gm:fixture-monster') if policy is TargetInjuryPolicy.MONSTROSITY else None,
             protection=(protection,)),
             state=replace(old.state,injury=ProfileInjuryState(0,3)))
         initial=replace(initial,enemies=(enemy,))

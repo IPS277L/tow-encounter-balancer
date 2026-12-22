@@ -18,6 +18,7 @@ CROWN_OF_ANTLERS_RULE_ID = "RULE-PROFILE-MONSTER-002:crown-of-antlers"
 DUELLIST_BLADES_RULE_ID = "RULE-MAGIC-ITEM-003:duellist-second-attack"
 PIN_AND_TEAR_RULE_ID = 'BOOK-GM-GUIDE:1.1:p136:white_wolf:pin-and-tear'
 QUICK_THROW_RULE_ID = 'RULE-TALENT-002:quick-throw'
+FURIOUS_CHARGE_RULE_ID = 'BOOK-GM-GUIDE:1.1:p164:orc-boss:furious-charge'
 
 
 class CombatSide(str, Enum):
@@ -179,8 +180,11 @@ class CombatActionAbandonment:
         if type(self.declaration) is not CombatActionDeclaration:
             raise TypeError('abandoned action retains its exact original declaration')
         replace(self.declaration)
-        if type(self.rule_id) is not str or self.rule_id!='RULE-HEALTH-008:broken-committed-action':
-            raise ValueError('abandonment requires its actual compulsory Broken source')
+        if type(self.rule_id) is not str or self.rule_id not in ('RULE-HEALTH-008:broken-committed-action',
+                'RULE-PROFILE-MONSTER-012:quickening-storm-charge-abandoned',
+                'BOOK-GM-GUIDE:1.1:p149:drunken-rampage:charge-abandoned',
+                'RULE-COMBAT-014:reaction-charge-abandoned'):
+            raise ValueError('abandonment requires its actual compulsory interruption source')
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +226,34 @@ class EnduringStrengthGrant:
             raise ValueError("Enduring Strength requires this actor's first Attack")
         if self.first_target_id == self.target_id:
             raise ValueError("Enduring Strength requires a different target")
+
+
+@dataclass(frozen=True, slots=True)
+class FuriousChargeGrant:
+    actor_id: str
+    round_number: int
+    slot_request_id: str
+    first_execution: ActionExecutionReceipt
+    successful_attack_id: str
+    first_target_id: str
+    target_id: str
+    mount_attack: bool
+
+    def __post_init__(self):
+        for value in (self.actor_id,self.slot_request_id,self.successful_attack_id,self.first_target_id,self.target_id):
+            _validate_non_empty_string(value,'Furious Charge source or target')
+        if type(self.round_number) is not int or self.round_number < 1:
+            raise ValueError('Furious Charge requires its actual round')
+        if type(self.mount_attack) is not bool:
+            raise TypeError('Furious Charge retains its actual mounted attack choice')
+        if type(self.first_execution) is not ActionExecutionReceipt:
+            raise TypeError('Furious Charge requires its exact first Charge receipt')
+        receipt = replace(self.first_execution)
+        if (receipt.actor_id != self.actor_id or receipt.round_number != self.round_number
+                or receipt.slot_index != 1 or receipt.executor_rule_id != 'RULE-COMBAT-004:attack-action-execution'
+                or receipt.declaration != CombatActionDeclaration(CombatActionKind.MANOEUVRE,manoeuvre=ManoeuvreKind.CHARGE)
+                or self.first_target_id == self.target_id or self.actor_id == self.target_id):
+            raise ValueError('Furious Charge requires its actual completed Charge and different enemy')
 
 
 def _validate_crown_declaration(declaration: CombatActionDeclaration) -> None:
@@ -271,7 +303,9 @@ class CrownOfAntlersGrant:
                 or self.first_execution.round_number != self.round_number
                 or self.first_execution.slot_index != 1
                 or self.first_execution.executor_rule_id != 'RULE-COMBAT-004:attack-action-execution'
-                or self.first_execution.declaration.kind is not CombatActionKind.ATTACK):
+                or self.first_execution.declaration not in (
+                    CombatActionDeclaration(CombatActionKind.ATTACK),
+                    CombatActionDeclaration(CombatActionKind.MANOEUVRE,manoeuvre=ManoeuvreKind.CHARGE))):
             raise ValueError('Crown requires this actor and round first Attack receipt')
         if self.first_target_id != self.target_id or self.attack_id != 'trample':
             raise ValueError('Crown permits only Trample against the first Attack target')
@@ -331,6 +365,7 @@ class CombatActionSlot:
     pin_and_tear: SummonedPinAndTearGrant | None = field(default=None, kw_only=True)
     fight_as_one: FightAsOneGrant | FightAsOneThirdActionGrant | None = field(default=None,kw_only=True)
     quick_throw: QuickThrowGrant | None = field(default=None, kw_only=True)
+    furious_charge: FuriousChargeGrant | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.index, int) or isinstance(self.index, bool):
@@ -355,6 +390,19 @@ class CombatActionSlot:
             _validate_non_empty_string(self.grant_rule_id, "grant_rule_id")
         elif self.grant_rule_id is not None:
             raise ValueError("only an Ability action grant may name a Rule ID")
+        if self.furious_charge is not None:
+            from towr.domain.pc_ogre_combat_models import OgreChargeGrant
+            if type(self.furious_charge) not in (FuriousChargeGrant,OgreChargeGrant):
+                raise TypeError('Furious Charge requires its exact typed grant')
+            replace(self.furious_charge)
+            if (self.index != 2 or self.grant is not ActionSlotGrant.ABILITY
+                    or self.grant_rule_id != (self.furious_charge.rule_id if type(self.furious_charge) is OgreChargeGrant else FURIOUS_CHARGE_RULE_ID)
+                    or self.declaration != CombatActionDeclaration(CombatActionKind.ATTACK)
+                    or any(value is not None for value in (self.enduring_strength,self.crown_of_antlers,
+                        self.duellist_blades,self.rapid_reload,self.pin_and_tear,self.fight_as_one,self.quick_throw))):
+                raise ValueError('Furious Charge grants exactly one uncombined second Attack')
+        elif self.grant_rule_id in (FURIOUS_CHARGE_RULE_ID,'BOOK-GM-GUIDE:1.1:VII:103:ogre-charge'):
+            raise ValueError('Furious Charge Rule ID alone cannot reserve an action')
         if self.quick_throw is not None:
             from towr.domain.pc_quick_throw_models import QuickThrowGrant
             if type(self.quick_throw) is not QuickThrowGrant:
@@ -385,7 +433,8 @@ class CombatActionSlot:
             raise ValueError('Fight As One Rule ID alone cannot grant an action')
         if self.pin_and_tear is not None:
             from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
-            if type(self.pin_and_tear) is not SummonedPinAndTearGrant:
+            from towr.domain.pc_natural_combat_models import NaturalPinAndTearGrant
+            if type(self.pin_and_tear) not in (SummonedPinAndTearGrant,NaturalPinAndTearGrant):
                 raise TypeError('Pin and Tear requires its exact source-bound grant')
             grant = replace(self.pin_and_tear)
             if any(value is not None for value in (
@@ -397,7 +446,7 @@ class CombatActionSlot:
                 raise ValueError('Pin and Tear grants exactly one Ability Attack action2')
         elif self.grant_rule_id == PIN_AND_TEAR_RULE_ID:
             raise ValueError('Pin and Tear Rule ID alone cannot authorize an action')
-        from towr.domain.talent_action_grant_models import RAPID_RELOAD_RULE_ID, RapidReloadGrant
+        from towr.domain.talent_action_grant_models import RAPID_RELOAD_RULE_ID, SHARPSHOOTER_RAPID_RELOAD_RULE_ID, RapidReloadGrant
         if self.rapid_reload is not None:
             if type(self.rapid_reload) is not RapidReloadGrant:
                 raise TypeError('Rapid Reload requires its exact typed grant')
@@ -406,10 +455,10 @@ class CombatActionSlot:
                     self.enduring_strength, self.crown_of_antlers, self.duellist_blades)):
                 raise ValueError('Rapid Reload cannot combine with another action grant')
             if (self.index != 2 or self.grant is not ActionSlotGrant.ABILITY
-                    or self.grant_rule_id != RAPID_RELOAD_RULE_ID
+                    or self.grant_rule_id != grant.rule_id
                     or self.declaration != CombatActionDeclaration(grant.action_kind)):
                 raise ValueError('Rapid Reload grants exactly its selected Ability action2')
-        elif self.grant_rule_id == RAPID_RELOAD_RULE_ID:
+        elif self.grant_rule_id in (RAPID_RELOAD_RULE_ID,SHARPSHOOTER_RAPID_RELOAD_RULE_ID):
             raise ValueError('Rapid Reload Rule ID alone cannot authorize an action')
         if self.duellist_blades is not None:
             if self.enduring_strength is not None or self.crown_of_antlers is not None:
@@ -506,6 +555,11 @@ class CombatTurnState:
         repeated_attack = False
         for slot in slots:
             replace(slot)
+            if slot.furious_charge is not None:
+                grant = slot.furious_charge
+                if grant.actor_id != self.actor_id or slots[0].execution != grant.first_execution:
+                    raise ValueError('Furious Charge belongs to another actual first Charge')
+                repeated_attack = True
             if slot.quick_throw is not None:
                 grant = slot.quick_throw
                 if grant.actor_id != self.actor_id or slots[0].execution != grant.first_execution:
@@ -690,6 +744,9 @@ class CombatRoundState:
             if any(slot.quick_throw is not None and slot.quick_throw.round_number != self.round_number
                     for slot in self.active_turn.action_slots):
                 raise ValueError('Quick Throw grant belongs to another round')
+            if any(slot.furious_charge is not None and slot.furious_charge.round_number != self.round_number
+                    for slot in self.active_turn.action_slots):
+                raise ValueError('Furious Charge grant belongs to another round')
             for slot in self.active_turn.action_slots:
                 if slot.duellist_blades is not None:
                     target = _participant_for(participants, slot.duellist_blades.target_id)
@@ -763,6 +820,7 @@ class CombatActionSlotRequest:
     pin_and_tear: SummonedPinAndTearGrant | None = field(default=None, kw_only=True)
     fight_as_one: FightAsOneGrant | FightAsOneThirdActionGrant | None = field(default=None,kw_only=True)
     quick_throw: QuickThrowGrant | None = field(default=None, kw_only=True)
+    furious_charge: FuriousChargeGrant | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "action slot request id")
@@ -781,6 +839,22 @@ class CombatActionSlotRequest:
             raise ValueError("only an Ability action grant may name a Rule ID")
         if not isinstance(self.allows_second_improvise, bool):
             raise TypeError("allows_second_improvise must be a boolean")
+        if self.furious_charge is not None:
+            from towr.domain.pc_ogre_combat_models import OgreChargeGrant
+            if type(self.furious_charge) not in (FuriousChargeGrant,OgreChargeGrant):
+                raise TypeError('Furious Charge reservation requires its exact typed grant')
+            grant = replace(self.furious_charge)
+            turn = self.state.active_turn
+            if (turn is None or turn.actor_id != self.actor_id or grant.actor_id != self.actor_id
+                    or grant.round_number != self.state.round_number or grant.slot_request_id != self.id
+                    or len(turn.action_slots) != 1 or turn.action_slots[0].execution != grant.first_execution):
+                raise ValueError('Furious Charge reservation changed its actual first Charge')
+            CombatActionSlot(2,self.declaration,self.grant,self.grant_rule_id,
+                enduring_strength=self.enduring_strength,crown_of_antlers=self.crown_of_antlers,
+                duellist_blades=self.duellist_blades,rapid_reload=self.rapid_reload,pin_and_tear=self.pin_and_tear,
+                fight_as_one=self.fight_as_one,quick_throw=self.quick_throw,furious_charge=grant)
+        elif self.grant_rule_id in (FURIOUS_CHARGE_RULE_ID,'BOOK-GM-GUIDE:1.1:VII:103:ogre-charge'):
+            raise ValueError('Furious Charge Rule ID alone cannot reserve an action')
         if self.quick_throw is not None:
             from towr.domain.pc_quick_throw_models import QuickThrowGrant
             if type(self.quick_throw) is not QuickThrowGrant:
@@ -822,7 +896,8 @@ class CombatActionSlotRequest:
             raise ValueError('Fight As One Rule ID alone cannot reserve an action')
         if self.pin_and_tear is not None:
             from towr.domain.pc_summoned_attack_models import SummonedPinAndTearGrant
-            if type(self.pin_and_tear) is not SummonedPinAndTearGrant:
+            from towr.domain.pc_natural_combat_models import NaturalPinAndTearGrant
+            if type(self.pin_and_tear) not in (SummonedPinAndTearGrant,NaturalPinAndTearGrant):
                 raise TypeError('Pin and Tear reservation requires its exact typed grant')
             grant = replace(self.pin_and_tear)
             turn = self.state.active_turn
@@ -835,7 +910,7 @@ class CombatActionSlotRequest:
                 duellist_blades=self.duellist_blades, rapid_reload=self.rapid_reload, pin_and_tear=grant)
         elif self.grant_rule_id == PIN_AND_TEAR_RULE_ID:
             raise ValueError('Pin and Tear Rule ID alone cannot reserve an action')
-        from towr.domain.talent_action_grant_models import RAPID_RELOAD_RULE_ID, RapidReloadGrant
+        from towr.domain.talent_action_grant_models import RAPID_RELOAD_RULE_ID, SHARPSHOOTER_RAPID_RELOAD_RULE_ID, RapidReloadGrant
         if self.rapid_reload is not None:
             if type(self.rapid_reload) is not RapidReloadGrant:
                 raise TypeError('Rapid Reload reservation requires its exact typed grant')
@@ -851,7 +926,7 @@ class CombatActionSlotRequest:
             CombatActionSlot(2, self.declaration, self.grant, self.grant_rule_id,
                 enduring_strength=self.enduring_strength, crown_of_antlers=self.crown_of_antlers,
                 duellist_blades=self.duellist_blades, rapid_reload=grant)
-        elif self.grant_rule_id == RAPID_RELOAD_RULE_ID:
+        elif self.grant_rule_id in (RAPID_RELOAD_RULE_ID,SHARPSHOOTER_RAPID_RELOAD_RULE_ID):
             raise ValueError('Rapid Reload Rule ID alone cannot reserve an action')
         if self.duellist_blades is not None:
             if self.enduring_strength is not None or self.crown_of_antlers is not None:

@@ -84,5 +84,6 @@ def project_magic_minion_ack(state,proof):
     from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_actor_npc_update
     from towr.domain.pc_weighted_net_models import weighted_nets_after_equipment
     enemy=pc_actor_npc_snapshot(state,proof.target_id)
-    dropped=replace(enemy,state=replace(enemy.state,wields_weapon=False,available_attack_ids=()))
+    from towr.domain.pc_minion_defeat_models import minion_defeat_equipment_snapshot
+    dropped=minion_defeat_equipment_snapshot(enemy)
     return weighted_nets_after_equipment(state,proof,pc_actor_npc_update(state,proof.target_id,snapshot=dropped))

@@ -36,7 +36,8 @@ def snake_charmer_permission(state,attacker,defender):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.talent_actor_models import actor_acquired_talents
     source = active_distract_source(state,attacker)
-    if (source is None or source.actor_id != defender
+    from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+    if (source is None or type(source) is PcWyvernStenchProof or source.actor_id != defender
             or pc_actor_injury(state,defender).conditions.has(Condition.DEFENCELESS)):
         return None
     talent = next((row for row in actor_acquired_talents(state,defender)
@@ -52,6 +53,8 @@ def snake_charmer_alternative(state,permission,identifier):
         raise ValueError('the Snake Charmer must own the current distraction')
     alternate = _social_test(state,offer.actor_id,identifier,offer.skill,offer.target_id,
         sight_required=offer.skill not in (Skill.CHARM,Skill.LEADERSHIP))
+    from towr.domain.pc_greenskin_magic_models import greenskin_protection_modifiers
+    alternate=replace(alternate,dice_modifiers=(*alternate.dice_modifiers,*greenskin_protection_modifiers(state,offer.actor_id)))
     if (not pc_actor_injury(state,offer.actor_id).conditions.has(Condition.DRAINED)
             and beast_or_monster(state,offer.target_id)):
         alternate = replace(alternate,quality_modifiers=(*alternate.quality_modifiers,
@@ -84,7 +87,8 @@ def taunter_attack_test(state,actor,target,test):
     from towr.domain.pc_actor_models import pc_actor_side
     from towr.domain.talent_actor_models import actor_has_talent
     source = active_distract_source(state,actor)
-    if (source is None or source.actor_id == target
+    from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+    if (source is None or type(source) is PcWyvernStenchProof or source.actor_id == target
             or pc_actor_side(state,actor) is pc_actor_side(state,source.actor_id)
             or not actor_has_talent(state,source.actor_id,TalentId.TAUNTER)):
         return test

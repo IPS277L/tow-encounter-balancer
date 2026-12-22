@@ -79,7 +79,7 @@ class PlatterArrivalSource:
                     for row in scene.spectral_steeds):
                 raise ValueError('Platter spectral steed requires its actual declared source')
 
-    def actor(self,state):
+    def actor(self,state,*,require_present=True):
         """Count actual arrivals including departed predecessors, then check presence."""
         kind = self.kind
         owner = self.owner_id
@@ -124,7 +124,7 @@ class PlatterArrivalSource:
         if len(matches) < self.occurrence:
             return None
         actor = matches[self.occurrence-1]
-        return actor if _present_diner(state,actor) else None
+        return actor if not require_present or _present_diner(state,actor) else None
 
 
 def _present_diner(state,actor):

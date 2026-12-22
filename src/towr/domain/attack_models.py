@@ -16,6 +16,7 @@ from towr.domain.brawn_impact_models import BrawnDisplacementImpactSpec
 class AttackOutcome(str, Enum):
     HIT = "hit"
     MISS = "miss"
+    EXTERMINATION = 'extermination'
 
 
 class ImpactOutcome(str, Enum):
@@ -51,11 +52,13 @@ class ResilienceProfile:
     armoured: bool | None = field(default=None, kw_only=True)
     mundane_armour_ward: bool = field(default=False, kw_only=True)
     non_armour_bonus: int = field(default=0, kw_only=True)
+    sundering_loss: int = field(default=0, kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_negative_int(self.toughness, "toughness")
         _validate_non_negative_int(self.bonus, "resilience bonus")
         _validate_non_negative_int(self.non_armour_bonus, "non-armour resilience bonus")
+        _validate_non_negative_int(self.sundering_loss, "sundering loss")
         if self.non_armour_bonus > self.bonus:
             raise ValueError("non-armour Resilience must be part of the total bonus")
         if self.armoured is not None and type(self.armoured) is not bool:
@@ -64,11 +67,11 @@ class ResilienceProfile:
 
     @property
     def total(self) -> int:
-        return self.toughness + self.bonus
+        return max(1,self.toughness + self.bonus - self.sundering_loss) if self.sundering_loss else self.toughness + self.bonus
 
     @property
     def without_armour(self) -> int:
-        return self.toughness + self.non_armour_bonus
+        return max(1,self.toughness + self.non_armour_bonus - self.sundering_loss) if self.sundering_loss else self.toughness + self.non_armour_bonus
 
     @property
     def is_armoured(self) -> bool:
@@ -274,7 +277,11 @@ class HazardImpactSpec:
         )
 
 
-ImpactSpec = DamageImpactSpec | ConditionImpactSpec | HazardImpactSpec | BrawnDisplacementImpactSpec
+from towr.domain.swarm_models import SwarmExterminationImpactSpec
+from towr.domain.gullet_models import GulletImpactSpec
+from towr.domain.giant_models import GiantThrowImpactSpec
+
+ImpactSpec = DamageImpactSpec | ConditionImpactSpec | HazardImpactSpec | BrawnDisplacementImpactSpec | SwarmExterminationImpactSpec | GulletImpactSpec | GiantThrowImpactSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,7 +426,7 @@ class AttackRequest:
             raise TypeError("defender_test must be a TestRequest or None")
         if not isinstance(
             self.impact_spec,
-            (DamageImpactSpec, ConditionImpactSpec, HazardImpactSpec, BrawnDisplacementImpactSpec),
+            (DamageImpactSpec, ConditionImpactSpec, HazardImpactSpec, BrawnDisplacementImpactSpec, SwarmExterminationImpactSpec,GulletImpactSpec,GiantThrowImpactSpec),
         ):
             raise TypeError("impact_spec must be an ImpactSpec")
         if isinstance(self.impact_spec, BrawnDisplacementImpactSpec):
@@ -427,6 +434,21 @@ class AttackRequest:
                 raise TypeError('Brawn displacement requires its exact committed source')
             from dataclasses import replace
             replace(self.impact_spec)
+        if type(self.impact_spec) is SwarmExterminationImpactSpec:
+            from dataclasses import replace
+            replace(self.impact_spec)
+            if self.defender_test is not None or self.secondary_effects or self.tie_break is not None:
+                raise ValueError('Swarm Extermination is an unopposed contribution without on-hit effects')
+        if type(self.impact_spec) is GulletImpactSpec:
+            from dataclasses import replace
+            replace(self.impact_spec)
+            if not self.is_close_range or self.secondary_effects:
+                raise ValueError('Swallow Whole needs the actual Close attack without other impacts')
+        if type(self.impact_spec) is GiantThrowImpactSpec:
+            from dataclasses import replace
+            replace(self.impact_spec)
+            if not self.is_close_range:
+                raise ValueError('Get Lost requires a real Close enemy')
         _validate_bool(self.is_close_range, "is_close_range")
         _validate_bool(self.attacker_is_staggered, "attacker_is_staggered")
         if self.close_miss_stagger_immunity_rule_id is not None:
@@ -452,11 +474,15 @@ class AttackRequest:
         if len(set(rule_ids)) != len(rule_ids):
             raise ValueError("secondary effect rule_ids must be unique")
         if not isinstance(self.impact_spec, DamageImpactSpec):
-            if any(isinstance(item, ConditionOnHitSpec) for item in effects):
+            from towr.domain.pc_mount_models import GIANT_SPIDER_RIDER_RULE_ID
+            if any(isinstance(item, ConditionOnHitSpec) and not (
+                    item.rule_id==GIANT_SPIDER_RIDER_RULE_ID and item.condition is Condition.DRAINED
+                    and item.classification is EffectClassification.UNCLASSIFIED) for item in effects):
                 raise ValueError("on-hit Conditions require a normal DamageImpactSpec")
             if any(isinstance(item, ConditionOnGiveGroundOrWoundSpec) for item in effects):
                 from towr.domain.weapon_impact_preparation import is_blast_impact, is_stagger_weapon_impact
-                if not (is_stagger_weapon_impact(self.impact_spec) or is_blast_impact(self.impact_spec)):
+                if not (is_stagger_weapon_impact(self.impact_spec) or is_blast_impact(self.impact_spec)
+                        or type(self.impact_spec) is GiantThrowImpactSpec):
                     raise ValueError("outcome Conditions require an impact that can cause a Wound or Give Ground")
         object.__setattr__(self, "secondary_effects", effects)
 

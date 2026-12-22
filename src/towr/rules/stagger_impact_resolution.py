@@ -79,6 +79,10 @@ def resolve_stagger_impact(
     decisions: StaggerImpactDecisionProvider | None = None,
 ) -> StaggerImpactResult:
     replace(request)
+    from towr.domain.swarm_models import is_swarm_injury,SWARM_RULE_ID
+    if is_swarm_injury(request.target_state):
+        return StaggerImpactResult(request.id,request.target_state,None,None,None,None,(),(
+            SWARM_RULE_ID+':condition-immunity',))
     if request.first_stagger_wound is not None:
         stagger = StaggerResult(request.id + ':stagger', request.target_state.conditions,
             StaggerOutcome.WOUND_REQUESTED, (), None, True, False)
@@ -111,6 +115,7 @@ def resolve_stagger_impact(
                 request.target_has_given_ground_this_round
             ),
             require_choice=request.require_choice,
+            must_choose_wound=request.must_choose_wound,
         ),
         decisions=decisions,
     )

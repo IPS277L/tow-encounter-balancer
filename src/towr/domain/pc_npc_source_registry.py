@@ -56,6 +56,13 @@ def pc_npc_source(state,actor:str)->NpcParticipantSnapshot:
     return source
 
 
+def pc_npc_current_source(state,actor:str)->NpcParticipantSnapshot:
+    """The active descriptive aspect, retaining the original source separately."""
+    from towr.domain.pc_changeling_models import changeling_transformation
+    transformation=changeling_transformation(state,actor)
+    return pc_npc_source(state,actor) if transformation is None else transformation.after
+
+
 def pc_npc_actor_ids(state)->tuple[str,...]:
     return tuple(row.state.actor_id for row in pc_npc_source_snapshots(state))
 
@@ -63,7 +70,15 @@ def pc_npc_actor_ids(state)->tuple[str,...]:
 def pc_npc_creature_source(state,actor:str)->CreatureSource|None:
     """The real full descriptor; an opaque original remains opaque."""
     _actor_id(actor)
+    from towr.domain.pc_trained_pet_models import pc_pet
+    if pc_pet(state,actor) is not None:return None
     arrival=next((row for row in _reinforcements(state) if row.source.actor_id==actor),None)
     if arrival is not None:
         return arrival.source.npc
-    return pc_npc_source(state,actor).definition.generated_components
+    from towr.domain.pc_changeling_models import changeling_transformation
+    transformation=changeling_transformation(state,actor)
+    if transformation is not None:return transformation.aspect
+    definition=pc_npc_source(state,actor).definition
+    if definition.generated_components is not None:return definition.generated_components
+    from towr.domain.pc_book_npc_test_sources import book_theft_weapon_source
+    return book_theft_weapon_source(state.source,actor,definition)

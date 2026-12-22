@@ -69,9 +69,10 @@ def _world_source(before, choice):
     actor, prayer, subject = choice.actor_id, choice.prayer_id, choice.subject_id
     target = _target(choice)
     if prayer is PrayerId.LORD_OF_THE_WILD:
-        offer = _one(world.beast_orders, lambda row: row.beast_id == target
+        from towr.domain.pc_beast_command_models import validate_pc_beast_offer,available_beast_offers
+        offers=tuple(bound for _,bound in available_beast_offers(before,actor))
+        offer = _one(offers, lambda row: row.beast_id == target
             and row.intended_order_id == subject and actor in row.accessible_actor_ids, 'beast order')
-        from towr.domain.pc_beast_command_models import validate_pc_beast_offer
         validate_pc_beast_offer(before, offer)
         return offer
     if prayer is PrayerId.RHYAS_SHELTER:

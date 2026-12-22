@@ -58,14 +58,27 @@ def _fight_grant(state,identifier):
         and proof.request.actor_id==actor and proof.request.state.round_number==state.round_state.round_number
         and proof.execution.slot.execution in tuple(slot.execution for slot in turn.action_slots)
         and proof.mount_attack is not None)
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.pc_monstrosity_attack_models import MonstrosityStrikeGrant
+    monster_strikes=tuple(proof for proof in state.history if type(proof) is PcImmediateStrikeProof
+        and type(proof.request.grant) is MonstrosityStrikeGrant and proof.request.actor_id==actor
+        and proof.request.grant.source_execution==receipt and proof.weapon_intent.mount_attack)
+    used=(*used,*(proof.weapon_intent.mount_weapon for proof in monster_strikes))
+    targeted={first.request.target_id,*(proof.request.target_id for proof in monster_strikes)}
     weapons=tuple(ability for ability in pc_mount_attack_abilities(mount.mount) if ability not in used)
     if any(type(proof) is PcDemigryphStrikeProof and proof.request.parent_receipt==receipt
             and proof.request.weapon_instance_id==actor+':mount:demigryph:wicked-claws' for proof in state.history):
         return None  # The mount's only natural weapon was already used by its paired Ability.
     from towr.domain.pc_mount_attack_models import PcMountAttackAbility
     choices=tuple((target,weapon) for target in _enemies(state,actor) for weapon in weapons
-        if target!=first.request.target_id and pc_enemy_range(state,actor,target) is RangedWeaponRange.CLOSE
+        if target not in targeted and pc_enemy_range(state,actor,target) is RangedWeaponRange.CLOSE
         and (weapon is not PcMountAttackAbility.TRAMPLE or pc_actor_injury(state,target).conditions.has(Condition.PRONE)))
+    from towr.domain.pc_mount_models import mounted_monster_body
+    body=mounted_monster_body(state,actor)
+    if body is not None:
+        from towr.domain.pc_mount_attack_models import mounted_monster_natural_available
+        choices=tuple((target,weapon) for target,weapon in choices if mounted_monster_natural_available(state,actor,target,
+            next(row for row in body.snapshot.definition.attacks if row.id==weapon.value),body=body))
     if not choices:return None
     from towr.domain.pc_mount_attack_models import _mount_weapon_utility
     target,weapon=max(choices,key=lambda row:_mount_weapon_utility(state,actor,row[0],row[1]))
@@ -198,6 +211,9 @@ def pc_crown_give_ground_destination(state,retreater,attacker,candidates):
             from towr.domain.faith_prayer_test_models import _same
             canonical=get_pc_book_npc_entry(PcBookNpcProfile.GREAT_STAG).definition
             natural=_same(replace(source,talents=(),talent_facts=None),canonical)
+        else:
+            from towr.domain.pc_crown_models import crown_of_antlers_source
+            natural=crown_of_antlers_source(source)
     if not mounted and not natural:return None
     # The legal candidate bank authenticates routes, blockers and water.
     # Prefer separation from the retreater's living allies, then a zone with enemies.

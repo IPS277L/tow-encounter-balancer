@@ -1,7 +1,7 @@
 """Explicit pre-Test Mixing and voluntary pre-action Casting abandonment."""
 from dataclasses import dataclass, replace
 
-from towr.domain.magic_models import MIXING_WINDS_RULE_ID
+from towr.domain.magic_models import MIXING_WINDS_RULE_ID,NPC_SPELLCASTER_EXTRA_DICE_RULE_ID
 from towr.domain.pc_bilocation_models import BilocationBody
 from towr.domain.test_models import DiceModifier
 
@@ -56,7 +56,12 @@ def validate_casting_choices(scene):
 
 def choice_wizard_compatible(wizard, *, human_required=False):
     return (wizard is not None and wizard.arcane_paraphernalia
-            and (not human_required or wizard.origin == 'human'))
+            and (not human_required or wizard.origin == 'human' or _npc_spellcaster_source(wizard)))
+
+
+def _npc_spellcaster_source(wizard):
+    from towr.domain.npc_spellcasting_models import NpcSpellcastingProfile,NpcSpellcastingKind
+    return type(wizard) is NpcSpellcastingProfile and wizard.kind in (NpcSpellcastingKind.NECROMANCER,NpcSpellcastingKind.COURT_ASTRONOMER,NpcSpellcastingKind.HERMIT_WITCH,NpcSpellcastingKind.DAEMONOLOGIST)
 
 
 def abandonment_touched_lores(scene, actor):
@@ -82,9 +87,15 @@ def validate_casting_choice_actors(scene, ids, max_rounds, sources, npc_definiti
             continue
         member = sources[row.actor_id]
         wizard = getattr(member, 'wizard', None)
+        if wizard is None:
+            from towr.domain.npc_spellcasting_models import npc_spellcasting_profile
+            from towr.domain.npc_support_models import npc_support_source
+            supplied=npc_definitions.get(row.actor_id)
+            wizard=npc_spellcasting_profile(getattr(member,'support',None) if supplied is None
+                else npc_support_source(supplied))
         if type(row) is PcMixingWinds:
             if not choice_wizard_compatible(wizard, human_required=True):
-                raise ValueError('Mixing the Winds requires a Human Wizard')
+                raise ValueError('Extra Casting dice require a Human Wizard or actual inherent Spellcaster')
         else:
             definition = npc_definitions.get(row.actor_id, member)
             if not casting_choice_compatible(wizard, getattr(definition, 'talents', ()),
@@ -110,8 +121,9 @@ def apply_mixing_winds(state, actor, test):
     from towr.domain.condition_models import Condition
     from towr.domain.pc_generated_talents import actor_conditions
     from towr.domain.pc_magic_actor_models import actor_wizard
-    if not choice_wizard_compatible(actor_wizard(state, actor), human_required=True):
-        raise ValueError('Mixing the Winds requires the actual Human Wizard')
+    wizard=actor_wizard(state,actor)
+    if not choice_wizard_compatible(wizard, human_required=True):
+        raise ValueError('Extra Casting dice require the actual Human Wizard or inherent Spellcaster')
     if actor_conditions(state, actor).has(Condition.DRAINED):
         return test
     regular_dice = test.profile.base_dice + sum(mod.amount for mod in test.dice_modifiers
@@ -119,7 +131,8 @@ def apply_mixing_winds(state, actor, test):
     dice = min(row.dice, max(0, test.profile.maximum_dice - regular_dice))
     if not dice:
         return test
-    return replace(test, dice_modifiers=(*test.dice_modifiers, DiceModifier(MIXING_WINDS_RULE_ID, dice)))
+    rule=NPC_SPELLCASTER_EXTRA_DICE_RULE_ID if _npc_spellcaster_source(wizard) else MIXING_WINDS_RULE_ID
+    return replace(test, dice_modifiers=(*test.dice_modifiers, DiceModifier(rule, dice)))
 
 
 def expected_casting_abandonment(state):

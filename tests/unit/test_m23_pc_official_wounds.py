@@ -64,6 +64,17 @@ class OfficialWoundTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_pc_melee_step(ack.state,ack)
 
+    def test_first_wound_broken_can_be_removed_while_wound_remains(self):
+        from towr.domain.pc_broken_battlefield_models import _broken_removable
+        result = basic_stop()
+        ack = next(step for step in result.steps if type(step.proof) is PcProfileWoundProof)
+        enemy = ack.state.enemy('minion1')
+        injury = enemy.state.injury
+        self.assertTrue(_broken_removable(ack.state,'minion1',injury))
+        recovered = replace(injury,conditions=injury.conditions.without_condition(Condition.BROKEN))
+        self.assertEqual(recovered.wounds,1)
+        self.assertFalse(recovered.conditions.has(Condition.BROKEN))
+
     def test_later_pc_attacks_broken_official_with_unchanged_athletics_and_second_wound_defeats(self):
         result = execute(official_scene(pcs=2),[1]*4+[10]*3+[1]*4+[10]*3)
         self.assertIs(result.outcome,PcMeleeOutcome.OBJECTIVE_ACHIEVED)

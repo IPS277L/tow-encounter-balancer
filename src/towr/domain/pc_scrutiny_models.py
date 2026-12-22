@@ -98,12 +98,12 @@ def attainable_scrutiny(state, actor, *, turn=None):
 
 
 def _social_test(state, actor, identifier, skill, focus, *, sight_required=True, ignore_drained=False,
-                 honour=True, assisted=False, detects_magic=False):
+                 honour=True, assisted=False, detects_magic=False, profile_override=None):
     from towr.domain.pc_actor_models import pc_actor_injury
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
         test = _pc_test(state, actor, identifier, skill, weapon_use=None, focus_actor_id=focus,
-            ignore_drained=ignore_drained, honour=honour, skill_help=assisted)
+            ignore_drained=ignore_drained, honour=honour, skill_help=assisted,profile_override=profile_override)
     else:
         from towr.domain.pc_actor_models import pc_companion,pc_actor_npc_snapshot
         from towr.domain.pc_npc_source_registry import pc_npc_creature_source
@@ -121,7 +121,9 @@ def _social_test(state, actor, identifier, skill, focus, *, sight_required=True,
         else:
             description=pc_npc_creature_source(state,actor)
         from towr.domain.distraction_models import DISTRACT_SKILLS
-        if skill in (*DISTRACT_SKILLS,Skill.WILLPOWER,Skill.RECALL,Skill.ENDURANCE):
+        if profile_override is not None:
+            profile=profile_override
+        elif skill in (*DISTRACT_SKILLS,Skill.WILLPOWER,Skill.RECALL,Skill.ENDURANCE):
             from towr.domain.pc_distraction_models import distract_skill_profile
             definition = pc_actor_npc_snapshot(state,actor).definition if description is None else None
             profile = distract_skill_profile(description,skill,definition=definition)
@@ -132,6 +134,9 @@ def _social_test(state, actor, identifier, skill, focus, *, sight_required=True,
             from towr.domain.pc_perception_models import declared_perception_stealth_profile
             profile=declared_perception_stealth_profile(description if description is not None
                 else pc_actor_npc_snapshot(state,actor).definition)
+        elif skill is Skill.AWARENESS and description is None:
+            from towr.domain.pc_book_npc_test_sources import book_skulking_profile
+            profile=book_skulking_profile(pc_actor_npc_snapshot(state,actor).definition,skill)
         else:
             profile = description.awareness_profile
         from towr.domain.pc_ongoing_test_models import pc_ongoing_test_modifiers

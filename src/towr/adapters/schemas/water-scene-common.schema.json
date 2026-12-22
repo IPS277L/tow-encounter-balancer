@@ -16,7 +16,8 @@
         "id": {"$ref": "#/$defs/identifier"},
         "gm_confirmation_id": {"$ref": "#/$defs/identifier"},
         "zone_id": {"$ref": "#/$defs/identifier"},
-        "open_water": {"type": "boolean"}
+        "open_water": {"type": "boolean"},
+        "initial_dry_actor_ids": {"type": "array", "items": {"$ref": "#/$defs/identifier"}, "uniqueItems": true}
       },
       "required": ["id", "gm_confirmation_id", "zone_id", "open_water"],
       "additionalProperties": false
@@ -39,12 +40,15 @@
         "destination_zone_id": {"$ref": "#/$defs/identifier"},
         "water_zone_id": {"$ref": "#/$defs/identifier"},
         "swimmable": {"type": "boolean"},
+        "dry": {"type": "boolean"},
         "swimming_test": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/swimming_test"}]}
       },
       "required": ["id", "gm_confirmation_id", "origin_zone_id", "destination_zone_id", "water_zone_id", "swimmable"],
       "additionalProperties": false,
       "if": {"properties": {"swimmable": {"const": false}}},
-      "then": {"properties": {"swimming_test": {"type": "null"}}}
+      "then": {"properties": {"swimming_test": {"type": "null"}}},
+      "allOf": [{"if": {"required": ["dry"], "properties": {"dry": {"const": true}}},
+        "then": {"properties": {"swimmable": {"const": false}, "swimming_test": {"type": "null"}}}}]
     },
     "hazard": {
       "type": "object",

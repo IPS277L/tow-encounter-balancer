@@ -1,7 +1,7 @@
 """Source-bound incidental movement in the explicit open encounter battlefield."""
 from __future__ import annotations
 from towr.domain.pc_acrobatic_models import actor_acrobatic_source
-from towr.domain.pc_movement_block_models import pc_enemy_path_blockers
+from towr.domain.pc_movement_block_models import pc_enemy_path_blockers, pc_physical_path_blockers
 
 from collections import deque
 from dataclasses import dataclass, replace
@@ -12,7 +12,7 @@ from towr.domain.injury_models import ProfileInjuryState, WoundRestriction
 from towr.domain.magic_models import WizardMagicState
 from towr.domain.movement_models import FreeMovementRequest, FreeMovementResult, MovementSpeed
 from towr.domain.pc_battlefield_models import (
-    PcBattlefieldState, battlefield_range, build_pc_battlefield, with_actor_placement,
+    PcBattlefieldState, battlefield_range, build_pc_initial_battlefield, with_actor_placement,
     battlefield_is_midair,
 )
 from towr.domain.ranged_weapon_profiles import (
@@ -48,16 +48,22 @@ def _conditions(state, actor):
 
 def _enemies(state, actor):
     from towr.domain.pc_actor_models import pc_opponent_ids
-    opponents = pc_opponent_ids(state, actor)
+    from towr.domain.pc_gullet_models import gullet_target_allowed
+    opponents = tuple(target for target in pc_opponent_ids(state, actor)
+        if gullet_target_allowed(state,actor,target))
     if getattr(state,'reinforcements',()):
         from towr.domain.pc_raise_dead_models import skeleton_order_targets
         opponents = skeleton_order_targets(state, actor, opponents)
+    from towr.domain.pc_mounted_monster_target_models import declared_mounted_monster_rider
+    declared=declared_mounted_monster_rider(state,actor)
     if actor in state.source.pc_activation_order:
         priority = state.source.participant(actor).target_priority
+        if declared in opponents:priority=(declared,*tuple(target for target in priority if target!=declared))
         return tuple(target for target in priority if target in opponents) + tuple(
             target for target in opponents if target not in priority)
     if actor in state.source.npc_activation_order:
         priority = state.source.enemy_target_priority
+        if declared in opponents:priority=(declared,*tuple(target for target in priority if target!=declared))
         return tuple(target for target in priority if target in opponents) + tuple(
             target for target in opponents if target not in priority)
     return opponents
@@ -72,7 +78,7 @@ def _has_close_enemy(state, actor):
         for target in pc_opponent_ids(state, actor))
 
 
-def aerialmovement_permission(state, actor: str, path: tuple[str, ...], *, battlefield=None) -> bool:
+def aerialmovement_permission(state, actor: str, path: tuple[str, ...], *, battlefield=None, monstrous_retreat=False) -> bool:
     """Validate an entire actual move, not just its destination or turn start.
 
     ``battlefield`` supplies the current route origin for a Run extension. The
@@ -109,9 +115,15 @@ def aerialmovement_permission(state, actor: str, path: tuple[str, ...], *, battl
     from towr.domain.pc_mount_models import actor_can_fly
     if not actor_can_fly(state, actor):
         return False
-    if any(battlefield_is_midair(current, zone, zone=True) for zone in path):
+    from towr.domain.pc_monstrosity_models import effective_actor_monstrosity
+    from towr.domain.monstrosity_models import MonstrosityReactionKind
+    monster = effective_actor_monstrosity(state,actor)
+    monster_flight = monster is not None and monster.reaction is MonstrosityReactionKind.FLIGHT
+    if monstrous_retreat and not monster_flight:
+        raise ValueError('Monstrous Flight retreat requires its actual creature source')
+    if any(battlefield_is_midair(current, zone, zone=True) for zone in path) and not monstrous_retreat:
         from towr.domain.pc_carpet_models import rides_flying_carpet
-        if ((rides_flying_carpet(state,actor) or actor_acrobatic_source(state,actor) is None) and any(not battlefield_is_midair(original, target)
+        if ((monster is not None or rides_flying_carpet(state,actor) or actor_acrobatic_source(state,actor) is None) and any(not battlefield_is_midair(original, target)
                 and battlefield_range(original, actor, target) is RangedWeaponRange.CLOSE
                 for target in _enemies(state, actor))):
             return False
@@ -128,10 +140,11 @@ def movement_keeps_briarroot_close(state, actor, after):
     return briarroot_movement_keeps_close(state, actor, after)
 
 
-def battlefield_path_available(state, actor, path, *, battlefield=None, close_to_ids=()):
+def battlefield_path_available(state, actor, path, *, battlefield=None, close_to_ids=(), monstrous_retreat=False):
     """Actual route/body permission; does not spend movement or fake owner state."""
     from towr.domain.pc_pit_of_despair_models import pit_burial
-    if pit_burial(state,actor) is not None:
+    from towr.domain.pc_gullet_models import gullet_containment
+    if pit_burial(state,actor) is not None or gullet_containment(state,actor) is not None:
         return False
     from towr.domain.pc_npc_champion_models import is_npc_champion
     if actor in state.source.pc_activation_order or is_npc_champion(state,actor):
@@ -156,7 +169,9 @@ def battlefield_path_available(state, actor, path, *, battlefield=None, close_to
     water_view=state if battlefield is None else MorrPhysicalView(state,{'battlefield':current})
     if not water_path_permitted(water_view,actor,path):
         return False
-    if not aerialmovement_permission(state, actor, path, battlefield=current):
+    if not aerialmovement_permission(state, actor, path, battlefield=current, monstrous_retreat=monstrous_retreat):
+        return False
+    if pc_physical_path_blockers(state, actor, path, battlefield=current):
         return False
     if pc_enemy_path_blockers(state,actor,path,battlefield=current) and actor_acrobatic_source(state,actor) is None:
         return False
@@ -197,12 +212,16 @@ def pc_battlefield_allows_outnumbering(state: PcMeleeState, actor: str, *,target
         if owner is not None and myrmidia_prevents_outnumbering(owner.observance,target_id,
                 pc_actor_inventory(state,target_id),pc_actor_usable_hands(state,target_id)):
             return False
+    from towr.domain.pc_swarm_models import actor_swarm_spreads
+    if actor_swarm_spreads(state,actor):
+        return True
     def same_zone(actor_id):
         return (state.battlefield is None or state.battlefield.spatial.placement_for(actor_id).zone_id
             == state.battlefield.spatial.placement_for(actor).zone_id)
     counts = {side: 0 for side in CombatSide}
     for candidate in pc_combatant_actor_ids(state):
-        if (pc_companion(state, candidate) is not None
+        companion = pc_companion(state,candidate)
+        if (companion is not None and companion.snapshot.definition.monstrosity is None
                 and not state.source.battlefield.dismounted_mounts_are_combatants):
             continue
         if not pc_actor_injury(state, candidate).conditions.has(Condition.DEFENCELESS) and same_zone(candidate):
@@ -266,6 +285,12 @@ def _ranges(state, actor, weapon=None):
 def pc_battlefield_attack_available(state: PcMeleeState, actor: str, target: str,
         *, weapon=None) -> bool:
     """Range eligibility only; actual tests/hands/charge still belong to their owners."""
+    from towr.domain.pc_gullet_models import gullet_target_allowed
+    if not gullet_target_allowed(state,actor,target):return False
+    from towr.domain.pc_actor_models import pc_spatial_actor_id, pc_attack_target_ids
+    spatial_target = pc_spatial_actor_id(state,target)
+    if spatial_target != target and target not in pc_attack_target_ids(state,actor):
+        return False
     from towr.domain.pc_pit_of_despair_models import pit_burial
     burial = pit_burial(state,actor)
     if burial is not None and not burial.monstrosity:
@@ -284,7 +309,17 @@ def pc_battlefield_attack_available(state: PcMeleeState, actor: str, target: str
         from towr.domain.pc_actor_models import pc_actor_npc_snapshot
         inventory=pc_actor_npc_snapshot(state,actor).state.weapon_inventory
         selected_kind=None if inventory is None or inventory.active is None else inventory.active.kind
-        actual_skill=pc_selected_npc_attack_profile(state,actor).skill
+        selected_profile=pc_selected_npc_attack_profile(state,actor)
+        from towr.domain.pc_monstrosity_attack_models import monster_attack_enabled
+        if not monster_attack_enabled(state,actor,selected_profile):
+            return False
+        from towr.domain.pc_monstrosity_attack_models import natural_attack_source,natural_target_available
+        if natural_attack_source(state,actor,selected_profile) is not None:
+            return natural_target_available(state,actor,target,selected_profile)
+        actual_skill=selected_profile.skill
+    if actual_skill in (Skill.SHOOTING,Skill.THROWING):
+        from towr.domain.pc_vehicle_models import vehicle_passenger_blocks_ranged
+        if vehicle_passenger_blocks_ranged(state,actor,target):return False
     if actual_skill is Skill.SHOOTING and selected_kind is WeaponKind.DRAGON_BOW:
         from towr.domain.pc_scene_feature_models import scene_attack_visibility
         from towr.domain.pc_glamourweave_models import committed_glamour_target
@@ -327,21 +362,21 @@ def pc_battlefield_attack_available(state: PcMeleeState, actor: str, target: str
         return True
     if state.battlefield is None:
         raise ValueError('configured battlefield must retain its actual spatial state')
-    if target not in _enemies(state, actor):
+    if spatial_target not in _enemies(state, actor):
         from towr.domain.pc_beast_command_models import pc_beast_command
         from towr.domain.faith_beast_goal_models import BeastGoalKind
         command=pc_beast_command(state,actor)
         if command is None or command.goal.kind is not BeastGoalKind.ATTACK or command.goal.target_id!=target:
             return False
     minimum, _, maximum, allows_close = _ranges(state, actor, weapon)
-    actual = battlefield_range(state.battlefield, actor, target)
+    actual = battlefield_range(state.battlefield, pc_spatial_actor_id(state,actor), spatial_target)
     from towr.domain.pc_melee_result_models import pc_attack_skill,pc_selected_npc_attack_profile
     skill=(pc_attack_skill(state,actor) if actor in state.source.pc_activation_order
         else pc_selected_npc_attack_profile(state,actor).skill)
     if skill is Skill.THROWING and _rank(actual)<_rank(minimum):
         from towr.domain.pc_battlefield_manoeuvre_models import current_pc_charge
         charge=current_pc_charge(state,actor)
-        return charge is not None and charge.target_id==target
+        return charge is not None and charge.target_id==spatial_target
     return (_rank(actual) <= _rank(maximum)
         and (allows_close or not _has_close_enemy(state, actor)))
 
@@ -423,6 +458,9 @@ class PcBattlefieldMoveProof:
 def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProof | None:
     from towr.domain.pc_pit_of_despair_models import pit_restricts_preparation
     turn = state.round_state.active_turn
+    if turn is not None:
+        from towr.domain.pc_vehicle_models import vehicle_blocks_ordinary_move,vehicle_turn_declaration
+        if vehicle_blocks_ordinary_move(state,turn.actor_id) or vehicle_turn_declaration(state) is not None:return None
     if turn is not None and pit_restricts_preparation(state, turn.actor_id):
         return None
     from towr.domain.pc_bilocation_combat import active_bilocation_channel, expected_channel_movement
@@ -460,6 +498,18 @@ def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProo
     from towr.domain.pc_crystal_ball_models import selected_crystal_ball_study
     if selected_crystal_ball_study(state) is not None:
         return None
+    from towr.domain.pc_whistleblower_models import selected_whistleblower_call
+    if selected_whistleblower_call(state) is not None:return None
+    from towr.domain.pc_innate_priest_models import selected_innate_beacon
+    if selected_innate_beacon(state) is not None:return None
+    from towr.domain.pc_taal_priest_models import selected_innate_tanglefoot
+    if selected_innate_tanglefoot(state) is not None:return None
+    from towr.domain.pc_swarm_environment_models import selected_swarm_environment_test
+    if selected_swarm_environment_test(state) is not None:return None
+    from towr.domain.pc_cooler_heads_models import selected_cooler_heads
+    if selected_cooler_heads(state) is not None:return None
+    from towr.domain.pc_persuade_models import selected_persuade
+    if selected_persuade(state) is not None:return None
     from towr.domain.pc_distraction_models import selected_pc_distract, selected_distract_recovery
     if selected_pc_distract(state) is not None or selected_distract_recovery(state) is not None:
         return None
@@ -501,15 +551,20 @@ def expected_pc_action_positioning(state: PcMeleeState) -> PcBattlefieldMoveProo
 def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof | None:
     """One deterministic incidental positioning choice; no tactical/RNG recursion."""
     if (state.source.battlefield is None or state.pending or state.pending_wound is not None
-            or state.magic_pending is not None or not state.live_party or not state.live_enemies):
+            or state.magic_pending is not None):
         return None
     turn = state.round_state.active_turn
     if turn is None or turn.action_slots:
+        return None
+    from towr.domain.npc_spellcasting_models import intrinsic_spell_position_selected
+    if intrinsic_spell_position_selected(state,turn.actor_id):
         return None
     from towr.domain.pc_portal_prayer_models import pc_portal_failed_voluntary_intent
     if pc_portal_failed_voluntary_intent(state,turn.actor_id) is not None:
         return None
     from towr.domain.pc_actor_models import pc_combatant_actor_ids
+    from towr.domain.turn_models import CombatSide
+    if not all(pc_combatant_actor_ids(state,side) for side in CombatSide):return None
     if turn.actor_id not in pc_combatant_actor_ids(state):return None
     from towr.domain.pc_battlefield_manoeuvre_models import proposed_pc_battlefield_manoeuvre
     from towr.domain.turn_models import ManoeuvreKind
@@ -530,7 +585,9 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
         if not mount_attack and pc_attack_weapon_use(state,actor) is None:
             return None  # A missing/unusable held weapon cannot supply a ranged shot.
     from towr.domain.pc_weighted_net_models import weighted_net_has_usable_attack
-    if summoned is None and not mount_attack and not weighted_net_has_usable_attack(state,actor):
+    from towr.domain.pc_actor_models import pc_companion
+    companion = pc_companion(state,actor)
+    if summoned is None and companion is None and not mount_attack and not weighted_net_has_usable_attack(state,actor):
         return None
     conditions = _conditions(state, actor)
     if any(conditions.has(condition) for condition in (Condition.DEFENCELESS, Condition.PRONE, Condition.BROKEN)):
@@ -639,7 +696,53 @@ def expected_pc_battlefield_move(state: PcMeleeState) -> PcBattlefieldMoveProof 
 
 
 def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefieldState:
+    from towr.domain.pc_thieving_blighter_models import PcStolenItemDropProof,PcStolenItemPickupProof
+    if type(proof) is PcStolenItemDropProof:
+        if proof.ground is not None:
+            from towr.domain.pc_briarroot_weapon_models import _add_marker
+            current=_add_marker(current,proof.ground)
+        if proof.net_after is not None:
+            from towr.domain.pc_weighted_net_models import _add_marker as add_net_marker
+            current=add_net_marker(current,proof.net_after)
+        if current!=proof.battlefield:raise ValueError('stolen item drop changed actual spatial prefix')
+        return current
+    if type(proof) is PcStolenItemPickupProof:
+        if proof.ground is not None:
+            from towr.domain.pc_briarroot_weapon_models import _remove_marker
+            current=_remove_marker(current,proof.ground)
+        if proof.net_before is not None:
+            from towr.domain.pc_weighted_net_models import _remove_marker as remove_net_marker
+            current=remove_net_marker(current,proof.net_before)
+        if current!=proof.battlefield:raise ValueError('stolen pickup changed actual spatial prefix')
+        return current
+    from towr.domain.pc_changeling_models import ChangelingTransformationProof
+    if type(proof) is ChangelingTransformationProof:
+        from towr.domain.pc_briarroot_weapon_models import _add_marker
+        if proof.battlefield_before!=current:raise ValueError('Changeling changed its actual ground prefix')
+        for item in proof.weapon_drops:current=_add_marker(current,item)
+        if proof.shield_drop is not None:
+            from towr.domain.pc_npc_shield_models import _add_marker as shield_marker
+            current=shield_marker(current,proof.shield_drop)
+        if current!=proof.battlefield:raise ValueError('Changeling changed its actual weapon drops')
+        return current
     """Fold actual spatial receipts; shared by the owner and HIT snapshots."""
+    from towr.domain.pc_vehicle_models import VEHICLE_PROOFS
+    if type(proof) in VEHICLE_PROOFS:
+        if proof.battlefield_before!=current:raise ValueError('vehicle changed its actual battlefield prefix')
+        return proof.battlefield_after
+    from towr.domain.pc_persuade_models import PcPersuadeProof
+    if type(proof) is PcPersuadeProof and proof.withdrew:
+        from towr.domain.pc_summon_models import summon_expired_battlefield
+        return summon_expired_battlefield(current,(proof.offer.target_id,))
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof
+    if type(proof) is PcRetreatCoverProof and proof.materiel is not None:
+        if proof.source.battlefield!=current:raise ValueError('Retreat materiel changed its actual battlefield prefix')
+        return proof.battlefield
+    from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+    if type(proof) is PcWyvernStenchProof and proof.drop is not None:
+        if proof.drop.battlefield_before!=current:
+            raise ValueError('Foul Stench drop must retain its actual battlefield')
+        return proof.drop.battlefield_after
     from towr.domain.pc_carpet_models import PcCarpetMoveProof
     if type(proof) is PcCarpetMoveProof:
         replace(proof)
@@ -659,10 +762,13 @@ def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefie
             raise ValueError('Random Transport changed its actual battlefield prefix')
         return transport.battlefield
     from towr.domain.pc_mount_models import PcDismountProof
-    if type(proof) is PcDismountProof and proof.spectral_field is not None:
-        if proof.spectral_previous_field != current:
-            raise ValueError('spectral dismount changed its actual physical prefix')
-        return proof.spectral_field
+    if type(proof) is PcDismountProof:
+        if proof.spectral_field is not None:
+            if proof.spectral_previous_field != current:
+                raise ValueError('spectral dismount changed its actual physical prefix')
+            return proof.spectral_field
+        from towr.domain.pc_battlefield_models import detach_battlefield_alias
+        return detach_battlefield_alias(current,proof.actor_id)
     spectral = proof.result if type(proof) is PcMagicEffectProof else proof
     if type(spectral) in (PcSpectralArrival, PcSpectralEnd, PcSpectralMountProof):
         if spectral.previous_battlefield != current:
@@ -695,6 +801,13 @@ def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefie
         replace(proof)
         if proof.source.battlefield!=current:raise ValueError('beast movement changed its actual spatial prefix')
         return proof.state if type(proof) is PcBeastMovementProof else proof.battlefield
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerArrivalProof
+    if type(proof) is PcWhistleblowerArrivalProof:
+        for arrival in proof.arrivals:
+            if arrival.battlefield != current:
+                raise ValueError('Whistleblower changed its actual spatial arrival prefix')
+            current=arrival.battlefield_after
+        return current
     from towr.domain.pc_miracle_models import PcMiracleProof
     from towr.domain.pc_raise_dead_models import raised_skeleton_arrival,PcSkeletonExpiryProof
     from towr.domain.pc_daemon_rift_models import PcDaemonDeparture, daemon_arrival_from_proof
@@ -773,7 +886,8 @@ def pc_battlefield_after_proof(current: PcBattlefieldState,proof) -> PcBattlefie
             raise ValueError('Portal dismount changed its actual spatial prefix')
         return proof.battlefield
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
-    if type(proof) is PcCompanionLandingProof:
+    from towr.domain.pc_monster_landing_models import PcMonsterLandingProof
+    if type(proof) in (PcCompanionLandingProof,PcMonsterLandingProof):
         replace(proof)
         if proof.previous_battlefield != current:
             raise ValueError('Pegasus landing changed its actual airborne prefix')
@@ -911,8 +1025,7 @@ def validate_pc_battlefield_history(state: PcMeleeState) -> None:
                 for p in state.history):
             raise ValueError('legacy encounter cannot acquire battlefield state or movement')
         return
-    initial = build_pc_battlefield(state.source.battlefield, state.source.player_activation_order,
-        state.source.enemy_activation_order, state.source.facts.zone_id)
+    initial = build_pc_initial_battlefield(state.source)
     expected = initial
     from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     terminal=native_terminal_equipment_changes(state)
@@ -929,25 +1042,28 @@ def pc_battlefield_after_history_entry(state,current,index,proof,terminal_equipm
     current=pc_battlefield_after_proof(current,proof)
     if state.source.battlefield is not None and state.source.battlefield.rust_objects:
         from towr.domain.pc_rust_models import field_after_rust
-        current=field_after_rust(state,current,proof)
-    if not terminal_equipment:
-        return current
-    from towr.domain.pc_miracle_models import PcMiracleProof
-    before=(proof.source if type(proof) is PcMiracleProof else
-        next(row.source for row in state.faith_combat_steps if row.after_step_count==index))
-    prior=(proof.reinforcements[-1].battlefield_after
-        if type(proof) is PcMiracleProof and proof.reinforcements else before.battlefield)
-    if current!=prior:
-        raise ValueError('terminal item loss changed its actual spatial prefix')
-    for _,equipment in terminal_equipment:
-        current=equipment.state_updates.get('battlefield',current)
-    return current
+        current=field_after_rust(state,current,proof,history=state.history[:index])
+    if terminal_equipment:
+        from towr.domain.pc_miracle_models import PcMiracleProof
+        before=(proof.source if type(proof) is PcMiracleProof else
+            next(row.source for row in state.faith_combat_steps if row.after_step_count==index))
+        prior=(proof.reinforcements[-1].battlefield_after
+            if type(proof) is PcMiracleProof and proof.reinforcements else before.battlefield)
+        if current!=prior:
+            raise ValueError('terminal item loss changed its actual spatial prefix')
+        for _,equipment in terminal_equipment:
+            current=equipment.state_updates.get('battlefield',current)
+    from towr.domain.pc_gullet_models import project_gullet_positions
+    from towr.domain.pc_water_movement_models import refresh_dry_water_positions
+    return refresh_dry_water_positions(project_gullet_positions(state,proof,{'history':state.history[:index+1],'battlefield':current})['battlefield'])
 
 
 def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:
     if state.round_state.active_turn is None:
         return False
     actor = state.round_state.active_turn.actor_id
+    from towr.domain.pc_whistleblower_models import selected_whistleblower_call
+    if selected_whistleblower_call(state) is not None:return True
     from towr.domain.pc_hold_line_models import pending_pc_hold_line_intent
     if pending_pc_hold_line_intent(state,actor) is not None:return True
     from towr.domain.pc_beast_command_models import pc_beast_selected_action
@@ -957,6 +1073,17 @@ def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:
     if pc_wolf_current_body(state, actor) is not None:
         from towr.domain.pc_summon_tactics_models import pc_summon_selected_action
         return pc_summon_selected_action(state) is CombatActionKind.RECOVER
+    from towr.domain.pc_actor_models import pc_companion
+    companion = pc_companion(state,actor)
+    if companion is not None and companion.snapshot.definition.monstrosity is not None:
+        conditions = companion.snapshot.state.injury.conditions
+        if conditions.has(Condition.DEFENCELESS):
+            return False
+        if conditions.has(Condition.PRONE) or conditions.has(Condition.STAGGERED):
+            return True
+        from towr.domain.pc_battlefield_manoeuvre_models import proposed_pc_battlefield_manoeuvre
+        return (proposed_pc_battlefield_manoeuvre(state) is None
+            and not any(pc_battlefield_attack_available(state,actor,target) for target in _enemies(state,actor)))
     from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_creature_source
     if actor not in pc_npc_actor_ids(state):
         return False
@@ -978,16 +1105,20 @@ def pc_battlefield_npc_recover_selected(state: PcMeleeState) -> bool:
     if npc_oath_attack_blocked(state, actor):
         return True  # No allowed ready attack: a real standard action, not Flagellant healing.
     from towr.domain.pc_briarroot_weapon_models import briarroot_weapon_on_ground
-    if not state.enemy(actor).state.wields_weapon and briarroot_weapon_on_ground(state,actor) is not None:
-        return True  # A real approach/pickup precedes this standard waiting action.
     enemy=state.enemy(actor)
-    natural=any(profile.hands is None and profile.id in enemy.state.available_attack_ids for profile in enemy.definition.attacks)
+    from towr.domain.pc_monstrosity_attack_models import monster_attack_enabled
+    natural=any(profile.hands is None and profile.id in enemy.state.available_attack_ids
+        and monster_attack_enabled(state,actor,profile) for profile in enemy.definition.attacks)
+    from towr.domain.pc_changeling_models import changeling_transformation
+    if (not enemy.state.wields_weapon and briarroot_weapon_on_ground(state,actor) is not None
+            and changeling_transformation(state,actor) is None):
+        return True  # A real approach/pickup precedes this standard waiting action.
     if pc_npc_creature_source(state,actor) is not None and not natural:
         from towr.domain.pc_npc_weapon_inventory import npc_attack_weapon_use
         if npc_attack_weapon_use(state,actor) is None:
             return True  # No held unit/Brawn: spend a genuine action, never refill stock.
     if state.source.battlefield is None and not net_wait:
-        return (state.enemy(actor).definition.generated_components is not None
+        return ((enemy.definition.generated_components is not None or enemy.definition.monstrosity is not None)
             and not any(pc_battlefield_attack_available(state,actor,target) for target in _enemies(state,actor)))
     if conditions.has(Condition.PRONE):
         return True  # Stand before the existing empty-weapon Reload cycle.
@@ -1014,7 +1145,7 @@ def build_pc_battlefield_npc_recover(state: PcMeleeState) -> RecoverActionExecut
         raise ValueError('no actual battlefield NPC Recover is selected')
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     actor = state.round_state.active_turn.actor_id
-    conditions = state.enemy(actor).state.injury.conditions
+    conditions = _conditions(state,actor)
     def target(condition):
         return RecoverConditionTarget(actor, conditions, None) if conditions.has(condition) else None
     from towr.domain.pc_hold_line_models import hold_line_standard_staggered_target

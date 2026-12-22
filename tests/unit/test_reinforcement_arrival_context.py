@@ -150,7 +150,11 @@ class ReinforcementArrivalContextTests(TestCase):
         flyer=replace(authored(),gm_confirmation_id=self.before.source.battlefield.faith_context.gm_confirmation_id,
             can_fly=True)
         pegasus=replace(npc(),mount=CombatMount.PEGASUS,rider_kind=RiderKind.HUMAN)
-        for creature in (flyer,pegasus):
+        from towr.domain.brute_wound_models import BruteWoundSource
+        from towr.domain.resolution_models import TargetInjuryPolicy
+        brute=replace(npc(),injury_policy=TargetInjuryPolicy.BRUTE,wound_limit=3,
+            brute_wounds=BruteWoundSource('gm:fly',fly=True,flight_lost_from_wounds=1))
+        for creature in (flyer,pegasus,brute):
             selected=replace(template,npc=creature,arrival=arrival)
             self.assertIsNone(validate_pc_reinforcement_arrivals(self.before,planned(self.before,(selected,))))
         for creature in (authored(),npc(),replace(npc(),mount=CombatMount.HORSE)):

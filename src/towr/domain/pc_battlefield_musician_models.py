@@ -199,7 +199,7 @@ def musician_listener_risk(state, musician, ally):
             from towr.domain.pc_npc_potion_models import npc_enhanced_profile
             attack = TestRequest('tactics:music:attack', npc_enhanced_profile(state,enemy_id,skill,profile.test_profile),
                 (*pc_npc_attack_modifiers(enemy.definition, enemy.state.injury.conditions,
-                    target_conditions=injury.conditions, attacker_wounds=injury_wound_count(enemy.state.injury)),*body_dice),
+                    target_conditions=injury.conditions, attacker_wounds=injury_wound_count(enemy.state.injury),skill=skill),*body_dice),
                 body_quality)
             damage = profile.damage.base if profile.damage is not None else 0
         if pc_actor_is_pc(state, ally):
@@ -243,6 +243,9 @@ def build_pc_musician_action(state, *, item_id=None):
         test_id = music_help_test_id(state,actor,source.tool_use.item_id)
     test = musician_leadership_test(state,actor,test_id)
     test = apply_action_help(state,actor,AssistedAction.MUSIC,Skill.LEADERSHIP,test)
+    from towr.domain.pc_professional_pride_models import professional_pride_test
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    test=prepare_luckstone_test(state,actor,professional_pride_test(state,actor,test,(source.tool_use.item_id,)))
     return BattlefieldMusicianActionRequest(identifier, state.round_state, source,
         pc_actor_injury(state, actor).conditions, len(turn.action_slots),
         test, listeners,

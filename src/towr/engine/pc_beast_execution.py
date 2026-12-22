@@ -32,6 +32,12 @@ def resolve_pc_beast_reserved(state,rng,decisions):
             or pc_beast_command(state,turn.actor_id) is None):return None
     kind=pc_beast_selected_action(state)
     if kind is CombatActionKind.MANOEUVRE:
+        from towr.domain.turn_models import ManoeuvreKind
+        if turn.action_slots[-1].declaration.manoeuvre is ManoeuvreKind.CHARGE:
+            from towr.domain.pc_battlefield_manoeuvre_models import current_pc_charge
+            from towr.engine.pc_action_execution import _resolve_manoeuvre_step,_resolve_attack_step
+            return (_resolve_manoeuvre_step(state,rng,decisions) if current_pc_charge(state,turn.actor_id) is None
+                else _resolve_attack_step(state,rng,decisions))
         intent=build_beast_movement(state,run=True)
         if intent is None:raise ValueError('reserved beast Run lost its actual goal route')
         from towr.domain.pc_portal_prayer_models import pc_portal_touches_route

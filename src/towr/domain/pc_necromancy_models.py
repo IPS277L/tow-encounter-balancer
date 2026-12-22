@@ -26,13 +26,30 @@ def scene_undead_creature(scene, actor):
 
 
 def validate_undead_creatures(scene, actors, creature_sources=()):
-    if scene is None or not scene.undead_creatures:
+    if scene is None:
         return
     from towr.domain.faith_creature_source_models import FullCreatureSource
+    from towr.domain.pc_mount_models import RiderKind
     sources = dict(creature_sources)
+    from towr.domain.pc_vampire_models import vampire_source
     context = scene.faith_context
     portal = None if context is None else context.portal_scene
     minds = {} if portal is None else {row.actor_id: row.mind for row in portal.undead_minds}
+    for actor,source in sources.items():
+        bands = getattr(source,'brute_wounds',None)
+        if bands is not None and bands.undead_warlord:
+            if (context is not None and context.undead_status(actor) is False
+                    or minds.get(actor,UndeadMind.SENTIENT) is not UndeadMind.SENTIENT):
+                raise ValueError('Undead Warlord requires its actual sentient undeath')
+        support = getattr(source,'support',None)
+        if type(source) is FullCreatureSource:
+            from towr.domain.npc_support_models import npc_support_source
+            support = npc_support_source(source.definition)
+        if (vampire_source(support) or any(getattr(support,flag,False) for flag in ('my_will_be_done','nehekharan_immortal','curse_of_necropolis'))
+                or getattr(source,'rider_kind',None) in (RiderKind.TOMB_KING,RiderKind.LICHE)) and (
+                context is not None and context.undead_status(actor) is False
+                or minds.get(actor,UndeadMind.SENTIENT) is not UndeadMind.SENTIENT):
+            raise ValueError('Nehekharan Immortal requires its actual sentient undeath')
     for row in scene.undead_creatures:
         if row.actor_id not in actors:
             raise ValueError('undeath must name an actual guaranteed participant')
@@ -40,6 +57,16 @@ def validate_undead_creatures(scene, actors, creature_sources=()):
                 or minds.get(row.actor_id, row.mind) is not row.mind):
             raise ValueError('undeath cannot contradict the confirmed Faith creature')
         source = sources.get(row.actor_id)
+        if getattr(getattr(source,'brute_wounds',None),'undead_warlord',False) and row.mind is not UndeadMind.SENTIENT:
+            raise ValueError('Undead Warlord is a sentient undead creature')
+        support = getattr(source,'support',None)
+        if type(source) is FullCreatureSource:
+            from towr.domain.npc_support_models import npc_support_source
+            support = npc_support_source(source.definition)
+        if (vampire_source(support) or any(getattr(support,flag,False) for flag in ('my_will_be_done','nehekharan_immortal','curse_of_necropolis'))
+                or getattr(source,'rider_kind',None) in (RiderKind.TOMB_KING,RiderKind.LICHE)) and (
+                row.mind is not UndeadMind.SENTIENT or row.form is not None):
+            raise ValueError('Nehekharan Immortal is a sentient undead ruler')
         if type(source) is FullCreatureSource and (not source.undead
                 or row.speed is not None and row.speed is not source.speed):
             raise ValueError('undeath cannot contradict the complete creature source')
@@ -49,9 +76,17 @@ def _undead_identity(state, actor):
     from towr.domain.pc_reinforcement_models import pc_reinforcement
     from towr.domain.pc_summon_registry_models import pc_creature_undead_status
     from towr.domain.pc_undead_minion_models import pc_undead_minion_source
+    from towr.domain.pc_brute_ability_models import actor_is_undead_warlord
+    from towr.domain.pc_nehekharan_models import nehekharan_immortal
+    from towr.domain.pc_vampire_models import actor_vampire
+    if actor_is_undead_warlord(state,actor) or nehekharan_immortal(state,actor) or actor_vampire(state,actor):
+        return True, UndeadMind.SENTIENT, None
     arrival = pc_reinforcement(state, actor)
     if arrival is not None and arrival.source.undead_mind is not None:
         return True, arrival.source.undead_mind, arrival.source.undead_form
+    from towr.domain.pc_monstrosity_models import undead_monstrosity
+    if undead_monstrosity(state, actor):
+        return True, UndeadMind.MINDLESS, None
     if pc_undead_minion_source(state, actor) is not None:
         return True, UndeadMind.MINDLESS, None  # The steed is an Undead Minion, not a Skeleton profile.
     scene = state.source.battlefield
@@ -156,7 +191,7 @@ def necromancy_plan(state, caster, spell, potency, priority, maximum_targets, *,
     definition = pc_spell_definition(spell)
     side = pc_actor_side(state, caster)
     allies = pc_active_actor_ids(state, side)
-    roster = allies
+    roster = pc_active_actor_ids(state) if recast and spell is PcSpellId.NPC_VANHELS_DANSE_MACABRE else allies
     if destructive:
         roster = pc_active_actor_ids(state) if recast else _spell_target_ids(state, caster)
     owners = bilocation_body_owners(state)
@@ -169,6 +204,9 @@ def necromancy_plan(state, caster, spell, potency, priority, maximum_targets, *,
     candidates = []
     for body in positions if priority is None else priority:
         if body not in positions:
+            continue
+        from towr.domain.pc_gullet_models import gullet_area_target_allowed
+        if (body!=caster or destructive) and not gullet_area_target_allowed(state,caster,body):
             continue
         actor = owners.get(body, body)
         from towr.domain.pc_platter_models import platter_prevents_violence
@@ -192,8 +230,8 @@ def necromancy_plan(state, caster, spell, potency, priority, maximum_targets, *,
             value = (0.0 if not effective else 1.25 if kind is PcMagicTaskKind.DESTROY_UNDEAD
                 else _damage_value(state, spell, actor, effective))
         else:
-            _, _, form = _undead_identity(state, actor)
-            if form is None:
+            undead, _, form = _undead_identity(state, actor)
+            if undead is not True or spell is PcSpellId.VANHELS_DANSE_MACABRE and form is None:
                 continue
             sources = vanhel_effects(state, body)
             own_active = any(row.instance.caster_id == caster for row, _ in sources)
@@ -208,7 +246,8 @@ def necromancy_plan(state, caster, spell, potency, priority, maximum_targets, *,
 
 def vanhel_effects(state, actor):
     from towr.domain.pc_formal_buff_models import active_formal_sources
-    return active_formal_sources(state,PcSpellId.VANHELS_DANSE_MACABRE,actor)
+    return (*active_formal_sources(state,PcSpellId.VANHELS_DANSE_MACABRE,actor),
+        *active_formal_sources(state,PcSpellId.NPC_VANHELS_DANSE_MACABRE,actor))
 
 
 def vanhel_speed(state, actor, speed):
@@ -220,7 +259,8 @@ def vanhel_speed(state, actor, speed):
 def vanhel_melee_test(state, actor, test):
     from towr.domain.condition_models import Condition
     from towr.domain.pc_actor_models import pc_actor_injury
-    if (not vanhel_effects(state, actor)
-            or pc_actor_injury(state, actor).conditions.has(Condition.DRAINED)):
+    if pc_actor_injury(state, actor).conditions.has(Condition.DRAINED):
         return test
-    return replace(test, dice_modifiers=(*test.dice_modifiers, VANHEL_MELEE_DIE))
+    from towr.domain.pc_npc_necromancy_models import djaf_melee_modifiers
+    modifiers=(*((VANHEL_MELEE_DIE,) if vanhel_effects(state,actor) else ()),*djaf_melee_modifiers(state,actor))
+    return replace(test,dice_modifiers=(*test.dice_modifiers,*modifiers)) if modifiers else test

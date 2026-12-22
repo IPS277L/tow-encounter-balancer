@@ -6,6 +6,8 @@ from enum import Enum
 from towr.domain.test_models import OpposedTestResult, TestRequest, TestResult
 
 MIXING_WINDS_RULE_ID = "RULE-MAGIC-004:mixing-the-winds"
+NPC_SPELLCASTER_EXTRA_DICE_RULE_ID = "RULE-NPC-MAGIC:spellcaster-extra-dice"
+CASTING_MISCAST_BONUS_RULE_IDS = (MIXING_WINDS_RULE_ID,NPC_SPELLCASTER_EXTRA_DICE_RULE_ID)
 BOOK_OF_ASHUR_RULE_ID = "RULE-MAGIC-ITEM-006:book-of-ashur"
 WYRDSTONE_RULE_ID = "RULE-MAGIC-ITEM-006:wyrdstone"
 STAFF_OF_POWER_RULE_ID = "RULE-MAGIC-ITEM-006:staff-of-power"
@@ -160,7 +162,7 @@ class CastingTestRequest:
             )
         _validate_non_empty_string(self.rule_id, "rule_id")
         mixing = tuple(modifier for modifier in self.test.dice_modifiers
-            if modifier.rule_id == MIXING_WINDS_RULE_ID)
+            if modifier.rule_id in CASTING_MISCAST_BONUS_RULE_IDS)
         if mixing and (len(mixing) != 1 or mixing[0].amount <= 0 or mixing[0].bypasses_pool_cap
                 or self.test.automatic_failure_rule_id is not None
                 or self.test.profile.base_dice + sum(mod.amount for mod in self.test.dice_modifiers
@@ -187,7 +189,12 @@ class CastingTestRequest:
     @property
     def mixing_winds_dice(self) -> int:
         return next((modifier.amount for modifier in self.test.dice_modifiers
-            if modifier.rule_id == MIXING_WINDS_RULE_ID), 0)
+            if modifier.rule_id in CASTING_MISCAST_BONUS_RULE_IDS), 0)
+
+    @property
+    def miscast_bonus_rule_id(self):
+        return next((modifier.rule_id for modifier in self.test.dice_modifiers
+            if modifier.rule_id in CASTING_MISCAST_BONUS_RULE_IDS),None)
 
 
 @dataclass(frozen=True, slots=True)

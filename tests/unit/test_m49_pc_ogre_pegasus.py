@@ -187,6 +187,17 @@ class PcOgrePegasusCatalogTests(unittest.TestCase):
 
 
 class PcOgrePegasusExecutionTests(unittest.TestCase):
+    def test_ogre_speed_uses_the_current_wound_band(self):
+        from towr.domain.movement_models import MovementSpeed
+        from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
+        from towr.domain.pc_melee_result_models import initial_pc_melee_state
+
+        result = execute(axe(scene(rounds=3)), ([1]*3+[10]*3+[10]*2+[1]*3)*2+[1]*3+[10]*3)
+        self.assertIs(pc_battlefield_actor_speed(initial_pc_melee_state(result.source), 'ogre1'),
+            MovementSpeed.FAST)
+        for step in proofs(result, PcProfileWoundProof)[:2]:
+            self.assertIs(pc_battlefield_actor_speed(step.state, 'ogre1'), MovementSpeed.NORMAL)
+
     def test_prepared_ogre_uses_two_dice_cap6_and_neither_rage_devour_nor_pc_traits(self):
         request, _ = build_pc_melee_attack(pure_active(scene(), 'ogre1'))
         attack = request.kernel_request.attack

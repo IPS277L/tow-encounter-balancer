@@ -55,8 +55,9 @@ def start_troll_stupidity(
         request_id=request.id,
         target_id=request.target_id,
         state=replace(request.target_state, conditions=application.state),
-        ability_state=request.ability_state,
-        outcome=TrollStupidityOutcome.DISTRACTED_ACTIVE,
+        ability_state=(replace(request.ability_state,suppressed_until_battle_end=True)
+            if application.blocked else request.ability_state),
+        outcome=(TrollStupidityOutcome.IMMUNE if application.blocked else TrollStupidityOutcome.DISTRACTED_ACTIVE),
         condition_application=application,
         applied_rule_ids=application.applied_rule_ids,
     )

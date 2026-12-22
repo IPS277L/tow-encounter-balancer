@@ -93,6 +93,7 @@ class PcMeleeSimulationSummary:
     npc_ally_counts: tuple[PcNpcAllyCount,...] | None = field(default=None,kw_only=True)
     aftermath_counts: tuple[PcAftermathCount, ...] | None = field(default=None, kw_only=True)
     party_defeated_with_rift_departure_count: int = field(default=0, kw_only=True)
+    party_retreated_count: int = field(default=0,kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_request, PcMeleeSimulationRequest):
@@ -154,14 +155,15 @@ class PcMeleeSimulationSummary:
         allied_actions=sum(row.actions for row in self.npc_ally_counts or ())
         terminal = counts.objective_achieved+counts.party_defeated
         members = len(self.source_request.scenario.party)
-        from towr.simulation.pc_mounted_action_statistics import daemon_action_budget, mounted_action_budget, skeleton_action_budget
+        from towr.simulation.pc_mounted_action_statistics import daemon_action_budget, mounted_action_budget, skeleton_action_budget, whistleblower_action_budget
         from towr.simulation.pc_bilocation_statistics import bilocation_channels_in_budget
         mounted_actions=mounted_action_budget(self.source_request.scenario,started,self.companion_counts,trials=self.trials)
         channels=bilocation_channels_in_budget(self.source_request.scenario,self.magic_counts,started,trials=self.trials)
         daemon_actions = daemon_action_budget(self.source_request.scenario, self.magic_counts, started)
         skeleton_actions = skeleton_action_budget(self.source_request.scenario, started, trials=self.trials)
-        if not max(completed, terminal+limited*budget) <= self.total_action_count <= (
-                members+len(self.source_request.scenario.enemies))*started+self.total_npc_extra_attack_count+allied_actions+pc_extras+seconds+rapid+companion_actions+mounted_actions+channels+daemon_actions+skeleton_actions:
+        watch_actions = whistleblower_action_budget(self.source_request.scenario, started, trials=self.trials)
+        if not max(completed, terminal-self.party_retreated_count+limited*budget) <= self.total_action_count <= (
+                members+len(self.source_request.scenario.enemies))*started+self.total_npc_extra_attack_count+allied_actions+pc_extras+seconds+rapid+companion_actions+mounted_actions+channels+daemon_actions+skeleton_actions+watch_actions:
             raise ValueError('actions contradict outcomes/rounds/actor count')
         if type(self.any_pc_defeated_count) is not int:
             raise TypeError('trials with a confirmed PC death must be an integer')
@@ -171,7 +173,11 @@ class PcMeleeSimulationSummary:
         if (type(rift_losses) is not int or not 0 <= rift_losses <= counts.party_defeated
                 or rift_losses and (scene is None or not scene.fascinating_rifts)):
             raise ValueError('Rift losses require a declared scene and actual party defeats')
-        all_dead = counts.party_defeated - rift_losses
+        retreats=self.party_retreated_count
+        if (type(retreats) is not int or not 0<=retreats<=counts.party_defeated-rift_losses
+                or retreats and (scene is None or scene.group_retreat is None)):
+            raise ValueError('group Retreat losses require the actual declared scene')
+        all_dead = counts.party_defeated - rift_losses - retreats
         if not all_dead <= any_death <= self.trials:
             raise ValueError('trials with PC deaths contradict party outcomes/denominator')
         if type(self.pc_defeat_counts) is not tuple:
@@ -192,10 +198,14 @@ class PcMeleeSimulationSummary:
         validate_npc_warped_form_counts(self.npc_warped_form_counts,self.source_request.scenario,
             trials=self.trials,activation_trials=self.npc_warped_form_trial_count,
             actions=self.total_action_count,started_rounds=started)
-        pc_injury_budget=self.total_action_count+warped_form_target_budget(
-            self.source_request.scenario,self.npc_warped_form_counts,pc_targets=True)
+        from towr.domain.retreat_models import RetreatAlternativePrice
+        blood=retreats if scene is not None and scene.group_retreat is not None and scene.group_retreat.alternative_price is RetreatAlternativePrice.BLOOD else 0
+        pc_injury_budget=self.total_action_count+blood+warped_form_target_budget(
+            self.source_request.scenario,self.npc_warped_form_counts,pc_targets=True,
+            actions=self.total_action_count,started_rounds=started)
         npc_injury_budget=self.total_action_count+warped_form_target_budget(
-            self.source_request.scenario,self.npc_warped_form_counts,pc_targets=False)
+            self.source_request.scenario,self.npc_warped_form_counts,pc_targets=False,
+            actions=self.total_action_count,started_rounds=started)
         if deaths > pc_injury_budget:
             raise ValueError('individual deaths contradict action/terminal bounds')
         if type(self.near_miss_burn_trial_count) is not int:

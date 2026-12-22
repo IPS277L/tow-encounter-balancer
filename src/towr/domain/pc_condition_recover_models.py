@@ -48,18 +48,26 @@ def _terrain_hazard_application(proof):
     from towr.domain.pc_hazard_stagger_models import PcHazardConditionsProof, hazard_stagger_origin, _pending_impact
     from towr.domain.pc_martyr_models import PcMartyrReturnProof
     from towr.domain.pc_water_hazard_models import PcWaterHazardProof, PcWaterHazardCompletionProof
+    from towr.domain.pc_weapon_area_models import PcWeaponHazardProof, PcWeaponHazardCompletionProof
+    from towr.domain.pc_monster_breath_models import SOPORIFIC_BREATH_RULE_ID
 
     if type(proof) in (PcFallingProof,PcWaterHazardProof):
         actor, result = proof.actor_id, proof.result
     elif type(proof) in (PcFallingAcknowledgementProof,PcWaterHazardCompletionProof):
         actor, result = proof.completion.source_request.roll.source_request.target_id, proof.result
+    elif type(proof) is PcWeaponHazardProof and proof.request.exposure.rule_id == SOPORIFIC_BREATH_RULE_ID:
+        actor, result = proof.request.actor_id, proof.result
+    elif type(proof) is PcWeaponHazardCompletionProof and SOPORIFIC_BREATH_RULE_ID in proof.result.applied_rule_ids:
+        actor, result = proof.completion.source_request.roll.source_request.target_id, proof.result
     elif type(proof) is PcMartyrReturnProof and proof.hazard_completion is not None:
         result = proof.hazard_completion
         original = next((row for row in proof.source.history
-            if type(row) in (PcFallingProof,PcWaterHazardProof) and row.request.id == result.request_id),None)
+            if (type(row) in (PcFallingProof,PcWaterHazardProof)
+                or type(row) is PcWeaponHazardProof and row.request.exposure.rule_id == SOPORIFIC_BREATH_RULE_ID)
+            and row.request.id == result.request_id),None)
         if original is None:
             return None
-        actor = original.actor_id
+        actor = original.request.actor_id if type(original) is PcWeaponHazardProof else original.actor_id
     elif type(proof) is PcHazardConditionsProof:
         impact = _pending_impact(proof.source,proof.stagger_id)
         original, phase = hazard_stagger_origin(proof.source,impact.hazard_id)
@@ -215,6 +223,22 @@ def selected_transient_recover(state):
         target_ids.extend(ally for ally in pc_active_actor_ids(state,turn.side)
             if ally != actor and ally in roster and (state.battlefield is None
                 or battlefield_range(state.battlefield,actor,ally) is RangedWeaponRange.CLOSE))
+    from towr.domain.pc_troll_stupidity_models import active_stupidity
+    from towr.domain.pc_hold_line_models import _heard
+    from towr.domain.pc_golden_voice_models import _voice_owner
+    if _available_body(state,actor) and not own.conditions.has(Condition.BROKEN):
+        for target in target_ids:
+            if not active_stupidity(state,target):
+                continue
+            skill = Skill.WILLPOWER if target == actor else Skill.LEADERSHIP
+            if not _recovery_profile_available(state,actor,skill):
+                continue
+            if target == actor and not _enemy_in_zone(state,actor):
+                return target, Condition.DISTRACTED
+            voice = _voice_owner(state,actor)
+            if (target != actor and (voice is None or voice.voice_available_confirmed)
+                    and _heard(state,actor,target)):
+                return target, Condition.DISTRACTED
     supported = None
     for target in target_ids:
         injury = own if target == actor else pc_actor_injury(state,target)
@@ -253,13 +277,15 @@ def _build_transient_recover(state, turn):
 
     actor = turn.actor_id
     target, condition = selected
-    skill = _TRANSIENT_SKILLS[condition]
+    skill = ((Skill.WILLPOWER if actor == target else Skill.LEADERSHIP)
+        if condition is Condition.DISTRACTED else _TRANSIENT_SKILLS[condition])
     own_conditions = pc_actor_injury(state,actor).conditions
     occupied, valour = recover_enemy_zone_source(state,actor,own_conditions,_enemy_in_zone(state,actor))
     identifier = f'{pc_melee_action_id(state,actor)}:{condition.value}-recover'
     test = _social_test(state,actor,f'{identifier}:{skill.value}:{target}',skill,target,sight_required=False)
     test = longbeard_recovery_test(state,actor,test)
-    test = apply_condition_recover_help(state,actor,condition,skill,test)
+    if condition is not Condition.DISTRACTED or skill is Skill.WILLPOWER:
+        test = apply_condition_recover_help(state,actor,condition,skill,test)
     choice = RecoverConditionRemovalChoice(RecoverConditionTarget(target,pc_actor_injury(state,target).conditions,
         None if actor == target else True),condition,test,skill,True)
     return RecoverActionExecutionRequest(identifier,state.round_state,actor,own_conditions,
@@ -324,6 +350,10 @@ def project_condition_recover(state, proof):
         from towr.domain.pc_broken_battlefield_models import recovered_broken_injury
         injury = (recovered_broken_injury(injury) if condition is Condition.BROKEN
             else replace(injury, conditions=injury.conditions.without_condition(condition)))
+        if condition is Condition.DISTRACTED:
+            from towr.domain.pc_troll_stupidity_models import other_distracted
+            if other_distracted(state,target):
+                injury = pc_actor_injury(view,target)
         if condition is Condition.DRAINED and target in state.source.pc_activation_order:
             from towr.domain.pc_melee_result_models import _party_update
             from towr.domain.pc_hit_condition_models import retire_scarab_hit_conditions

@@ -80,6 +80,11 @@ def prepare_group_distract(state, offer):
     if offer.difficulty:
         test = replace(test,dice_modifiers=(*test.dice_modifiers,
             DiceModifier(DISTRACT_RULE_ID+':gm-difficulty',offer.difficulty)))
+    from towr.domain.pc_actor_models import pc_active_actor_ids
+    from towr.domain.pc_npc_psychology_models import heard_it_all_before_test
+    available = set(pc_active_actor_ids(state)) & {row.entity_id for row in state.round_state.participants}
+    test = heard_it_all_before_test(state,test,tuple((member.target_id,member.bribe_confirmed)
+        for member in heard_distract_audience(state,offer,available)))
     from towr.domain.pc_luckstone_models import prepare_luckstone_test
     test = prepare_luckstone_test(state,actor,test)
     return SkillImproviseActionExecutionRequest(identifier,state.round_state,actor,
@@ -90,8 +95,7 @@ def prepare_group_distract(state, offer):
 def group_distract_effects(state, offer, execution):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_injury
     from towr.domain.pc_distraction_models import distract_focus_visible
-    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-    from towr.domain.undead_minion_models import undead_minion_effect_immunities
+    from towr.domain.pc_undead_minion_models import pc_undead_psychological_immunities
     from towr.rules.condition_effect_resolution import resolve_condition_application
     available = set(pc_active_actor_ids(state)) & {row.entity_id for row in state.round_state.participants}
     effects = []
@@ -99,11 +103,12 @@ def group_distract_effects(state, offer, execution):
         if execution.test_result.effective_successes < member.minimum_successes:
             continue
         target = member.target_id
-        focus = DistractOpportunity(offer.id,offer.actor_id,target,offer.skill,offer.round_number)
+        focus = DistractOpportunity(offer.id,offer.actor_id,target,offer.skill,offer.round_number,
+            bribe_confirmed=member.bribe_confirmed)
         application = resolve_condition_application(ConditionApplicationRequest(
             f'{execution.request_id}:condition:{len(target)}:{target}',pc_actor_injury(state,target).conditions,
             Condition.DISTRACTED,DISTRACT_RULE_ID,EffectClassification.PSYCHOLOGICAL,
-            undead_minion_effect_immunities(pc_undead_minion_source(state,target),target)))
+            pc_undead_psychological_immunities(state,target)))
         effects.append(PcGroupDistractEffect(focus,application,distract_focus_visible(state,focus)))
     return tuple(effects)
 

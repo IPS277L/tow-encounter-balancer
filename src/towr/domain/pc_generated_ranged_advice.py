@@ -228,7 +228,11 @@ def npc_repeater_bonus(state, actor_id, attacker: TestRequest,
     resistance = resilience.without_armour if effective_ignores_armour(impact) else resilience.total
     protection = ((1.0,) if defender is None else _distribution(defender) if defender_skill is None or not is_pc
         else pc_test_distribution(state,target_id,defender_skill,defender,include_policy=True))
+    from towr.domain.swarm_models import is_swarm_injury,swarm_progress_value
+    target_injury=pc_actor_injury(state,target_id)
     def utility(request):
+        if is_swarm_injury(target_injury):
+            return swarm_progress_value(target_injury,_distribution(request))
         damage = impact.damage.base+sum(row.amount for row in effective_damage_modifiers(impact))
         return _impact_value(_distribution(request),protection,damage,
             resistance,impact.damage.success_multiplier,

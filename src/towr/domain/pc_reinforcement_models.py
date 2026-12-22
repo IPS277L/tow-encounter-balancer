@@ -21,11 +21,12 @@ if TYPE_CHECKING:
     from towr.domain.pc_reinforcement_end_models import PcReinforcementEndReceipt
     from towr.domain.pc_raise_dead_models import PcSkeletonExpiryProof, PcInitialSkeletonAppearance
     from towr.domain.pc_daemon_rift_models import PcDaemonDeparture
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerArrivalProof
 
 
 @dataclass(frozen=True,slots=True)
 class PcReinforcementSource:
-    proof:PcMiracleProof|PcMagicEffectProof|PcInitialSkeletonAppearance
+    proof:PcMiracleProof|PcMagicEffectProof|PcInitialSkeletonAppearance|PcWhistleblowerArrivalProof
     index:int
     raised_history_index:int|None=None
 
@@ -33,6 +34,13 @@ class PcReinforcementSource:
         from towr.domain.pc_miracle_models import PcMiracleProof
         from towr.domain.pc_raise_dead_models import raised_skeleton_arrival, PcInitialSkeletonAppearance
         from towr.domain.pc_daemon_rift_models import daemon_arrival_from_proof
+        from towr.domain.pc_whistleblower_models import PcWhistleblowerArrivalProof
+        if type(self.proof) is PcWhistleblowerArrivalProof:
+            if (type(self.raised_history_index) is not int or self.raised_history_index < 0
+                    or type(self.index) is not int or not 0 <= self.index < len(self.proof.arrivals)):
+                raise ValueError('Whistleblower arrival must retain its actual next-turn history and body')
+            replace(self.proof)
+            return
         daemon = daemon_arrival_from_proof(self.proof)
         if daemon is not None:
             replace(daemon)
@@ -69,6 +77,9 @@ class PcReinforcementSource:
     def arrival(self):
         from towr.domain.pc_raise_dead_models import raised_skeleton_arrival
         from towr.domain.pc_daemon_rift_models import daemon_arrival_from_proof
+        from towr.domain.pc_whistleblower_models import PcWhistleblowerArrivalProof
+        if type(self.proof) is PcWhistleblowerArrivalProof:
+            return self.proof.arrivals[self.index]
         arrival = raised_skeleton_arrival(self.proof) or daemon_arrival_from_proof(self.proof)
         return arrival if arrival is not None else self.proof.reinforcements[self.index]
     @property
@@ -185,6 +196,20 @@ def pc_reinforcement(state,actor:str)->PcReinforcementState|None:
     return next((row for row in pc_reinforcement_bank(state) if row.source.actor_id==actor),None)
 
 
+def reinforcement_arrivals_for_proof(proof):
+    """The actual physical reinforcement births carried by one native proof."""
+    from towr.domain.pc_miracle_models import PcMiracleProof
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerArrivalProof
+    from towr.domain.pc_raise_dead_models import raised_skeleton_arrival
+    from towr.domain.pc_daemon_rift_models import daemon_arrival_from_proof
+    if type(proof) is PcMiracleProof:
+        return proof.reinforcements
+    if type(proof) is PcWhistleblowerArrivalProof:
+        return proof.arrivals
+    arrival = raised_skeleton_arrival(proof) or daemon_arrival_from_proof(proof)
+    return () if arrival is None else (arrival,)
+
+
 def apply_pc_reinforcements(before,proof,updates):
     sources=tuple(PcReinforcementSource(proof,index)
         for index in range(len(proof.reinforcements)))
@@ -265,8 +290,10 @@ def validate_pc_reinforcements(state):
     from towr.domain.pc_reinforcement_end_models import PcReinforcementBattleEndProof,PcReinforcementEndReceipt
     endings=tuple(proof for proof in state.history if type(proof) is PcReinforcementBattleEndProof)
     if len(endings)>1:raise ValueError('reinforcement help ends only once in the actual battle')
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerArrivalProof
     expected=tuple((proof,index,position) for position,proof in enumerate(state.history)
         for index in range(len(proof.reinforcements) if type(proof) is PcMiracleProof
+            else len(proof.arrivals) if type(proof) is PcWhistleblowerArrivalProof
             else int(raised_skeleton_arrival(proof) is not None or daemon_arrival_from_proof(proof) is not None)))
     if len(rows)!=len(expected):
         raise ValueError('each reinforcement body must bind one actual historical arrival')

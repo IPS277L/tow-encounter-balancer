@@ -157,7 +157,7 @@ def validate_pc_combat_equipment(participant):
     replace(inventory)
 
 
-def validate_pc_weapon_inventory(member,participant):
+def validate_pc_weapon_inventory(member,participant,*,state=None):
     """Check immutable source membership; chronological changes belong to proofs."""
     from towr.domain.pc_melee_models import PcMeleeParticipant
     from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
@@ -173,6 +173,9 @@ def validate_pc_weapon_inventory(member,participant):
     initial=initial_pc_weapon_inventory(participant)
     if type(initial) is not WeaponInventoryState:
         raise TypeError('initial PC equipment must compile to the common inventory')
+    if state is not None:
+        from towr.domain.pc_thieving_blighter_models import weapon_custody_membership
+        initial=weapon_custody_membership(state,member.actor_id,initial)
     source_key=lambda item:(item.id,item.source,item.initial_actor_id,item.source_item_id,item.unit_index)
     if tuple(map(source_key,inventory.items))!=tuple(map(source_key,initial.items)):
         raise ValueError('runtime inventory changed its complete initial source membership or origin')

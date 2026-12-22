@@ -1,9 +1,9 @@
 """One encounter application for an explicitly declared Miner grudge."""
 from dataclasses import dataclass,replace
 
-from towr.domain.pc_npc_catalog import validate_pc_book_npc_definition
+from towr.domain.pc_npc_grudge_policy_models import npc_has_grudges
 from towr.domain.pc_npc_grudge_policy_models import (
-    MINER_DEFINITION_ID,GRUDGES_TO_SETTLE_RULE_ID,PcNpcGrudgePolicy,
+    GRUDGES_TO_SETTLE_RULE_ID,PcNpcGrudgePolicy,
 )
 from towr.domain.test_models import DiceModifier
 
@@ -37,12 +37,12 @@ class PcNpcGrudgeEncounterProof:
 
 def grudge_distraction_from_encounter(source,proof):
     replace(proof)
+    from towr.domain.pc_npc_grudge_policy_models import validate_pc_npc_grudge_policies
+    validate_pc_npc_grudge_policies(source)
     if proof.policy not in source.npc_grudge_policies:
         raise ValueError('grudge encounter does not belong to this complete source')
-    enemy=source.enemy(proof.policy.actor_id)
-    validate_pc_book_npc_definition(enemy.definition)
-    if (enemy.definition.id!=MINER_DEFINITION_ID
-            or proof.policy.focus_actor_id not in source.pc_activation_order
+    enemy=source.npc(proof.policy.actor_id)
+    if (not npc_has_grudges(enemy.definition)
             or proof.request_id!=source.id+':grudge-encounter:'+proof.policy.actor_id):
         raise ValueError('grudge encounter changed its canonical Miner/focus/source ID')
     return PcNpcGrudgeDistractionSource(proof.policy.actor_id,proof.policy.focus_actor_id,proof.request_id)
@@ -60,11 +60,17 @@ def expected_pc_npc_grudge_encounter(state):
             continue
         clock=state.round_state
         if (clock.round_number!=1 or clock.active_turn is not None or clock.completed_turn_entity_ids
-                or clock.excluded_turn_entity_ids
-                or any(type(proof) is not PcNpcGrudgeEncounterProof for proof in state.history)):
+                or clock.excluded_turn_entity_ids):
             raise ValueError('grudge encounter must precede the first ordinary combat phase')
         return PcNpcGrudgeEncounterProof(state.source.id+':grudge-encounter:'+actor,policies[actor])
     return None
+
+
+def grudge_for_body(state,actor,body=None):
+    from towr.domain.pc_npc_distraction_models import npc_distraction_for_body
+    if not any(row.actor_id==actor for row in state.source.npc_grudge_policies):return None
+    source=npc_distraction_for_body(state,actor,body)
+    return source if type(source) is PcNpcGrudgeDistractionSource else None
 
 
 def pc_npc_grudge_melee_modifiers(state,actor_id,target_id):
@@ -72,10 +78,12 @@ def pc_npc_grudge_melee_modifiers(state,actor_id,target_id):
     policy=next((policy for policy in state.source.npc_grudge_policies if policy.actor_id==actor_id),None)
     if policy is None or policy.focus_actor_id!=target_id:
         return ()
-    enemy=state.enemy(actor_id)
-    validate_pc_book_npc_definition(enemy.definition)
-    if enemy.definition.id!=MINER_DEFINITION_ID:
-        raise ValueError('grudge Melee bonus requires its canonical Miner')
-    if state.participant(target_id).injury.dead:
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot,pc_actor_injury
+    enemy=pc_actor_npc_snapshot(state,actor_id)
+    if not npc_has_grudges(enemy.definition):
+        raise ValueError('grudge Melee bonus requires its confirmed Miner ability')
+    injury=pc_actor_injury(state,target_id)
+    from towr.domain.pc_npc_distraction_models import _confirmed_death_source
+    if getattr(injury,'dead',False) or _confirmed_death_source(state.history,target_id) is not None:
         return ()
     return (DiceModifier(GRUDGES_TO_SETTLE_RULE_ID,1),)

@@ -46,7 +46,7 @@ class PcRuntimeFeatures:
             raise ValueError('runtime features belong to a fresh initial encounter')
         source = template.source
         context=None if source.battlefield is None else source.battlefield.faith_context
-        if (source.battlefield is not None and source.battlefield.daemon_rifts
+        if (source.battlefield is not None and (source.battlefield.daemon_rifts or source.battlefield.whistleblower_calls)
                 or context is not None and any(offer.reinforcements for offer in context.miracle_offers)):
             # A later paid arrival can bring its own independent mechanisms.
             # Retain conservative checks; this does not add future actors or
@@ -65,6 +65,7 @@ class PcRuntimeFeatures:
 
         if (any(member.magic is not None for member in template.party)
                 or template.npc_magic or source.ongoing_spells
+                or any(getattr(row.definition.support,"spellcasting",None) is not None for row in source.npc_sources)
                 or any(row.enchanted_items.hail_arrows for row in descriptions)
                 or source.battlefield is not None and (source.battlefield.fire_zones
                     or source.battlefield.weather_hazards or source.battlefield.water_needs
@@ -94,7 +95,18 @@ class PcRuntimeFeatures:
             enabled.add(PcMechanism.MAGIC_WEAPONS)
         # Miscasts can start a fire independently of Oil/Blast/Dragon Bow.
         # Initial/printed effects and all carried sources remain in the union.
-        if (PcMechanism.MAGIC in enabled
+        from towr.domain.monstrosity_models import MonstrosityReactionKind
+        from towr.domain.pc_my_will_be_done_models import actor_is_tomb_king
+        king = any(actor_is_tomb_king(template,actor) for actor in (*source.pc_activation_order,*source.npc_activation_order))
+        if (king or source.battlefield is not None and (source.battlefield.vampire_sunlight or source.battlefield.vampire_weaknesses)
+                or any(attack.gullet_impact or attack.giant_throw_impact for row in source.npc_sources for attack in row.definition.attacks)
+                or PcMechanism.MAGIC in enabled
+                or source.battlefield is not None and (source.battlefield.monster_breaths or source.battlefield.combat_vehicles)
+                or any(row.definition.brute_wounds is not None and row.definition.brute_wounds.vomit
+                    for row in source.npc_sources)
+                or any(row.definition.monstrosity is not None
+                    and row.definition.monstrosity.reaction is MonstrosityReactionKind.UNSTEADY
+                    for row in source.npc_sources)
                 or any(kind in (WeaponKind.OIL_FLASK, WeaponKind.BLASTING_CHARGE, WeaponKind.DRAGON_BOW)
                     for kind in kinds)
                 or any(body.injury.conditions.has(Condition.ABLAZE) for body in bodies)

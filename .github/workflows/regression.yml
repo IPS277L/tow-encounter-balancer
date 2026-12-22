@@ -1,0 +1,52 @@
+name: Regression
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - unit-1
+          - unit-2
+          - integration-1
+          - integration-2
+          - integration-3
+          - integration-4
+          - integration-5
+          - integration-6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install test dependencies
+        run: |
+          python - <<'PY'
+          import subprocess
+          import sys
+          import tomllib
+          from pathlib import Path
+          project = tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))
+          subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['project']['dependencies']])
+          PY
+      - name: Run unittest shard
+        env:
+          PYTHONPATH: src:.
+        run: python -m tools.run_regression ${{ matrix.shard }}

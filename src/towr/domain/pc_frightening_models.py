@@ -56,6 +56,12 @@ def pc_actor_fearsome(state,actor_id):
     if type(creature) is FullCreatureSource and creature.white_wolf_abilities is not None:
         return True
     definition=pc_actor_npc_snapshot(state,actor_id).definition
+    from towr.domain.npc_natural_combat_models import natural_combat_source
+    natural=natural_combat_source(definition)
+    if natural is not None and natural.fearsome:return True
+    from towr.domain.brute_wound_models import brute_wound_source
+    bands=brute_wound_source(definition)
+    if bands is not None and bands.fearsome:return True
     canonical=_book_fearsome_definitions().get(definition.id)
     if canonical is None:return False
     # Additional acquired Talents do not erase a printed innate Ability;

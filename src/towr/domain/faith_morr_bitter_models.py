@@ -73,7 +73,9 @@ class MorrBitterProfileWound:
         permission=self.request.living_profile_harm
         return permission.ledger.state if permission is not None else self.request.state
     @property
-    def state(self):return self.result.state
+    def state(self):
+        from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+        return actor_brute_profile_bands(self.proof.source,self.target_id,self.result.state,self.result.state_change)
     @property
     def disposition(self):
         from towr.domain.pc_bitter_stagger_models import _paid_for_impact

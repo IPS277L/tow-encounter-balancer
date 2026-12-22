@@ -146,6 +146,8 @@ class PcSummonBattleEndProof:
 
 
 def expected_pc_summon_battle_end(state):
+    from towr.domain.pc_unsteady_models import current_unsteady_fall
+    if current_unsteady_fall(state) is not None:return None
     if (not getattr(state,'summons',()) or any(row.vanished for row in state.summons)
             or state.pending or state.pending_wound is not None or state.magic_pending is not None
             or state.live_party and state.live_enemies):return None
@@ -157,6 +159,8 @@ def summon_expired_battlefield(field,ids):
     spatial=field.spatial
     return replace(field,spatial=replace(spatial,
         placements=tuple(row for row in spatial.placements if row.entity_id not in ids),
+        attached_aliases=tuple(row for row in spatial.attached_aliases
+            if row.body_id not in ids and row.owner_id not in ids),
         gave_ground_entity_ids=tuple(actor for actor in spatial.gave_ground_entity_ids if actor not in ids),
         free_move_used_entity_ids=tuple(actor for actor in spatial.free_move_used_entity_ids if actor not in ids),
         difficult_terrain_tested_entity_ids=tuple(actor for actor in spatial.difficult_terrain_tested_entity_ids if actor not in ids)),

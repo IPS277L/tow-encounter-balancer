@@ -9,6 +9,7 @@ from tests.integration.test_pc_morr_combat import Constant
 from tests.support.magic_weapon_battles import native_document
 from tests.support.pc_tactics_fixtures import tactical_snapshot
 from tests.support.pc_prepared_assertions import PcPreparedAssertions
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind
 from towr.adapters.dynamic_encounter_json import parse_dynamic_encounter_request
 from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
 from towr.domain.condition_models import Condition, ConditionState
@@ -55,25 +56,28 @@ def scenario_for(command):
 
 
 class InstantFormalSpellTests(PcPreparedAssertions, TestCase):
-    def test_fireball_monstrosity_may_give_ground_after_a_repeated_stagger(self):
+    def test_fireball_monstrosity_uses_its_own_weak_damage_decision(self):
         from tests.support.pc_magic_scenarios import magic_scenario
         from towr.domain.pc_battlefield_models import PcBattlefieldSpec
         from towr.domain.ranged_weapon_profiles import RangedWeaponRange
         from towr.domain.resolution_models import TargetInjuryPolicy
+        from towr.domain.injury_models import DecisionOwner, MonstrosityImpactChoice
+        from towr.domain.pc_magic_models import PcMagicEffectProof
 
         source=magic_scenario(reason=3,willpower=10,rounds=2,enemies=1,
             spells=(PcSpellId.FIREBALL,),lores=('battle_magic',))
         monster=source.enemies[0]
-        monster=replace(monster,definition=replace(monster.definition,injury_policy=TargetInjuryPolicy.MONSTROSITY))
+        monster=replace(monster,definition=replace(monster.definition,injury_policy=TargetInjuryPolicy.MONSTROSITY,
+            monstrosity=MonstrositySource(2,MonstrosityReactionKind.UNDEAD,'gm:fixture-monster')))
         source=replace(source,enemies=(monster,),facts=replace(source.facts,all_opponents_close=False,
             can_leave_zone=True),battlefield=PcBattlefieldSpec(RangedWeaponRange.LONG,RangedWeaponRange.LONG))
         result=run_pc_melee_scenario(source,Constant(2))
-        from towr.domain.pc_portal_give_ground_models import PcPortalGiveGroundProof
-        retreat=next(step for step in result.steps if type(step.proof) is PcPortalGiveGroundProof)
-        moved=retreat.proof.give_ground_result
-        self.assertIn('minion1',retreat.state.battlefield.spatial.gave_ground_entity_ids)
-        self.assertNotEqual(moved.origin_zone_id,moved.destination_zone_id)
-        self.assertFalse(retreat.state.enemy('minion1').state.injury.conditions.has(Condition.PRONE))
+        impacts=[step.proof for step in result.steps if type(step.proof) is PcMagicEffectProof
+            and step.proof.monstrosity_impact is not None]
+        self.assertTrue(impacts[0].monstrosity_impact.staggered_applied)
+        self.assertIs(impacts[1].monstrosity_impact.decision_owner,DecisionOwner.MONSTROSITY)
+        self.assertIs(impacts[1].monstrosity_impact.selected_choice,MonstrosityImpactChoice.SUFFER_WOUND)
+        self.assertEqual(impacts[1].result.wounds_inflicted,1)
 
     def test_wind_blast_uses_connected_zones_and_exact_shelter_in_json1(self):
         spell=PcSpellId.WIND_BLAST

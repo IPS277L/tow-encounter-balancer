@@ -11,6 +11,7 @@ from towr.domain.injury_models import CharacterInjuryState,ProfileInjuryState
 from towr.domain.weapon_inventory_models import WeaponGrip
 from towr.domain.turn_models import CombatRoundState
 from towr.domain.pc_prayer_test_fate_models import PcPrayerTestFate
+from towr.domain.pc_brayhorn_models import BRAYHORN_RULE_ID,BRAYHORN_ACTION,BrayhornUse,BrayhornRecipient,BrayhornChoice
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
@@ -111,6 +112,23 @@ def selected_silver_horn_use(state):
     if not _quiet_turn(state):return None
     turn=state.round_state.active_turn
     actor=turn.actor_id
+    scene=state.source.battlefield
+    if scene is not None and getattr(scene,'brayhorn_uses',()):
+        from towr.domain.pc_npc_psychology_models import actor_npc_support
+        from towr.domain.pc_bilocation_combat import active_bilocation_channel
+        from towr.domain.pc_actor_models import pc_actor_injury
+        from towr.domain.pc_justice_models import pc_justice_empty_turn
+        support=actor_npc_support(state,actor)
+        if (getattr(support,'brayhorn',False) and active_bilocation_channel(state) is None
+                and not pc_justice_empty_turn(state)
+                and not pc_actor_injury(state,actor).conditions.has(Condition.BROKEN)
+                and _available_item_hand(state,actor) is not None
+                and (not turn.action_slots or len(turn.action_slots)==1 and not turn.action_slots[0].closed
+                    and turn.action_slots[0].declaration==BRAYHORN_ACTION)):
+            used={row.use.id for row in _events(state) if type(row) is PcSilverHornActionProof and row.actor_id==actor}
+            choice=next((row for row in scene.brayhorn_uses if row.actor_id==actor
+                and row.round_number==state.round_state.round_number and row.id not in used),None)
+            if choice is not None:return choice
     items=actor_enchanted_items(state,actor)
     if not items.silver_horn or not items.silver_horn_uses:return None
     if turn.action_slots and (len(turn.action_slots)!=1 or turn.action_slots[0].closed
@@ -126,12 +144,15 @@ def selected_silver_horn_use(state):
         and row.id not in used and _body_bound(state,actor,row)),None)
 
 
-def _test(state,actor,identifier,recipients):
+def _test(state,actor,identifier,recipients,*,brayhorn=False):
     from towr.domain.pc_actor_models import pc_actor_is_pc,pc_actor_injury
     from towr.domain.pc_battlefield_musician_models import musician_leadership_test
     from towr.domain.pc_npc_source_registry import pc_npc_creature_source
     from towr.domain.faith_creature_source_models import FullCreatureSource
-    if not pc_actor_is_pc(state,actor) and type(pc_npc_creature_source(state,actor)) is FullCreatureSource:
+    if brayhorn:
+        from towr.domain.pc_scrutiny_models import _social_test
+        test=_social_test(state,actor,identifier,Skill.LEADERSHIP,None,sight_required=False)
+    elif not pc_actor_is_pc(state,actor) and type(pc_npc_creature_source(state,actor)) is FullCreatureSource:
         # A full creature has an actual Leadership characteristic/skill pair,
         # even though its description is not a generated NPC component.
         from towr.domain.pc_npc_normal_help_models import npc_help_test
@@ -163,8 +184,20 @@ def _recipients(state,actor,use):
     result=[]
     for row in use.recipients:
         if row.actor_id not in allies:continue
+        if type(use) is BrayhornUse:
+            from towr.domain.pc_brayhorn_models import actor_is_beastman
+            if not actor_is_beastman(state,row.actor_id):continue
         placement=declared_bilocation_placement(state,row.actor_id,row.body)
-        if placement is None or not _heard(state,actor,placement):continue
+        if placement is None:continue
+        if type(use) is BrayhornUse:
+            from towr.domain.pc_hold_line_models import hearing_from_zone
+            from towr.domain.pc_actor_models import pc_spatial_actor_id
+            from towr.domain.pc_bilocation_combat import bilocation_body_view
+            body=bilocation_body_targets(state,row.actor_id).get(placement)
+            view=bilocation_body_view(state,body)
+            zone=view.battlefield.spatial.placement_for(pc_spatial_actor_id(view,actor)).zone_id
+            if not hearing_from_zone(view,zone,row.actor_id):continue
+        elif not _heard(state,actor,placement):continue
         target=bilocation_body_targets(state,row.actor_id).get(placement)
         result.append((row,target))
     return tuple(result)
@@ -174,12 +207,15 @@ def _recipients(state,actor,use):
 class PcSilverHornActionRequest:
     id: str
     actor_id: str
-    use: SilverHornUse
+    use: SilverHornUse|BrayhornUse
     hand: WeaponGrip
     test: PrayerTestRequest
-    recipients: tuple[tuple[SilverHornRecipient,BilocationImpactTarget|None],...]
+    recipients: tuple[tuple[SilverHornRecipient|BrayhornRecipient,BilocationImpactTarget|None],...]
     source_round: CombatRoundState
     acting_body: BilocationImpactTarget | None
+
+    @property
+    def rule_id(self):return BRAYHORN_RULE_ID if type(self.use) is BrayhornUse else SILVER_HORN_RULE_ID
 
 
 def build_silver_horn_action(state):
@@ -191,10 +227,10 @@ def build_silver_horn_action(state):
         raise ValueError('Silver Horn requires its actual paid ordinary Ability action')
     actor=turn.actor_id
     from towr.domain.pc_melee_result_models import pc_melee_action_id
-    identifier=pc_melee_action_id(state,actor)+':silver-horn:'+use.id
+    identifier=pc_melee_action_id(state,actor)+(':brayhorn:' if type(use) is BrayhornUse else ':silver-horn:')+use.id
     recipients=_recipients(state,actor,use)
     return PcSilverHornActionRequest(identifier,actor,use,_available_item_hand(state,actor),
-        _test(state,actor,identifier+':leadership',tuple(row for row,_ in recipients)),
+        _test(state,actor,identifier+':leadership',tuple(row for row,_ in recipients),brayhorn=type(use) is BrayhornUse),
         recipients,state.round_state,current_bilocation_target(state,actor))
 
 
@@ -221,12 +257,12 @@ class PcSilverHornActionProof:
     def action_receipt(self):
         clock=self.request.source_round
         slot=clock.active_turn.action_slots[0]
-        return ActionExecutionReceipt(self.id,SILVER_HORN_RULE_ID,self.id,self.result.trace.request_id,
+        return ActionExecutionReceipt(self.id,self.request.rule_id,self.id,self.result.trace.request_id,
             self.actor_id,clock.round_number,slot.index,slot.declaration)
     @property
     def selected(self):return self.request.recipients[:self.result.effective_successes]
     @property
-    def applied_rule_ids(self):return (SILVER_HORN_RULE_ID,*self.result.trace.applied_rule_ids)
+    def applied_rule_ids(self):return (self.request.rule_id,*self.result.trace.applied_rule_ids)
 
 
 def _action_injury(state,request):
@@ -270,6 +306,7 @@ class PcSilverHornEffectProof:
     before: CharacterInjuryState | ProfileInjuryState
     injury: CharacterInjuryState | ProfileInjuryState
     segment: PortalRouteSegmentResult | None = None
+    rule_id: str = SILVER_HORN_RULE_ID
 
     @property
     def id(self):return f'{self.action_id}:recipient:{self.index}'
@@ -290,7 +327,7 @@ class PcSilverHornEffectProof:
         from towr.domain.pc_portal_prayer_models import pc_portal_test_spends
         return () if self.segment is None else pc_portal_test_spends(self.segment.ordered_test_fates)
     @property
-    def applied_rule_ids(self):return (SILVER_HORN_RULE_ID,)
+    def applied_rule_ids(self):return (self.rule_id,)
 
 
 @dataclass(frozen=True,slots=True)
@@ -298,6 +335,7 @@ class PcSilverHornTerrainProof:
     source: PcMeleeState
     effect_id: str
     fate: PcPrayerTestFate
+    rule_id: str = SILVER_HORN_RULE_ID
 
     @property
     def id(self):return self.fate.base.test.id
@@ -310,7 +348,7 @@ class PcSilverHornTerrainProof:
     @property
     def decline(self):return self.fate.decline
     @property
-    def applied_rule_ids(self):return (SILVER_HORN_RULE_ID,*self.result.trace.applied_rule_ids)
+    def applied_rule_ids(self):return (self.rule_id,*self.result.trace.applied_rule_ids)
 
 
 @dataclass(frozen=True,slots=True)
@@ -327,7 +365,8 @@ def pending_silver_horn(state):
             or any(getattr(getattr(row.definition.generated_components,'enchanted_items',None),'silver_horn',False)
                 for row in state.source.npc_sources)
             or any(getattr(getattr(row.source.npc,'enchanted_items',None),'silver_horn',False)
-                for row in state.reinforcements)):
+                for row in state.reinforcements)
+            or state.source.battlefield is not None and getattr(state.source.battlefield,'brayhorn_uses',())):
         return None
     for row in reversed(_events(state)):
         if type(row) is PcSilverHornEndProof:return None
@@ -400,19 +439,21 @@ def _advance_plan(state,row):
     from towr.domain.pc_portal_prayer_models import PortalMovementPlan,PortalMovementBudget
     actor=row.actor_id
     if state.battlefield is None or not _available_body(state,actor):return None
-    if row.enemy_id not in pc_combatant_actor_ids(state) or pc_actor_side(state,actor) is pc_actor_side(state,row.enemy_id):return None
-    enemy=declared_bilocation_placement(state,row.enemy_id,row.enemy_body)
-    if enemy is None:return None
+    if type(row) is SilverHornRecipient:
+        if row.enemy_id not in pc_combatant_actor_ids(state) or pc_actor_side(state,actor) is pc_actor_side(state,row.enemy_id):return None
+        enemy=declared_bilocation_placement(state,row.enemy_id,row.enemy_body)
+        if enemy is None:return None
     conditions=pc_actor_injury(state,actor).conditions
     if any(conditions.has(value) for value in (Condition.PRONE,Condition.BROKEN,Condition.DEFENCELESS)):return None
     field=state.battlefield
     graph=field.spatial.graph
     origin=field.spatial.placement_for(actor).zone_id
-    goal=field.spatial.placement_for(enemy).zone_id
     destination=row.zone_id
     if (not graph.contains(destination) or not graph.are_adjacent(origin,destination)
-            or _zone_distance(graph,destination,goal)>=_zone_distance(graph,origin,goal)
             or not battlefield_path_available(state,actor,(destination,))):return None
+    if type(row) is SilverHornRecipient:
+        goal=field.spatial.placement_for(enemy).zone_id
+        if _zone_distance(graph,destination,goal)>=_zone_distance(graph,origin,goal):return None
     return PortalMovementPlan(actor,state.round_state,field,conditions,pc_battlefield_actor_speed(state,actor),
         (destination,),(),PortalMovementBudget.SILVER_HORN)
 
@@ -432,13 +473,18 @@ def _response(state,action,index,row,target):
             from towr.domain.pc_broken_battlefield_models import _broken_removable,recovered_broken_injury
             if _broken_removable(state,actor,before):
                 injury=recovered_broken_injury(before)
+        elif row.choice is BrayhornChoice.REMOVE_STAGGERED:
+            from towr.domain.pc_innate_priest_models import _remove,_removable
+            if _removable(state,actor,Condition.STAGGERED):injury=_remove(before,Condition.STAGGERED)
+        elif row.choice is BrayhornChoice.GAIN_STAGGERED:
+            injury=replace(before,conditions=before.conditions.with_condition(Condition.STAGGERED))
         else:
             plan=_advance_plan(state,row)
             if plan is not None:
                 from towr.domain.pc_portal_prayer_models import PortalRouteSegmentRequest,pc_portal_segment_view,_segment_paths
                 candidate=PortalRouteSegmentRequest(f'{action.id}:recipient:{index}:move',pc_portal_segment_view(state),plan)
                 if _segment_paths(candidate,allow_missing=True) is not None:request=candidate
-    return PcSilverHornEffectProof(state,action.id,index,actor,before,injury),request
+    return PcSilverHornEffectProof(state,action.id,index,actor,before,injury,rule_id=action.request.rule_id),request
 
 
 def ready_silver_horn_response(state):
@@ -466,11 +512,13 @@ def project_silver_horn(state,proof):
     if terrain is not None:
         from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
         if (type(proof) is not PcSilverHornTerrainProof or not _same(proof.source,canonical_pc_bound_frame(state))
-                or proof.effect_id!=terrain[0].id or not _same(proof.fate.base,terrain[1])):
+                or proof.effect_id!=terrain[0].id or proof.rule_id!=action.request.rule_id or not _same(proof.fate.base,terrain[1])):
             raise ValueError('Silver Horn must settle the actual terrain Test')
         from towr.domain.pc_prayer_test_fate_models import pc_prayer_test_resource_updates
         updates=pc_prayer_test_resource_updates(state,proof.fate)
         _put_injury(state,updates,proof.actor_id,_terrain_injury(proof))
+        from towr.domain.pc_troll_hag_models import offturn_whirlpool_wound
+        offturn_whirlpool_wound(state,proof,updates)
         updates['magic_modifiers']=consume_magic_modifiers(state.magic_modifiers,proof.result)
         return updates
     response=_next_response(state,action)

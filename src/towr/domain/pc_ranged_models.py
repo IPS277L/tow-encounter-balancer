@@ -23,7 +23,7 @@ from towr.domain.ranged_weapon_attack_preparation_models import (
     RangedWeaponAttackPreparationRequest, RangedWeaponAttackPreparationResult,
     _applied_rule_ids, _execution_for, _profile_prepared_attack, _within_optimum, _aim_follow_up_for,
     OUTSIDE_OPTIMUM_RANGE_RULE_ID, SHORT_RANGE_SHOOTING_BONUS_RULE_ID,
-    ARMOURED_TARGET_DAMAGE_BONUS_RULE_ID, BLUNDERBUSS_NEARBY_STAGGER_RULE_ID,
+    ARMOURED_TARGET_DAMAGE_BONUS_RULE_ID, BLUNDERBUSS_NEARBY_STAGGER_RULE_ID, WOUNDS_TABLE_BONUS_RULE_ID,
 )
 from towr.domain.ranged_weapon_profiles import (
     RangedWeaponId, RangedWeaponRange, RangedReloadTrigger, ranged_weapon_combat_profile,
@@ -255,17 +255,22 @@ def prepare_pc_ranged_shot(
     modifiers = tuple(m for m in test.dice_modifiers
         if m.rule_id not in (OUTSIDE_OPTIMUM_RANGE_RULE_ID,SHORT_RANGE_SHOOTING_BONUS_RULE_ID,AIM_FOLLOW_UP_RULE_ID))
     impact = kernel.attack.impact_spec
-    if type(impact) is not DamageImpactSpec:
-        raise TypeError('PC ranged preparation requires its exact Damage impact')
-    damage_modifiers = tuple(m for m in impact.damage_modifiers
-        if m.rule_id != ARMOURED_TARGET_DAMAGE_BONUS_RULE_ID)
+    from towr.domain.swarm_models import SwarmExterminationImpactSpec
+    if type(impact) not in (DamageImpactSpec, SwarmExterminationImpactSpec):
+        raise TypeError('PC ranged preparation requires its exact Damage or Swarm extermination impact')
+    unprepared_impact = replace(impact,damage_modifiers=tuple(m for m in impact.damage_modifiers
+        if m.rule_id != ARMOURED_TARGET_DAMAGE_BONUS_RULE_ID)) if type(impact) is DamageImpactSpec else impact
     secondary = tuple(effect for effect in kernel.attack.secondary_effects
         if effect.rule_id != BLUNDERBUSS_NEARBY_STAGGER_RULE_ID)
-    unprepared = request if (modifiers == test.dice_modifiers and damage_modifiers == impact.damage_modifiers
-        and secondary == kernel.attack.secondary_effects) else replace(request,
+    wound_modifiers=tuple(m for m in kernel.wound_dice_modifiers if m.rule_id!=WOUNDS_TABLE_BONUS_RULE_ID)
+    profile_wounds=tuple(m for m in kernel.additional_profile_wounds if m.rule_id!=WOUNDS_TABLE_BONUS_RULE_ID)
+    unprepared = request if (modifiers == test.dice_modifiers and unprepared_impact == impact
+        and secondary == kernel.attack.secondary_effects and wound_modifiers==kernel.wound_dice_modifiers
+        and profile_wounds==kernel.additional_profile_wounds) else replace(request,
         kernel_request=replace(kernel,attack=replace(kernel.attack,
             attacker_test=replace(test,dice_modifiers=modifiers),
-            impact_spec=replace(impact,damage_modifiers=damage_modifiers),secondary_effects=secondary)))
+            impact_spec=unprepared_impact,secondary_effects=secondary),
+            wound_dice_modifiers=wound_modifiers,additional_profile_wounds=profile_wounds))
     preparation = RangedWeaponAttackPreparationRequest(
         id=pc_melee_action_id(state, actor)+':ranged:prepare',
         weapon_state=weapon,
@@ -366,6 +371,11 @@ def build_pc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
     weapon = pc_reload_weapon(state,actor)
     member = state.participant(actor)
     action = pc_melee_action_id(state, actor)
+    from towr.domain.pc_professional_pride_models import professional_pride_test
+    test=_pc_test(state,actor,reload_test_id(state,actor,weapon),Skill.DEXTERITY,reload_help=True)
+    test=professional_pride_test(state,actor,test,(weapon.weapon_instance_id,))
+    from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    test=prepare_luckstone_test(state,actor,test)
     return ReloadActionExecutionRequest(
         id=action+':reload:execute',
         round_state=state.round_state,
@@ -373,7 +383,7 @@ def build_pc_ranged_reload(state: PcMeleeState) -> ReloadActionExecutionRequest:
         actor_conditions=member.injury.conditions,
         slot_index=1,
         weapon_state=weapon,
-        dexterity_test=_pc_test(state, actor, reload_test_id(state, actor, weapon), Skill.DEXTERITY, reload_help=True),
+        dexterity_test=test,
     )
 
 

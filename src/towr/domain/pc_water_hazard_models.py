@@ -12,7 +12,7 @@ from towr.domain.minion_defeat_models import NpcDefeatDisposition
 from towr.domain.resolution_models import HazardExposureRequest,HazardResolutionResult,TargetInjuryPolicy
 from towr.domain.test_models import TestRequest,TestResult
 from towr.domain.water_scene_models import WaterHazardFact,WaterHazardFrequency,WaterHazardKind,WaterHazardScope
-from towr.domain.pc_water_movement_models import water_scene,waterwalk_active,water_physical_subjects
+from towr.domain.pc_water_movement_models import water_scene,waterwalk_active,water_physical_subjects,dry_water_edge,dry_water_position
 
 if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState,PcFateDecline
@@ -39,11 +39,13 @@ def _end_phase_ready(state):
     if not turn.action_slots:
         from towr.domain.pc_actor_models import pc_actor_injury
         from towr.domain.pc_justice_models import pc_justice_empty_turn
+        from towr.domain.pc_bray_magic_models import devolved
         from towr.domain.pc_broken_battlefield_models import pc_broken_turn_blocked
         from towr.domain.pc_companion_turn_models import expected_companion_wait
         from towr.domain.pc_beast_command_models import pending_beast_departure
         if (not pc_actor_injury(state,turn.actor_id).conditions.has(Condition.DEFENCELESS)
                 and not pc_justice_empty_turn(state) and not pc_broken_turn_blocked(state)
+                and not devolved(state,turn.actor_id)
                 and expected_companion_wait(state) is None
                 and pending_beast_departure(state,turn.actor_id) is None):return False
     from towr.domain.pc_actor_models import pc_companion
@@ -55,7 +57,8 @@ def _end_phase_ready(state):
         from towr.domain.pc_rapid_reload_models import build_pc_rapid_reload_second_action
         from towr.domain.pc_fight_as_one_models import build_pc_fight_as_one_slot
         from towr.domain.pc_quick_throw_models import build_pc_quick_throw_slot
-        if any(value is not None for value in (build_pc_demigryph_strike(state),build_pc_aim_second_action(state),
+        from towr.domain.pc_monstrosity_attack_models import build_pc_monstrosity_strike
+        if any(value is not None for value in (build_pc_monstrosity_strike(state),build_pc_demigryph_strike(state),build_pc_aim_second_action(state),
                 build_pc_npc_extra_attack_slot(state),build_pc_duellist_second_action(state),
                 build_pc_rapid_reload_second_action(state),build_pc_fight_as_one_slot(state),
                 build_pc_quick_throw_slot(state))):return False
@@ -63,12 +66,20 @@ def _end_phase_ready(state):
 
 
 def _movement_segments(proof):
+    from towr.domain.pc_vehicle_drive_models import PcVehicleDriveProof
+    if type(proof) is PcVehicleDriveProof:return () if proof.portal is None else (proof.portal,)
     from towr.domain.pc_silver_horn_models import PcSilverHornEffectProof
     if type(proof) is PcSilverHornEffectProof:return () if proof.segment is None else (proof.segment,)
     from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
     if type(proof) is PcInterceptorMovementProof:return (proof.result,)
     from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
     if type(proof) is PcFeignedFlightProof:return () if proof.segment is None else (proof.segment,)
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanRetreatProof
+    if type(proof) is PcCunningPlanRetreatProof:return proof.segments
+    from towr.domain.pc_giant_models import PcGiantThrowProof
+    if type(proof) is PcGiantThrowProof:return proof.segments
+    from towr.domain.pc_troll_hag_models import PcWhirlpoolDragProof
+    if type(proof) is PcWhirlpoolDragProof:return proof.segments
     from towr.domain.pc_water_rescue_models import PcWaterRescueProof
     if type(proof) is PcWaterRescueProof:return (proof.result,)
     from towr.domain.pc_water_route_models import PcWaterRouteContinuationProof
@@ -99,6 +110,8 @@ def _crossings(state):
             plan=segment.request.plan;first=plan.previous.spatial.placement_for(plan.actor_id).zone_id
             edges=list(zip((first,*segment.completed_zone_ids[:-1]),segment.completed_zone_ids))
             for edge_index,(origin,destination) in enumerate(edges):
+                from towr.domain.pc_portal_prayer_models import PortalMovementBudget
+                if plan.budget is not PortalMovementBudget.FORCED and dry_water_edge(segment.request.view,origin,destination):continue
                 zones=tuple(dict.fromkeys(zone for zone in (origin,destination) if zone in water))
                 for subject in water_physical_subjects(segment.request.view,plan.actor_id):
                     from towr.domain.pc_portal_prayer_models import PortalMovementBudget
@@ -107,12 +120,20 @@ def _crossings(state):
                     body=current_bilocation_target(segment.request.view,subject)
                     for zone in zones:
                         yield index,ordinal,edge_index,subject,zone,surface,body
+    from towr.domain.pc_battlefield_models import battlefield_is_midair
+    for pet in state.pets:
+        for leg,(index,origin,destination) in enumerate(pet.entries):
+            if battlefield_is_midair(state.battlefield,origin,zone=True):continue
+            if (index,origin,destination) in pet.dry_entries:continue
+            for zone in tuple(dict.fromkeys(zone for zone in (origin,destination) if zone in water)):
+                yield index,'pet',leg,pet.actor_id,zone,False,None
 
 
 def _candidates(state):
     scene=water_scene(state)
     if scene is None or state.battlefield is None:return
     from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_gullet_models import gullet_external_target
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     from towr.domain.pc_bilocation_combat import (
         bilocation_body_targets, bilocation_body_view, frozen_bilocation_body_present, surviving_bilocation_target,
@@ -120,7 +141,11 @@ def _candidates(state):
     done={row.request.event_id for row in state.history if type(row) is PcWaterHazardProof}
     for index,ordinal,edge,actor,zone,surface,body in _crossings(state):
         if body is not None and not frozen_bilocation_body_present(state,body):continue
+        if not gullet_external_target(state,actor,body=body):continue
         view=bilocation_body_view(state,body)
+        from towr.domain.pc_trained_pet_models import pc_pet
+        from towr.domain.injury_models import injury_is_defeated
+        if pc_pet(view,actor) is not None and injury_is_defeated(pc_actor_injury(view,actor)):continue
         if _confirmed_dead(view,actor,pc_actor_injury(view,actor)):continue
         for fact in scene.hazards:
             if fact.frequency is not WaterHazardFrequency.CROSSING or fact.water_zone_id!=zone:continue
@@ -133,6 +158,8 @@ def _candidates(state):
     owner=turn.actor_id
     bodies=bilocation_body_targets(state,owner) or {owner:surviving_bilocation_target(state,owner)}
     for placement,body in sorted(bodies.items(),key=lambda row: row[1] is not None and row[1].body_id != owner):
+        if not gullet_external_target(state,placement,body=body):continue
+        if placement not in position or dry_water_position(state,placement,position[placement]):continue
         body_view=bilocation_body_view(state,body)
         from towr.domain.pc_battlefield_models import battlefield_is_midair
         if battlefield_is_midair(field,placement):continue
@@ -146,6 +173,17 @@ def _candidates(state):
                 if fact.frequency is not WaterHazardFrequency.END_OWN_TURN or fact.water_zone_id!=zone:continue
                 event=f'{state.source.id}:r{state.round_state.round_number}:{owner}:water-end:{fact.id}:{body_id}'
                 if event not in done:yield fact,actor,event,waterwalk_active(body_view,actor),state.round_state,target
+    from towr.domain.pc_trained_pet_models import physically_present_pets,pet_zone
+    from towr.domain.pc_battlefield_models import battlefield_is_midair
+    for pet in physically_present_pets(state):
+        if pet.source.owner_id!=owner:continue
+        zone=pet_zone(state,pet)
+        if pet.dry_position:continue
+        if battlefield_is_midair(field,zone,zone=True):continue
+        for fact in scene.hazards:
+            if fact.frequency is not WaterHazardFrequency.END_OWN_TURN or fact.water_zone_id!=zone:continue
+            event=f'{state.source.id}:r{state.round_state.round_number}:{owner}:water-end:{fact.id}:{pet.actor_id}'
+            if event not in done:yield fact,pet.actor_id,event,False,state.round_state,None
 
 
 @dataclass(frozen=True,slots=True)
@@ -173,7 +211,7 @@ class PcWaterHazardRequest:
         from towr.domain.pc_actor_models import pc_actor_injury,pc_actor_npc_snapshot
         from towr.domain.pc_npc_champion_models import is_npc_champion,npc_champion_after_test
         from towr.domain.pc_falling_models import prepare_hazard_avoidance,validate_concrete_hazard_mortality
-        from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+        from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
         from towr.domain.pc_oath_models import pc_oath_wound_options,filter_honour_test
         if type(self.source) is not PcMeleeState or type(self.fact) is not WaterHazardFact:
             raise TypeError('water Hazard retains its complete genuine native source and concrete GM fact')
@@ -185,9 +223,10 @@ class PcWaterHazardRequest:
         injury=pc_actor_injury(self.source,self.actor_id)
         from towr.domain.pc_raise_dead_models import raised_skeleton
         from towr.domain.pc_enchanted_drinks_models import whisper_holds_breath
+        from towr.domain.pc_undead_minion_models import undead_physiological_immunity
         suppressed=(self.surface and self.fact.scope is WaterHazardScope.IMMERSION or
             self.fact.kind is WaterHazardKind.PURE_DROWNING and (
-                raised_skeleton(self.source,self.actor_id) is not None or whisper_holds_breath(self.source,self.actor_id) or any(row.prevents_open_water_drowning
+                raised_skeleton(self.source,self.actor_id) is not None or undead_physiological_immunity(self.source,self.actor_id) or whisper_holds_breath(self.source,self.actor_id) or any(row.prevents_open_water_drowning
                     for row in water_manann_protection(self.source,self.actor_id,self.fact.water_zone_id))))
         identifier=self.event_id+':exposure'
         exposure=HazardExposureRequest(identifier,identifier+':'+self.fact.avoidance_skill.value,
@@ -211,7 +250,7 @@ class PcWaterHazardRequest:
             avoidance_test=None if suppressed else filter_honour_test(prepare_hazard_avoidance(
                 self.source,self.actor_id,exposure,environmental=True)),previous_injury=injury,
             target_injury=injury if suppressed else target,target_policy=policy,
-            wound_dice_modifiers=hardy_wound_dice_modifiers(talents),
+            wound_dice_modifiers=actor_wound_dice_modifiers(self.source,self.actor_id,talents),
             wound_negation_options=pc_oath_wound_options(self.source,self.actor_id),living_profile_harm=permission,
             suppressed=bool(suppressed),bilocation_target=current_bilocation_target(self.source,self.actor_id))
         for name,value in values.items():object.__setattr__(self,name,value)

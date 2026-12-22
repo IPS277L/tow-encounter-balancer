@@ -141,6 +141,12 @@ def validate_pc_reinforcement_arrivals(state,arrivals:tuple[MiracleReinforcement
             npc=arrival.spec.npc
             flight=(npc.can_fly if type(npc) is FullCreatureSource else
                 type(npc) is GeneratedNpc and mount is not None and mount.mount is CombatMount.PEGASUS)
+            from towr.domain.brute_wound_models import brute_wound_source
+            definition = arrival.initial_snapshot.definition
+            monster = definition.monstrosity
+            bands = brute_wound_source(definition)
+            if monster is not None and monster.has_flight or bands is not None and bands.fly:
+                flight=True
             if mount is not None and mount.mount is CarpetMount.FLYING_CARPET:flight=True
             if not flight:
                 raise ValueError('an airborne reinforcement needs its actual full flight or Pegasus source')

@@ -86,6 +86,21 @@ class SpatialEntityPlacement:
 
 
 @dataclass(frozen=True, slots=True)
+class AttachedEntityAlias:
+    """A distinct physical body sharing one placed movement entity."""
+    body_id: str
+    owner_id: str
+
+    def __post_init__(self):
+        if type(self.body_id) is not str or type(self.owner_id) is not str:
+            raise TypeError("attached placement identity requires exact strings")
+        _validate_non_empty_string(self.body_id, "attached body")
+        _validate_non_empty_string(self.owner_id, "attached owner")
+        if self.body_id == self.owner_id:
+            raise ValueError("attached body requires its distinct movement owner")
+
+
+@dataclass(frozen=True, slots=True)
 class SpatialBattleState:
     graph: ZoneGraph
     placements: tuple[SpatialEntityPlacement, ...]
@@ -95,6 +110,7 @@ class SpatialBattleState:
     difficult_terrain_tested_entity_ids: tuple[str, ...] = field(
         default_factory=tuple
     )
+    attached_aliases: tuple[AttachedEntityAlias,...] = field(default=(),kw_only=True)
 
     def __post_init__(self) -> None:
         if not isinstance(self.graph, ZoneGraph):
@@ -109,6 +125,14 @@ class SpatialBattleState:
         entity_ids = tuple(item.entity_id for item in placements)
         if len(set(entity_ids)) != len(entity_ids):
             raise ValueError("spatial entity IDs must be unique")
+        aliases = self.attached_aliases
+        if type(aliases) is not tuple or any(type(row) is not AttachedEntityAlias for row in aliases):
+            raise TypeError("attached placements require exact immutable alias sources")
+        for row in aliases:
+            row.__post_init__()
+        if (len({row.body_id for row in aliases}) != len(aliases)
+                or any(row.body_id in entity_ids or row.owner_id not in entity_ids for row in aliases)):
+            raise ValueError("attached bodies require unique aliases to existing placed entities")
         if any(not self.graph.contains(item.zone_id) for item in placements):
             raise ValueError("placement references an unknown Zone")
         if not isinstance(self.round_number, int) or isinstance(
@@ -171,9 +195,13 @@ class SpatialBattleState:
             difficult_terrain_tested_entity_ids,
         )
 
+    def placement_owner(self, entity_id: str) -> str:
+        return next((row.owner_id for row in self.attached_aliases if row.body_id == entity_id),entity_id)
+
     def placement_for(self, entity_id: str) -> SpatialEntityPlacement:
+        owner_id = self.placement_owner(entity_id)
         for placement in self.placements:
-            if placement.entity_id == entity_id:
+            if placement.entity_id == owner_id:
                 return placement
         raise ValueError(f"unknown spatial entity: {entity_id}")
 

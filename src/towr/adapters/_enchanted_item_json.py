@@ -38,22 +38,26 @@ def _item_body(fields,key,path,error_type):
         fields[key]=build_value(error_type,f'{path}/{key}',BilocationBody,fields[key])
 
 
+def parse_platter_arrival_source(raw, *, path, error_type):
+    from towr.domain.pc_platter_models import PlatterArrivalKind, PlatterArrivalSource
+    reference = _closed_item(raw, {'kind', 'owner_id'}, {'occurrence', 'source_id', 'reinforcement_id'},
+        path, error_type)
+    reference['kind'] = build_value(error_type, path+'/kind', PlatterArrivalKind, reference['kind'])
+    return build_value(error_type, path, PlatterArrivalSource, **reference)
+
+
 def parse_platter(raw, *, path, error_type):
     if raw is None:
         return None
-    from towr.domain.pc_platter_models import (PlatterOfPeace,PlatterDiner,PlatterEndReason,
-        PlatterArrivalKind,PlatterArrivalSource)
+    from towr.domain.pc_platter_models import (PlatterOfPeace,PlatterDiner,PlatterEndReason)
     fields=_closed_item(raw,{'id','gm_confirmation_id','diners'}, {'end_round','end_reason'},path,error_type)
     diners=[]
     for index,row in enumerate(fields['diners']):
         entry=f'{path}/diners/{index}'
         diner=_closed_item(row,set(),{'actor_id','arrival_source','first_round','last_round','body'},entry,error_type)
         if 'arrival_source' in diner:
-            ref_path=entry+'/arrival_source'
-            reference=_closed_item(diner['arrival_source'],{'kind','owner_id'},
-                {'occurrence','source_id','reinforcement_id'},ref_path,error_type)
-            reference['kind']=build_value(error_type,ref_path+'/kind',PlatterArrivalKind,reference['kind'])
-            diner['arrival_source']=build_value(error_type,ref_path,PlatterArrivalSource,**reference)
+            diner['arrival_source'] = parse_platter_arrival_source(diner['arrival_source'],
+                path=entry+'/arrival_source', error_type=error_type)
         _item_body(diner,'body',entry,error_type)
         diners.append(build_value(error_type,entry,PlatterDiner,**diner))
     fields['diners']=tuple(diners)
@@ -136,10 +140,13 @@ def parse_enchanted_items(raw, *, path, error_type):
                 else {'weapon_source_id','target_id'} if cls is HailArrowUse else set())
             allowed=required|{'body'}|({'liquid_id','potable','alcohol_exposure_id'} if cls is TankardEvent else set())
             if cls in (GauntletChallenge,HailArrowUse):allowed.add('target_body')
-            if cls is HailArrowUse:allowed.add('sturdy_bow_confirmation_id')
+            if cls is HailArrowUse:allowed.update(('sturdy_bow_confirmation_id','window'))
             if type(row) is not dict or not required<=row.keys() or row.keys()-allowed:
                 raise error_type(Code.INVALID_INPUT,'Enchanted Item event requires its complete closed source.',path=entry)
             fields=dict(row)
+            if cls is HailArrowUse and 'window' in fields:
+                from towr.domain.enchanted_item_models import HailArrowWindow
+                fields['window']=build_value(error_type,entry+'/window',HailArrowWindow,fields['window'])
             for name in ('body','target_body'):
                 if name in fields:
                     fields[name]=build_value(error_type,entry+'/'+name,BilocationBody,fields[name])

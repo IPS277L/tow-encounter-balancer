@@ -184,7 +184,8 @@ def validate_summoned_pin_and_tear_attack(
     grant: SummonedPinAndTearGrant, request: AttackActionExecutionRequest,
 ) -> None:
     """The paid second action is Claws, without the first Charge's bonus."""
-    if type(grant) is not SummonedPinAndTearGrant:
+    from towr.domain.pc_natural_combat_models import NaturalPinAndTearGrant
+    if type(grant) not in (SummonedPinAndTearGrant,NaturalPinAndTearGrant):
         raise TypeError('Pin and Tear Attack requires its exact source-bound grant')
     replace(grant)
     attack = request.kernel_request.attack

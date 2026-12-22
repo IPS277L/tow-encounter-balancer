@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_vanguard_models import CoveredHiding
     from towr.domain.short_size_models import ShortSizeHidingPermission
+    from towr.domain.pc_skulking_models import SkulkingMenacePermission
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,8 +41,6 @@ def validate_move_quietly_help_scene(scene):
         raise TypeError('Move Quietly Help requires immutable typed GM announcements')
     for row in rows:
         replace(row)
-    if rows and not (scene.short_size_hiding or any(zone.cover or zone.concealment for zone in scene.zone_features)):
-        raise ValueError('Move Quietly Help requires a declared hiding spot or cover')
 
 
 def supported_hiding_talents(scene):
@@ -50,7 +49,8 @@ def supported_hiding_talents(scene):
         (TalentId.VANGUARD, any(zone.cover or zone.concealment for zone in scene.zone_features))) if available)
 
 
-def validate_move_quietly_help_actors(scene, ids, player_ids, descriptions, fixed_talents, max_rounds):
+def validate_move_quietly_help_actors(scene, ids, player_ids, descriptions, fixed_talents, max_rounds,
+                                     *, generated_skulking=False):
     from towr.domain.pc_distraction_models import distract_skill_profile
     from towr.domain.pc_perception_models import declared_perception_stealth_profile
     supported = supported_hiding_talents(scene)
@@ -62,9 +62,14 @@ def validate_move_quietly_help_actors(scene, ids, player_ids, descriptions, fixe
         if row.helper_id in descriptions:
             distract_skill_profile(descriptions[row.helper_id], row.skill)
         if row.mover_id in fixed_talents:
-            if not any(talent.id in supported for talent in fixed_talents[row.mover_id]):
-                raise ValueError('Move Quietly Help requires a fixed mover with an applicable Talent')
+            support=getattr(descriptions[row.mover_id],'support',None)
+            if not (any(talent.id in supported for talent in fixed_talents[row.mover_id])
+                    or support is not None and support.skulking_menace):
+                raise ValueError('Move Quietly Help requires a fixed mover with an applicable hiding source')
             declared_perception_stealth_profile(descriptions[row.mover_id])
+        elif not supported and not generated_skulking and not getattr(
+                getattr(descriptions.get(row.mover_id),'support',None),'skulking_menace',False):
+            raise ValueError('Move Quietly Help requires an applicable hiding source')
 
 
 def selected_move_quietly_help(state: PcMeleeState) -> tuple[PcMoveQuietlyHelp, str] | None:
@@ -84,7 +89,7 @@ def selected_move_quietly_help(state: PcMeleeState) -> tuple[PcMoveQuietlyHelp, 
     return row, move_quietly_help_test_id(state, permission, observer)
 
 
-def move_quietly_help_test_id(state: PcMeleeState, permission: ShortSizeHidingPermission | CoveredHiding,
+def move_quietly_help_test_id(state: PcMeleeState, permission: ShortSizeHidingPermission | CoveredHiding | SkulkingMenacePermission,
                               observer: str) -> str:
     from towr.domain.pc_melee_result_models import pc_melee_action_id
     from towr.domain.pc_vanguard_models import CoveredHiding

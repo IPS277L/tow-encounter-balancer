@@ -75,9 +75,9 @@ class MorrProfileAcknowledgement:
             if row not in self.source.npc_distractions)
         source_type=(PcNpcDistractionSource if wave is None else PcNpcCleavingDistractionSource
             if type(self.proof) is PcCleavingProfileProof else PcNpcWaveDistractionSource
-            if type(self.proof) is PcWarpedFormProfileProof else None)
+            if type(self.proof) is PcWarpedFormProfileProof else PcNpcDistractionSource)
         if (len(new)>1 or any(type(row) is not source_type or row.actor_id!=target
-                or (row.attack_id if wave is None else row.wave_id)!=identifier or row.focus_actor_id!=owner for row in new)):
+                or (row.attack_id if type(row) is PcNpcDistractionSource else row.wave_id)!=identifier or row.focus_actor_id!=owner for row in new)):
             raise ValueError('Morr profile acknowledgement changed its actual attacker-focused distraction')
         object.__setattr__(self,'target_id',target)
         object.__setattr__(self,'previous_state',previous)

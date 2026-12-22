@@ -3,6 +3,7 @@
 A goal names an outcome; it neither grants an action nor executes text IDs.
 The native scene owns real movement, lawful attacks and departure.
 """
+from __future__ import annotations
 from dataclasses import dataclass,field
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -13,6 +14,7 @@ from towr.domain.faith_prayer_test_models import PrayerTestResult
 if TYPE_CHECKING:
     from towr.domain.faith_world_context_models import BeastCommandOffer
     from towr.domain.faith_world_prayer_models import LordOfTheWildResult
+    from towr.domain.pc_platter_models import PlatterArrivalSource
 
 
 class BeastGoalKind(str,Enum):
@@ -63,6 +65,7 @@ class BeastCombatGoal:
     target_id:str|None=None
     zone_id:str|None=None
     exit:BeastCommandExit|None=None
+    target_arrival_source:PlatterArrivalSource|None=None
 
     def __post_init__(self):
         if type(self.kind) is not BeastGoalKind:
@@ -70,8 +73,16 @@ class BeastCombatGoal:
         actor=self.kind in (BeastGoalKind.ATTACK,BeastGoalKind.FOLLOW)
         move=self.kind is BeastGoalKind.MOVE
         leave=self.kind is BeastGoalKind.LEAVE
-        if actor:world_id(self.target_id,'actual beast-goal actor')
-        elif self.target_id is not None:raise ValueError('this beast goal cannot borrow a target actor')
+        if actor:
+            if (self.target_id is None)==(self.target_arrival_source is None):
+                raise ValueError('beast goal requires its actual target or arrival source')
+            if self.target_arrival_source is None:
+                world_id(self.target_id,'actual beast-goal actor')
+            else:
+                from towr.domain.pc_platter_models import PlatterArrivalSource
+                world_source(self.target_arrival_source,PlatterArrivalSource)
+        elif self.target_id is not None or self.target_arrival_source is not None:
+            raise ValueError('this beast goal cannot borrow a target actor')
         if move:world_id(self.zone_id,'actual beast-goal Zone')
         elif self.zone_id is not None:raise ValueError('this beast goal cannot borrow a destination Zone')
         if leave:world_source(self.exit,BeastCommandExit)

@@ -463,7 +463,8 @@ def oath_step_evidence(proof):
     from towr.domain.pc_social_identity_models import PcQuickChangeProof
     from towr.domain.pc_investigation_models import PcInvestigationProof
     from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
-    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof,PcCrystalBallProof):
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalProof
+    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof,PcCrystalBallProof,PcSwarmEnvironmentalProof):
         return tuple(item for _,request,result in proof.tests for item in (request,result))
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,scrutiny_test_participants
     if type(proof) is PcScrutinyProof:
@@ -527,7 +528,8 @@ def native_test_actor(state, proof, test_id):
     from towr.domain.pc_social_identity_models import PcQuickChangeProof
     from towr.domain.pc_investigation_models import PcInvestigationProof
     from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
-    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof,PcCrystalBallProof):
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalProof
+    if type(proof) in (PcDistractProof,PcGroupDistractProof,PcDistractRecovery,PcChariotControlProof,PcQuickChangeProof,PcInvestigationProof,PcCrystalBallProof,PcSwarmEnvironmentalProof):
         return next((actor for actor,request,_ in proof.tests if request.id==test_id),None)
     from towr.domain.pc_scrutiny_models import PcScrutinyProof,scrutiny_test_participants
     if type(proof) is PcScrutinyProof:
@@ -546,7 +548,7 @@ def native_test_actor(state, proof, test_id):
     if type(proof) in pc_kernel_attack_types():
         attack = pc_kernel_resolution(proof).attack
         if attack.attacker_test.trace.request_id == test_id:
-            return proof.request.actor_id
+            return None if getattr(proof.weapon_intent,'vehicle_animal',None) is not None else proof.request.actor_id
         if attack.defender_test is not None and attack.defender_test.trace.request_id == test_id:
             return proof.request.target_id
         return None
@@ -610,9 +612,14 @@ def project_oath_aftermath_updates(before, after, proof):
     evidence = oath_step_evidence(proof)
     tests = {value.trace.request_id: value for value in evidence if type(value) is TestResult}
     requests = {value.id: value for value in evidence if type(value) is TestRequest}
+    from towr.domain.pc_vehicle_drive_models import PcVehicleDriveProof
+    vehicle_portal = type(proof) is PcVehicleDriveProof and proof.portal is not None
+    if vehicle_portal:
+        # Driving and every opposed Test already consumed their actual ordered resources.
+        tests = {}
     rows = []
     fate_updates = {}
-    for row in before.oaths:
+    for row in (after.oaths if vehicle_portal else before.oaths):
         honour, lady = row.honour, row.lady
         uses, negations = row.honour_uses, row.lady_uses
         marker = honour_quality_modifiers(before, row.actor_id)
@@ -671,10 +678,12 @@ def project_oath_aftermath_updates(before, after, proof):
             if row.questing_source is None and not old.conditions.has(Condition.BROKEN) and new.conditions.has(Condition.BROKEN):
                 lady = record_lady_broken_gain(lady, row.actor_id, old.conditions, new.conditions)
         # Actual fleeing, not a mere defensive displacement, is the observed breach.
-        if row.context.fleeing_breaks_oath and type(proof).__name__ in ('PcBrokenRunProof', 'PcBrokenMoveProof', 'PcNpcExitProof'):
+        from towr.domain.pc_group_retreat_models import PcGroupRetreatProof
+        if row.context.fleeing_breaks_oath and (type(proof).__name__ in ('PcBrokenRunProof', 'PcBrokenMoveProof', 'PcNpcExitProof') or type(proof) is PcGroupRetreatProof):
             actor = (getattr(proof, 'actor_id', None)
                 or getattr(getattr(proof, 'request', None), 'actor_id', None)
                 or getattr(getattr(proof, 'request', None), 'entity_id', None))
+            if type(proof) is PcGroupRetreatProof and row.actor_id in proof.departed_pc_ids:actor=row.actor_id
             if actor == row.actor_id:
                 decision = LadyOathDecision('oath-flee:' + str(len(before.history)), actor, OathDecisionKind.BREACH)
                 if honour is not None:
@@ -682,14 +691,13 @@ def project_oath_aftermath_updates(before, after, proof):
                 if lady is not None:
                     lady = record_lady_oath_decision(lady, decision)
         rows.append(replace(row, honour=honour, lady=lady, honour_uses=uses, lady_uses=negations))
-    from towr.domain.pc_miracle_models import PcMiracleProof
-    if type(proof) is PcMiracleProof:
-        arrivals=tuple(row for arrival in proof.reinforcements
-            if (row:=initial_npc_oath_for_source(arrival.initial_snapshot,before.source.id,
-                before.source.party[0].fate.session_id)) is not None)
-        if any(row.actor_id in {old.actor_id for old in before.oaths} for row in arrivals):
-            raise ValueError('Miracle arrival cannot duplicate an actual existing Oath owner')
-        rows.extend(arrivals)
+    from towr.domain.pc_reinforcement_models import reinforcement_arrivals_for_proof
+    arrivals=tuple(row for arrival in reinforcement_arrivals_for_proof(proof)
+        if (row:=initial_npc_oath_for_source(arrival.initial_snapshot,before.source.id,
+            before.source.party[0].fate.session_id)) is not None)
+    if any(row.actor_id in {old.actor_id for old in before.oaths} for row in arrivals):
+        raise ValueError('arrival cannot duplicate an actual existing Oath owner')
+    rows.extend(arrivals)
     if fate_updates:
         from towr.domain.pc_weapon_inventory import replace_pc_member
         party = tuple(replace_pc_member(member, fate=fate_updates[member.actor_id])

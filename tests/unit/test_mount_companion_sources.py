@@ -12,11 +12,14 @@ from towr.domain.pc_mount_companion_sources import (
     MountCompanionCharacteristics, MountCompanionSkills, MountCompanionWoundBand,
     initial_mount_companion_snapshot, mount_companion_profile,
 )
-from towr.domain.pc_mount_models import CombatMount
+from towr.domain.pc_mount_models import CombatMount, MONSTROSITY_MOUNTS
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.talent_catalog import TalentId
 from towr.domain.test_models import InlineProfile, Skill
 from towr.domain.turn_models import CombatSide
+
+
+ORDINARY_MOUNTS = tuple(kind for kind in CombatMount if kind not in MONSTROSITY_MOUNTS)
 
 
 class MountCompanionSourceTests(unittest.TestCase):
@@ -30,7 +33,7 @@ class MountCompanionSourceTests(unittest.TestCase):
             CombatMount.DEMIGRYPH: ((4,0,5,4,4,4,2,1), 4,4,3,3,2),
             CombatMount.GREAT_STAG: ((4,0,5,5,4,5,2,2), 3,3,3,4,3),
         }
-        self.assertEqual(set(expected), set(CombatMount))
+        self.assertEqual(set(expected), set(ORDINARY_MOUNTS))
         for kind, (characteristics, melee, brawn, endurance, athletics, stealth) in expected.items():
             with self.subTest(kind=kind):
                 profile = mount_companion_profile(kind)
@@ -49,7 +52,7 @@ class MountCompanionSourceTests(unittest.TestCase):
                 self.assertIs(profile.speed, MovementSpeed.FAST)
 
     def test_printed_attacks_protection_and_profile_hp_are_not_rider_sources(self):
-        for kind in CombatMount:
+        for kind in ORDINARY_MOUNTS:
             with self.subTest(kind=kind):
                 profile = mount_companion_profile(kind)
                 definition = profile.definition
@@ -70,7 +73,7 @@ class MountCompanionSourceTests(unittest.TestCase):
                 self.assertEqual(definition.resilience.total, profile.characteristics.toughness)
 
     def test_barding_only_adds_own_resilience_and_retains_unmodified_printed_tests(self):
-        for kind in CombatMount:
+        for kind in ORDINARY_MOUNTS:
             with self.subTest(kind=kind):
                 plain = mount_companion_profile(kind)
                 barded = mount_companion_profile(kind, barding=True)
@@ -86,7 +89,7 @@ class MountCompanionSourceTests(unittest.TestCase):
                 self.assertEqual(barded.armour, ArmourLoadout(barding=True))
 
     def test_taxonomy_and_wound_band_are_intrinsic_and_skeletal_behavior_is_not_granted(self):
-        for kind in CombatMount:
+        for kind in ORDINARY_MOUNTS:
             with self.subTest(kind=kind):
                 profile = mount_companion_profile(kind)
                 self.assertIs(profile.can_fly, kind is CombatMount.PEGASUS)
@@ -114,7 +117,7 @@ class MountCompanionSourceTests(unittest.TestCase):
 
     def test_initial_snapshots_keep_the_actual_side_and_fresh_separate_injury_without_fate(self):
         for side in CombatSide:
-            for kind in CombatMount:
+            for kind in ORDINARY_MOUNTS:
                 with self.subTest(side=side,kind=kind):
                     one = initial_mount_companion_snapshot('animal:1', side, kind, barding=True)
                     two = initial_mount_companion_snapshot('animal:2', side, kind, barding=True)

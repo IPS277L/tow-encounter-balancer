@@ -65,11 +65,18 @@ def npc_help_test(state,actor,test_id,skill,*,focus_actor_id=None):
     modifiers=(() if use is None else weapon_test_modifiers(use,conditions,
         talents=state.enemy(actor).definition.talents).modifiers)
     dice,qualities=pc_ongoing_test_modifiers(state,actor,skill)
+    if skill is Skill.MELEE:
+        from towr.domain.pc_npc_ability_models import pc_npc_wounded_melee_modifiers
+        from towr.domain.injury_models import injury_wound_count
+        npc = state.enemy(actor)
+        dice = (*dice,*pc_npc_wounded_melee_modifiers(npc.definition,injury_wound_count(npc.state.injury)))
     from towr.domain.pc_npc_champion_models import npc_champion_test_modifiers
     body_dice,body_qualities=npc_champion_test_modifiers(state,actor,skill)
     modifiers=(*modifiers,*actor_armour_test_modifiers(state,actor,skill),*dice,*body_dice)
     from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
     modifiers=(*modifiers,*pc_npc_distraction_test_modifiers(state,actor,focus_actor_id))
+    from towr.domain.pc_noble_service_models import noble_service_modifiers
+    modifiers=(*modifiers,*noble_service_modifiers(state,actor,focus_actor_id))
     if conditions.has(Condition.DRAINED):
         modifiers=tuple(mod for mod in modifiers if mod.amount<=0)
         qualities=tuple(mod for mod in qualities if mod.quality is not TestQuality.GLORIOUS)
@@ -112,7 +119,10 @@ def _can_help_skill(state,actor,skill):
         from towr.domain.pc_npc_source_registry import pc_npc_creature_source
         from towr.domain.faith_creature_source_models import FullCreatureSource
         source=pc_npc_creature_source(state,actor)
-        if type(source) is not FullCreatureSource:return False
+        if type(source) is not FullCreatureSource:
+            from towr.domain.pc_monstrosity_attack_models import selected_natural_primary
+            profile = selected_natural_primary(state,actor)
+            return skill is Skill.MELEE and profile is not None and profile.skill is skill
         if skill is Skill.MELEE:
             if not any(profile.skill is skill and profile.hands is None
                     and profile.id in state.enemy(actor).state.available_attack_ids for profile in source.definition.attacks):return False
@@ -201,10 +211,14 @@ def _calculate_npc_normal_help_choice(state,actor=None):
         if helper in plans:return plans[helper]
         plans[helper]=None
         from towr.domain.pc_raise_dead_models import raised_skeleton
+        from towr.domain.pc_npc_help_models import automatic_help_choice,has_incoming_automatic_help
         if raised_skeleton(state,helper) is not None:return None
         if (not _available(state,helper) or not _help_turn_eligible(state,helper) or helper in unavailable
                 or helper not in state.source.pc_activation_order and pc_wolf_combat_source(state,helper) is not None
                 or _conditions(state,helper).has(Condition.DEAFENED)):return None
+        if has_incoming_automatic_help(state,helper) or automatic_help_choice(state,helper) is not None:return None
+        from towr.domain.pc_npc_help_models import pc_npc_help_supports_skill
+        definition=state.enemy(helper).definition if helper not in state.source.pc_activation_order else None
         best=None;own=max(0.,attack_value(helper));helper_index=order.index(helper)
         for beneficiary in order:
             if beneficiary==helper or not _available(state,beneficiary):continue
@@ -217,6 +231,8 @@ def _calculate_npc_normal_help_choice(state,actor=None):
                     selected=help_recipient_attack(state,beneficiary)
                     if selected is None:continue
                     view,skill,item,_=selected
+                    if definition is not None and pc_npc_help_supports_skill(definition,skill):
+                        continue  # Its supported Attack Help must use the no-Test ability.
                     intended=pc_melee_action_id(state,beneficiary)+':attack'
                     before=attack_value(beneficiary,view=view)
                     benefit=lambda successes,beneficiary=beneficiary,before=before,view=view:max(0.,attack_value(beneficiary,successes,view)-before)

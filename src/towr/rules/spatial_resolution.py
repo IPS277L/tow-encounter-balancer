@@ -11,6 +11,7 @@ from towr.domain.condition_models import (
 from towr.domain.resolution_models import (
     GiveGroundResolutionRequest,
     GiveGroundResolutionResult,
+    GiveGroundDestinationPreference,
 )
 from towr.domain.spatial_models import (
     SpatialBattleState,
@@ -40,7 +41,10 @@ def resolve_give_ground(
         request.destination_zone_id,
     ):
         raise ValueError("Give Ground destination must be an adjacent Zone")
-    if request.mover_id in state.gave_ground_entity_ids:
+    if request.source.destination_preference is GiveGroundDestinationPreference.VERTICAL_MIDAIR_IF_ABLE:
+        if request.has_given_ground_this_turn:
+            raise ValueError("Monstrous Flight may only Give Ground once per turn")
+    elif request.mover_id in state.gave_ground_entity_ids:
         raise ValueError("an entity may only Give Ground once per round")
     if request.mover_conditions.has(Condition.PRONE):
         raise ValueError("a Prone entity cannot Give Ground")
@@ -90,10 +94,7 @@ def resolve_give_ground(
     updated_state = replace(
         state,
         placements=updated_placements,
-        gave_ground_entity_ids=(
-            *state.gave_ground_entity_ids,
-            request.mover_id,
-        ),
+        gave_ground_entity_ids=tuple(dict.fromkeys((*state.gave_ground_entity_ids, request.mover_id))),
     )
 
     entered_enemy_zone = not request.within_zone and any(

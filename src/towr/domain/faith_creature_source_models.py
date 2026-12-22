@@ -182,6 +182,70 @@ class FullCreatureSource:
         if (perception is not None and self.characteristics.initiative<1
                 and any(row.test_required for row in perception.opportunities)):
             raise ValueError('creature Awareness requires its actual usable Initiative')
+        from towr.domain.monstrosity_models import MonstrosityReactionKind
+        if self.definition.injury_policy is TargetInjuryPolicy.MONSTROSITY:
+            monster = self.definition.monstrosity
+            if (monster is None
+                    or monster.reaction is MonstrosityReactionKind.UNDEAD and not self.undead
+                    or monster.has_flight and not self.can_fly
+                    or monster.speed is not None and monster.speed is not self.speed):
+                raise ValueError('arriving Monstrosity requires its supported complete reaction and nature')
+            if monster.giant_attacks:
+                from towr.domain.giant_models import giant_table_profiles
+                if tuple(row for row in self.definition.attacks if row.hands is None)!=giant_table_profiles():
+                    raise ValueError('Giant needs its actual complete printed attack table')
+            for attack in monster.natural_attacks:
+                expected = attack.profile(strength=self.characteristics.strength,
+                    weapon_skill=self.characteristics.weapon_skill,melee=self.skills.melee,brawn=self.skills.brawn)
+                if expected not in self.definition.attacks:
+                    raise ValueError('creature natural attack differs from its confirmed profile')
+            if monster.natural_attacks and tuple(row.id for row in self.definition.attacks if row.hands is None) != tuple(
+                    row.id for row in monster.natural_attacks):
+                raise ValueError('creature natural attacks require the same complete declared order')
+        from towr.domain.pc_my_will_be_done_models import validate_my_will_source
+        from towr.domain.npc_support_models import npc_support_source
+        validate_my_will_source(npc_support_source(self.definition),self.definition.injury_policy,undead=self.undead)
+        from towr.domain.pc_nehekharan_models import validate_nehekharan_source
+        validate_nehekharan_source(npc_support_source(self.definition),self.definition.injury_policy,undead=self.undead)
+        from towr.domain.npc_spellcasting_models import validate_npc_spellcasting_source
+        validate_npc_spellcasting_source(npc_support_source(self.definition),self.definition.injury_policy,
+            reason=self.characteristics.reason,willpower=self.skills.willpower,full=True,undead=self.undead,monstrosity=self.definition.monstrosity,tools=self.tools)
+        from towr.domain.pc_vampire_models import vampire_source,vampire_fangs_profile
+        if vampire_source(self.definition.support):
+            if not self.undead or vampire_fangs_profile(self.characteristics.strength,self.skills.brawn) not in self.definition.attacks:
+                raise ValueError('Vampire requires actual undead nature and complete printed fangs')
+        if self.definition.support is not None and self.definition.support.skulking_menace:
+            from towr.domain.test_models import TestProfile
+            TestProfile(self.characteristic_for_skill(Skill.STEALTH),self.skill_rating(Skill.STEALTH))
+        if self.definition.support is not None and self.definition.support.cooler_heads and self.characteristics.fellowship < 1:
+            raise ValueError('Cooler Heads requires actual usable Fellowship')
+        bands = self.definition.brute_wounds
+        if bands is not None:
+            if bands.undead_warlord and not self.undead:
+                raise ValueError('Undead Warlord requires its actual undead nature')
+            from towr.domain.monstrosity_models import BRUTE_NATURAL_ATTACK_RULE_ID
+            if bands.fly and not self.can_fly or bands.speed is not None and bands.speed is not self.speed:
+                raise ValueError('arriving Brute wound bands must match its actual speed and flight')
+            for attack in bands.natural_attacks:
+                expected = attack.profile(strength=self.characteristics.strength,
+                    weapon_skill=self.characteristics.weapon_skill,melee=self.skills.melee,brawn=self.skills.brawn,
+                    source_rule_id=BRUTE_NATURAL_ATTACK_RULE_ID)
+                if expected not in self.definition.attacks:
+                    raise ValueError('Brute natural attack differs from its complete confirmed profile')
+        natural=self.definition.natural_combat
+        if natural is not None:
+            from towr.domain.npc_natural_combat_models import NATURAL_ATTACK_RULE_ID
+            if natural.speed is not self.speed or natural.usable_hands != bool(self.usable_hands):
+                raise ValueError('natural combat must match the actual speed and hands')
+            if not natural.usable_hands and (self.weapons or self.tools or self.armour.shield is not None):
+                raise ValueError('handless creature cannot possess physical weapon, tool or Shield sources')
+            for attack in natural.attacks:
+                expected=attack.profile(strength=self.characteristics.strength,weapon_skill=self.characteristics.weapon_skill,
+                    melee=self.skills.melee,brawn=self.skills.brawn,source_rule_id=NATURAL_ATTACK_RULE_ID)
+                if expected not in self.definition.attacks:
+                    raise ValueError('natural combat must retain its actual attack profiles')
+            if not natural.usable_hands and any(row.skill is not Skill.ATHLETICS for row in self.definition.protection):
+                raise ValueError('handless natural combat protects with Athletics')
         if self.definition.generated_components is not None:
             raise ValueError('generated creatures retain their actual GeneratedNpc source directly')
         if type(self.speed) is not MovementSpeed:
@@ -210,6 +274,12 @@ class FullCreatureSource:
             raise TypeError('creature Shield hand cannot use a string alias')
         if (self.armour.shield is None)!=(self.shield_hand is None):
             raise ValueError('creature Shield requires its actual physical equipment and hand')
+        from towr.domain.weapon_catalog import WeaponKind
+        if any(item.kind is WeaponKind.HOCHLAND_SHARPSHOOTER_RIFLE for item in self.weapons):
+            from towr.domain.npc_support_models import npc_support_source
+            support = npc_support_source(self.definition)
+            if support is None or not (support.rapid_reload and support.snipers_nest):
+                raise ValueError('Sharpshooter rifle requires its Rapid Reload and Snipers Nest source')
         from towr.domain.weapon_capability_models import weapon_ranged_requirements
         requirements=weapon_ranged_requirements(tuple(item.kind for item in self.weapons))
         if requirements is None:
@@ -226,14 +296,36 @@ class FullCreatureSource:
                 raise ValueError('creature Reload requires its actual usable Initiative')
         equipment_bonus=(body_resilience_bonus(self.armour)+helmet_resilience_bonus(self.armour)
             +int(self.shield_hand is not None)+int(self.armour.barding))
-        if self.definition.resilience.bonus<equipment_bonus:
+        stone_bonus = int(bands is not None and bands.stone_troll)
+        if self.definition.resilience.bonus-self.definition.resilience.non_armour_bonus < equipment_bonus+stone_bonus+(0 if natural is None else natural.natural_armour):
             raise ValueError('creature combat source cannot omit its actual worn armour or Shield benefit')
         if any(attack.hands is not None for attack in self.definition.attacks) and not self.weapons:
             raise ValueError('equipped creature attacks require their actual physical weapon sources')
         for attack in self.definition.attacks:
-            self._bind_profile(attack.skill,attack.test_profile)
+            spec=next((row for row in (*(() if natural is None else natural.attacks),
+                *(() if bands is None else bands.natural_attacks),*(() if self.definition.monstrosity is None else self.definition.monstrosity.natural_attacks)) if row.id==attack.id),None)
+            from towr.domain.ogre_models import ogre_greathammer_profile,OGRE_GREATHAMMER_RULE_ID
+            ogre=ogre_greathammer_profile(self.definition)
+            # GM1.1 VII184–185 prints a fixed table with three different
+            # pools for the same skill. Its complete exact tuple was already
+            # authenticated above; ordinary characteristic-derived attacks
+            # continue to bind to their own numeric profiles.
+            if self.definition.monstrosity is not None and self.definition.monstrosity.giant_attacks and attack.hands is None:
+                continue
+            if attack.source_rule_id==OGRE_GREATHAMMER_RULE_ID:
+                if (ogre is None or not _same(attack,ogre) or self.characteristics.weapon_skill!=3
+                        or self.characteristics.strength!=5 or self.skills.melee!=4):
+                    raise ValueError('printed Ogre Greathammer requires its exact source profile and actual Characteristics')
+                modifier=-1
+            else:modifier=0 if spec is None else spec.base_dice_modifier
+            self._bind_profile(attack.skill,attack.test_profile,dice_modifier=modifier)
         for protection in self.definition.protection:
-            self._bind_profile(protection.skill,protection.test_profile)
+            swarm = self.definition.swarm
+            override = swarm.protection_threshold if swarm is not None and protection.skill is Skill.ATHLETICS else None
+            self._bind_profile(protection.skill,protection.test_profile,threshold=override)
+        if (self.definition.swarm is not None and self.definition.swarm.protection_threshold is not None
+                and not any(row.skill is Skill.ATHLETICS for row in self.definition.protection)):
+            raise ValueError('Swarm Protection threshold requires its actual Athletics profile')
         from towr.domain.pc_npc_ability_models import validate_pc_npc_ability_definition
         validate_pc_npc_ability_definition(self.definition)
         if self.definition.source_rule_id==WHITE_WOLF_SOURCE or self.white_wolf_abilities is not None:
@@ -260,9 +352,9 @@ class FullCreatureSource:
         if not occupied<=set(self.usable_hands):
             raise ValueError('creature initial held equipment requires its actual declared usable hands')
 
-    def _bind_profile(self,skill,profile):
-        if (profile.base_dice!=self.characteristic_for_skill(skill)
-                or profile.threshold!=self.skill_rating(skill)
+    def _bind_profile(self,skill,profile,*,threshold=None,dice_modifier=0):
+        if (profile.base_dice!=self.characteristic_for_skill(skill)+dice_modifier
+                or profile.threshold!=(self.skill_rating(skill) if threshold is None else threshold)
                 or profile.maximum_dice!=2*self.characteristic_for_skill(skill)):
             raise ValueError('creature combat profile conflicts with its declared full Characteristics/Skills')
 
@@ -292,6 +384,9 @@ class FullCreatureSource:
         champion=self.definition.injury_policy is TargetInjuryPolicy.CHAMPION
         injury=(CharacterInjuryState(conditions=conditions) if champion else
             ProfileInjuryState(0,self.definition.wound_limit,conditions))
+        if self.definition.swarm is not None:
+            from towr.domain.swarm_models import initial_profile_swarm_state
+            injury=initial_profile_swarm_state(actor_id,self.definition.swarm)
         armed=any(row.location is WeaponItemLocation.HELD for row in inventory.items)
         return NpcParticipantSnapshot(self.definition,NpcParticipantState(actor_id,self.definition.id,side,
             injury,tuple(attack.id for attack in self.definition.attacks if armed or attack.hands is None),self.definition.resilience,

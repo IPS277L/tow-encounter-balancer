@@ -38,10 +38,6 @@ from towr.rules.condition_effect_resolution import (
 from towr.rules.injury_resolution import resolve_profile_wound
 
 
-class UnresolvedMonstrousFlightReactionError(RuntimeError):
-    pass
-
-
 class MissingUndeadMonstrosityDecisionError(RuntimeError):
     pass
 
@@ -62,12 +58,13 @@ class UndeadMonstrosityDecisionProvider(Protocol):
 
 def resolve_monstrosity_reaction(
     request: MonstrosityReactionResolutionRequest,
+    rng=None,
     *,
     decisions: UndeadMonstrosityDecisionProvider | None = None,
 ) -> MonstrosityReactionResolutionResult:
     reaction = request.source.reaction
     if isinstance(reaction, UndeadMonstrosityReactionSpec):
-        return _resolve_undead_monstrosity(request, reaction, decisions)
+        return _resolve_undead_monstrosity(request, reaction, decisions, rng)
     if isinstance(reaction, MonstrousRegenerationReactionSpec):
         return _resolve_regeneration(request, reaction)
     if isinstance(reaction, UnsteadyReactionSpec):
@@ -76,13 +73,8 @@ def resolve_monstrosity_reaction(
         raise TypeError("unsupported Monstrosity reaction spec")
 
     assert isinstance(request.context, MonstrousFlightReactionContext)
-    if request.context.has_given_ground_this_turn:
-        return _resolve_reaction_wound(request, reaction.rule_id, decisions)
-    if not request.context.can_give_ground:
-        raise UnresolvedMonstrousFlightReactionError(
-            "the books do not define a fallback when Monstrous Flight "
-            "cannot Give Ground"
-        )
+    if request.context.has_given_ground_this_turn or not request.context.can_give_ground:
+        return _resolve_reaction_wound(request, reaction.rule_id, decisions, rng)
     return _resolve_reaction_give_ground(
         request,
         reaction.rule_id,
@@ -94,9 +86,10 @@ def _resolve_undead_monstrosity(
     request: MonstrosityReactionResolutionRequest,
     reaction: UndeadMonstrosityReactionSpec,
     decisions: UndeadMonstrosityDecisionProvider | None,
+    rng,
 ) -> MonstrosityReactionResolutionResult:
     if request.context is None:
-        return _resolve_reaction_wound(request, reaction.rule_id, decisions)
+        return _resolve_reaction_wound(request, reaction.rule_id, decisions, rng)
 
     assert isinstance(request.context, UndeadMonstrosityReactionContext)
     choices = [UndeadMonstrosityReactionChoice.SUFFER_WOUND]
@@ -135,7 +128,7 @@ def _resolve_undead_monstrosity(
             follow_ups=(),
             applied_rule_ids=(reaction.rule_id,),
         )
-    return _resolve_reaction_wound(request, reaction.rule_id, decisions)
+    return _resolve_reaction_wound(request, reaction.rule_id, decisions, rng)
 
 
 def _choose_undead_monstrosity_reaction(
@@ -266,17 +259,9 @@ def _resolve_reaction_wound(
     request: MonstrosityReactionResolutionRequest,
     reaction_rule_id: str,
     decisions=None,
+    rng=None,
 ) -> MonstrosityReactionResolutionResult:
-    wound = resolve_profile_wound(
-        ProfileWoundRequest(
-            id=f"{request.id}:wound",
-            npc_type=ProfileNpcType.MONSTROSITY,
-            state=request.state,
-            additional_wounds=request.source.additional_profile_wounds,
-            negation_options=request.source.wound_negation_options,
-            target_id=request.source.target_id,
-        ), decisions=decisions,
-    )
+    wound = resolve_profile_wound(reaction_wound_request(request), rng, decisions=decisions)
     state = wound.state
     effects = request.source.give_ground_or_wound_effects
     applications = []
@@ -334,4 +319,15 @@ def _with_conditions(
         conditions=conditions,
         defeated=state.defeated,
         defeat_cause=state.defeat_cause,
+    )
+
+
+def reaction_wound_request(request):
+    return ProfileWoundRequest(
+        id=f"{request.id}:wound",
+        npc_type=ProfileNpcType.MONSTROSITY,
+        state=request.state,
+        additional_wounds=request.source.additional_profile_wounds,
+        negation_options=request.source.wound_negation_options,
+        target_id=request.source.target_id,
     )

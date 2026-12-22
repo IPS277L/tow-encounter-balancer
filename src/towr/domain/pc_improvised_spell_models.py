@@ -303,20 +303,21 @@ def petty_area_occupants(state, spell, zones):
     from towr.domain.pc_actor_models import pc_active_actor_ids, pc_actor_side
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.pc_bilocation_combat import bilocation_body_owners, physical_spell_targets
+    from towr.domain.pc_trained_pet_models import physical_area_targets,area_target_zone,area_target_range
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     caster_side = pc_actor_side(state, spell.actor_id)
     positions = {row.entity_id: row.zone_id for row in state.battlefield.spatial.placements}
     actors = pc_active_actor_ids(state)
     if spell.effect in (PettyEffect.DAMAGE, PettyEffect.STAGGER, PettyEffect.HAZARD, PettyEffect.CONDITION):
         owners = bilocation_body_owners(state)
-        actors = physical_spell_targets(state,actors)
+        actors = physical_area_targets(state,actors,origin=spell.actor_id)
     else:
         owners = {}
     if spell.area is ImprovisedArea.CLOSE_TO_TARGET:
-        actors = tuple(actor for actor in actors if positions.get(actor) in zones[1:]
-            or battlefield_range(state.battlefield, spell.target_id, actor) is RangedWeaponRange.CLOSE)
+        actors = tuple(actor for actor in actors if area_target_zone(state,actor) in zones[1:]
+            or area_target_range(state,spell.target_id,actor) is RangedWeaponRange.CLOSE)
     else:
-        actors = tuple(actor for actor in actors if positions.get(actor) in zones)
+        actors = tuple(actor for actor in actors if area_target_zone(state,actor) in zones)
     return tuple(actor for actor in actors
         if spell.affects_side(caster_side, pc_actor_side(state, owners.get(actor,actor))))
 
@@ -330,6 +331,9 @@ def actor_improvised_spells(state, actor):
     lore = touched_magic_lore(actor_acquired_talents(state, actor))
     from towr.domain.pc_magic_actor_models import actor_wizard
     wizard = actor_wizard(state, actor)
+    from towr.domain.npc_spellcasting_models import NpcSpellcastingProfile
+    if type(wizard) is NpcSpellcastingProfile:
+        return ()  # GM printed access is exactly its own memorised spells.
     learned_lores = () if wizard is None else wizard.lores
     equipped = wizard is not None and wizard.arcane_paraphernalia
     return tuple(row for row in battlefield.improvised_spells if row.actor_id == actor
@@ -344,7 +348,9 @@ def casting_spells(state, actor, *, preparable=False):
     wizard = actor_wizard(state, actor)
     formal = grimoire_available_spells(state, actor, preparable=preparable) if (
         wizard is not None and wizard.arcane_paraphernalia) else ()
-    from towr.domain.pc_magic_source_models import PcSpellId
+    from towr.domain.pc_magic_source_models import PcSpellId,NPC_ONLY_SPELLS
+    from towr.domain.npc_spellcasting_models import executable_npc_spells
+    formal=tuple(spell for spell in formal if spell not in NPC_ONLY_SPELLS or spell in executable_npc_spells())
     if PcSpellId.BILOCATION in formal:
         from towr.domain.pc_bilocation_combat import bilocation_available
         if not bilocation_available(state, actor):

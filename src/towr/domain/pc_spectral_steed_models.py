@@ -38,6 +38,9 @@ class PcSpectralSteed:
             _id(value, 'Spectral Steed source')
         if type(self.zone) is not int or type(self.mount) is not CombatMount:
             raise TypeError('Spectral Steed requires its actual zone and mount profile')
+        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
+        if self.mount in MONSTROSITY_MOUNTS:
+            raise ValueError('Spectral Steed requires one of its admitted mount sources')
         validate_mount_rider(self.mount, self.rider_kind)
         if type(self.initially_mounted) is not bool:
             raise TypeError('initial spectral mount relation must be explicit')

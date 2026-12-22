@@ -5,6 +5,7 @@ from functools import partial
 from towr.adapters._hatred_json import parse_groups,groups_document
 from towr.adapters._scrutiny_json import parse_scrutiny,scrutiny_document
 from towr.adapters._perception_json import parse_perception,perception_document
+from towr.domain.monstrosity_models import MonstrosityReactionChoice
 from towr.adapters._pc_arcane_scene_json import ARCANE_SCENE_FIELDS, arcane_scene_document, parse_arcane_scene
 from towr.adapters._pc_aftermath_json import aftermath_document, parse_aftermath
 from towr.adapters._ingestion_json import parse_toxin_exposures,toxin_exposures_document
@@ -67,7 +68,7 @@ from towr.domain.weapon_inventory_models import WeaponItemSource,WeaponItemLocat
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec,PcAirspaceSpec
 from towr.domain.pc_companion_policy_models import DismountedMountPolicy
 from towr.domain.pc_single_combat_models import PcSingleCombatPair
-from towr.domain.pc_scene_feature_models import PcZoneFeatures,PcVisibilityFact
+from towr.domain.pc_scene_feature_models import PcPhysicalObstacle, PcZoneFeatures,PcVisibilityFact
 from towr.domain.pc_mount_models import CombatMount, RiderKind
 from towr.domain.armour_models import ArmourLoadout, BodyArmour, HelmetKind, ShieldKind
 from towr.domain.resolution_models import TargetInjuryPolicy
@@ -225,6 +226,92 @@ def generated_magic_sources_document(sources):
         **({'tools':tool_item_sources_document(source.tools)} if source.tools else {})) for source in sources]
 
 
+def parse_monstrosity(raw, *, path_prefix, error_type):
+    from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind, MonstrosityNaturalAttack
+    from towr.domain.movement_models import MovementSpeed
+    if raw is None:
+        return None
+    attacks = tuple(build_value(error_type,f'{path_prefix}/natural_attacks/{index}',MonstrosityNaturalAttack,
+        **dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('natural_attacks',())))
+    return build_value(error_type,path_prefix,MonstrositySource,raw['size'],
+        MonstrosityReactionKind(raw['reaction']),raw['gm_confirmation_id'],attacks,
+        speed=None if raw.get('speed') is None else MovementSpeed(raw['speed']),
+        fly=raw.get('fly',False),flight_lost_from_wounds=raw.get('flight_lost_from_wounds'),
+        unwounded_casting_bonus=raw.get('unwounded_casting_bonus',False),giant_attacks=raw.get('giant_attacks',False),terrifying=raw.get('terrifying',False))
+
+
+def parse_swarm(raw, *, path_prefix,error_type):
+    from towr.domain.swarm_models import SwarmSource
+    return None if raw is None else build_value(error_type,path_prefix,SwarmSource,**raw)
+
+
+def parse_npc_support(raw, *, path_prefix, error_type):
+    from towr.domain.npc_support_models import NpcSupportSource, AutomaticHelpAbility
+    if raw is None:
+        return None
+    fields = dict(raw)
+    if fields.get('automatic_help') is not None:
+        fields['automatic_help'] = AutomaticHelpAbility(fields['automatic_help'])
+    from towr.domain.npc_spellcasting_models import NpcSpellcastingKind
+    if fields.get('spellcasting') is not None:
+        fields['spellcasting'] = NpcSpellcastingKind(fields['spellcasting'])
+    if fields.get('grimoire') is not None:
+        from towr.domain.grimoire_models import GrimoireSource
+        from towr.domain.pc_magic_source_models import PcSpellId
+        book=fields['grimoire']
+        fields['grimoire']=build_value(error_type,path_prefix+'/grimoire',GrimoireSource,
+            **dict(book,spells=tuple(PcSpellId(value) for value in book['spells'])))
+    return build_value(error_type,path_prefix,NpcSupportSource,**fields)
+
+
+def parse_natural_combat(raw, *, path_prefix, error_type):
+    from towr.domain.npc_natural_combat_models import NpcNaturalCombatSource
+    from towr.domain.monstrosity_models import MonstrosityNaturalAttack
+    from towr.domain.movement_models import MovementSpeed
+    if raw is None:return None
+    attacks=tuple(build_value(error_type,f'{path_prefix}/attacks/{i}',MonstrosityNaturalAttack,
+        **dict(row,skill=Skill(row['skill']))) for i,row in enumerate(raw['attacks']))
+    return build_value(error_type,path_prefix,NpcNaturalCombatSource,**dict(raw,attacks=attacks,
+        speed=MovementSpeed(raw.get('speed','normal')),
+        pin_and_tear=None if raw.get('pin_and_tear') is None else tuple(raw['pin_and_tear'])))
+
+
+def parse_brute_wounds(raw, *, path_prefix, error_type):
+    from towr.domain.brute_wound_models import BruteWoundSource,BruteRegenerationKind
+    from towr.domain.monstrosity_models import MonstrosityNaturalAttack
+    from towr.domain.movement_models import MovementSpeed
+    if raw is None:
+        return None
+    fields = dict(raw)
+    for key in ('speed','wounded_speed'):
+        if fields.get(key) is not None:
+            fields[key] = MovementSpeed(fields[key])
+    if fields.get('regeneration') is not None:
+        fields['regeneration'] = BruteRegenerationKind(fields['regeneration'])
+    fields['natural_attacks'] = tuple(build_value(error_type,f'{path_prefix}/natural_attacks/{index}',
+        MonstrosityNaturalAttack,**dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('natural_attacks',())))
+    return build_value(error_type,path_prefix,BruteWoundSource,**fields)
+
+
+def parse_monstrosity_choice(raw, *, path_prefix, error_type):
+    from towr.domain.pc_platter_models import PlatterArrivalKind,PlatterArrivalSource
+    fields=dict(raw)
+    if 'undead_outcome' in fields:
+        from towr.domain.resolution_models import UndeadMonstrosityReactionChoice
+        fields['undead_outcome']=UndeadMonstrosityReactionChoice(fields['undead_outcome'])
+    if 'arrival_source' in fields:
+        reference=dict(fields['arrival_source'])
+        reference['kind']=build_value(error_type,path_prefix+'/arrival_source/kind',
+            PlatterArrivalKind,reference['kind'])
+        fields['arrival_source']=build_value(error_type,path_prefix+'/arrival_source',PlatterArrivalSource,**reference)
+    return build_value(error_type,path_prefix,MonstrosityReactionChoice,**fields)
+
+
+def parse_mounted_monster_targets(raw,*,path,error_type):
+    from towr.domain.pc_mounted_monster_target_models import MountedMonsterTarget
+    return tuple(build_value(error_type,f'{path}/{index}',MountedMonsterTarget,**row) for index,row in enumerate(raw))
+
+
 def parse_generated_components(raw, *, path_prefix, error_type):
     """Readmit the complete generated source without rebuilding or dropping facts."""
     return build_value(error_type, path_prefix, GeneratedNpc,
@@ -245,6 +332,11 @@ def parse_generated_components(raw, *, path_prefix, error_type):
                 path_prefix+'/ranged', GeneratedRangedFacts, **raw['ranged']),
             medical=parse_medical_preparation(raw.get('medical'),path=path_prefix+'/medical',error_type=error_type),
             injury_policy=TargetInjuryPolicy(raw.get('injury_policy','minion')),
+            monstrosity=parse_monstrosity(raw.get('monstrosity'),path_prefix=path_prefix+'/monstrosity',error_type=error_type),
+            brute_wounds=parse_brute_wounds(raw.get('brute_wounds'),path_prefix=path_prefix+'/brute_wounds',error_type=error_type),
+            support=parse_npc_support(raw.get('support'),path_prefix=path_prefix+'/support',error_type=error_type),
+            swarm=parse_swarm(raw.get('swarm'),path_prefix=path_prefix+'/swarm',error_type=error_type),
+            natural_combat=parse_natural_combat(raw.get('natural_combat'),path_prefix=path_prefix+'/natural_combat',error_type=error_type),
             abilities=tuple(GeneratedAbility(value) for value in raw['abilities']),
             oath_context=parse_oath_context(raw.get('oath_context'), path=path_prefix+'/oath_context',error_type=error_type),
             faith=build_value(error_type,path_prefix+'/faith',parse_faith_battle_source,raw.get('faith')),
@@ -284,6 +376,12 @@ def weapon_item_source_document(item):
 
 def generated_components_document(npc):
     document=_plain(asdict(npc))
+    if npc.wound_limit is None:del document['wound_limit']
+    if npc.monstrosity is None:del document['monstrosity']
+    if npc.brute_wounds is None:del document['brute_wounds']
+    if npc.support is None:del document['support']
+    if npc.swarm is None:del document['swarm']
+    if npc.natural_combat is None:del document['natural_combat']
     if npc.talisman is None:
         del document['talisman']
     else:
@@ -399,7 +497,7 @@ def _parse_battlefield(data, *, path_prefix, error_type):
         return None
     path = path_prefix + '/battlefield'
     if (type(raw) is not dict or not {'initial_range','two_handed_max_range'} <= raw.keys()
-            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','visibility','darkness','illumination','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','platter_of_peace','ambush','short_size_passages','short_size_hiding','distract_opportunities','beasts_and_monsters','chariot_crossings','social_encounters','quick_changes','investigation_opportunities','aftermath','spites','arcane_observations','improvised_spells','wind_shelters','combustible_objects','initial_burning_actors','fire_zones','ignite_missiles','smash_objects','rust_objects','environment_zones','environment_boundaries','weather_hazards','miscast_hazard','miscast_small_objects','arcane_spills','feared_foes','food_stocks','unnatural_weather','miscast_recast_targets','daemon_rifts','fascinating_rifts','earth_spirit_orders','crystal_columns','shimmering_beasts','shimmering_beast_actions','friendly_faces','fools_gold','glamours','social_illusion_checks','social_illusion_inspections','apparitions','apparition_help','throw_voices','necromancy_corpses','raise_dead_orders','blood_vials','age_facts','initial_ageing','initial_stolen_voices','seances','spectral_steeds','thinking_skulls','skull_orders','skull_strikes','raise_dead_corruption','bilocations','undead_creatures','spring_sites','water_needs','pit_death_after_rounds','initial_pit_burials','runtime_dispel_access','casting_help','mixing_winds','casting_abandonments','medical_help','surgery_attempts','reload_help','aim_help','distract_help','scrutiny_help','insight_help','perception_help','spite_bargain_help','hold_line_help','arcane_observation_help','move_quietly_help','control_help','action_help'}):
+            or set(raw)-{'initial_range','two_handed_max_range','airspace','zone_features','physical_obstacles','monster_breaths','wyvern_stench_drops','visibility','darkness','illumination','enemy_zone_blocking','dismounted_mount_policy','dismounted_mounts_are_combatants','faith_context','water','toxin_exposures','platter_of_peace','ambush','short_size_passages','short_size_hiding','distract_opportunities','noble_service_links','cooler_heads_uses','whistleblower_calls','battle_howls','cunning_plans','giant_throws','group_retreat','trained_pets','prebattle_spots','prebattle_pickpockets','prebattle_barters','persuade_opportunities','professional_pride_purchases','combat_vehicles','vehicle_drives','vehicle_attacks','vehicle_luggage','vehicle_boardings','vehicle_douses','vehicle_animal_attacks','vehicle_traction_losses','vehicle_skittish','vehicle_traction_recoveries','thievable_items','thieving_blighter_attempts','stolen_item_pickups','npc_grudge_policies','ogre_throws','charging_bulls','changelings','brayhorn_uses','swarm_environmental_tests','wilderness_zones','innate_tanglefoot','npc_dwellers_hazards','vampire_sunlight','vampire_weaknesses','vampire_dark_master_choices','beasts_and_monsters','chariot_crossings','social_encounters','quick_changes','investigation_opportunities','aftermath','spites','arcane_observations','improvised_spells','wind_shelters','combustible_objects','initial_burning_actors','fire_zones','ignite_missiles','smash_objects','rust_objects','environment_zones','environment_boundaries','weather_hazards','miscast_hazard','miscast_small_objects','arcane_spills','feared_foes','food_stocks','unnatural_weather','miscast_recast_targets','daemon_rifts','fascinating_rifts','earth_spirit_orders','crystal_columns','shimmering_beasts','shimmering_twins','shimmering_beast_actions','friendly_faces','fools_gold','glamours','social_illusion_checks','social_illusion_inspections','apparitions','apparition_help','throw_voices','necromancy_corpses','raise_dead_orders','blood_vials','age_facts','initial_ageing','initial_stolen_voices','seances','spectral_steeds','thinking_skulls','skull_orders','skull_strikes','raise_dead_corruption','bilocations','undead_creatures','spring_sites','water_needs','pit_death_after_rounds','initial_pit_burials','runtime_dispel_access','casting_help','mixing_winds','casting_abandonments','medical_help','surgery_attempts','reload_help','aim_help','distract_help','scrutiny_help','insight_help','perception_help','spite_bargain_help','hold_line_help','arcane_observation_help','move_quietly_help','control_help','action_help'}):
         raise error_type(Code.INVALID_INPUT, 'Battlefield requires its complete scene ranges', path=path)
     return build_value(error_type, path, PcBattlefieldSpec,
         RangedWeaponRange(raw['initial_range']), RangedWeaponRange(raw['two_handed_max_range']),
@@ -426,10 +524,134 @@ def _distract_opportunity(row):
         return GroupDistractOpportunity(**dict(row,skill=skill,
             audience=tuple(DistractAudienceMember(**member) for member in row['audience'])))
     return DistractOpportunity(row['id'],row['actor_id'],row.get('target_id'),skill,row['round_number'],
-        target_source=_patient_source(row['target_source']) if 'target_source' in row else None)
+        target_source=_patient_source(row['target_source']) if 'target_source' in row else None,
+        bribe_confirmed=row.get('bribe_confirmed',False))
+
+
+def _parse_whistleblower_call(row, *, path, error_type):
+    from towr.adapters._faith_reinforcement_json import _npc
+    from towr.domain.pc_whistleblower_models import WhistleblowerCall, WhistleblowerReinforcement
+    from towr.domain.faith_miracle_reinforcement_models import MiraclePortalSide
+    from towr.domain.faith_undead_prayer_models import PortalSide
+    reinforcements=tuple(build_value(error_type,f'{path}/reinforcements/{index}',WhistleblowerReinforcement,
+        spec['id'],_npc(spec['npc'],path=f'{path}/reinforcements/{index}/npc',error_type=error_type),
+        spec['zone_id'],spec['shallya_merciful'],tuple(spec.get('close_actor_ids',())),
+        tuple(MiraclePortalSide(side['boundary_id'],PortalSide(side['side'])) for side in spec.get('portal_sides',())))
+        for index,spec in enumerate(row['reinforcements']))
+    return build_value(error_type,path,WhistleblowerCall,row['id'],row['gm_confirmation_id'],row['actor_id'],
+        row['round_number'],reinforcements,NpcDefeatDisposition(row['profile_defeat_disposition']))
+
+
+def _whistleblower_document(call):
+    from towr.adapters._faith_reinforcement_json import _npc_document
+    return dict(id=call.id,gm_confirmation_id=call.gm_confirmation_id,actor_id=call.actor_id,
+        round_number=call.round_number,profile_defeat_disposition=call.profile_defeat_disposition.value,
+        reinforcements=[dict(id=row.id,npc=_npc_document(row.npc),zone_id=row.zone_id,
+            shallya_merciful=row.shallya_merciful,close_actor_ids=list(row.close_actor_ids),
+            portal_sides=[_plain(asdict(side)) for side in row.portal_sides]) for row in call.reinforcements])
+
+
+def parse_group_retreat(raw,*,path,error_type):
+    if raw is None:return None
+    from towr.domain.pc_group_retreat_models import PcGroupRetreatDeclaration,PcRetreatEscapeChoice,PcRetreatAllyFate
+    from towr.domain.retreat_models import RetreatAlternativePrice,RetreatMarginalChoice
+    from towr.domain.pc_platter_models import PlatterArrivalKind,PlatterArrivalSource
+    values=dict(raw)
+    for key in ('consenting_pc_ids','pursuer_ids','watch_call_ids'):
+        values[key]=tuple(raw.get(key,()))
+    values['escape_choices']=tuple(build_value(error_type,path+'/escape_choices/'+str(i),PcRetreatEscapeChoice,
+        **dict(row,marginal_choice=RetreatMarginalChoice(row.get('marginal_choice','continue_without_complication')),
+            opponent_arrival=None if row.get('opponent_arrival') is None else build_value(error_type,path+'/escape_choices/'+str(i)+'/opponent_arrival',PlatterArrivalSource,
+                **dict(row['opponent_arrival'],kind=PlatterArrivalKind(row['opponent_arrival']['kind'])))))
+        for i,row in enumerate(raw.get('escape_choices',())))
+    values['ally_fates']=tuple(build_value(error_type,path+'/ally_fates/'+str(i),PcRetreatAllyFate,**row)
+        for i,row in enumerate(raw.get('ally_fates',())))
+    values['arrival_pursuers']=tuple(build_value(error_type,path+'/arrival_pursuers/'+str(i),PlatterArrivalSource,
+        **dict(row,kind=PlatterArrivalKind(row['kind']))) for i,row in enumerate(raw.get('arrival_pursuers',())))
+    values['alternative_price']=None if raw.get('alternative_price') is None else RetreatAlternativePrice(raw['alternative_price'])
+    return build_value(error_type,path,PcGroupRetreatDeclaration,**values)
+
+
+def _theft_actor_values(row, roles, *, path, error_type):
+    from towr.adapters._enchanted_item_json import parse_platter_arrival_source
+    values = dict(row)
+    for role in roles:
+        identifier, selector = role + '_id', role + '_arrival_source'
+        values[identifier] = row.get(identifier)
+        values[selector] = None if row.get(selector) is None else parse_platter_arrival_source(
+            row[selector], path=path+'/'+selector, error_type=error_type)
+    return values
+
+
+def _parse_thievable_item(row, *, path, error_type):
+    from towr.domain.pc_thieving_blighter_models import (
+        PcThievableItem, ThievableItemKind, PcThievablePhysicalItem, ThievablePhysicalKind,
+    )
+    values = _theft_actor_values(row, ('owner',), path=path, error_type=error_type)
+    values['kind'] = build_value(error_type,path+'/kind',ThievableItemKind,row['kind'])
+    physical = row.get('physical')
+    values['physical'] = None if physical is None else build_value(error_type,path+'/physical',PcThievablePhysicalItem,
+        **dict(physical,kind=build_value(error_type,path+'/physical/kind',ThievablePhysicalKind,physical['kind'])))
+    return build_value(error_type,path,PcThievableItem,**values)
+
+
+def _theft_scene_document(battlefield):
+    """Keep the established wire shapes and emit explicit arrival selectors."""
+    from towr.adapters._enchanted_item_json import _source_document
+    for item in battlefield.get('thievable_items', ()):
+        if item['owner_id'] is None:
+            del item['owner_id']
+        if item['owner_arrival_source'] is None:
+            del item['owner_arrival_source']
+        else:
+            item['owner_arrival_source'] = _source_document(item['owner_arrival_source'])
+        physical = item['physical']
+        if physical is not None:
+            for key in ('unit_id', 'source_item_id'):
+                if physical[key] is None:
+                    del physical[key]
+            if physical['unit_index'] == 0:
+                del physical['unit_index']
+    for key, roles in (('thieving_blighter_attempts', ('thief','owner')), ('stolen_item_pickups', ('actor',))):
+        for row in battlefield.get(key, ()):
+            for role in roles:
+                identifier, selector = role + '_id', role + '_arrival_source'
+                if row[identifier] is None:
+                    del row[identifier]
+                if row[selector] is None:
+                    del row[selector]
+                else:
+                    row[selector] = _source_document(row[selector])
+    if not battlefield['stolen_item_pickups']:
+        del battlefield['stolen_item_pickups']
 
 
 def parse_scene_features(raw,*,path,error_type):
+    from towr.domain.npc_support_models import NobleServiceLink
+    from towr.domain.pc_cooler_heads_models import CoolerHeadsUse,CoolerHeadsBodyTarget
+    from towr.domain.pc_battle_howl_models import BattleHowlDeclaration
+    from towr.domain.pc_cunning_plan_models import CunningPlanDeclaration
+    from towr.domain.giant_models import GiantThrowDeclaration
+    from towr.domain.pc_charging_bull_models import ChargingBullDeclaration
+    from towr.domain.ogre_models import OgreThrowDeclaration
+    from towr.domain.pc_thieving_blighter_models import PcThievingBlighterAttempt,PcStolenItemPickup
+    from towr.domain.pc_trained_pet_models import TrainedPet,TrainedPetKind
+    from towr.domain.pc_bilocation_models import BilocationBody
+    from towr.domain.pc_prebattle_people_models import PcPrebattleSpot,PcPrebattlePickpocket,PcPrebattleBarter,BarterHiddenCost
+    from towr.domain.pc_persuade_models import PcPersuadeOpportunity,PersuadeOutcome
+    from towr.domain.pc_professional_pride_models import PcProfessionalPridePurchase
+    from towr.domain.pc_vehicle_models import PcCombatVehicleSource,PcVehicleDrive,PcVehicleAttack,PcVehicleLuggageFact,CombatVehicleKind,VehicleDriveMode
+    from towr.domain.pc_vehicle_source_models import VehicleTractionAnimal
+    from towr.domain.pc_vehicle_boarding_models import PcVehicleBoarding,PcVehicleDouse,VehicleBoardingMode
+    from towr.domain.pc_vehicle_traction_models import PcVehicleAnimalAttack,PcVehicleTractionLoss,PcVehicleSkittish,PcVehicleTractionRecovery
+    from towr.domain.minion_defeat_models import NpcDefeatDisposition
+    from towr.domain.pc_brayhorn_models import BrayhornUse,BrayhornRecipient,BrayhornChoice
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalTest
+    from towr.domain.pc_taal_priest_models import PcWildernessZone,PcInnateTanglefoot
+    from towr.domain.pc_npc_dwellers_models import NpcDwellersHazard
+    from towr.domain.pc_vampire_weakness_models import VampireSunlight,VampireWeaknessExposure,VampireDarkMasterChoice,VampireWeaknessKind
+    from towr.domain.pc_improvised_spell_models import PettyHazardTrigger
+    from towr.domain.faith_favour_models import FaithFavourTestPurpose
     from towr.domain.short_size_models import ShortSizePassage, ShortSizeHidingSpot
     from towr.domain.pc_chariot_models import ChariotCrossing
     from towr.domain.pc_social_expectation_models import ExpectationResponse, PcSocialEncounter
@@ -457,8 +679,16 @@ def parse_scene_features(raw,*,path,error_type):
         **{key: TalentStatusTier(value) if key=='status' else ExpectationResponse(value)
             if key in ('status_response','longbeard_response','bloodline_response') else value for key,value in row.items()})
         for index,row in enumerate(raw.get('social_encounters',())))
+    from towr.domain.pc_monster_breath_models import MonsterBreathDeclaration
+    from towr.domain.pc_wyvern_stench_models import PcWyvernStenchDrop
     return dict(zone_features=tuple(build_value(error_type,f'{path}/zone_features/{index}',
             PcZoneFeatures,**feature) for index,feature in enumerate(raw.get('zone_features',()))),
+        physical_obstacles=tuple(build_value(error_type,f'{path}/physical_obstacles/{index}',
+            PcPhysicalObstacle,**row) for index,row in enumerate(raw.get('physical_obstacles',()))),
+        monster_breaths=tuple(build_value(error_type,f'{path}/monster_breaths/{index}',MonsterBreathDeclaration,**row)
+            for index,row in enumerate(raw.get('monster_breaths',()))),
+        wyvern_stench_drops=tuple(build_value(error_type,f'{path}/wyvern_stench_drops/{index}',PcWyvernStenchDrop,**row)
+            for index,row in enumerate(raw.get('wyvern_stench_drops',()))),
         visibility=tuple(build_value(error_type,f'{path}/visibility/{index}',PcVisibilityFact,**fact)
             for index,fact in enumerate(raw.get('visibility',()))),darkness=raw.get('darkness',False),
         enemy_zone_blocking=raw.get('enemy_zone_blocking',False),
@@ -467,6 +697,74 @@ def parse_scene_features(raw,*,path,error_type):
             ShortSizePassage,**row) for index,row in enumerate(raw.get('short_size_passages',()))),
         short_size_hiding=tuple(build_value(error_type,f'{path}/short_size_hiding/{index}',
             ShortSizeHidingSpot,**row) for index,row in enumerate(raw.get('short_size_hiding',()))),
+        wilderness_zones=tuple(build_value(error_type,f'{path}/wilderness_zones/{index}',PcWildernessZone,**row)
+            for index,row in enumerate(raw.get('wilderness_zones',()))),
+        innate_tanglefoot=tuple(build_value(error_type,f'{path}/innate_tanglefoot/{index}',PcInnateTanglefoot,**row)
+            for index,row in enumerate(raw.get('innate_tanglefoot',()))),
+        vampire_sunlight=tuple(build_value(error_type,f'{path}/vampire_sunlight/{index}',VampireSunlight,
+            **dict(row,zones=tuple(row['zones']),rounds=tuple(row['rounds']))) for index,row in enumerate(raw.get('vampire_sunlight',()))),
+        vampire_weaknesses=tuple(build_value(error_type,f'{path}/vampire_weaknesses/{index}',VampireWeaknessExposure,
+            **dict(row,kind=VampireWeaknessKind(row['kind']))) for index,row in enumerate(raw.get('vampire_weaknesses',()))),
+        vampire_dark_master_choices=tuple(build_value(error_type,f'{path}/vampire_dark_master_choices/{index}',VampireDarkMasterChoice,
+            **dict(row,kind=VampireWeaknessKind(row['kind']))) for index,row in enumerate(raw.get('vampire_dark_master_choices',()))),
+        npc_dwellers_hazards=tuple(build_value(error_type,f'{path}/npc_dwellers_hazards/{index}',NpcDwellersHazard,
+            **dict(row,triggers=tuple(PettyHazardTrigger(value) for value in row['triggers']),
+                profile_defeat_disposition=NpcDefeatDisposition(row['profile_defeat_disposition'])))
+            for index,row in enumerate(raw.get('npc_dwellers_hazards',()))),
+        swarm_environmental_tests=tuple(build_value(error_type,f'{path}/swarm_environmental_tests/{index}',
+            PcSwarmEnvironmentalTest,**dict(row,skill=Skill(row['skill']))) for index,row in enumerate(raw.get('swarm_environmental_tests',()))),
+        brayhorn_uses=tuple(build_value(error_type,f'{path}/brayhorn_uses/{index}',BrayhornUse,
+            **dict(row,recipients=tuple(build_value(error_type,f'{path}/brayhorn_uses/{index}/recipients/{number}',
+                BrayhornRecipient,**dict(item,choice=BrayhornChoice(item['choice']),
+                    body=None if item.get('body') is None else BilocationBody(item['body'])))
+                for number,item in enumerate(row['recipients'])))) for index,row in enumerate(raw.get('brayhorn_uses',()))),
+        charging_bulls=tuple(build_value(error_type,f'{path}/charging_bulls/{index}',ChargingBullDeclaration,**row)
+            for index,row in enumerate(raw.get('charging_bulls',()))),
+        trained_pets=tuple(build_value(error_type,f'{path}/trained_pets/{index}',TrainedPet,**dict(row,kind=TrainedPetKind(row['kind']),body=None if row.get('body') is None else BilocationBody(row['body']))) for index,row in enumerate(raw.get('trained_pets',()))),
+        prebattle_spots=tuple(build_value(error_type,f'{path}/prebattle_spots/{index}',PcPrebattleSpot,**row) for index,row in enumerate(raw.get('prebattle_spots',()))),
+        prebattle_pickpockets=tuple(build_value(error_type,f'{path}/prebattle_pickpockets/{index}',PcPrebattlePickpocket,**row) for index,row in enumerate(raw.get('prebattle_pickpockets',()))),
+        prebattle_barters=tuple(build_value(error_type,f'{path}/prebattle_barters/{index}',PcPrebattleBarter,**dict(row,
+            buyer_status=TalentStatusTier(row['buyer_status']),price_status=TalentStatusTier(row['price_status']),hidden_cost=BarterHiddenCost(row['hidden_cost']))) for index,row in enumerate(raw.get('prebattle_barters',()))),
+        persuade_opportunities=tuple(build_value(error_type,f'{path}/persuade_opportunities/{index}',PcPersuadeOpportunity,**dict(row,
+            skill=Skill(row['skill']),outcome=PersuadeOutcome(row.get('outcome','agreement')))) for index,row in enumerate(raw.get('persuade_opportunities',()))),
+        professional_pride_purchases=tuple(build_value(error_type,f'{path}/professional_pride_purchases/{index}',PcProfessionalPridePurchase,**row) for index,row in enumerate(raw.get('professional_pride_purchases',()))),
+        combat_vehicles=tuple(build_value(error_type,f'{path}/combat_vehicles/{index}',PcCombatVehicleSource,**dict(row,
+            kind=CombatVehicleKind(row['kind']),passenger_ids=tuple(row.get('passenger_ids',())),secure_passenger_ids=tuple(row.get('secure_passenger_ids',())),
+            profile_defeat_disposition=NpcDefeatDisposition(row.get('profile_defeat_disposition','knocked_out')),
+            traction_animals=tuple(VehicleTractionAnimal(**dict(item,kind=CombatMount(item['kind']))) for item in row.get('traction_animals',())))) for index,row in enumerate(raw.get('combat_vehicles',()))),
+        vehicle_drives=tuple(build_value(error_type,f'{path}/vehicle_drives/{index}',PcVehicleDrive,**dict(row,mode=VehicleDriveMode(row['mode']))) for index,row in enumerate(raw.get('vehicle_drives',()))),
+        vehicle_attacks=tuple(build_value(error_type,f'{path}/vehicle_attacks/{index}',PcVehicleAttack,**row) for index,row in enumerate(raw.get('vehicle_attacks',()))),
+        vehicle_luggage=tuple(build_value(error_type,f'{path}/vehicle_luggage/{index}',PcVehicleLuggageFact,**row) for index,row in enumerate(raw.get('vehicle_luggage',()))),
+        vehicle_boardings=tuple(build_value(error_type,f'{path}/vehicle_boardings/{index}',PcVehicleBoarding,**dict(row,mode=VehicleBoardingMode(row['mode']))) for index,row in enumerate(raw.get('vehicle_boardings',()))),
+        vehicle_douses=tuple(build_value(error_type,f'{path}/vehicle_douses/{index}',PcVehicleDouse,**row) for index,row in enumerate(raw.get('vehicle_douses',()))),
+        vehicle_animal_attacks=tuple(build_value(error_type,f'{path}/vehicle_animal_attacks/{index}',PcVehicleAnimalAttack,**row) for index,row in enumerate(raw.get('vehicle_animal_attacks',()))),
+        vehicle_traction_losses=tuple(build_value(error_type,f'{path}/vehicle_traction_losses/{index}',PcVehicleTractionLoss,**row) for index,row in enumerate(raw.get('vehicle_traction_losses',()))),
+        vehicle_skittish=tuple(build_value(error_type,f'{path}/vehicle_skittish/{index}',PcVehicleSkittish,**dict(row,animal_ids=tuple(row['animal_ids']))) for index,row in enumerate(raw.get('vehicle_skittish',()))),
+        vehicle_traction_recoveries=tuple(build_value(error_type,f'{path}/vehicle_traction_recoveries/{index}',PcVehicleTractionRecovery,**dict(row,condition=Condition(row.get('condition','staggered')))) for index,row in enumerate(raw.get('vehicle_traction_recoveries',()))),
+        thievable_items=tuple(_parse_thievable_item(row,path=f'{path}/thievable_items/{index}',error_type=error_type)
+            for index,row in enumerate(raw.get('thievable_items',()))),
+        thieving_blighter_attempts=tuple(build_value(error_type,f'{path}/thieving_blighter_attempts/{index}',PcThievingBlighterAttempt,
+            **_theft_actor_values(row,('thief','owner'),path=f'{path}/thieving_blighter_attempts/{index}',error_type=error_type))
+            for index,row in enumerate(raw.get('thieving_blighter_attempts',()))),
+        stolen_item_pickups=tuple(build_value(error_type,f'{path}/stolen_item_pickups/{index}',PcStolenItemPickup,
+            **_theft_actor_values(row,('actor',),path=f'{path}/stolen_item_pickups/{index}',error_type=error_type))
+            for index,row in enumerate(raw.get('stolen_item_pickups',()))),
+        npc_grudge_policies=tuple(build_value(error_type,f'{path}/npc_grudge_policies/{index}',PcNpcGrudgePolicy,**row) for index,row in enumerate(raw.get('npc_grudge_policies',()))),
+        group_retreat=parse_group_retreat(raw.get('group_retreat'),path=path+'/group_retreat',error_type=error_type),
+        ogre_throws=tuple(build_value(error_type,f'{path}/ogre_throws/{index}',OgreThrowDeclaration,**row) for index,row in enumerate(raw.get('ogre_throws',()))),
+        giant_throws=tuple(build_value(error_type,f'{path}/giant_throws/{index}',GiantThrowDeclaration,**dict(row,on_top_body=None if row.get('on_top_body') is None else BilocationBody(row['on_top_body'])))
+            for index,row in enumerate(raw.get('giant_throws',()))),
+        cunning_plans=tuple(build_value(error_type,f'{path}/cunning_plans/{index}',CunningPlanDeclaration,**row)
+            for index,row in enumerate(raw.get('cunning_plans',()))),
+        battle_howls=tuple(build_value(error_type,f'{path}/battle_howls/{index}',BattleHowlDeclaration,
+            **dict(row,listener_ids=tuple(row['listener_ids']))) for index,row in enumerate(raw.get('battle_howls',()))),
+        whistleblower_calls=tuple(_parse_whistleblower_call(row,path=f'{path}/whistleblower_calls/{index}',error_type=error_type)
+            for index,row in enumerate(raw.get('whistleblower_calls',()))),
+        cooler_heads_uses=tuple(build_value(error_type,f'{path}/cooler_heads_uses/{index}',CoolerHeadsUse,
+            **dict(row,target_ids=tuple(row['target_ids']),target_bodies=tuple(build_value(error_type,f'{path}/cooler_heads_uses/{index}/target_bodies/{body_index}',CoolerHeadsBodyTarget,**dict(body,body=BilocationBody(body['body'])))
+                for body_index,body in enumerate(row.get('target_bodies',()))))) for index,row in enumerate(raw.get('cooler_heads_uses',()))),
+        noble_service_links=tuple(build_value(error_type,f'{path}/noble_service_links/{index}',NobleServiceLink,**row)
+            for index,row in enumerate(raw.get('noble_service_links',()))),
         distract_opportunities=tuple(build_value(error_type,f'{path}/distract_opportunities/{index}',
             _distract_opportunity,row)
             for index,row in enumerate(raw.get('distract_opportunities',()))),
@@ -521,7 +819,8 @@ def parse_scene_features(raw,*,path,error_type):
         investigation_opportunities=tuple(build_value(error_type,f'{path}/investigation_opportunities/{index}',
             PcInvestigationOpportunity, **dict(row,kind=InvestigationKind(row['kind']),
                 skill=Skill(row['skill']) if 'skill' in row else None,
-                applicable_lore_ids=tuple(row.get('applicable_lore_ids',()))))
+                applicable_lore_ids=tuple(row.get('applicable_lore_ids',())),
+                **({'wilderness_purpose':FaithFavourTestPurpose(row['wilderness_purpose'])} if 'wilderness_purpose' in row else {})))
             for index,row in enumerate(raw.get('investigation_opportunities',()))),
         chariot_crossings=tuple(build_value(error_type,f'{path}/chariot_crossings/{index}',ChariotCrossing,
             **dict(row,passenger_ids=tuple(row['passenger_ids'])))
@@ -743,10 +1042,10 @@ def _parse_npc_attack(data, *, skill, path_prefix, error_type, shooting=False):
         raise error_type(Code.INVALID_INPUT,'explicit Shooting fields belong only to a complete NPC ranged source',path=path_prefix)
     return build_value(error_type,path_prefix,NpcAttackProfile,
         data['id'],data['source_rule_id'],skill,
-        InlineProfile(**data['test_profile']),DamageProfile(**data['damage']),
+        InlineProfile(**data['test_profile']),None if data.get('gullet_impact',False) or data.get('giant_throw_impact',False) else DamageProfile(**data['damage']),
         RangedWeaponRange(data['range_min']) if shooting else RangedWeaponRange.CLOSE,RangedWeaponRange(data['range_max']),
         None if data['hands'] is None else RangedWeaponHands(data['hands']),
-        ignores_armour=data['ignores_armour'] if shooting else False,
+        ignores_armour=data['ignores_armour'] if shooting else False,gullet_impact=data.get('gullet_impact',False),giant_throw_impact=data.get('giant_throw_impact',False),
         secondary_effects=tuple(_parse_attack_effect(effect,
             path_prefix=f'{path_prefix}/secondary_effects/{index}',error_type=error_type)
             for index,effect in enumerate(data['secondary_effects'])))
@@ -768,9 +1067,11 @@ def _npc_attack_document(attack):
     if attack.skill is Skill.THROWING:
         return _throwing_attack_document(attack)
     document = {'id':attack.id,'source_rule_id':attack.source_rule_id,
-        'test_profile':asdict(attack.test_profile),'damage':asdict(attack.damage),
+        'test_profile':asdict(attack.test_profile),'damage':None if attack.gullet_impact or attack.giant_throw_impact else asdict(attack.damage),
         'range_max':attack.range_max.value,'hands':None if attack.hands is None else attack.hands.value,
         'secondary_effects':[_attack_effect_document(effect) for effect in attack.secondary_effects]}
+    if attack.gullet_impact:document['gullet_impact']=True
+    if attack.giant_throw_impact:document['giant_throw_impact']=True
     if attack.skill is Skill.SHOOTING:
         document.update(skill=attack.skill.value,range_min=attack.range_min.value,
             ignores_armour=attack.ignores_armour)
@@ -938,17 +1239,26 @@ def _parse_scenario(data, *, path_prefix, error_type):
             raw = definition_raw['generated_components']
             generated = parse_generated_components(raw,
                 path_prefix=path+'/definition/generated_components', error_type=error_type)
-            alternate = definition_raw['alternate_protection']
-            protection_profiles += (NpcProtectionProfile(alternate['source_rule_id'],
-                Skill(alternate['skill']), InlineProfile(**alternate['test_profile'])),)
+            if 'alternate_protection' in definition_raw:
+                alternate = definition_raw['alternate_protection']
+                protection_profiles += (NpcProtectionProfile(alternate['source_rule_id'],
+                    Skill(alternate['skill']), InlineProfile(**alternate['test_profile'])),)
             if 'endurance_protection' in definition_raw:
                 endurance=definition_raw['endurance_protection']
                 protection_profiles += (NpcProtectionProfile(endurance['source_rule_id'],
                     Skill(endurance['skill']),InlineProfile(**endurance['test_profile'])),)
+            if 'stealth_protection' in definition_raw:
+                stealth=definition_raw['stealth_protection']
+                protection_profiles += (NpcProtectionProfile(stealth['source_rule_id'],Skill(stealth['skill']),InlineProfile(**stealth['test_profile'])),)
         definition = build(path + "/definition", NpcDefinition,
             definition_raw["id"], definition_raw["source_rule_id"],
             TargetInjuryPolicy(definition_raw["injury_policy"]), definition_raw["wound_limit"],
             resilience, attacks, protection_profiles, generated_components=generated,
+            monstrosity=parse_monstrosity(definition_raw.get('monstrosity'),path_prefix=path+'/definition/monstrosity',error_type=error_type),
+            brute_wounds=parse_brute_wounds(definition_raw.get('brute_wounds'),path_prefix=path+'/definition/brute_wounds',error_type=error_type),
+            support=parse_npc_support(definition_raw.get('support'),path_prefix=path+'/definition/support',error_type=error_type),
+            swarm=parse_swarm(definition_raw.get('swarm'),path_prefix=path+'/definition/swarm',error_type=error_type),
+            natural_combat=parse_natural_combat(definition_raw.get('natural_combat'),path_prefix=path+'/definition/natural_combat',error_type=error_type),
             talents=parse_acquired_talents(definition_raw.get('talents', []),
                 path=path+'/definition/talents', error_type=error_type),
             groups=parse_groups(definition_raw.get('groups',[]),path=path+'/definition/groups',error_type=error_type),
@@ -957,15 +1267,17 @@ def _parse_scenario(data, *, path_prefix, error_type):
             talent_facts=(None if definition_raw.get('talent_facts') is None else parse_talent_owner_facts(
                 definition_raw['talent_facts'], path=path+'/definition/talent_facts', error_type=error_type)))
         from towr.domain.armour_models import armour_burden_sources
-        initial_conditions=ConditionState(frozenset((Condition.BURDENED,))
-            if generated is not None and armour_burden_sources(generated.armour,generated.strength)
-            else frozenset())
         from towr.domain.talent_vow_models import initial_vow_conditions
-        initial_conditions=initial_vow_conditions(initial_conditions,definition.talents,definition)
+        initial_conditions=initial_vow_conditions(ConditionState(),definition.talents,definition)
+        if generated is not None and armour_burden_sources(generated.armour,generated.strength):
+            initial_conditions=initial_conditions.with_condition(Condition.BURDENED)
         from towr.domain.injury_models import CharacterInjuryState
         initial_injury=(CharacterInjuryState(conditions=initial_conditions)
             if definition.injury_policy is TargetInjuryPolicy.CHAMPION else
             ProfileInjuryState(0, definition.wound_limit,initial_conditions))
+        if definition.swarm is not None:
+            from towr.domain.swarm_models import initial_profile_swarm_state
+            initial_injury=initial_profile_swarm_state(enemy["actor_id"],definition.swarm)
         state = build(path, NpcParticipantState, enemy["actor_id"], definition.id,
             CombatSide.OPPOSITION, initial_injury, tuple(profile.id for profile in attacks),
             resilience, generated.participant(enemy['actor_id']).state.wields_weapon
@@ -988,6 +1300,9 @@ def _parse_scenario(data, *, path_prefix, error_type):
         npc_defeat_decisions=tuple(build(f'{path_prefix}/npc_defeat_decisions/{index}',
             MinionDefeatDecision,**dict(decision,disposition=NpcDefeatDisposition(decision['disposition'])))
             for index,decision in enumerate(data.get('npc_defeat_decisions',()))),
+        monstrosity_reactions=tuple(parse_monstrosity_choice(row,path_prefix=path_prefix+'/monstrosity_reactions',error_type=error_type)
+            for row in data.get('monstrosity_reactions',())),
+        mounted_monster_targets=parse_mounted_monster_targets(data.get('mounted_monster_targets',()),path=path_prefix+'/mounted_monster_targets',error_type=error_type),
         npc_allies=allies,player_side_activation_order=(None if data.get('player_side_activation_order') is None
             else tuple(data['player_side_activation_order'])),
         short_range_opening=_parse_short_range_opening(data,path_prefix=path_prefix,error_type=error_type),
@@ -1123,6 +1438,16 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
             "attack": _npc_attack_document(attack),
             "protection": {"source_rule_id": protection.source_rule_id,
                 "skill": protection.skill.value,"test_profile": asdict(protection.test_profile)}}})
+        if definition.brute_wounds is not None:
+            enemies[-1]['definition']['brute_wounds']=_plain(asdict(definition.brute_wounds))
+        if definition.support is not None:
+            enemies[-1]['definition']['support']=_plain(asdict(definition.support))
+        if definition.swarm is not None:
+            enemies[-1]['definition']['swarm']=_plain(asdict(definition.swarm))
+        if definition.natural_combat is not None:
+            enemies[-1]['definition']['natural_combat']=_plain(asdict(definition.natural_combat))
+        if definition.monstrosity is not None:
+            enemies[-1]['definition']['monstrosity']=_plain(asdict(definition.monstrosity))
         owned_talents = acquired_talents_document(definition.talents)
         if owned_talents:
             enemies[-1]['definition']['talents'] = owned_talents
@@ -1136,15 +1461,19 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
             del enemies[-1]['definition']['attack']
             enemies[-1]['definition']['attacks']=[_npc_attack_document(profile) for profile in definition.attacks]
             enemies[-1]['definition']['generated_components'] = generated_components_document(definition.generated_components)
-            alternate = definition.protection[1]
-            enemies[-1]['definition']['alternate_protection'] = {
-                'source_rule_id':alternate.source_rule_id,'skill':alternate.skill.value,
-                'test_profile':asdict(alternate.test_profile)}
-            if len(definition.protection)>2:
-                endurance=definition.protection[2]
+            if len(definition.protection)>1:
+                alternate = definition.protection[1]
+                enemies[-1]['definition']['alternate_protection'] = {
+                    'source_rule_id':alternate.source_rule_id,'skill':alternate.skill.value,
+                    'test_profile':asdict(alternate.test_profile)}
+            endurance=next((row for row in definition.protection if row.skill is Skill.ENDURANCE),None)
+            if endurance is not None:
                 enemies[-1]['definition']['endurance_protection']={
                     'source_rule_id':endurance.source_rule_id,'skill':endurance.skill.value,
                     'test_profile':asdict(endurance.test_profile)}
+            stealth=next((row for row in definition.protection if row.skill is Skill.STEALTH),None)
+            if stealth is not None:
+                enemies[-1]['definition']['stealth_protection']={'source_rule_id':stealth.source_rule_id,'skill':stealth.skill.value,'test_profile':asdict(stealth.test_profile)}
         if definition.id==NET_DEFINITION_ID:
             enemies[-1]['definition']['net_attack'] = _net_attack_document(definition.attacks[1])
             policy = next(policy for policy in scenario.npc_net_policies if policy.actor_id==enemy.state.actor_id)
@@ -1173,6 +1502,11 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         "npc_flagellant_policies": _plain([asdict(policy) for policy in scenario.npc_flagellant_policies]),
         "npc_warped_form_policies": _plain([asdict(policy) for policy in scenario.npc_warped_form_policies]),
         "npc_broken_exit_policy": None if scenario.npc_broken_exit_policy is None else asdict(scenario.npc_broken_exit_policy)}
+    if scenario.monstrosity_reactions:
+        from towr.adapters._enchanted_item_json import _source_document
+        document['monstrosity_reactions']=[_source_document(asdict(row)) for row in scenario.monstrosity_reactions]
+    if scenario.mounted_monster_targets:
+        document['mounted_monster_targets']=[asdict(row) for row in scenario.mounted_monster_targets]
     if scenario.npc_defeat_decisions:
         document['npc_defeat_decisions']=_plain([asdict(decision) for decision in scenario.npc_defeat_decisions])
     if scenario.ongoing_spells:
@@ -1191,10 +1525,18 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
         document['short_range_opening'] = asdict(scenario.short_range_opening)
     if scenario.battlefield is not None:
         document['battlefield'] = _plain(asdict(scenario.battlefield))
+        _theft_scene_document(document['battlefield'])
+        retreat=document['battlefield'].get('group_retreat')
+        if retreat is not None:
+            from towr.adapters._enchanted_item_json import _source_document
+            retreat['arrival_pursuers']=[_source_document(row) for row in retreat['arrival_pursuers']]
+            for choice in retreat['escape_choices']:
+                if choice['opponent_arrival'] is not None:
+                    choice['opponent_arrival']=_source_document(choice['opponent_arrival'])
         ambushing_side = document['battlefield'].pop('ambushing_side')
         if ambushing_side is not None:
             document['battlefield']['ambush'] = ambushing_side
-        for key in ('short_size_passages', 'short_size_hiding', 'distract_opportunities', 'beasts_and_monsters', 'chariot_crossings', 'social_encounters', 'quick_changes', 'investigation_opportunities'):
+        for key in ('physical_obstacles', 'monster_breaths', 'wyvern_stench_drops', 'short_size_passages', 'short_size_hiding', 'distract_opportunities', 'noble_service_links', 'cooler_heads_uses', 'beasts_and_monsters', 'chariot_crossings', 'social_encounters', 'quick_changes', 'investigation_opportunities'):
             if not document['battlefield'][key]:
                 del document['battlefield'][key]
         for row in document['battlefield'].get('social_encounters',()):
@@ -1203,8 +1545,8 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
                 if row[name] is None:
                     del row[name]
         for row in document['battlefield'].get('investigation_opportunities',()):
-            for name in ('skill','gm_confirmation_id','obstacle_confirmation_id'):
-                if row[name] is None:
+            for name in ('skill','gm_confirmation_id','obstacle_confirmation_id','wilderness_purpose'):
+                if name in row and row[name] is None:
                     del row[name]
         for opportunity in document['battlefield'].get('distract_opportunities',()):
             if 'audience' in opportunity:
@@ -1219,6 +1561,9 @@ def scenario_document(scenario: PcMeleeScenario) -> dict:
             del document['battlefield'][key]
         del document['battlefield']['miscast_hazard']
         del document['battlefield']['daemon_rifts']
+        del document['battlefield']['whistleblower_calls']
+        if scenario.battlefield.whistleblower_calls:
+            document['battlefield']['whistleblower_calls']=[_whistleblower_document(row) for row in scenario.battlefield.whistleblower_calls]
         del document['battlefield']['fascinating_rifts']
         document['battlefield'].update(_plain(arcane_scene_document(scenario.battlefield)))
         if scenario.battlefield.pit_death_after_rounds is None:

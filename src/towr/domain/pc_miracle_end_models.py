@@ -135,6 +135,8 @@ class PcMiracleBattleEndProof:
 
 
 def expected_pc_miracle_battle_end(state):
+    from towr.domain.pc_unsteady_models import current_unsteady_fall
+    if current_unsteady_fall(state) is not None:return None
     if not getattr(state,'faith_actors',()):return None
     if (_ending(state.history) is not None or not _lifetimes(state)
             or state.pending or state.pending_wound is not None or state.magic_pending is not None

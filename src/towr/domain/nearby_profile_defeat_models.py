@@ -56,10 +56,10 @@ def nearby_profile_outcome_at(history,index,actor):
             or impact.result.profile_wound.state_change!=proof.source
             or not impact.result.profile_wound.wounds_inflicted or not proof.source.defeated):
         raise ValueError('nearby GM outcome lost its actual accepted wave Wound')
-    from towr.domain.pc_warped_form_models import PcWarpedFormActivationProof
+    from towr.domain.pc_warped_form_models import STAGGER_WAVE_ACTIVATION_TYPES
     from towr.domain.pc_demigryph_models import pc_kernel_attack_types
     owner=next((row for row in reversed(history[:index]) if (
-        type(row) is PcWarpedFormActivationProof and row.activation_id==wave_id
+        type(row) in STAGGER_WAVE_ACTIVATION_TYPES and row.activation_id==wave_id
         if type(proof) is PcWarpedFormProfileProof else type(row) in pc_kernel_attack_types()
             and row.request.kernel_request.id==wave_id)),None)
     owner_id=None if owner is None else owner.actor_id if type(proof) is PcWarpedFormProfileProof else owner.request.actor_id

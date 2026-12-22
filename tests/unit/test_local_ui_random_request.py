@@ -7,7 +7,7 @@ import unittest
 
 from towr.adapters._local_ui_random_request import random_ui_request
 from towr.adapters.dynamic_encounter_json import parse_dynamic_encounter_request
-from towr.domain.weapon_catalog import WEAPON_PROFILES, WeaponKind
+from towr.domain.weapon_catalog import WEAPON_PROFILES, WeaponKind, NPC_ONLY_WEAPON_KINDS
 
 
 class SelectWeapon(Random):
@@ -26,7 +26,7 @@ class LocalUiRandomRequestTests(unittest.TestCase):
         self.template = json.loads(Path('docs/examples/dynamic/ui.request.json').read_text('utf-8'))
 
     def test_all_ordinary_weapon_modes_have_valid_hands_preparation_and_native_parties(self):
-        profiles = [p for p in WEAPON_PROFILES if not p.magical and p.kind is not WeaponKind.OGRE_PISTOL]
+        profiles = [p for p in WEAPON_PROFILES if not p.magical and p.kind is not WeaponKind.OGRE_PISTOL and p.kind not in NPC_ONLY_WEAPON_KINDS]
         self.assertEqual(len(profiles), 40)
         for profile in profiles:
             with self.subTest(weapon=profile.kind.value):

@@ -44,7 +44,7 @@ from towr.domain.faith_undead_prayer_models import PortalSide, UndeadMind
 from towr.domain.movement_models import MovementSpeed
 from towr.domain.undead_creature_models import UndeadCreature, UndeadForm
 from towr.domain.pc_spatial_illusion_models import (
-    BeastSceneAction, PcCrystalColumn, PcShimmeringBeast, PcShimmeringBeastAction, ShimmeringBeastSize,
+    BeastSceneAction, PcCrystalColumn, PcShimmeringBeast, PcShimmeringBeastAction,PcShimmeringTwin, ShimmeringBeastSize,
 )
 from towr.domain.pc_social_illusion_models import (
     PcFriendlyFace, PcFoolsGold, PcGlamour, PcSocialIllusionCheck, PcSocialIllusionInspection,
@@ -160,6 +160,11 @@ def _crystal_column(row):
         known_shots=tuple(tuple(pair) for pair in row.get('known_shots',()))))
 
 
+def _changeling(row):
+    from towr.domain.pc_changeling_models import ChangelingDisguise,ChangelingObservation
+    return ChangelingDisguise(**dict(row,observations=tuple(ChangelingObservation(**item) for item in row.get('observations',()))))
+
+
 def _shimmering_beast(row):
     return PcShimmeringBeast(**dict(row,size=ShimmeringBeastSize(row['size'])))
 
@@ -213,7 +218,8 @@ ARCANE_SCENE_FIELDS = (('spites', _spite), ('arcane_observations', _observation)
     ('rust_objects', _rust), ('environment_zones', _environment_zone),
     ('environment_boundaries', _environment_boundary), ('weather_hazards', _weather_hazard),
     ('spring_sites', _spring_site), ('water_needs', _water_need), ('earth_spirit_orders', _earth_spirit_order),
-    ('crystal_columns',_crystal_column), ('shimmering_beasts',_shimmering_beast),
+    ('changelings',lambda row: _changeling(row)),
+    ('crystal_columns',_crystal_column), ('shimmering_beasts',_shimmering_beast), ('shimmering_twins',lambda row: PcShimmeringTwin(**row)),
     ('shimmering_beast_actions',_shimmering_beast_action),
     ('friendly_faces',lambda row: PcFriendlyFace(**dict(row,body=InitialSpellBody(row['body']) if 'body' in row else None))),
     ('fools_gold',lambda row: PcFoolsGold(**row)),

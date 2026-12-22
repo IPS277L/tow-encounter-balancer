@@ -25,6 +25,10 @@ if TYPE_CHECKING:
     from towr.domain.fate_models import FateGloriousSpendResult
     from towr.domain.pc_musician_equipment_models import PcMusicianEquipmentProof
     from towr.domain.ongoing_spell_models import OngoingBoundSpellCompletionResult
+    from towr.domain.ongoing_spell_models import BoundSpellObjectReference
+    from towr.domain.pc_magic_models import PcMagicEffectProof,PcCastingProof,PcMagicInterruptionProof
+    from towr.domain.pc_spell_recast_models import PcRecastSpellRelease
+    from towr.domain.pc_rust_models import PcRustObject
 
 
 def _identifier(value):
@@ -116,6 +120,48 @@ class PcBoundSpellCompletionProof:
 
 
 @dataclass(frozen=True,slots=True)
+class PcBoundMagicDestruction:
+    """An accepted spell effect that physically destroyed the bound unit."""
+    battle_id: str
+    reference: BoundSpellObjectReference
+    release: PcCastingProof|PcMagicInterruptionProof|PcRecastSpellRelease
+    effect: PcMagicEffectProof
+    rust_object: PcRustObject|None=None
+
+    def __post_init__(self):
+        from towr.domain.ongoing_spell_models import BoundSpellObjectReference
+        from towr.domain.pc_magic_models import PcMagicEffectProof,PcCastingProof,PcMagicInterruptionProof
+        from towr.domain.pc_spell_recast_models import PcRecastSpellRelease
+        from towr.domain.pc_smash_models import PcSmashEffect,PcSmashDamage
+        from towr.domain.pc_rust_models import PcRustEffect,PcRustObject,RustDamage
+        from towr.domain.pc_magic_source_models import PcSpellId
+        _identifier(self.battle_id)
+        if type(self.reference) is not BoundSpellObjectReference or type(self.effect) is not PcMagicEffectProof or type(self.release) not in (
+                PcCastingProof,PcMagicInterruptionProof,PcRecastSpellRelease):
+            raise TypeError('magical destruction requires its actual released spell and resolved effect')
+        result=self.effect.result
+        if type(result) is PcSmashEffect and result.damage is PcSmashDamage.DESTROYED and self.rust_object is None:
+            weapon=result.target.weapon_id;spell=PcSpellId.SMASH;target=result.target.id
+        elif type(result) is PcRustEffect and result.damage is RustDamage.DESTROYED and type(self.rust_object) is PcRustObject and self.rust_object.id==result.object_id:
+            weapon=self.rust_object.weapon_id;spell=PcSpellId.PLAGUE_OF_RUST;target=result.object_id
+        else:raise ValueError('bound object must actually be destroyed by the released spell')
+        if (weapon!=self.reference.item_id or self.release.spell_id is not spell or self.release.targets is None
+                or self.reference.physical_source_id!='bound-physical:'+str(len(weapon))+':'+weapon
+                or self.effect.task.target_id!=target
+                or not any(row.target_id==target and self.effect.task.id in (row.resolution_id,row.resolution_id+':after-opposition')
+                    for row in self.release.targets.follow_ups)):
+            raise ValueError('magical destruction changed its physical bound unit or actual spell effect')
+
+    @property
+    def id(self):return self.effect.task.id
+
+    @property
+    def action(self):
+        from towr.domain.pc_magic_models import PcCastingProof
+        return self.release.execution.slot.execution if type(self.release) is PcCastingProof else None
+
+
+@dataclass(frozen=True,slots=True)
 class PcBoundWeaponContext:
     """Complete current physical source of one actual active actor."""
     instance_id:str
@@ -157,7 +203,9 @@ def bind_pc_bound_weapon_permission(state,permission):
         raise ValueError('bound weapon owner must belong to an actual source actor bank')
     if type(initial) is not WeaponInventoryState:
         raise ValueError('this actor has no actual physical weapon inventory source')
-    inventory=actor_inventory(state,actor)
+    from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+    holder=physical_weapon_custodian(state,actor,original.weapon.id)
+    inventory=actor_inventory(state,holder)
     if type(inventory) is not WeaponInventoryState:
         raise TypeError('native bound weapon requires the complete current actor inventory')
     replace(initial);replace(inventory)
@@ -167,11 +215,11 @@ def bind_pc_bound_weapon_permission(state,permission):
     except KeyError as error:
         raise ValueError('bound weapon is absent from the actual actor source/current inventory') from error
     origin=replace(original,weapon=initial_unit)
-    current=replace(original,weapon=unit)
+    current=replace(original,weapon=unit,inventory_owner_actor_id=holder)
     if not _same_permission_binding(permission,replace(permission,object_source=origin)):
         raise ValueError('bound weapon changed its authoritative initial physical origin')
     bound=replace(permission,object_source=current)
-    if not _same_permission_binding(permission,bound):
+    if not _same_permission_binding(replace(permission,object_source=replace(original,inventory_owner_actor_id=holder)),bound):
         raise ValueError('bound weapon changed its actual source membership or GM method')
     return bound
 
@@ -286,7 +334,10 @@ def selected_bound_weapon_instance(state):
     live=set(alive)
     for row in state.source.ongoing_spells:
         seed=row.bound_object
-        if seed is None or seed.owner_actor_id!=actor or row.instance.id in ended:continue
+        if seed is None or row.instance.id in ended:continue
+        from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+        permission=seed.bind(state.source,row.instance.id)
+        if physical_weapon_custodian(state,seed.owner_actor_id,permission.object_source.weapon.id)!=actor:continue
         if not _affected_by_dispel(state,row,actor,live):continue
         attempts=_attempts(state,row.instance.id)
         dispelled=bool(attempts and attempts[-1].progress.completed)
@@ -298,6 +349,10 @@ def selected_bound_weapon_instance(state):
             if choose_ongoing_dispel(state,actor) is not None:continue
         try:bind_pc_bound_weapon_permission(state,seed.bind(state.source,row.instance.id))
         except (ValueError,KeyError):continue
+        if seed.method is not BoundSpellObjectDestructionMethod.OBVIOUS:
+            try:_brawn(state,actor,row.instance.id+':bound-preview',
+                obstacle_confirmed=seed.obstacle_confirmation_id is not None)
+            except (ValueError,KeyError):continue
         if _hands_for(state,actor,seed.hands_required) is not None:return row.instance.id
     return None
 
@@ -455,8 +510,9 @@ def project_pc_bound_weapon(state,proof):
         if type(injury) is CharacterInjuryState and proof.request.test is not None:
             from towr.domain.pc_npc_champion_models import npc_champion_after_test
             injury=npc_champion_after_test(state,actor,injury)
-        updates['enemies']=tuple(replace(enemy,state=replace(enemy.state,injury=injury))
-            if enemy.state.actor_id==actor else enemy for enemy in updates.get('enemies',state.enemies))
+        from towr.domain.pc_actor_models import pc_actor_npc_update
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        updates.update(pc_actor_npc_update(MorrPhysicalView(state,updates),actor,injury=injury))
     return updates
 
 
@@ -473,6 +529,7 @@ def expected_bound_spell_completion(state):
         if not attempts or not attempts[-1].progress.completed:continue
         physical=next((proof.result for proof in state.history if type(proof) is PcBoundWeaponDestructionProof
             and proof.result.reference==row.instance.bound_object and proof.result.destroyed),None)
+        if physical is None:physical=_magic_destruction(state,row.instance.bound_object,state.history)
         if physical is None:continue
         lifetime=OngoingSpellLifetimeSnapshot(row.instance.id+':bound-active',row.instance.id,state.source.id,
             OngoingSpellStatus.ACTIVE)
@@ -481,13 +538,33 @@ def expected_bound_spell_completion(state):
     return None
 
 
+def _magic_destruction(state,reference,history):
+    from towr.domain.pc_magic_models import PcMagicEffectProof
+    from towr.domain.pc_smash_models import PcSmashEffect,PcSmashDamage
+    from towr.domain.pc_rust_models import PcRustEffect,RustDamage
+    from towr.domain.pc_countercasting_models import completed_casting_proofs
+    from towr.domain.pc_melee_result_models import pc_melee_proof_event
+    events=tuple(pc_melee_proof_event(row) for row in history)
+    for index,event in enumerate(events):
+        if type(event) is not PcMagicEffectProof:continue
+        effect=event.result;rust=None
+        if type(effect) is PcSmashEffect and effect.damage is PcSmashDamage.DESTROYED:
+            weapon=effect.target.weapon_id
+        elif type(effect) is PcRustEffect and effect.damage is RustDamage.DESTROYED:
+            rust=next((row for row in state.source.battlefield.rust_objects if row.id==effect.object_id),None)
+            weapon=None if rust is None else rust.weapon_id
+        else:continue
+        if weapon!=reference.item_id:continue
+        release=next((row for row in completed_casting_proofs(events[:index]) if row.targets is not None and any(
+            event.task.id in (task.resolution_id,task.resolution_id+':after-opposition') for task in row.targets.follow_ups)),None)
+        if release is not None:return PcBoundMagicDestruction(state.source.id,reference,release,event,rust)
+    return None
+
+
 def project_bound_spell_completion(state,proof):
     _require_same(proof,expected_bound_spell_completion(state))
-    from towr.domain.pc_ongoing_spell_models import _OngoingView
-    from towr.domain.pc_npc_resilience_models import npc_current_resilience
-    view=_OngoingView(state,(*state.history,proof))
-    return dict(enemies=tuple(replace(enemy,state=replace(enemy.state,
-        current_resilience=npc_current_resilience(view,enemy.state.actor_id))) for enemy in state.enemies))
+    from towr.domain.pc_ongoing_spell_models import refresh_ongoing_npc_resilience
+    return refresh_ongoing_npc_resilience(state,(*state.history,proof))
 
 
 def validate_bound_object_history(state):
@@ -502,7 +579,10 @@ def validate_bound_object_history(state):
             row=rows.get(proof.instance_id)
             if row is None or row.bound_object is None or proof.instance_id in ended:
                 raise ValueError('physical preparation lost its admitted bound instance')
-            if (proof.actor_id!=row.bound_object.owner_actor_id or len(proof.hands)!=row.bound_object.hands_required
+            from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+            seed=row.bound_object.bind(state.source,row.instance.id)
+            holder=physical_weapon_custodian(state,row.bound_object.owner_actor_id,seed.object_source.weapon.id,history=state.history[:index])
+            if (proof.actor_id!=holder or len(proof.hands)!=row.bound_object.hands_required
                     or proof.history_index!=index or proof.action_id in preparations):
                 raise ValueError('physical preparation changed its GM hands/owner or journal prefix')
             preparations[proof.action_id]=proof
@@ -513,7 +593,11 @@ def validate_bound_object_history(state):
             if row is None or row.bound_object is None or proof.instance_id in ended:
                 raise ValueError('physical destruction lost its admitted bound instance')
             permission=row.bound_object.bind(state.source,row.instance.id)
-            if not _same_permission_binding(permission,proof.request.permission):
+            from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+            holder=physical_weapon_custodian(state,row.bound_object.owner_actor_id,permission.object_source.weapon.id,history=state.history[:index])
+            permission=replace(permission,object_source=replace(permission.object_source,inventory_owner_actor_id=holder))
+            if (proof.actor_id!=holder or proof.request.permission.object_source.inventory_owner_actor_id!=holder
+                    or not _same_permission_binding(permission,proof.request.permission)):
                 raise ValueError('physical result changed its admitted GM method or item binding')
             prep=preparations.get(proof.request.id.removesuffix(':bound-destruction'))
             if prep is None or prep.instance_id!=proof.instance_id or prep.hands!=proof.hands:
@@ -529,6 +613,8 @@ def validate_bound_object_history(state):
                 raise ValueError('bound cleanup changed its actual source instance or ran twice')
             if not any(_same(source.dispel,value) for value in dispels):
                 raise ValueError('bound cleanup lost its actual earlier paid dispelling')
-            if not any(_same(source.destruction,value) for value in physical):
+            if not any(_same(source.destruction,value) for value in physical) and not (
+                    type(source.destruction) is PcBoundMagicDestruction
+                    and _same(source.destruction,_magic_destruction(state,row.instance.bound_object,state.history[:index]))):
                 raise ValueError('bound cleanup lost its actual earlier physical destruction')
             ended.add(source.instance.id)

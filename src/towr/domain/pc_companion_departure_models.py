@@ -383,6 +383,8 @@ def expected_companion_departure(state):
             raise TypeError('companion departure requires its exact body bank')
         replace(row)
         actor = row.snapshot.state.actor_id
+        if row.snapshot.definition.monstrosity is not None:
+            continue  # Its independent combatant retention survives rider loss.
         if (injury_is_defeated(row.snapshot.state.injury) or any(type(proof) is PcCompanionDepartureProof
                 and proof.actor_id == actor for proof in state.history)):
             continue

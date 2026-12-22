@@ -216,7 +216,11 @@
             "skeletal_steed",
             "demigryph",
             "pegasus",
-            "great_stag"
+            "great_stag",
+            "bone_dragon",
+            "griffon",
+            "forest_dragon",
+            "wyvern"
           ]
         },
         "rider_kind": {
@@ -224,7 +228,11 @@
             null,
             "human",
             "elf",
-            "other"
+            "other",
+            "wood_elf",
+            "liche",
+            "tomb_king",
+            "orc_boss"
           ]
         },
         "agilulf_code_confirmed": {
@@ -401,6 +409,22 @@
           }
         },
         {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "griffon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["human", "elf"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "forest_dragon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["wood_elf"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "bone_dragon"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["liche", "tomb_king"]}}}
+        },
+        {
+          "if": {"required": ["mount"], "properties": {"mount": {"const": "wyvern"}}},
+          "then": {"required": ["rider_kind"], "properties": {"rider_kind": {"enum": ["orc_boss"]}}}
+        },
+        {
           "if": {
             "required": [
               "mount"
@@ -463,7 +487,11 @@
                   "enum": [
                     "demigryph",
                     "pegasus",
-                    "great_stag"
+                    "great_stag",
+                    "bone_dragon",
+                    "griffon",
+                    "forest_dragon",
+                    "wyvern"
                   ]
                 }
               }
@@ -849,6 +877,7 @@
               "handgun",
               "blunderbuss",
               "hochland_long_rifle",
+              "hochland_sharpshooter_rifle",
               "repeater_crossbow",
               "repeater_handgun",
               "weighted_net",
@@ -1029,7 +1058,14 @@
               "skeletal_steed",
               "demigryph",
               "pegasus",
-              "great_stag"
+              "great_stag",
+              "bone_dragon",
+              "griffon",
+              "forest_dragon",
+              "wyvern",
+              "giant_wolf",
+              "giant_spider",
+              "giant_boar"
             ]
           },
           "minItems": 1,
@@ -1105,7 +1141,13 @@
             "enum": [
               "human",
               "elf",
-              "other"
+              "other",
+              "wood_elf",
+              "liche",
+              "tomb_king",
+              "orc_boss",
+              "goblin",
+              "orc"
             ]
           },
           "minItems": 1,
@@ -1189,12 +1231,22 @@
           "items": {
             "enum": [
               "minion",
-              "champion"
+              "brute",
+              "champion",
+              "monstrosity"
             ]
           },
           "minItems": 1,
           "uniqueItems": true
         },
+        "wound_limit": {"type": "array", "items": {"type": "integer", "minimum": 2}, "uniqueItems": true},
+        "allowed_swarm_sources": {"type":"array","uniqueItems":true,"items":{"$ref":"urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/swarm"}},
+        "allowed_natural_combat_sources": {"type":"array","uniqueItems":true,"items":{"$ref":"urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/natural_combat"}},
+        "allowed_support_sources": {"type": "array", "uniqueItems": true, "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/support"}},
+        "allowed_brute_wound_sources": {"type": "array", "uniqueItems": true,
+          "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/brute_wounds"}},
+        "allowed_monstrosity_sources": {"type": "array", "uniqueItems": true,
+          "items": {"$ref": "urn:towr:pc-melee:common:1#/$defs/enemy/properties/definition/properties/monstrosity"}},
         "allowed_medical_sources": {
           "type": "array",
           "items": {
@@ -1348,6 +1400,14 @@
       "additionalProperties": false,
       "allOf": [
         {
+          "if": {"required": ["injury_policy"], "properties": {"injury_policy": {"contains": {"enum": ["brute", "monstrosity"]}}}},
+          "then": {"required": ["wound_limit"], "properties": {"wound_limit": {"minItems": 1}}}
+        },
+        {
+          "if": {"required": ["injury_policy"], "properties": {"injury_policy": {"contains": {"const": "monstrosity"}}}},
+          "then": {"required": ["allowed_monstrosity_sources"], "properties": {"allowed_monstrosity_sources": {"minItems": 1}}}
+        },
+        {
           "if": {
             "properties": {
               "weapon": {
@@ -1383,6 +1443,7 @@
     "candidate": {
       "type": "object",
       "properties": {
+        "party_retreated_count":{"type":"integer","minimum":0},
         "npcs": {
           "type": "array",
           "items": {
@@ -1545,6 +1606,9 @@
                 "properties": {
                   "scenario": {
                     "anyOf": [
+                      {"$ref":"urn:towr:pc-melee:common:1#/$defs/scenarioHasNpcSpecialImmediateAttack"},
+                      {"required": ["party"], "properties": {"party": {"contains": {"required": ["mount"], "properties": {"mount": {"enum": ["bone_dragon", "griffon", "forest_dragon", "wyvern"]}}}}}},
+                      {"required": ["enemies"], "properties": {"enemies": {"contains": {"required": ["definition"], "properties": {"definition": {"required": ["generated_components"], "properties": {"generated_components": {"type": "object", "required": ["mount"], "properties": {"mount": {"enum": ["bone_dragon", "griffon", "forest_dragon", "wyvern"]}}}}}}}}}},
                       {
                         "required": [
                           "party"
@@ -1598,6 +1662,39 @@
                                           "id": {
                                             "enum": ["bash_attack", "interceptor", "stand_and_shoot"]
                                           }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "enemies"
+                        ],
+                        "properties": {
+                          "enemies": {
+                            "contains": {
+                              "required": [
+                                "definition"
+                              ],
+                              "properties": {
+                                "definition": {
+                                  "required": [
+                                    "monstrosity"
+                                  ],
+                                  "properties": {
+                                    "monstrosity": {
+                                      "required": [
+                                        "natural_attacks"
+                                      ],
+                                      "properties": {
+                                        "natural_attacks": {
+                                          "minItems": 1
                                         }
                                       }
                                     }
@@ -1845,9 +1942,46 @@
         "fascinating_rifts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/fascinating_rifts"},
         "miscast_recast_targets": {"$ref": "urn:towr:pc-melee:common:1#/$defs/miscast_recast_targets"},
         "daemon_rifts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/daemon_rifts"},
+        "whistleblower_calls": {"$ref": "urn:towr:pc-melee:common:1#/$defs/whistleblower_calls"},
+        "battle_howls": {"$ref": "urn:towr:pc-melee:common:1#/$defs/battle_howls"},
+        "cunning_plans": {"$ref":"urn:towr:pc-melee:common:1#/$defs/cunning_plans"},
+        "ogre_throws":{"$ref":"urn:towr:pc-melee:common:1#/$defs/charging_bulls"},
+        "group_retreat":{"$ref":"urn:towr:pc-melee:common:1#/$defs/group_retreat"},
+        "trained_pets":{"$ref":"urn:towr:pc-melee:common:1#/$defs/trained_pets"},
+        "prebattle_spots":{"$ref":"urn:towr:pc-melee:common:1#/$defs/prebattle_spots"},
+        "prebattle_pickpockets":{"$ref":"urn:towr:pc-melee:common:1#/$defs/prebattle_pickpockets"},
+        "prebattle_barters":{"$ref":"urn:towr:pc-melee:common:1#/$defs/prebattle_barters"},
+        "professional_pride_purchases":{"$ref":"urn:towr:pc-melee:common:1#/$defs/professional_pride_purchases"},
+        "persuade_opportunities":{"$ref":"urn:towr:pc-melee:common:1#/$defs/persuade_opportunities"},
+        "combat_vehicles":{"$ref":"urn:towr:pc-melee:common:1#/$defs/combat_vehicles"},
+        "vehicle_drives":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_drives"},
+        "vehicle_attacks":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_attacks"},
+        "vehicle_luggage":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_luggage"},
+        "vehicle_boardings":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_boardings"},
+        "vehicle_douses":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_douses"},
+        "vehicle_animal_attacks":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_animal_attacks"},
+        "vehicle_traction_losses":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_traction_losses"},
+        "vehicle_skittish":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_skittish"},
+        "vehicle_traction_recoveries":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vehicle_traction_recoveries"},
+        "thievable_items":{"$ref":"urn:towr:pc-melee:common:1#/$defs/thievable_items"},
+        "thieving_blighter_attempts":{"$ref":"urn:towr:pc-melee:common:1#/$defs/thieving_blighter_attempts"},
+        "stolen_item_pickups":{"$ref":"urn:towr:pc-melee:common:1#/$defs/stolen_item_pickups"},
+        "npc_grudge_policies":{"type":"array","uniqueItems":true,"items":{"$ref":"urn:towr:pc-melee:common:1#/$defs/npc_grudge_policy"}},
+        "giant_throws": {"$ref":"urn:towr:pc-melee:common:1#/$defs/giant_throws"},
+        "charging_bulls":{"$ref":"urn:towr:pc-melee:common:1#/$defs/charging_bulls"},
+        "changelings":{"$ref":"urn:towr:pc-melee:common:1#/$defs/changelings"},
+        "brayhorn_uses":{"$ref":"urn:towr:pc-melee:common:1#/$defs/brayhorn_uses"},
+        "swarm_environmental_tests": {"$ref":"urn:towr:pc-melee:common:1#/$defs/swarm_environmental_tests"},
+        "wilderness_zones":{"$ref":"urn:towr:pc-melee:common:1#/$defs/wilderness_zones"},
+        "innate_tanglefoot":{"$ref":"urn:towr:pc-melee:common:1#/$defs/innate_tanglefoot"},
+        "npc_dwellers_hazards":{"$ref":"urn:towr:pc-melee:common:1#/$defs/npc_dwellers_hazards"},
+        "vampire_sunlight":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vampire_sunlight"},
+        "vampire_weaknesses":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vampire_weaknesses"},
+        "vampire_dark_master_choices":{"$ref":"urn:towr:pc-melee:common:1#/$defs/vampire_dark_master_choices"},
         "earth_spirit_orders": {"$ref": "urn:towr:pc-melee:common:1#/$defs/earth_spirit_orders"},
         "crystal_columns": {"$ref": "urn:towr:pc-melee:common:1#/$defs/crystal_columns"},
         "shimmering_beasts": {"$ref": "urn:towr:pc-melee:common:1#/$defs/shimmering_beasts"},
+        "shimmering_twins": {"$ref":"urn:towr:pc-melee:common:1#/$defs/shimmering_twins"},
         "shimmering_beast_actions": {"$ref": "urn:towr:pc-melee:common:1#/$defs/shimmering_beast_actions"},
         "friendly_faces": {"$ref": "urn:towr:pc-melee:common:1#/$defs/friendly_faces"},
         "fools_gold": {"$ref": "urn:towr:pc-melee:common:1#/$defs/fools_gold"},
@@ -1898,6 +2032,8 @@
         "control_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/control_help"},
         "action_help": {"$ref": "urn:towr:pc-melee:common:1#/$defs/action_help"},
         "distract_opportunities": {"$ref": "urn:towr:pc-melee:common:1#/$defs/distract_opportunities"},
+        "noble_service_links": {"$ref": "urn:towr:pc-melee:common:1#/$defs/noble_service_links"},
+        "cooler_heads_uses": {"$ref": "urn:towr:pc-melee:common:1#/$defs/cooler_heads_uses"},
         "beasts_and_monsters": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
         "water": {
           "$ref": "urn:towr:water-scene:common:1#/$defs/scene"
@@ -1939,6 +2075,15 @@
           "uniqueItems": true,
           "items": {
             "$ref": "urn:towr:pc-melee:common:1#/$defs/single_combat_pair"
+          }
+        },
+        "monster_breaths": {"type": "array", "uniqueItems": true, "items": {"type": "object", "additionalProperties": false, "required": ["actor_id", "round_number", "zone", "gm_confirmation_id"], "properties": {"actor_id": {"type": "string", "minLength": 1}, "round_number": {"type": "integer", "minimum": 1}, "zone": {"type": "integer"}, "gm_confirmation_id": {"type": "string", "minLength": 1}}}},
+        "wyvern_stench_drops": {"type": "array", "uniqueItems": true, "items": {"type": "object", "additionalProperties": false, "required": ["round_number", "wyvern_id", "target_id", "item_id"], "properties": {"round_number": {"type": "integer", "minimum": 1}, "wyvern_id": {"type": "string", "minLength": 1}, "target_id": {"type": "string", "minLength": 1}, "item_id": {"type": "string", "minLength": 1}}}},
+        "physical_obstacles": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "urn:towr:pc-melee:common:1#/$defs/physical_obstacle"
           }
         },
         "zone_features": {

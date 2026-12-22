@@ -225,13 +225,24 @@ def _touching_magic_item(state, actor, item_id, *, contact_confirmed):
         stock = npc_potion_stock(state,actor)
     if any(row.id == item_id for row in stock):
         return True
+    from towr.domain.pc_magic_actor_models import source_actor_wizard
+    from towr.domain.pc_tool_models import actor_tools
+    from towr.domain.tool_inventory_models import ToolKind
+    for book in actor_tools(state,actor).items:
+        if (book.kind is not ToolKind.GRIMOIRE or book.id!=item_id
+                or book.location not in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED)
+                or book.initial_actor_id not in (*state.source.pc_activation_order,*state.source.npc_activation_order)):
+            continue
+        wizard=source_actor_wizard(state.source,book.initial_actor_id)
+        if wizard is not None and wizard.arcane_items.book_of_ashur==book.source_item_id:
+            return True
     from towr.domain.pc_dispel_scroll_models import used_dispel_scroll_ids
     arcane = actor_arcane_items(state,actor)
     if arcane is not None:
         if item_id == arcane.book_of_ashur:
             from towr.domain.pc_grimoire_models import _book_item
             book = _book_item(state,actor,item_id)
-            if book.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED):
+            if book is not None and book.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED):
                 return True
         if item_id in arcane.dispel_scrolls and item_id not in used_dispel_scroll_ids(state,actor):
             return True

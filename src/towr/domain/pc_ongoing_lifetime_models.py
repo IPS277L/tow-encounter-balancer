@@ -249,6 +249,12 @@ def pc_cast_spell_lifetimes(state):
             rows.append(PcCastSpellLifetime(origin,index,(),None,origin.instance.id in ended,access,
                 environment_expired=expired))
             continue
+        if spell is PcSpellId.DEVOLVE:
+            from towr.domain.pc_elemental_weather_models import EnvironmentMoment,moon_boundary_reached
+            expired=moon_boundary_reached(state,origin.creation_round,EnvironmentMoment.SUNRISE)
+            rows.append(PcCastSpellLifetime(origin,index,(),None,origin.instance.id in ended,access,
+                environment_expired=expired))
+            continue
         if spell in ENVIRONMENT_SPELLS:
             from towr.domain.pc_elemental_weather_models import environment_expired
             expired = environment_expired(state,spell,origin.creation_round)
@@ -291,11 +297,11 @@ def active_hammerhand_effect(state, actor_id):
 
 
 def refresh_petty_spell_conditions(state, updates):
-    """Reconcile only Conditions owned by actual timed Improvised Spell sources."""
-    spec = state.source.battlefield
-    if spec is None or not any(spell.duration is not None for spell in spec.improvised_spells):
+    """Reconcile Conditions owned by actual timed spell sources."""
+    if state.source.battlefield is None:
         return
     from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
+    from towr.domain.condition_models import Condition
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     view = MorrPhysicalView(state,updates)
     timed = tuple(row for row in view.magic_modifiers if row.kind is PcMagicTaskKind.SPELL_CONDITION)
@@ -309,7 +315,9 @@ def refresh_petty_spell_conditions(state, updates):
     lifetimes = {effect.resolution_id: row for row in pc_cast_spell_lifetimes(view)
         for effect in row.origin.instance.execution.follow_ups}
     for modifier in timed:
-        row = lifetimes[modifier.lifetime_effect_id]
+        row = lifetimes.get(modifier.lifetime_effect_id)
+        if row is None:
+            raise ValueError('timed magic condition lost its actual spell lifetime')
         view = MorrPhysicalView(state,updates)
         injury = pc_actor_injury(view,modifier.target_id)
         if modifier.lifetime_effect_id not in row.expired_effect_ids:
@@ -325,6 +333,15 @@ def refresh_petty_spell_conditions(state, updates):
         retained = (pc_ailment_independent_conditions(view,modifier.target_id)
             | pc_prayer_ongoing_conditions(view,modifier.target_id)
             | pc_ailment_conditions(view,modifier.target_id))
+        if modifier.condition is Condition.DISTRACTED:
+            from towr.domain.pc_cooler_heads_models import _persistent_condition
+            from towr.domain.pc_distraction_models import active_distract_source
+            from towr.domain.pc_troll_stupidity_models import active_stupidity
+            if (_persistent_condition(view,modifier.target_id,injury)
+                    or active_distract_source(view,modifier.target_id) is not None
+                    or any(row.actor_id==modifier.target_id for row in view.npc_distractions)
+                    or active_stupidity(view,modifier.target_id)):
+                continue
         if modifier.condition in retained or not injury.conditions.has(modifier.condition):
             continue
         if view.morr_protections:

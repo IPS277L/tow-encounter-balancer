@@ -66,9 +66,11 @@ class PcRangedCloseUnsupported:
 def pc_enemy_range(state: PcMeleeState, actor: str, target: str) -> RangedWeaponRange:
     if state.source.battlefield is not None:
         from towr.domain.pc_battlefield_models import battlefield_range
+        from towr.domain.pc_actor_models import pc_spatial_actor_id
         if state.battlefield is None:
             raise ValueError('configured battlefield requires its actual spatial state')
-        return battlefield_range(state.battlefield,actor,target)
+        return battlefield_range(state.battlefield,pc_spatial_actor_id(state,actor),
+            pc_spatial_actor_id(state,target))
     from towr.domain.pc_actor_models import pc_actor_side
     from towr.domain.turn_models import CombatSide
     first,second=pc_actor_side(state,actor),pc_actor_side(state,target)

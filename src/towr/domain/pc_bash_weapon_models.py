@@ -199,8 +199,8 @@ def select_bash_weapon(state, actor_id: str, target_id: str) -> BashWeaponSelect
             from towr.domain.pc_oath_models import oath_allows_attack
             if not oath_allows_attack(state,actor_id,Skill.MELEE,weapon_use=use):continue
             if actor_id not in pcs:
-                from towr.domain.pc_npc_weapon_inventory import npc_equipped_attack_profile
-                try:npc_equipped_attack_profile(source,use.primary.source_item_id,use.primary.grip)
+                from towr.domain.pc_npc_weapon_inventory import npc_unit_attack_profile
+                try:npc_unit_attack_profile(state,actor_id,use.primary,use.primary.grip)
                 except ValueError:continue
             candidate = BashWeaponSelection(use, equip, release, score(use, equip, release))
             # Source and hand order break exact ties, with held arrangements

@@ -12,6 +12,14 @@ if TYPE_CHECKING:
     from towr.domain.pc_earth_spirit_models import PcEarthSpiritOrderProof
     from towr.domain.pc_spatial_illusion_models import PcCrystalColumnCrossing, PcShimmeringBeastProof
     from towr.domain.pc_social_illusion_models import PcSocialIllusionInspectionProof
+    from towr.domain.pc_changeling_models import ChangelingObservationProof,ChangelingTransformationProof
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof,PcGroupRetreatProof
+    from towr.domain.pc_thieving_blighter_models import PcThievingBlighterTheftProof
+    from towr.domain.pc_prebattle_people_models import PcPrebattlePeopleProof
+    from towr.domain.pc_persuade_models import PcPersuadeProof
+    from towr.domain.pc_vehicle_models import PcVehicleDriveProof,PcVehicleAttackProof,PcVehicleFaultProof,PcVehicleDepartureProof,PcVehicleFireProof
+    from towr.domain.pc_vehicle_boarding_models import PcVehicleBoardingProof,PcVehicleDouseProof
+    from towr.domain.pc_vehicle_traction_models import PcVehicleTractionExposureProof,PcVehicleTractionStaggerProof,PcVehicleTractionRecoveryProof,PcVehicleTractionControlProof
     from towr.domain.pc_fascinating_rift_models import PcFascinatingRiftClose
     from towr.domain.pc_apparition_models import PcApparitionDiscovery, PcApparitionReassurance, PcInitialApparitionAppearance
     from towr.domain.pc_pit_of_despair_models import PcInitialPitBurial
@@ -46,6 +54,18 @@ if TYPE_CHECKING:
     from towr.domain.pc_scrutiny_models import PcScrutinyProof
     from towr.domain.pc_distraction_models import PcDistractEnded, PcDistractProof, PcDistractRecovery
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerSignalProof, PcWhistleblowerArrivalProof
+    from towr.domain.pc_battle_howl_models import PcBattleHowlProof,PcBattleHowlEchoProof
+    from towr.domain.pc_waaagh_models import PcWaaaghProof
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanSignalProof,PcCunningPlanRetreatProof
+    from towr.domain.pc_gullet_models import PcGulletCaptureProof,PcGulletReleaseProof
+    from towr.domain.pc_innate_priest_models import PcInnateSigmarProof,PcInnateBeaconProof
+    from towr.domain.pc_vampire_models import PcVampireFeedingProof
+    from towr.domain.pc_troll_hag_models import PcWhirlpoolDragProof
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalProof
+    from towr.domain.pc_taal_priest_models import PcInnateTanglefootProof
+    from towr.domain.pc_giant_models import PcGiantRollProof,PcGiantJumpProof,PcGiantUnavailableProof,PcGiantThrowProof,PcGiantLandingProof
     from towr.domain.pc_perception_models import PcPerceptionProof
     from towr.domain.pc_chariot_models import PcChariotControlProof
     from towr.domain.pc_pit_of_despair_models import PcPitRelease
@@ -134,6 +154,10 @@ def faith_combat_proof_types():
     from towr.domain.pc_earth_spirit_models import PcEarthSpiritOrderProof
     from towr.domain.pc_spatial_illusion_models import PcCrystalColumnCrossing, PcShimmeringBeastProof
     from towr.domain.pc_social_illusion_models import PcSocialIllusionInspectionProof
+    from towr.domain.pc_changeling_models import ChangelingObservationProof,ChangelingTransformationProof
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof,PcGroupRetreatProof
+    from towr.domain.pc_thieving_blighter_models import PcThievingBlighterTheftProof
+    from towr.domain.pc_prebattle_people_models import PcPrebattlePeopleProof
     from towr.domain.pc_daemon_rift_models import PcDaemonDeparture
     from towr.domain.pc_fascinating_rift_models import PcFascinatingRiftClose
     from towr.domain.pc_raise_dead_models import PcSkeletonOrderProof, PcSkeletonExpiryProof, PcInitialSkeletonAppearance
@@ -159,6 +183,18 @@ def faith_combat_proof_types():
     from towr.domain.pc_scrutiny_models import PcScrutinyProof
     from towr.domain.pc_distraction_models import PcDistractEnded, PcDistractProof, PcDistractRecovery
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerSignalProof, PcWhistleblowerArrivalProof
+    from towr.domain.pc_battle_howl_models import PcBattleHowlProof,PcBattleHowlEchoProof
+    from towr.domain.pc_waaagh_models import PcWaaaghProof
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanSignalProof,PcCunningPlanRetreatProof
+    from towr.domain.pc_gullet_models import PcGulletCaptureProof,PcGulletReleaseProof
+    from towr.domain.pc_innate_priest_models import PcInnateSigmarProof,PcInnateBeaconProof
+    from towr.domain.pc_vampire_models import PcVampireFeedingProof
+    from towr.domain.pc_troll_hag_models import PcWhirlpoolDragProof
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalProof
+    from towr.domain.pc_taal_priest_models import PcInnateTanglefootProof
+    from towr.domain.pc_giant_models import PcGiantRollProof,PcGiantJumpProof,PcGiantUnavailableProof,PcGiantThrowProof,PcGiantLandingProof
     from towr.domain.pc_perception_models import PcPerceptionProof
     from towr.domain.pc_chariot_models import PcChariotControlProof
     from towr.domain.pc_pit_of_despair_models import PcPitRelease
@@ -170,6 +206,7 @@ def faith_combat_proof_types():
     from towr.domain.pc_magic_weapon_models import PcScarabChargeProof
     from towr.domain.pc_falling_models import PcFallingProof,PcFallingAcknowledgementProof
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
+    from towr.domain.pc_monster_landing_models import PcMonsterLandingProof
     from towr.domain.pc_companion_turn_models import PcCompanionWaitProof
     from towr.domain.pc_companion_departure_models import PcCompanionDepartureProof
     from towr.domain.pc_battlefield_movement_models import PcBattlefieldMoveProof,PcBattlefieldRecoverProof
@@ -200,7 +237,11 @@ def faith_combat_proof_types():
     from towr.domain.pc_interceptor_models import INTERCEPTOR_PROOFS
     from towr.domain.pc_interceptor_movement_models import INTERCEPTOR_MOVEMENT_PROOFS
     from towr.domain.pc_riposte_models import PcRiposteProof, PcRiposteProfileAck
-    return (PcGlamourweaveProof,PcCrystalBallProof,PcEarthSpiritOrderProof,PcCrystalColumnCrossing,PcShimmeringBeastProof,PcSocialIllusionInspectionProof,*INTERCEPTOR_PROOFS,*INTERCEPTOR_MOVEMENT_PROOFS,PcRiposteProof,PcRiposteProfileAck,PcHatredProof,*faith_ordinary_proof_types(),*faith_medical_proof_types(),*faith_music_proof_types(),PcGrimoireEquipmentProof,PcGrimoireRecoverProof,PcBeastTurnEndProof,PcNpcDistractionExpiredProof,PcLadyPrayerProof,PcOathNegationAckProof,PcQuestingRecoveryProof,PcGrailNearMissProof,PcGoldenVoiceProof,PcScrutinyProof,PcDistractProof,PcGroupDistractProof,PcDistractEnded,PcDistractRecovery,PcSteerClearProof,PcChariotControlProof,PcPitRelease,PcQuickChangeProof,PcInvestigationProof,PcPerceptionProof,PcShortSizeHidingProof,PcHoldLineIntentProof,PcHoldLineProof,*BATTLEFIELD_MANOEUVRE_PROOFS,PcFallingProof,PcFallingAcknowledgementProof,PcCompanionLandingProof,PcCompanionWaitProof,PcCompanionDepartureProof,PcBattlefieldMoveProof,PcBattlefieldRecoverProof,*PC_BROKEN_BATTLEFIELD_PROOFS,PcTerrainTraversalProof,CombatTurnStartResult,CombatActionSlotResult,PcAttackProof,PcHelpProof,PcAttackerStaggerProof,
+    from towr.domain.pc_monster_breath_models import PcMonsterBreathProof
+    from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+    from towr.domain.pc_vehicle_models import VEHICLE_PROOFS
+    from towr.domain.pc_persuade_models import PcPersuadeProof
+    return (*VEHICLE_PROOFS,PcPersuadeProof,PcMonsterBreathProof,PcWyvernStenchProof,PcGlamourweaveProof,PcCrystalBallProof,PcEarthSpiritOrderProof,PcCrystalColumnCrossing,PcShimmeringBeastProof,PcSocialIllusionInspectionProof,ChangelingObservationProof,ChangelingTransformationProof,PcRetreatCoverProof,PcGroupRetreatProof,PcThievingBlighterTheftProof,PcPrebattlePeopleProof,*INTERCEPTOR_PROOFS,*INTERCEPTOR_MOVEMENT_PROOFS,PcRiposteProof,PcRiposteProfileAck,PcHatredProof,*faith_ordinary_proof_types(),*faith_medical_proof_types(),*faith_music_proof_types(),PcGrimoireEquipmentProof,PcGrimoireRecoverProof,PcBeastTurnEndProof,PcNpcDistractionExpiredProof,PcLadyPrayerProof,PcOathNegationAckProof,PcQuestingRecoveryProof,PcGrailNearMissProof,PcGoldenVoiceProof,PcScrutinyProof,PcDistractProof,PcGroupDistractProof,PcCoolerHeadsActionProof,PcWhistleblowerSignalProof,PcWhistleblowerArrivalProof,PcBattleHowlProof,PcBattleHowlEchoProof,PcWaaaghProof,PcCunningPlanSignalProof,PcCunningPlanRetreatProof,PcGulletCaptureProof,PcGulletReleaseProof,PcInnateSigmarProof,PcInnateBeaconProof,PcVampireFeedingProof,PcInnateTanglefootProof,PcSwarmEnvironmentalProof,PcGiantRollProof,PcGiantJumpProof,PcGiantUnavailableProof,PcGiantThrowProof,PcWhirlpoolDragProof,PcGiantLandingProof,PcDistractEnded,PcDistractRecovery,PcSteerClearProof,PcChariotControlProof,PcPitRelease,PcQuickChangeProof,PcInvestigationProof,PcPerceptionProof,PcShortSizeHidingProof,PcHoldLineIntentProof,PcHoldLineProof,*BATTLEFIELD_MANOEUVRE_PROOFS,PcFallingProof,PcFallingAcknowledgementProof,PcCompanionLandingProof,PcMonsterLandingProof,PcCompanionWaitProof,PcCompanionDepartureProof,PcBattlefieldMoveProof,PcBattlefieldRecoverProof,*PC_BROKEN_BATTLEFIELD_PROOFS,PcTerrainTraversalProof,CombatTurnStartResult,CombatActionSlotResult,PcAttackProof,PcHelpProof,PcAttackerStaggerProof,
         PcScarabChargeProof,PcWoundCompletionProof,PcRecoverProof,PcTurnEndProof,CombatRoundAdvanceResult,
         PcIncapacitatedTurnEndProof,PcProfileWoundProof,PcHandDropProof,PcWeaponSwapProof,PcBriarrootWeaponDropProof,
         PcNetReleaseProof,PcBriarrootProof,PcBriarrootReleaseProof,PcApparitionDiscovery,PcApparitionReassurance,PcInitialApparitionAppearance,PcInitialPitBurial,PcInitialAgeing,PcInitialVoiceLoss,PcInitialCombustion,PcInitialRustDestruction,PcInitialSmash,
@@ -212,7 +253,7 @@ def faith_combat_proof_types():
 @dataclass(frozen=True,slots=True)
 class PcFaithCombatProof:
     source:PcMeleeState
-    proof:PcGlamourweaveProof|PcCrystalBallProof|PcEarthSpiritOrderProof|PcCrystalColumnCrossing|PcShimmeringBeastProof|PcSocialIllusionInspectionProof|PcDaemonDeparture|PcFascinatingRiftClose|PcRiposteProof|PcRiposteProfileAck|PcHatredProof|FaithOrdinaryProof|PcBeastTurnEndProof|PcBattlefieldChargeProof|PcBattlefieldRunProof|PcBattlefieldCarefulProof|PcScarabChargeProof|PcBattlefieldMoveProof|PcBattlefieldRecoverProof|PcBrokenMoveProof|PcBrokenRunProof|PcBrokenBlockedProof|PcTerrainTraversalProof|CombatTurnStartResult|CombatActionSlotResult|CombatRoundAdvanceResult|PcAttackProof|PcHelpProof|PcAttackerStaggerProof|PcWoundCompletionProof|PcRecoverProof|PcTurnEndProof|PcIncapacitatedTurnEndProof|PcProfileWoundProof|PcHandDropProof|PcWeaponSwapProof|PcBriarrootWeaponDropProof|PcNetReleaseProof|PcBriarrootProof|PcBriarrootReleaseProof|PcEnduranceProof|PcWoundChoiceProof|PcBodyConsequenceProof|PcNpcChampionRecoverProof|PcWeaponHazardProof|PcWeaponHazardCompletionProof|PcWeaponAreaConditionProof|PcWeaponAreaEndProof|PcExtinguishProof|PcConditionRecoverProof|PcNpcShieldDropProof|PcNpcShieldRecoverProof|PcNpcRangedReloadProof|PcDismountProof|PcMountRetentionProof|PcCastingTestProof|PcCastingCommitProof|PcCountercastingProof|PcCountercastingMiscastProof|PcSmashOpposition|PcCastingProof|PcMagicInterruptionProof|PcMiscastRollProof|PcMagicEffectProof|PcMagicCleanupProof|PcNpcMagicRecoverProof|PcCleavingStartProof|PcCleavingTargetProof|PcCleavingProfileProof|PcCleavingMinionDefeatProof|PcCleavingEndProof|PcWildAttackProof|PcBashDecisionProof|PcImmediateStrikeProof|PcCompanionWaitProof|PcCompanionDepartureProof|PcLadyPrayerProof|PcOathNegationAckProof|PcQuestingRecoveryProof|PcGrailNearMissProof|PcGoldenVoiceProof|PcScrutinyProof|PcDistractProof|PcGroupDistractProof|PcDistractEnded|PcDistractRecovery|PcSteerClearProof|PcChariotControlProof|PcPitRelease|PcPitDeadline|PcQuickChangeProof|PcInvestigationProof|PcPerceptionProof|PcShortSizeHidingProof|PcHoldLineIntentProof|PcHoldLineProof|FaithMedicalProof|FaithMusicProof|FaithGrimoireProof|PcNpcDistractionExpiredProof|PcApparitionDiscovery|PcApparitionReassurance|PcInitialApparitionAppearance|PcInitialPitBurial|PcInitialAgeing|PcInitialVoiceLoss|PcInitialCombustion|PcInitialRustDestruction|PcInitialSmash|PcSkullAttackProof|PcSkullBreakProof|PcVitaeProof
+    proof:PcGlamourweaveProof|PcCrystalBallProof|PcEarthSpiritOrderProof|PcCrystalColumnCrossing|PcShimmeringBeastProof|PcSocialIllusionInspectionProof|ChangelingObservationProof|ChangelingTransformationProof|PcRetreatCoverProof|PcGroupRetreatProof|PcThievingBlighterTheftProof|PcPrebattlePeopleProof|PcPersuadeProof|PcVehicleDriveProof|PcVehicleAttackProof|PcVehicleFaultProof|PcVehicleDepartureProof|PcVehicleFireProof|PcVehicleBoardingProof|PcVehicleDouseProof|PcVehicleTractionExposureProof|PcVehicleTractionStaggerProof|PcVehicleTractionRecoveryProof|PcVehicleTractionControlProof|PcDaemonDeparture|PcFascinatingRiftClose|PcRiposteProof|PcRiposteProfileAck|PcHatredProof|FaithOrdinaryProof|PcBeastTurnEndProof|PcBattlefieldChargeProof|PcBattlefieldRunProof|PcBattlefieldCarefulProof|PcScarabChargeProof|PcBattlefieldMoveProof|PcBattlefieldRecoverProof|PcBrokenMoveProof|PcBrokenRunProof|PcBrokenBlockedProof|PcTerrainTraversalProof|CombatTurnStartResult|CombatActionSlotResult|CombatRoundAdvanceResult|PcAttackProof|PcHelpProof|PcAttackerStaggerProof|PcWoundCompletionProof|PcRecoverProof|PcTurnEndProof|PcIncapacitatedTurnEndProof|PcProfileWoundProof|PcHandDropProof|PcWeaponSwapProof|PcBriarrootWeaponDropProof|PcNetReleaseProof|PcBriarrootProof|PcBriarrootReleaseProof|PcEnduranceProof|PcWoundChoiceProof|PcBodyConsequenceProof|PcNpcChampionRecoverProof|PcWeaponHazardProof|PcWeaponHazardCompletionProof|PcWeaponAreaConditionProof|PcWeaponAreaEndProof|PcExtinguishProof|PcConditionRecoverProof|PcNpcShieldDropProof|PcNpcShieldRecoverProof|PcNpcRangedReloadProof|PcDismountProof|PcMountRetentionProof|PcCastingTestProof|PcCastingCommitProof|PcCountercastingProof|PcCountercastingMiscastProof|PcSmashOpposition|PcCastingProof|PcMagicInterruptionProof|PcMiscastRollProof|PcMagicEffectProof|PcMagicCleanupProof|PcNpcMagicRecoverProof|PcCleavingStartProof|PcCleavingTargetProof|PcCleavingProfileProof|PcCleavingMinionDefeatProof|PcCleavingEndProof|PcWildAttackProof|PcBashDecisionProof|PcImmediateStrikeProof|PcCompanionWaitProof|PcCompanionDepartureProof|PcLadyPrayerProof|PcOathNegationAckProof|PcQuestingRecoveryProof|PcGrailNearMissProof|PcGoldenVoiceProof|PcScrutinyProof|PcDistractProof|PcGroupDistractProof|PcCoolerHeadsActionProof|PcWhistleblowerSignalProof|PcWhistleblowerArrivalProof|PcBattleHowlProof|PcBattleHowlEchoProof|PcWaaaghProof|PcCunningPlanSignalProof|PcCunningPlanRetreatProof|PcGulletCaptureProof|PcGulletReleaseProof|PcInnateSigmarProof|PcInnateBeaconProof|PcVampireFeedingProof|PcInnateTanglefootProof|PcSwarmEnvironmentalProof|PcGiantRollProof|PcGiantJumpProof|PcGiantUnavailableProof|PcGiantThrowProof|PcWhirlpoolDragProof|PcGiantLandingProof|PcDistractEnded|PcDistractRecovery|PcSteerClearProof|PcChariotControlProof|PcPitRelease|PcPitDeadline|PcQuickChangeProof|PcInvestigationProof|PcPerceptionProof|PcShortSizeHidingProof|PcHoldLineIntentProof|PcHoldLineProof|FaithMedicalProof|FaithMusicProof|FaithGrimoireProof|PcNpcDistractionExpiredProof|PcApparitionDiscovery|PcApparitionReassurance|PcInitialApparitionAppearance|PcInitialPitBurial|PcInitialAgeing|PcInitialVoiceLoss|PcInitialCombustion|PcInitialRustDestruction|PcInitialSmash|PcSkullAttackProof|PcSkullBreakProof|PcVitaeProof
 
     def __post_init__(self):
         from towr.domain.pc_melee_result_models import PcMeleeState
@@ -229,8 +270,16 @@ def faith_combat_proof_id(proof,source=None):
     from towr.domain.pc_earth_spirit_models import PcEarthSpiritOrderProof
     from towr.domain.pc_spatial_illusion_models import PcCrystalColumnCrossing, PcShimmeringBeastProof
     from towr.domain.pc_social_illusion_models import PcSocialIllusionInspectionProof
+    from towr.domain.pc_changeling_models import ChangelingObservationProof,ChangelingTransformationProof
+    from towr.domain.pc_group_retreat_models import PcRetreatCoverProof,PcGroupRetreatProof
+    from towr.domain.pc_thieving_blighter_models import PcThievingBlighterTheftProof
+    from towr.domain.pc_prebattle_people_models import PcPrebattlePeopleProof
     if type(proof) in (PcEarthSpiritOrderProof,PcCrystalColumnCrossing,PcShimmeringBeastProof):return proof.id
-    if type(proof) is PcSocialIllusionInspectionProof:return proof.test.id
+    from towr.domain.pc_vehicle_models import VEHICLE_PROOFS
+    from towr.domain.pc_persuade_models import PcPersuadeProof
+    if type(proof) in (*VEHICLE_PROOFS,PcPersuadeProof,PcRetreatCoverProof,PcGroupRetreatProof,PcThievingBlighterTheftProof,PcPrebattlePeopleProof):return proof.id
+    if type(proof) is ChangelingTransformationProof:return proof.id
+    if type(proof) in (PcSocialIllusionInspectionProof,ChangelingObservationProof):return proof.test.id
     from towr.domain.pc_melee_result_models import PcNpcHelpProof
     if type(proof) is PcNpcHelpProof:return proof.request.id
     from towr.domain.pc_daemon_rift_models import PcDaemonDeparture
@@ -258,7 +307,8 @@ def faith_combat_proof_id(proof,source=None):
         return faith_ordinary_proof_id(proof,source)
     from towr.domain.pc_npc_distraction_models import PcNpcDistractionExpiredProof
     if type(proof) is PcNpcDistractionExpiredProof:
-        return proof.source.actor_id+':distraction-expiry:'+proof.death_source_id
+        return proof.source.actor_id+':distraction-expiry:'+proof.death_source_id+(
+            '' if proof.body is None else ':'+proof.body.body_id)
     from towr.domain.pc_medical_models import (
         PcMedicalTreatmentProof,PcMedicalTreatmentApplicationProof,PcMedicalSuppressionProof,PcMedicalSurgeryProof,PcMedicalRiskProof,
     )
@@ -283,6 +333,18 @@ def faith_combat_proof_id(proof,source=None):
     from towr.domain.pc_scrutiny_models import PcScrutinyProof
     from towr.domain.pc_distraction_models import PcDistractEnded, PcDistractProof, PcDistractRecovery
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerSignalProof, PcWhistleblowerArrivalProof
+    from towr.domain.pc_battle_howl_models import PcBattleHowlProof,PcBattleHowlEchoProof
+    from towr.domain.pc_waaagh_models import PcWaaaghProof
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanSignalProof,PcCunningPlanRetreatProof
+    from towr.domain.pc_gullet_models import PcGulletCaptureProof,PcGulletReleaseProof
+    from towr.domain.pc_innate_priest_models import PcInnateSigmarProof,PcInnateBeaconProof
+    from towr.domain.pc_vampire_models import PcVampireFeedingProof
+    from towr.domain.pc_troll_hag_models import PcWhirlpoolDragProof
+    from towr.domain.pc_swarm_environment_models import PcSwarmEnvironmentalProof
+    from towr.domain.pc_taal_priest_models import PcInnateTanglefootProof
+    from towr.domain.pc_giant_models import PcGiantRollProof,PcGiantJumpProof,PcGiantUnavailableProof,PcGiantThrowProof,PcGiantLandingProof
     from towr.domain.pc_perception_models import PcPerceptionProof
     from towr.domain.pc_chariot_models import PcChariotControlProof
     from towr.domain.pc_pit_of_despair_models import PcPitRelease
@@ -296,8 +358,10 @@ def faith_combat_proof_id(proof,source=None):
     if type(proof) in (*INTERCEPTOR_PROOFS,*INTERCEPTOR_MOVEMENT_PROOFS):return proof.id
     from towr.domain.pc_glamourweave_models import PcGlamourweaveProof
     from towr.domain.pc_crystal_ball_models import PcCrystalBallProof
-    if type(proof) in (PcHatredProof,PcGlamourweaveProof,PcCrystalBallProof):return proof.id
-    if type(proof) in (PcQuestingRecoveryProof,PcGrailNearMissProof,PcGoldenVoiceProof,PcScrutinyProof,PcDistractProof,PcGroupDistractProof,PcDistractEnded,PcDistractRecovery,PcSteerClearProof,PcChariotControlProof,PcPitRelease,PcQuickChangeProof,PcInvestigationProof,PcPerceptionProof,PcShortSizeHidingProof,PcHoldLineIntentProof,PcHoldLineProof):return proof.id
+    from towr.domain.pc_monster_breath_models import PcMonsterBreathProof
+    from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof
+    if type(proof) in (PcMonsterBreathProof,PcWyvernStenchProof,PcHatredProof,PcGlamourweaveProof,PcCrystalBallProof):return proof.id
+    if type(proof) in (PcQuestingRecoveryProof,PcGrailNearMissProof,PcGoldenVoiceProof,PcScrutinyProof,PcDistractProof,PcGroupDistractProof,PcCoolerHeadsActionProof,PcWhistleblowerSignalProof,PcWhistleblowerArrivalProof,PcBattleHowlProof,PcBattleHowlEchoProof,PcWaaaghProof,PcCunningPlanSignalProof,PcCunningPlanRetreatProof,PcGulletCaptureProof,PcGulletReleaseProof,PcInnateSigmarProof,PcInnateBeaconProof,PcVampireFeedingProof,PcInnateTanglefootProof,PcSwarmEnvironmentalProof,PcGiantRollProof,PcGiantJumpProof,PcGiantUnavailableProof,PcGiantThrowProof,PcWhirlpoolDragProof,PcGiantLandingProof,PcDistractEnded,PcDistractRecovery,PcSteerClearProof,PcChariotControlProof,PcPitRelease,PcQuickChangeProof,PcInvestigationProof,PcPerceptionProof,PcShortSizeHidingProof,PcHoldLineIntentProof,PcHoldLineProof):return proof.id
     if type(proof) is PcLadyPrayerProof:return proof.result.source_request.id
     if type(proof) is PcOathNegationAckProof:return proof.source.resolution_id+':lady-wound-ack'
     from towr.domain.pc_weighted_net_models import PcNetReleaseProof
@@ -310,9 +374,10 @@ def faith_combat_proof_id(proof,source=None):
     if type(proof) is PcScarabChargeProof:return proof.action_id+':scarab-charge'
     from towr.domain.pc_falling_models import PcFallingProof,PcFallingAcknowledgementProof
     from towr.domain.pc_companion_landing_models import PcCompanionLandingProof
+    from towr.domain.pc_monster_landing_models import PcMonsterLandingProof
     if type(proof) is PcFallingProof:return proof.request.id
     if type(proof) is PcFallingAcknowledgementProof:return proof.source_id+':ack'
-    if type(proof) is PcCompanionLandingProof:return proof.turn_start.request_id+':landing:'+proof.actor_id
+    if type(proof) in (PcCompanionLandingProof,PcMonsterLandingProof):return proof.turn_start.request_id+':landing:'+proof.actor_id
     from towr.domain.pc_immediate_attack_models import PcBashDecisionProof,PcImmediateStrikeProof
     if type(proof) is PcBashDecisionProof:return proof.grant.id+':decision'
     if type(proof) is PcImmediateStrikeProof:return proof.request.id

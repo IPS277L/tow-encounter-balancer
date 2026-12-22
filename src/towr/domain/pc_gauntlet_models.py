@@ -221,12 +221,14 @@ def _entry(state,actor,target):
     from towr.domain.pc_short_opening_models import PcNpcApproachProof
     from towr.domain.pc_turn_start_models import pc_turn_start_evidence
     from towr.domain.pc_daemon_rift_models import PcDaemonArrival
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerArrivalProof
     from towr.domain.pc_miracle_models import PcMiracleProof
     for index in range(len(state.history)-1,-1,-1):
         proof=pc_melee_proof_event(state.history[index])
         # A paid arrival can bring its wearer directly into an explicit
         # Close pair without a preceding placement or a movement request.
         arrivals=(proof.reinforcements if type(proof) is PcMiracleProof else
+            proof.arrivals if type(proof) is PcWhistleblowerArrivalProof else
             (proof,) if type(proof) is PcDaemonArrival else ())
         if any(arrival.actor_id in (actor,target) and
                 {actor,target}<={row.entity_id for row in arrival.battlefield_after.spatial.placements} and
@@ -260,11 +262,10 @@ def _initial_close(state,actor,target):
     if (state.round_state.round_number!=1 or state.round_state.active_turn.actor_id!=actor
             or state.round_state.active_turn.action_slots):
         return False
-    from towr.domain.pc_battlefield_models import build_pc_battlefield
+    from towr.domain.pc_battlefield_models import build_pc_initial_battlefield
     if state.battlefield is None:
         return state.source.short_range_opening is None
-    initial=build_pc_battlefield(state.source.battlefield,state.source.player_activation_order,
-        state.source.enemy_activation_order,state.source.facts.zone_id)
+    initial=build_pc_initial_battlefield(state.source)
     placements={row.entity_id for row in initial.spatial.placements}
     return {actor,target}<=placements and (
         battlefield_range(initial,actor,target) is RangedWeaponRange.CLOSE)

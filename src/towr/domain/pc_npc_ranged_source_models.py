@@ -63,7 +63,7 @@ class PcNpcRangedProfile:
                 RangedWeaponId.REPEATER_PISTOL,RangedWeaponId.REPEATER_HANDBOW,RangedWeaponId.SLING,
                 RangedWeaponId.SHORTBOW,RangedWeaponId.WARBOW,RangedWeaponId.LONGBOW,
                 RangedWeaponId.CROSSBOW,RangedWeaponId.HANDGUN,RangedWeaponId.BLUNDERBUSS,
-                RangedWeaponId.HOCHLAND_LONG_RIFLE,RangedWeaponId.REPEATER_CROSSBOW,
+                RangedWeaponId.HOCHLAND_LONG_RIFLE,RangedWeaponId.HOCHLAND_SHARPSHOOTER_RIFLE,RangedWeaponId.REPEATER_CROSSBOW,
                 RangedWeaponId.REPEATER_HANDGUN,RangedWeaponId.DRAGON_BOW):
             raise TypeError('NPC ranged weapon profile requires its exact supported kind')
         if self.dexterity_profile is not None and type(self.dexterity_profile) is not InlineProfile:
@@ -85,10 +85,19 @@ class PcNpcRangedProfile:
             raise ValueError('NPC ranged weapon Strength must be positive')
 
 
-def pc_npc_ranged_profile(definition: NpcDefinition,weapon_kind: WeaponKind | None = None,*,creature_source=None) -> PcNpcRangedProfile:
+def pc_npc_ranged_profile(definition: NpcDefinition,weapon_kind: WeaponKind | None = None,*,creature_source=None,
+        transferred_item=None) -> PcNpcRangedProfile:
     """Derive Reload only from full generated facts or the complete printed loadout."""
     if type(definition) is not NpcDefinition:
         raise TypeError('NPC ranged weapon requires an exact NpcDefinition')
+    if transferred_item is not None:
+        from towr.domain.weapon_inventory_models import WeaponUnitState
+        if type(transferred_item) is not WeaponUnitState or transferred_item.kind is not weapon_kind:
+            raise ValueError('transferred Shooting requires the exact actual weapon unit')
+        from towr.domain.pc_npc_weapon_inventory import _validate_transferred_weapon_capability
+        actual_source=creature_source if creature_source is not None else definition.generated_components
+        if actual_source is None:raise ValueError('transferred Shooting requires its complete actual holder source')
+        _validate_transferred_weapon_capability(actual_source,transferred_item,transferred_item.grip)
     if creature_source is not None:
         from towr.domain.faith_creature_source_models import FullCreatureSource,validate_creature_source
         from towr.domain.faith_prayer_test_models import _same
@@ -100,7 +109,7 @@ def pc_npc_ranged_profile(definition: NpcDefinition,weapon_kind: WeaponKind | No
         if creature_source.ranged is None:raise ValueError('full ranged capability requires actual ammunition/trait facts')
         shooting=tuple(item.kind for item in creature_source.weapons if weapon_profile(item.kind).group is WeaponGroup.SHOOTING)
         kind=shooting[0] if weapon_kind is None and shooting else weapon_kind
-        if type(kind) is not WeaponKind or kind not in shooting:
+        if type(kind) is not WeaponKind or (kind not in shooting and transferred_item is None):
             raise ValueError('full ranged profile requires its real source-owned Shooting item')
         stats=creature_source.characteristics;skills=creature_source.skills
         return PcNpcRangedProfile(RangedWeaponId(kind.value),InlineProfile(stats.initiative,skills.dexterity),stats.strength,
@@ -114,7 +123,7 @@ def pc_npc_ranged_profile(definition: NpcDefinition,weapon_kind: WeaponKind | No
         facts=npc.ranged
         shooting=tuple(item.kind for item in npc.weapons if weapon_profile(item.kind).group is WeaponGroup.SHOOTING)
         kind=shooting[0] if weapon_kind is None else weapon_kind
-        if type(kind) is not WeaponKind or kind not in shooting:
+        if type(kind) is not WeaponKind or (kind not in shooting and transferred_item is None):
             raise ValueError('NPC Shooting profile requires a real source inventory item')
         return PcNpcRangedProfile(RangedWeaponId(kind.value),
             InlineProfile(npc.initiative,npc.dexterity) if npc.dexterity is not None else None,npc.strength,
@@ -170,6 +179,8 @@ def pc_npc_ranged_policy(state,actor_id: str) -> PcNpcRangedPolicy|None:
     from towr.domain.faith_creature_source_models import FullCreatureSource
     pc_npc_source(state,actor_id)
     if actor_id in state.source.npc_activation_order:
+        from towr.domain.pc_changeling_models import changeling_transformation
+        if changeling_transformation(state,actor_id) is not None:return None
         return next((row for row in state.source.npc_ranged_policies if row.actor_id==actor_id),None)
     source=pc_npc_creature_source(state,actor_id)
     if type(source) is GeneratedNpc:
@@ -177,6 +188,38 @@ def pc_npc_ranged_policy(state,actor_id: str) -> PcNpcRangedPolicy|None:
     if type(source) is FullCreatureSource:
         return None if source.ranged is None else pc_npc_ranged_policy_for_creature(source,actor_id)
     return None
+
+
+def possible_transferred_weapon_kinds(scenario,actor_id):
+    """Finite confirmed weapon sources this actor can acquire by theft.
+
+    Used for aggregate statistics admission; actual shots still require
+    successful custody, equip, ranged permissions and readiness.
+    """
+    scene=scenario.battlefield
+    if scene is None:return ()
+    from towr.domain.pc_thieving_blighter_models import ThievablePhysicalKind,_arrival_creature
+    item_ids={attempt.item_id for attempt in (*scene.prebattle_pickpockets,*scene.thieving_blighter_attempts)
+        if attempt.thief_id==actor_id}
+    item_ids.update(row.item_id for row in scene.stolen_item_pickups if row.actor_id==actor_id)
+    sources=tuple(item for item in scene.thievable_items if item.id in item_ids
+        and item.physical is not None and item.physical.kind is ThievablePhysicalKind.WEAPON)
+    if not sources:return ()
+    from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
+    from towr.domain.pc_npc_ranged_models import initial_pc_npc_weapon_inventories
+    inventories={row.actor_id:initial_pc_weapon_inventory(row) for row in scenario.party}
+    inventories.update((row.state.actor_id,row.state.weapon_inventory)
+        for row in initial_pc_npc_weapon_inventories(scenario))
+    kinds=[]
+    for row in sources:
+        if row.owner_arrival_source is None:
+            kind=inventories[row.owner_id].item(row.physical.unit_id).kind
+        else:
+            source=_arrival_creature(scene,row.owner_arrival_source)
+            unit=next(item for item in source.weapons if item.id==row.physical.source_item_id)
+            kind=unit.kind
+        kinds.append(kind)
+    return tuple(kinds)
 
 
 def validate_pc_npc_ranged_policies(source) -> None:

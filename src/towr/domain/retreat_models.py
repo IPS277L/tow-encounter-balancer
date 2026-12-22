@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 from enum import Enum
 
 from towr.domain.injury_models import DecisionOwner
@@ -14,7 +14,7 @@ from towr.domain.test_models import (
     TestRequest,
     TestResult,
 )
-from towr.domain.turn_models import CombatRoundState, CombatSide
+from towr.domain.turn_models import CombatRoundState, CombatSide, CombatTurnParticipant
 
 
 RETREAT_RULE_ID = "RULE-COMBAT-016:group-retreat"
@@ -488,6 +488,9 @@ class RetreatPursuitResolutionRequest:
     attempts: tuple[RetreatEscapeAttempt, ...]
     decision_owner: DecisionOwner = DecisionOwner.GM
     rule_id: str = RETREAT_PURSUIT_RULE_ID
+    unavailable_actor_ids: tuple[str,...] = field(default=(),kw_only=True)
+    pursuit_round_state: CombatRoundState | None = field(default=None,kw_only=True)
+    additional_pursuers: tuple[CombatTurnParticipant,...] = field(default=(),kw_only=True)
 
     def __post_init__(self) -> None:
         _validate_non_empty_string(self.id, "Retreat pursuit request id")
@@ -497,10 +500,25 @@ class RetreatPursuitResolutionRequest:
         ):
             raise TypeError("source_cover must be a supported Retreat cover result")
         source_retreat = _retreat_from_cover(self.source_cover)
+        clock=self.pursuit_round_state or source_retreat.round_state
+        if (type(clock) is not CombatRoundState or clock.round_number!=source_retreat.round_state.round_number
+                or clock.participants!=source_retreat.round_state.participants
+                or clock.completed_turn_entity_ids!=source_retreat.round_state.completed_turn_entity_ids
+                or not set(source_retreat.round_state.excluded_turn_entity_ids)<=set(clock.excluded_turn_entity_ids)
+                or clock.active_turn is not None):
+            raise ValueError('Retreat pursuit retains the actual boundary after its price')
+        extras=self.additional_pursuers
+        if (type(extras) is not tuple or any(type(row) is not CombatTurnParticipant or row.side is not CombatSide.OPPOSITION
+                for row in extras) or len({row.entity_id for row in extras})!=len(extras)
+                or {row.entity_id for row in extras}&{row.entity_id for row in clock.participants}):
+            raise ValueError('additional Retreat pursuers require distinct actually arrived opposition')
+        participants={row.entity_id:row for row in (*clock.participants,*extras)}
         enemy_ids = tuple(self.pursuing_enemy_ids)
+        if not {row.entity_id for row in extras}<=set(enemy_ids):raise ValueError('additional opposition must actually pursue')
         for enemy_id in enemy_ids:
             _validate_non_empty_string(enemy_id, "pursuing enemy ID")
-            participant = source_retreat.round_state.participant_for(enemy_id)
+            participant = participants.get(enemy_id)
+            if participant is None:raise ValueError('Retreat pursuer requires its actual participant')
             if participant.side is not CombatSide.OPPOSITION:
                 raise ValueError("Retreat pursuers must belong to the opposition")
         if len(set(enemy_ids)) != len(enemy_ids):
@@ -509,7 +527,11 @@ class RetreatPursuitResolutionRequest:
         attempts = tuple(self.attempts)
         if not all(isinstance(item, RetreatEscapeAttempt) for item in attempts):
             raise TypeError("attempts must contain RetreatEscapeAttempt values")
-        expected_actor_ids = self.source_cover.covered_player_character_ids
+        covered=self.source_cover.covered_player_character_ids
+        unavailable=_validate_unique_ids(self.unavailable_actor_ids,'unavailable Retreat PCs') if self.unavailable_actor_ids else ()
+        if not set(unavailable)<=set(covered) or type(self.unavailable_actor_ids) is not tuple:
+            raise ValueError('Retreat can exclude only a covered PC no longer present for pursuit')
+        expected_actor_ids = tuple(actor for actor in covered if actor not in unavailable)
         actual_actor_ids = tuple(item.actor_id for item in attempts)
         if enemy_ids:
             if actual_actor_ids != expected_actor_ids:
@@ -1237,22 +1259,17 @@ def _retreat_cover_proof_id(source: RetreatCoverResult) -> str:
 
 
 def _validate_retreat_timing(state: CombatRoundState) -> None:
-    if state.excluded_turn_entity_ids:
-        raise ValueError("Retreat timing with excluded participants is not supported yet")
     completed = set(state.completed_turn_entity_ids)
+    excluded=set(state.excluded_turn_entity_ids)
     if not completed:
-        if state.side_order[0] is CombatSide.PLAYERS_AND_ALLIES:
+        if state.next_side is CombatSide.PLAYERS_AND_ALLIES:
             return
-        raise ValueError(
-            "Retreat waits for the players side when enemies act first"
-        )
-    if state.side_order[0] is not CombatSide.OPPOSITION:
-        raise ValueError("Retreat is no longer at the start of the round")
-    opposition_ids = {
-        item.entity_id
-        for item in state.participants
-        if item.side is CombatSide.OPPOSITION
-    }
+        raise ValueError('Retreat waits for the players side when enemies act first')
+    if any(item.entity_id in completed and item.side is CombatSide.PLAYERS_AND_ALLIES
+            for item in state.participants):
+        raise ValueError('Retreat is no longer at the start of the round')
+    opposition_ids = {item.entity_id for item in state.participants
+        if item.side is CombatSide.OPPOSITION and item.entity_id not in excluded}
     if completed != opposition_ids or state.next_side is not CombatSide.PLAYERS_AND_ALLIES:
         raise ValueError(
             "Retreat after enemy actions requires the start of the players side"

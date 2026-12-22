@@ -92,7 +92,7 @@ class PcMountCompanionState:
         definition, state = self.snapshot.definition, self.snapshot.state
         if state.actor_id != mount_companion_actor_id(self.rider_id):
             raise ValueError('mount companion identity must be bound to its actual rider')
-        if definition.injury_policy not in (TargetInjuryPolicy.MINION, TargetInjuryPolicy.BRUTE):
+        if definition.injury_policy not in (TargetInjuryPolicy.MINION, TargetInjuryPolicy.BRUTE, TargetInjuryPolicy.MONSTROSITY):
             raise ValueError('mount companion requires its actual profile NPC injury policy')
         if type(state.injury) is not ProfileInjuryState:
             raise TypeError('mount companion requires its own exact ProfileInjuryState')

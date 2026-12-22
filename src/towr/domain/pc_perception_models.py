@@ -63,6 +63,9 @@ def declared_perception_stealth_profile(description):
     if type(description) is NpcDefinition:
         if description.generated_components is not None:
             return declared_perception_stealth_profile(description.generated_components)
+        from towr.domain.pc_book_npc_test_sources import book_skulking_profile
+        printed=book_skulking_profile(description,Skill.STEALTH)
+        if printed is not None:return printed
         actual=tuple(row.test_profile for row in description.protection if row.skill is Skill.STEALTH)
         if len(actual)==1:
             replace(actual[0])

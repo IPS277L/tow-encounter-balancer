@@ -333,6 +333,7 @@ class MorrDrownedDistractionExpiry:
         return pc_actor_injury(self.source,self.target_id)
     @property
     def state(self):
+        if self.proof.injury is not None:return self.proof.injury
         return replace(self.previous_state,
             conditions=self.previous_state.conditions.without_condition(Condition.DISTRACTED))
     @property

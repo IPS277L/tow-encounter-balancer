@@ -318,6 +318,10 @@ def _speech_proof(state, actor, speech):
 
 
 def expected_whisper_speech_exhale(state, speech):
+    if speech in ('battle_howl','battle_howl_echo'):
+        from towr.domain.pc_battle_howl_models import expected_battle_howl,expected_battle_howl_echo
+        proof=expected_battle_howl(state) if speech=='battle_howl' else expected_battle_howl_echo(state)
+        return None if proof is None else _speech_proof(state,proof.actor_id,speech)
     if speech == 'magic_dialogue':
         return expected_whisper_magic_speech_exhale(state)
     if speech == 'hammerhand':
@@ -347,6 +351,18 @@ def expected_whisper_speech_exhale(state, speech):
     elif speech == 'hold_line':
         from towr.domain.pc_hold_line_models import build_pc_hold_line_request
         selected = build_pc_hold_line_request(state) is not None
+    elif speech == 'cunning_plan':
+        from towr.domain.pc_cunning_plan_models import expected_cunning_plan_signal
+        selected = expected_cunning_plan_signal(state) is not None
+    elif speech == 'waaagh':
+        from towr.domain.pc_waaagh_models import expected_waaagh
+        selected = expected_waaagh(state) is not None
+    elif speech == 'whistleblower':
+        from towr.domain.pc_whistleblower_models import expected_whistleblower_signal
+        selected = expected_whistleblower_signal(state) is not None
+    elif speech == 'persuade':
+        from towr.domain.pc_persuade_models import selected_persuade
+        selected = bool(turn.action_slots and selected_persuade(state) is not None)
     elif speech == 'distract':
         from towr.domain.pc_distraction_models import selected_pc_distract
         from towr.domain.distraction_models import VERBAL_DISTRACT_SKILLS
@@ -416,6 +432,12 @@ def validate_whisper_speech_order(state, proof):
     from towr.domain.pc_hold_line_models import PcHoldLineProof
     from towr.domain.pc_distraction_models import PcDistractProof
     from towr.domain.pc_group_distraction_models import PcGroupDistractProof
+    from towr.domain.pc_persuade_models import PcPersuadeProof
+    from towr.domain.pc_cooler_heads_models import PcCoolerHeadsActionProof
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerSignalProof
+    from towr.domain.pc_battle_howl_models import PcBattleHowlProof,PcBattleHowlEchoProof
+    from towr.domain.pc_waaagh_models import PcWaaaghProof
+    from towr.domain.pc_cunning_plan_models import PcCunningPlanSignalProof
     from towr.domain.pc_investigation_models import PcInvestigationProof
     from towr.domain.pc_apparition_models import PcApparitionReassurance
     from towr.domain.pc_countercasting_models import PcCastingCommitProof
@@ -434,7 +456,19 @@ def validate_whisper_speech_order(state, proof):
         speech = 'skeleton'
     elif type(proof) is PcHoldLineProof and proof.result is not None:
         speech = 'hold_line'
-    elif type(proof) in (PcDistractProof,PcGroupDistractProof):
+    elif type(proof) is PcWhistleblowerSignalProof:
+        speech = 'whistleblower'
+    elif type(proof) is PcWaaaghProof:
+        speech = 'waaagh'
+    elif type(proof) is PcCunningPlanSignalProof:
+        speech = 'cunning_plan'
+    elif type(proof) is PcBattleHowlProof:
+        speech = 'battle_howl'
+    elif type(proof) is PcBattleHowlEchoProof:
+        speech = 'battle_howl_echo'
+    elif type(proof) is PcPersuadeProof:
+        speech = 'persuade'
+    elif type(proof) in (PcDistractProof,PcGroupDistractProof,PcCoolerHeadsActionProof):
         speech = 'distract'
     elif type(proof) is PcInvestigationProof:
         speech = 'investigation_free' if proof.test is None else 'investigation_paid'

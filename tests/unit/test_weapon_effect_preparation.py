@@ -48,7 +48,7 @@ def attack_use(*kinds,primary_index=0,grip=None,carried=(),actor='actor'):
 
 
 class WeaponScalarPreparationTests(unittest.TestCase):
-    def test_all_fifty_primary_damage_rows_preserve_printed_sources(self):
+    def test_all_primary_damage_rows_preserve_printed_sources(self):
         # Independent printed expectations at Strength4; no bonus Trait is
         # folded into these values other than the actual variable grip below.
         expected={W.UNARMED:None,W.KNUCKLEDUSTERS:3,W.DAGGER:3,W.STAFF:4,W.FOOT_SPEAR:4,
@@ -56,14 +56,15 @@ class WeaponScalarPreparationTests(unittest.TestCase):
             W.POLEARM:4,W.FLAIL:7,W.BILLHOOK:6,W.HALBERD:6,W.GLAIVE:6,W.GREATAXE:7,
             W.GREATSWORD:7,W.GREATHAMMER:7,W.LANCE:5,W.SLING:4,W.SHORTBOW:3,W.WARBOW:3,
             W.LONGBOW:4,W.CROSSBOW:4,W.PISTOL:5,W.HANDGUN:5,W.BLUNDERBUSS:4,
-            W.HOCHLAND_LONG_RIFLE:6,W.REPEATER_HANDBOW:4,W.REPEATER_CROSSBOW:4,
+            W.HOCHLAND_LONG_RIFLE:6,W.HOCHLAND_SHARPSHOOTER_RIFLE:6,W.REPEATER_HANDBOW:4,W.REPEATER_CROSSBOW:4,
             W.REPEATER_PISTOL:5,W.REPEATER_HANDGUN:5,W.ROCK:None,W.THROWING_SPEAR:4,
             W.THROWING_AXE:5,W.WEIGHTED_NET:None,W.THROWING_KNIVES:4,W.OIL_FLASK:None,
             W.BLASTING_CHARGE:None,W.DRAGON_BOW:6,W.DUELLIST_BLADES:6,W.GROTARGGS_HAMMER:7,
             W.HEADSMANS_AXE:7,W.MORNING_STAR_OF_FRACASSE:7,W.SCARAB_KNIFE:5,
-            W.TRICKSTER_BLADE:5,W.UNWAVERING_SPEAR:5,W.SWORD_OF_JUSTICE:5,W.OGRE_PISTOL:5}
+            W.TRICKSTER_BLADE:5,W.UNWAVERING_SPEAR:5,W.SWORD_OF_JUSTICE:5,W.OGRE_PISTOL:5,
+            W.LARGE_CLUB:5,W.HOOKS_BLADES_AND_MACES:6,W.SCYTHING_HALBERD:6,W.KHOPESH:5,W.PLANKS_AND_HAMMERS:4,W.ASSORTED_PROJECTILES:5}
         self.assertEqual(set(expected),set(W))
-        self.assertEqual(len(expected),50)
+        self.assertEqual(len(expected),57)
         for kind,amount in expected.items():
             with self.subTest(kind=kind):
                 use=attack_use(kind)

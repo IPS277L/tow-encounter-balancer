@@ -13,6 +13,7 @@ from tests.support.magic_weapon_battles import native_document
 from tests.support.pc_magic_scenarios import magic_scenario
 from tests.support.pc_prepared_assertions import PcPreparedAssertions
 from tests.support.pc_tactics_fixtures import tactical_snapshot
+from towr.domain.monstrosity_models import MonstrositySource, MonstrosityReactionKind
 from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
 from towr.domain.armour_models import BodyArmour
 from towr.domain.attack_models import ResilienceProfile
@@ -53,6 +54,7 @@ class NecromancyFormalSpellTests(PcPreparedAssertions, TestCase):
         # Minion data is not a suitable source for this distinct injury owner.
         monster, = magic_scenario(enemies=1).enemies
         monster_definition = replace(monster.definition, injury_policy=TargetInjuryPolicy.MONSTROSITY,
+            monstrosity=MonstrositySource(2,MonstrosityReactionKind.UNDEAD,'gm:fixture-monster'),
             wound_limit=3, resilience=ResilienceProfile(20))
         monster = replace(monster, definition=monster_definition,
             state=replace(monster.state, actor_id='generated-npc:3', current_resilience=monster_definition.resilience,

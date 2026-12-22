@@ -4,6 +4,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from towr.domain.nearby_profile_defeat_models import NearbyProfileDefeatSource
+    from towr.domain.pc_trained_pet_models import PcPetState
 
 from towr.domain.pc_melee_models import PcBlunderbussNearby
 from towr.domain.attack_models import AttackOutcome
@@ -30,6 +31,7 @@ class PcBattlefieldNearbySource:
     actor_id: str
     battlefield: PcBattlefieldState
     target_ids: tuple[str, ...]
+    dogs: tuple[tuple[PcPetState,str], ...] = ()
 
     def __post_init__(self):
         if type(self.actor_id) is not str or not self.actor_id.strip():
@@ -41,8 +43,31 @@ class PcBattlefieldNearbySource:
                 or any(type(actor) is not str or not actor.strip() for actor in self.target_ids)):
             raise TypeError('nearby shot retains exact ordered distinct actor IDs')
         self.battlefield.spatial.placement_for(self.actor_id)
+        from towr.domain.pc_trained_pet_models import PcPetState,TrainedPetKind
+        if type(self.dogs) is not tuple or any(type(row) is not tuple or len(row)!=2
+                or type(row[0]) is not PcPetState or row[0].source.kind is not TrainedPetKind.DOG
+                or type(row[1]) is not str for row in self.dogs):
+            raise TypeError('nearby Dog targets retain their actual body and master placement')
+        dog_ids={pet.actor_id for pet,_ in self.dogs}
+        if len(dog_ids)!=len(self.dogs) or not dog_ids<=set(self.target_ids):
+            raise ValueError('nearby Dog source must be unique and actually targeted')
+        for pet,owner in self.dogs:
+            if self.battlefield.spatial.placement_for(owner).zone_id!=pet.zone_id or pet.snapshot.state.injury.defeated:
+                raise ValueError('nearby Dog requires its actual living body beside the master')
         for actor in self.target_ids:
-            self.battlefield.spatial.placement_for(actor)
+            if actor not in dog_ids:self.battlefield.spatial.placement_for(actor)
+
+
+def _nearby_source_targets(cluster,primary):
+    """Keep actual ordinary Close pairs and separately confirmed nearby Dogs."""
+    from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+    dogs={pet.actor_id:owner for pet,owner in cluster.dogs}
+    ordinary=battlefield_nearby(cluster.battlefield,primary,
+        tuple(actor for actor in cluster.target_ids if actor not in dogs))
+    nearby_dogs=tuple(actor for actor,owner in dogs.items()
+        if battlefield_range(cluster.battlefield,primary,owner) is RangedWeaponRange.CLOSE)
+    return (*ordinary,*nearby_dogs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,18 +153,26 @@ def pc_blunderbuss_snapshot(state, attack):
             bilocation_body_view, bilocation_targets_by_placement, physical_spell_targets,
         )
         targets = battlefield_nearby(state.battlefield,attack.request.target_id,
-            physical_spell_targets(state,pc_active_actor_ids(state)))
+            physical_spell_targets(state,pc_active_actor_ids(state),origin=attack.request.actor_id,reachable=True))
+        from towr.domain.pc_trained_pet_models import physically_present_pets,pet_owner_placement,dog_close_to_owner,area_target_range,pc_pet
+        from towr.domain.ranged_weapon_profiles import RangedWeaponRange
+        dogs=tuple((pet,pet_owner_placement(state,pet)) for pet in physically_present_pets(state)
+            if dog_close_to_owner(state,pet) and area_target_range(state,pet.actor_id,
+                attack.request.target_id) is RangedWeaponRange.CLOSE)
+        from towr.domain.pc_gullet_models import gullet_area_target_allowed
+        targets=(*targets,*(pet.actor_id for pet,_ in dogs if gullet_area_target_allowed(state,attack.request.actor_id,pet.actor_id)))
         from towr.domain.pc_platter_models import platter_violent_targets
         targets = platter_violent_targets(state,attack.request.actor_id,targets)
+        dogs=tuple(row for row in dogs if row[0].actor_id in targets)
         bodies = bilocation_targets_by_placement(state)
         source, = tuple(f for f in attack.execution.resolution.follow_ups if type(f) is NearbyTargetsStaggerRequest)
         identified = []
         from towr.domain.pc_give_ground_models import pc_give_ground_context
-        from towr.domain.pc_undead_minion_models import pc_undead_minion_source
+        from towr.domain.pc_undead_minion_models import pc_undead_minion_source, pc_undead_psychological_immunities
         from towr.domain.undead_minion_models import (
-            undead_minion_stagger_defeat_spec, undead_minion_effect_immunities,
+            undead_minion_stagger_defeat_spec,
         )
-        from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+        from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
         from towr.domain.talent_actor_models import actor_acquired_talents
         from towr.domain.pc_warped_form_models import _nearby_living_permission
         for placement in targets:
@@ -149,20 +182,24 @@ def pc_blunderbuss_snapshot(state, attack):
             pc = actor in state.source.pc_activation_order
             injury = pc_actor_injury(view,actor)
             policy = TargetInjuryPolicy.PLAYER if pc else pc_actor_npc_snapshot(state,actor).definition.injury_policy
-            ground=pc_give_ground_context(view,actor,attack.request.actor_id,allow_friendly_source=True)
+            ground=None if pc_pet(view,actor) is not None else pc_give_ground_context(view,actor,
+                attack.request.actor_id,allow_friendly_source=True)
+            from towr.domain.pc_npc_wound_models import brute_must_choose_wound
             undead=pc_undead_minion_source(state,actor)
-            wound_modifiers=(hardy_wound_dice_modifiers(actor_acquired_talents(state,actor))
+            wound_modifiers=(actor_wound_dice_modifiers(view,actor,actor_acquired_talents(state,actor))
                 if policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION) else ())
             identified.append(IdentifiedStaggerTarget(actor,StaggerImpactRequest(
                 source.resolution_id+':nearby:'+placement,actor,policy,injury,
-                ground.can_leave,ground.given_this_round,wound_dice_modifiers=wound_modifiers,
+                ground is not None and ground.can_leave,ground is not None and ground.given_this_round,
+                wound_dice_modifiers=wound_modifiers,
+                must_choose_wound=brute_must_choose_wound(view,actor),
                 wound_negation_options=pc_oath_wound_options(state,actor),
                 living_profile_harm=_nearby_living_permission(view,actor,source.resolution_id+':nearby:'+placement,injury),
                 minion_stagger_defeat=undead_minion_stagger_defeat_spec(undead,actor),
-                target_effect_immunities=undead_minion_effect_immunities(undead,actor),
+                target_effect_immunities=pc_undead_psychological_immunities(state,actor),
                 bilocation_target=body),placement_id=placement if body is not None else None))
         return PcBlunderbussSnapshot(PcBattlefieldNearbySource(attack.request.actor_id,
-            state.battlefield,targets),NearbyTargetsStaggerResolutionRequest(
+            state.battlefield,targets,dogs),NearbyTargetsStaggerResolutionRequest(
                 source.resolution_id+':nearby',source,attack.request.target_id,tuple(identified)))
     policy = state.source.blunderbuss_nearby
     if policy is None:
@@ -513,7 +550,8 @@ def _nearby_pending_suffix(original, pending):
 def pc_blunderbuss_profile_decision(state,target):
     attack = current_pc_blunderbuss_wave(state)
     change = target.result.profile_wound.state_change
-    if pc_companion(state,target.request.target_id) is not None:
+    from towr.domain.pc_trained_pet_models import pc_pet
+    if pc_companion(state,target.request.target_id) is not None or pc_pet(state,target.request.target_id) is not None:
         return None  # A detached animal has profile defeat, not the rider's PC disposition.
     if change.defeated:
         decisions=(*(row for member in state.source.party for row in member.defeat_decisions),*state.source.npc_defeat_decisions)
@@ -525,6 +563,8 @@ def pc_blunderbuss_profile_decision(state,target):
 
 
 def pc_blunderbuss_profile_source(state,target,decision):
+    from towr.domain.pc_trained_pet_models import pc_pet
+    if pc_pet(state,target.request.target_id) is not None:return None
     from towr.domain.nearby_profile_defeat_models import nearby_profile_defeat_source
     attack=current_pc_blunderbuss_wave(state);wound=target.result.profile_wound
     return nearby_profile_defeat_source(state,attack.request.kernel_request.id,attack.request.actor_id,
@@ -602,6 +642,13 @@ def project_pc_battlefield_nearby_updates(state,proof):
         from towr.domain.pc_companion_effect_models import companion_profile_wound_injury
         updates.update(pc_actor_npc_update(state,proof.target_id,
             injury=companion_profile_wound_injury(state,proof.target_id,proof.source)))
+    else:
+        from towr.domain.pc_npc_wound_models import actor_brute_profile_bands
+        from towr.domain.pc_actor_models import pc_actor_injury
+        injury = actor_brute_profile_bands(state,proof.target_id,pc_actor_injury(state,proof.target_id),proof.source)
+        from towr.domain.pc_npc_distraction_models import apply_nearby_wound_distraction
+        injury = apply_nearby_wound_distraction(state,proof,injury,updates)
+        updates.update(pc_actor_npc_update(state,proof.target_id,injury=injury))
     return finish(**updates)
 
 
@@ -610,21 +657,19 @@ def validate_pc_battlefield_blunderbuss_history(state):
     from towr.domain.pc_melee_result_models import PcAttackProof
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
     from towr.domain.weapon_catalog import WeaponKind
-    from towr.domain.pc_battlefield_models import build_pc_battlefield
-    from towr.domain.pc_battlefield_movement_models import pc_battlefield_after_proof
+    from towr.domain.pc_battlefield_models import build_pc_initial_battlefield
+    from towr.domain.pc_battlefield_movement_models import pc_battlefield_after_history_entry
+    from towr.domain.pc_terminal_equipment_models import native_terminal_equipment_changes
     from towr.domain.pc_bilocation_combat import PcBilocationRevealProof
-    spatial=build_pc_battlefield(state.source.battlefield,state.source.player_activation_order,
-        state.source.enemy_activation_order,state.source.facts.zone_id)
+    spatial=build_pc_initial_battlefield(state.source)
     opened=None
     completed=[]
     revealed=set()
-    for proof in state.history:
-        spatial=pc_battlefield_after_proof(spatial,proof)
+    terminal=native_terminal_equipment_changes(state)
+    for index,proof in enumerate(state.history):
+        spatial=pc_battlefield_after_history_entry(state,spatial,index,proof,terminal.get(index,()))
         if type(proof) is PcBilocationRevealProof:
             revealed.add(proof.impact.target)
-        if state.source.battlefield.rust_objects:
-            from towr.domain.pc_rust_models import field_after_rust
-            spatial=field_after_rust(state,spatial,proof)
         if type(proof) in (PcAttackProof, PcImmediateStrikeProof):
             if opened is not None:
                 raise ValueError('another Attack skipped the open nearby wave')
@@ -647,7 +692,7 @@ def validate_pc_battlefield_blunderbuss_history(state):
             if (snapshot.cluster.actor_id!=proof.request.actor_id or snapshot.cluster.battlefield!=spatial
                     or snapshot.request.source!=source or snapshot.request.primary_target_id!=proof.request.target_id
                     or tuple(target.physical_target_id for target in snapshot.request.targets)!=snapshot.cluster.target_ids
-                    or snapshot.cluster.target_ids!=battlefield_nearby(spatial,proof.request.target_id,snapshot.cluster.target_ids)):
+                    or snapshot.cluster.target_ids!=_nearby_source_targets(snapshot.cluster,proof.request.target_id)):
                 raise ValueError('nearby snapshot changed its shooting actor, spatial source or exact Close links')
             opened=proof
             completed=[]

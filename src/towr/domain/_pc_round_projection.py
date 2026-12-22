@@ -58,7 +58,8 @@ def project_pc_clock_start(state,proof,finish):
             slot = CombatActionSlot(len(turn.action_slots)+1,request.declaration,request.grant,request.grant_rule_id,
                 enduring_strength=request.enduring_strength,crown_of_antlers=request.crown_of_antlers,
                 duellist_blades=request.duellist_blades,rapid_reload=request.rapid_reload,
-                pin_and_tear=request.pin_and_tear,fight_as_one=request.fight_as_one,quick_throw=request.quick_throw)
+                pin_and_tear=request.pin_and_tear,fight_as_one=request.fight_as_one,quick_throw=request.quick_throw,
+                furious_charge=request.furious_charge)
             expected = replace(combat,active_turn=replace(turn,action_slots=(*turn.action_slots,slot)))
             _same((proof.request_id,proof.state,proof.slot,proof.applied_rule_ids),
                 (request.id,expected,slot,('RULE-COMBAT-002:action-budget',request.grant_rule_id)),

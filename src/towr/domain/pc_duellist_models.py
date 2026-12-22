@@ -81,7 +81,8 @@ def build_pc_duellist_second_action(state) -> CombatActionSlotRequest | None:
     if state.pending or state.pending_wound is not None or state.magic_pending is not None:
         return None
     actor = turn.actor_id
-    if not _ready_actor(state, actor):
+    from towr.domain.pc_actor_models import pc_companion
+    if pc_companion(state,actor) is not None or not _ready_actor(state, actor):
         return None
     receipt = turn.action_slots[0].execution
     first = next((proof for proof in reversed(state.history)

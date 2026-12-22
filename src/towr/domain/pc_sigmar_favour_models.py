@@ -30,6 +30,7 @@ def _eligible(state,actor):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     from towr.domain.pc_justice_models import pc_justice_defeated_actor_ids,pc_justice_pending_effect
+    from towr.domain.pc_innate_priest_models import PcInnateSigmarProof
     owner=actor_faith(state,actor)
     turn=state.round_state.active_turn
     return (owner is not None and owner.observance.benefits_active
@@ -39,7 +40,7 @@ def _eligible(state,actor):
         and actor not in pc_justice_defeated_actor_ids(state)
         and pc_justice_pending_effect(state) is None
         and not _confirmed_dead(state,actor,pc_actor_injury(state,actor))
-        and not any(type(row) is PcSigmarRecoveryProof and row.actor_id==actor for row in state.history)
+        and not any(type(row) in (PcSigmarRecoveryProof,PcInnateSigmarProof) and row.actor_id==actor for row in state.history)
         and pc_actor_injury(state,actor).conditions.has(Condition.STAGGERED)
         and Condition.STAGGERED not in _ongoing(state,actor))
 

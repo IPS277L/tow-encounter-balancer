@@ -267,12 +267,11 @@ def social_illusion_plan(state,actor,spell,targets,potency):
         reachable = (target is not None and owner in pc_active_actor_ids(state)
             and battlefield_range(state.battlefield,actor,target) is RangedWeaponRange.CLOSE)
         if reachable and spell is FACE:
-            from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-            from towr.domain.undead_minion_models import undead_minion_effect_immunities
+            from towr.domain.pc_undead_minion_models import pc_undead_psychological_immunities
             from towr.domain.condition_models import EffectClassification
             reachable = not confirmed_skeleton(scene,owner) and not any(
                 immunity.classification is EffectClassification.PSYCHOLOGICAL
-                for immunity in undead_minion_effect_immunities(pc_undead_minion_source(state,owner),owner))
+                for immunity in pc_undead_psychological_immunities(state,owner))
         reachable = reachable and spell_effect_potency(state,owner,pc_spell_definition(spell),potency) > 0
     if reachable and (targets is None or target in targets):
         return SpellChoice(spell,(target,),.8)

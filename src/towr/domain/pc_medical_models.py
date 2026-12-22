@@ -270,11 +270,15 @@ def medical_test(state,actor,identifier,skill,*,target=None,assisted=False):
     modifiers=tuple(DiceModifier(rule,amount) for rule,amount in (
         ('RULE-HEALTH-005:self-treatment',facts.self_treatment_modifier if target==actor else 0),
         ('RULE-EQUIPMENT-TOOLS:makeshift-medical',medical_tool_penalty(state,actor))) if amount)
+    from towr.domain.pc_professional_pride_models import professional_pride_test
+    kit=available_medical_kit(state,actor)
+    items=() if kit is None or not facts.anatomy_lore else (kit.id,)
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_melee_result_models import _pc_test
         test = _pc_test(state,actor,identifier,skill,modifiers,weapon_use=None,focus_actor_id=target,
             medical_help=assisted)
         from towr.domain.pc_luckstone_models import prepare_luckstone_test
+        test=professional_pride_test(state,actor,test,items)
         return prepare_luckstone_test(state,actor,pc_faith_medical_test(state,actor,test))
     description=medical_description(state,actor)
     profile=description.recall_profile if skill is Skill.RECALL else description.dexterity_profile
@@ -300,6 +304,7 @@ def medical_test(state,actor,identifier,skill,*,target=None,assisted=False):
         from towr.domain.pc_medical_help_models import apply_medical_help
         test = apply_medical_help(state,actor,skill,test)
     from towr.domain.pc_luckstone_models import prepare_luckstone_test
+    test=professional_pride_test(state,actor,test,items)
     return prepare_luckstone_test(state,actor,filter_honour_test(pc_faith_medical_test(state,actor,test)))
 
 

@@ -242,7 +242,12 @@ def _world_used(state,actor,prayer,subject):
     for proof in _prayers(state,actor,prayer):
         result=getattr(proof.effect,'effect',None)
         if result is None:continue
-        if prayer is P.LORD_OF_THE_WILD:value=(result.order.beast_id,result.order.intended_order_id)
+        if prayer is P.LORD_OF_THE_WILD:
+            # A recast Spectral Steed can reuse the rider's mount ID. The
+            # finite GM offer, including its occurrence, owns this one attempt.
+            from towr.domain.pc_beast_command_models import declared_beast_offer
+            value=declared_beast_offer(proof.action.source_request.source,result)
+
         elif prayer is P.RHYAS_SHELTER:value=result.offer.shelter_id
         elif prayer is P.RHYAS_HARVEST:value=result.offer.batch_id
         elif prayer is P.RHYAS_CHILDREN:value=result.census
@@ -262,9 +267,10 @@ def _world_choice(state,actor,prayer):
     if world is None:return None
     if prayer is P.LORD_OF_THE_WILD:
         if not _has_profile(state,actor):return None
-        for row in world.beast_orders:
-            if (actor in row.accessible_actor_ids and row.within_understanding and not row.great_danger
-                    and not row.far_from_hunting_grounds and not _world_used(state,actor,prayer,(row.beast_id,row.intended_order_id))):
+        from towr.domain.pc_beast_command_models import available_beast_offers
+        for declared,row in available_beast_offers(state, actor):
+            if (row.within_understanding and not row.great_danger and not row.far_from_hunting_grounds
+                    and not _world_used(state,actor,prayer,declared)):
                 return _choice(actor,prayer,row.beast_id,subject_id=row.intended_order_id)
     elif prayer is P.RHYAS_SHELTER:
         for row in world.shelter_offers:

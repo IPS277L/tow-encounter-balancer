@@ -20,7 +20,7 @@ from towr.domain.weapon_use_models import WeaponUse
 
 
 QUALIFYING=frozenset((W.AXE,W.HALBERD,W.GREATAXE,W.CROSSBOW,W.THROWING_AXE,
-    W.PISTOL,W.HANDGUN,W.HOCHLAND_LONG_RIFLE,W.REPEATER_PISTOL,W.REPEATER_HANDGUN,W.OGRE_PISTOL))
+    W.PISTOL,W.HANDGUN,W.HOCHLAND_LONG_RIFLE,W.HOCHLAND_SHARPSHOOTER_RIFLE,W.REPEATER_PISTOL,W.REPEATER_HANDGUN,W.OGRE_PISTOL))
 
 
 def item(identifier,kind,grip=None,*,carried=False):
@@ -40,7 +40,7 @@ def use(*items,contributors=()):
 
 
 class ArmourBaneSourceTests(unittest.TestCase):
-    def test_all_physical_book_profiles_have_exactly_eleven_intrinsic_qualifiers(self):
+    def test_all_physical_book_profiles_have_exactly_twelve_intrinsic_qualifiers(self):
         found=set()
         for profile in WEAPON_PROFILES:
             if not profile.physical:

@@ -24,8 +24,9 @@ const weaponNames={staff:'Посох (Staff)',sword:'Меч (Sword)',dagger:'К�
  morning_star:'Моргенштерн (Morning Star)',foot_spear:'Пешее копьё (Foot Spear)',polearm:'Древковое оружие (Polearm)',pickaxe:'Клевец (Pickaxe)',flail:'Цеп (Flail)',billhook:'Гвизарма (Billhook)',halberd:'Алебарда (Halberd)',glaive:'Глефа (Glaive)',greataxe:'Двуручный топор (Greataxe)',greatsword:'Двуручный меч (Greatsword)',greathammer:'Двуручный молот (Greathammer)',weighted_net:'Утяжелённая сеть (Weighted Net)'};
 const generatedWeaponNames={...weaponNames,dragon_bow:'Лук дракона (Dragon Bow)',duellist_blades:'Клинки дуэлянта (Duellist Blades)',grotarggs_hammer:'Молот Гротаргга (Grotargg’s Hammer)',headsmans_axe:'Топор палача (Headsman’s Axe)',morning_star_of_fracasse:'Моргенштерн Фракасса (Morning Star of Fracasse)',scarab_knife:'Нож скарабея (Scarab Knife)',sword_of_justice:'Меч правосудия (Sword of Justice)',trickster_blade:'Клинок обманщика (Trickster Blade)',unwavering_spear:'Непоколебимое копьё (Unwavering Spear)',ogre_pistol:'Огрский пистолет (Ogre Pistol)',rock:'Камень (Rock)',throwing_spear:'Метательное копьё (Throwing Spear)',throwing_axe:'Метательный топор (Throwing Axe)',throwing_knives:'Метательные ножи (Throwing Knives)',oil_flask:'Масляная склянка (Oil Flask)',blasting_charge:'Подрывной заряд (Blasting Charge)',sling:'Праща (Sling)',pistol:'Пистолет (Pistol)',repeater_pistol:'Многозарядный пистолет (Repeater Pistol)',repeater_handbow:'Многозарядный ручной арбалет (Repeater Handbow)',shortbow:'Короткий лук (Shortbow)',warbow:'Боевой лук (Warbow)',longbow:'Длинный лук (Longbow)',crossbow:'Арбалет (Crossbow)',repeater_crossbow:'Многозарядный арбалет (Repeater Crossbow)',handgun:'Ружьё (Handgun)',repeater_handgun:'Многозарядное ружьё (Repeater Handgun)',blunderbuss:'Мушкетон (Blunderbuss)',hochland_long_rifle:'Хохландская длинная винтовка (Hochland Long Rifle)'};
 const playerWeaponNames={...generatedWeaponNames,sling:'Праща (Sling)'},pcCloseRangedWeapons=new Set(['pistol','repeater_pistol','repeater_handbow','ogre_pistol']);
-const pcRangedWeapons=new Set([...pcCloseRangedWeapons,'shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','blunderbuss','hochland_long_rifle','sling','dragon_bow']);
-const pcFreeReloadWeapons=new Set(['shortbow','warbow','longbow','sling','dragon_bow']),pcFirearms=new Set(['pistol','repeater_pistol','handgun','repeater_handgun','blunderbuss','hochland_long_rifle','ogre_pistol']);
+generatedWeaponNames.hochland_sharpshooter_rifle='Винтовка хохландского стрелка (Hochland Sharpshooter Rifle)';
+const pcRangedWeapons=new Set([...pcCloseRangedWeapons,'shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','blunderbuss','hochland_long_rifle','hochland_sharpshooter_rifle','sling','dragon_bow']);
+const pcFreeReloadWeapons=new Set(['shortbow','warbow','longbow','sling','dragon_bow']),pcFirearms=new Set(['pistol','repeater_pistol','handgun','repeater_handgun','blunderbuss','hochland_long_rifle','hochland_sharpshooter_rifle','ogre_pistol']);
 const pcExactingWeapons=new Set([...pcRangedWeapons].filter(weapon=>!pcFreeReloadWeapons.has(weapon)));
 const pcRepeaterWeapons=new Set(['repeater_pistol','repeater_handbow','repeater_crossbow','repeater_handgun']);
 const pcThrowingWeapons=new Set(['weighted_net','rock','throwing_spear','throwing_axe','throwing_knives','oil_flask','blasting_charge']);
@@ -58,6 +59,7 @@ const twoHandedWeaponHints={
  handgun:'Двуручное. Урон (Damage)5, игнорирует броню. Оптимальная дальность (Optimum Range) Medium–Long, −1d на Short; Перезарядка (Reload)3 успеха.',
  repeater_handgun:'Двуручное. Урон (Damage)5, игнорирует броню. Оптимальная дальность (Optimum Range) Short–Long; дополнительный залп +3d открывает Перезарядку (Reload)5 успехов.',
  blunderbuss:'Двуручное. Урон (Damage)4; оптимальная дальность (Optimum Range) Short, максимум Medium. Попадание накладывает Ошеломление (Staggered) на остальные близкие цели. Перезарядка (Reload)3 успеха.',
+ hochland_sharpshooter_rifle:'Двуручное. Урон (Damage) 6, игнорирует броню; +1d к таблице ран (Wounds Table). Medium–Extreme. Без прицеливания (Aim) — Мрачная (Grim) атака. Перезарядка (Reload) — 3 успеха. Требует подтверждённых способностей стрелка.',
  hochland_long_rifle:'Двуручное. Урон (Damage)6, игнорирует броню; +2 к проверке Раны (Wound). Оптимальная дальность (Optimum Range) Medium–Extreme. Обязательно Прицеливание (Aim); Перезарядка (Reload)4 успеха.',
  weighted_net:'Двуручное Метание (Throwing), использует Меткость (BS). Урона и раны не наносит: попадание даёт Перегруженность (Burdened). Оптимум Close–Short, при Силе (S)≥4 — Close–Medium. Конечный предмет; освобождение одной сети — отдельный Recover/Brawn, затем возможен подбор.'
 };
@@ -72,6 +74,87 @@ function editRequest(path,value){
  if(busy)return;
  try{const before=read(),data=path.length?before:value;const oldId=path[0]==='party'&&path[2]==='actor_id'?data.party[path[1]].actor_id:null;if(path.length)put(data,path,value);if(path[0]==='party'&&data.player_side_activation_order){if(oldId)data.player_side_activation_order=data.player_side_activation_order.map(id=>id===oldId?value:id);const ids=[...data.party.map(m=>m.actor_id),...(data.npc_allies||[]).map(m=>m.actor_id)];data.player_side_activation_order=[...data.player_side_activation_order.filter(id=>ids.includes(id)),...ids.filter(id=>!data.player_side_activation_order.includes(id))];}byId('request').value=pretty(data);syncForm();message('Запрос изменён. Новый расчёт — по кнопке «Запустить генератор».');}
  catch(error){message(error.message,'error');}
+}
+function monsterNaturalAttacks(parent,path,source,{brute=false,natural=false}={}){
+ const group=node('div');group.append(node('h4','Естественные атаки (Natural Attacks)'));
+ if(source&&!brute&&!natural){
+  inputField(group,'Скорость (Speed)',[...path,'speed'],source.speed??'default',{default:'По профилю',slow:'Медленная (Slow)',normal:'Обычная (Normal)',fast:'Быстрая (Fast)'},value=>editRequest([...path,'speed'],value==='default'?null:value));
+  inputField(group,'Полёт (Fly)',[...path,'fly'],source.fly??false);
+  const flight=inputField(group,'Утрата полёта от ран (Wounds)',[...path,'flight_lost_from_wounds'],source.flight_lost_from_wounds??'',null,value=>editRequest([...path,'flight_lost_from_wounds'],value===''?null:integer(value)));flight.type='number';flight.min='1';
+  inputField(group,'Ужасающий (Terrifying)',[...path,'terrifying'],source.terrifying??false);
+  inputField(group,'Таблица атак Великана (Giant Attacks)',[...path,'giant_attacks'],source.giant_attacks??false);
+  inputField(group,'+1d Колдовство при 0 ран (Casting)',[...path,'unwounded_casting_bonus'],source.unwounded_casting_bonus??false);
+ }
+ const attackKey=natural?'attacks':'natural_attacks',attacks=source?.[attackKey]||[];
+ for(const [index,attack] of attacks.entries()){
+  const row=node('div',undefined,'visual-fields');const fields=[...path,attackKey,index];
+  inputField(row,'Название / ID',[...fields,'id'],attack.id);
+  inputField(row,'Навык (Skill)',[...fields,'skill'],attack.skill,{melee:'Ближний бой (Melee)',brawn:'Грубая сила (Brawn)'});
+  inputField(row,'Урон (Damage), прибавка к S',[...fields,'damage_modifier'],attack.damage_modifier);
+  inputField(row,'Базовые кубики (Dice), поправка',[...fields,'base_dice_modifier'],attack.base_dice_modifier??0);
+  inputField(row,'Грубый толчок (Rough Shove)',[...fields,'rough_shove'],attack.rough_shove??false);
+  inputField(row,'Бонус натиска (Charge)',[...fields,'charge_bonus'],attack.charge_bonus??false);
+  const threshold=inputField(row,'Отключение от ран (Wounds)',[...fields,'disabled_from_wounds'],attack.disabled_from_wounds??'',null,value=>editRequest([...fields,'disabled_from_wounds'],value===''?null:integer(value)));threshold.type='number';threshold.min='1';
+  for(const [key,label] of Object.entries({prone_only:'Только лежащие (Prone)',untargeted_enemies:'Все ещё не атакованные враги',prone_on_hit:'Лежащий при попадании (Prone)',drained_on_hit:'Истощение при попадании (Drained)',forbids_give_ground:'Запрещает отступление (Give Ground)'})){
+   inputField(row,label,[...fields,key],attack[key]??false);
+  }
+  if(!brute)inputField(row,'Проглотить целиком (Swallow Whole)',[...fields,'swallow_whole'],attack.swallow_whole??false);
+  const remove=actionButton('remove','Удалить атаку',true);remove.onclick=()=>editRequest([...path,attackKey],attacks.filter((_,i)=>i!==index));row.append(remove);group.append(row);
+ }
+ const add=actionButton('add','Добавить естественную атаку',true);add.onclick=()=>editRequest([...path,attackKey],[...attacks,{id:'natural-'+(attacks.length+1),skill:'melee',damage_modifier:0}]);group.append(add);parent.append(group);
+}
+const bruteConditionThresholds={broken_from_wounds:'Сломленный дух (Broken)',staggered_from_wounds:'Пошатывание (Staggered)',prone_from_wounds:'Ничком (Prone)',drained_from_wounds:'Истощение (Drained)',flight_lost_from_wounds:'Утрата полёта (Fly)'};
+const bruteWoundFlags={cancel_aim:'Потеря прицеливания (Aim)',distract_attacker:'Отвлечение (Distracted) на атакующего при первой ране',glorious_next_attack:'Блистательная (Glorious) следующая атака после первой раны',melee_die_per_wound:'+1d к Ближнему бою (Melee) за рану',must_choose_wound_at_zero:'Принять первую рану (Wound)',feel_no_pain:'Не чувствует боли (Feel No Pain)',fly:'Полёт (Fly)',fearsome:'Страшный (Fearsome)',stupidity:'Тупость (Stupidity)',vomit:'Рвота (Vomit)',stone_troll:'Каменный тролль (Stone Troll)',river_troll:'Речной тролль (River Troll)',quickening_storm:'Пробуждающая буря (Quickening Storm)',undead_warlord:'Неживой полководец (Undead Warlord)',sundering_blow:'Сокрушающий удар (Sundering Blow)'};
+const bruteSpeedNames={default:'По профилю',slow:'Медленная (Slow)',normal:'Обычная (Normal)',fast:'Быстрая (Fast)'};
+const bruteRegenerationNames={default:'Без регенерации',troll:'Регенерация тролля (Troll Regeneration)',warped_form:'Искажённый облик (Warped Form)'};
+const npcSupportFlags={noble_service:'Благородная служба (Noble Service)',cooler_heads:'Хладнокровие (Cooler Heads Prevail)',heard_it_all_before:'Уже слышал всё это (Heard It All Before)',look_out_sir:'Берегитесь, господин (Look Out Sir!)',martial_prowess:'Воинское мастерство (Martial Prowess)',ladys_grace:'Милость Владычицы (Lady’s Grace)',paragons:'Образцы доблести (Paragons)',unbreakable:'Несломимые (Unbreakable)',supporting_action:'Поддерживающее действие (Supporting Action)',detachment:'Отряд поддержки (Detachment)',whistleblower:'Свисток стражника (Whistleblower)',my_will_be_done:'Да будет воля моя (My Will Be Done)',for_the_order:'За орден (For the Order)',pass_sentence:'Вынести приговор (Pass Sentence)',fight_dirty:'Грязный бой (Fight Dirty)',waaagh:'Вааагх! (Waaagh!)',furious_charge:'Яростный натиск (Furious Charge)',orc:'Орк (Orc)',battle_howl:'Боевой вой (Battle Howl)',magic_resistance:'Сопротивление магии (Magic Resistance)',ulrics_favour:'Благосклонность Ульрика (Ulric’s Favour)',sigmars_favour:'Благосклонность Сигмара (Sigmar’s Favour)',beacon_of_righteous_virtue:'Маяк праведной добродетели (Beacon of Righteous Virtue)',nehekharan_immortal:'Нехекхарский бессмертный (Nehekharan Immortal)',curse_of_necropolis:'Проклятие некрополя (Curse of the Necropolis)',goblin:'Гоблин (Goblin)',cunning_plan:'Хитрый план (Cunning Plan)',skulking_menace:'Затаившаяся угроза (Skulking Menace)',backstabba:'Удар в спину (Backstabba)',taals_favour:'Благосклонность Таала (Taal’s Favour)',tanglefoot:'Путы (Tanglefoot)',child_of_the_forest:'Дитя леса (Child of the Forest)',snipers_nest:'Снайперское гнездо (Sniper’s Nest)',rapid_reload:'Быстрая перезарядка (Rapid Reload)',scitter_scatter:'Юркий паук (Scitter-Scatter)',primal_spite:'Первобытная злоба (Primal Spite)',primal_rage:'Первобытная ярость (Primal Rage)',blood_rage:'Кровавая ярость (Blood Rage)',foe_render:'Раздирающий врагов (Foe Render)',devour_the_fallen:'Пожирающий павших (Devour the Fallen)',craven_opportunist:'Трусливый оппортунист (Craven Opportunist)',drunken_rampage:'Пьяный разгром (Drunken Rampage)',charging_bull:'Атакующий бык (Charging Bull)',dirty_coward:'Грязный трус (Dirty Coward)',brayhorn:'Рог зверолюдей (Brayhorn)',beastman:'Зверолюд (Beastman)',dark_spirit:'Тёмный дух (Dark Spirit)',down_in_the_dark:'В подземной тьме (Down in the Dark)',grudges_to_settle:'Свести счёты (Grudges to Settle)',now_you_see_me:'Теперь ты меня видишь (Now You See Me)',thieving_blighter:'Ловкий вор (Thieving Blighter)',streetwise:'Уличная смекалка (Streetwise)',professional_pride:'Профессиональная гордость (Professional Pride)',lurker:'Затаившийся (Lurker)',hard_bargain:'Жёсткий торг (Hard Bargain)'};
+const npcAutomaticHelp={none:'Нет',torches_and_pitchforks:'Факелы и вилы (Torches and Pitchforks)',strength_in_numbers:'Сила в численности (Strength in Numbers)',horde:'Орда (Horde)',power_of_the_waaagh:'Сила Ваагх! (Power of the Waaagh!)'};
+function npcSupportFields(parent,path,source){
+ const group=node('div',undefined,'visual-fields');
+ inputField(group,'Подтверждение ведущего (GM)',[...path,'gm_confirmation_id'],source.gm_confirmation_id??'').required=true;
+ inputField(group,'Автоматическая помощь (Help)',[...path,'automatic_help'],source.automatic_help??'none',npcAutomaticHelp,value=>editRequest([...path,'automatic_help'],value==='none'?null:value));
+ inputField(group,'Врождённая магия (Spellcaster)',[...path,'spellcasting'],source.spellcasting??'none',{none:'Нет',necromancer:'Некромант (Necromancer)',mortuary_cultist:'Жрец культа смерти (Mortuary Cultist)',vampire:'Вампир (Vampire)',weirdboy:'Орочий шаман (Weirdboy)',oddgit:'Гоблинский шаман (Oddgit)',bray_shaman:'Шаман зверолюдей (Bray-Shaman)',troll_hag:'Троллиха (Troll Hag)',court_astronomer:'Придворный астроном (Court Astronomer)',hermit_witch:'Ведьма-отшельница (Hermit Witch)',daemonologist:'Демонолог (Daemonologist)'},value=>editRequest([...path,'spellcasting'],value==='none'?null:value));
+ if(['court_astronomer','daemonologist'].includes(source.spellcasting)){
+  const spells=source.spellcasting==='court_astronomer'?['hammerhand','fireball','oaken_shield']:['the_summoning','gathering_darkness','daemonic_vessel'];
+  inputField(group,'Гримуар (Grimoire), ID инструмента',[...path,'grimoire','tool_source_id'],source.grimoire?.tool_source_id??'',null,id=>editRequest([...path,'grimoire'],{tool_source_id:id,spells,own:true,literacy_confirmed:true}));
+ }
+ inputField(group,'Магические принадлежности (Arcane Paraphernalia)',[...path,'arcane_paraphernalia'],source.arcane_paraphernalia??false);
+ for(const [key,label] of Object.entries(npcSupportFlags))inputField(group,label,[...path,key],source[key]??false);
+ parent.append(group);
+}
+function npcSupportTags(source){
+ return [...(source.automatic_help?[[npcAutomaticHelp[source.automatic_help],'Врождённая помощь (Help)']]:[]),...Object.entries(npcSupportFlags).filter(([key])=>source[key]).map(([,label])=>[label,'Врождённая способность (Ability)'])];
+}
+function bruteWoundFields(parent,path,source){
+ const group=node('div',undefined,'visual-fields');
+ inputField(group,'Подтверждение ведущего (GM)',[...path,'gm_confirmation_id'],source.gm_confirmation_id??'').required=true;
+ for(const [key,label] of Object.entries(bruteConditionThresholds)){
+  const field=inputField(group,label+' от ран (Wounds)',[...path,key],source[key]??'',null,raw=>{const value=raw===''?null:integer(raw);if(value!==null&&value<1)throw Error('Порог ран должен быть положительным.');editRequest([...path,key],value);});
+  field.type='number';field.min='1';field.placeholder='Не задано';
+ }
+ for(const [key,label] of Object.entries(bruteWoundFlags))inputField(group,label,[...path,key],source[key]??false);
+ for(const [key,label] of [['speed','Скорость (Speed)'],['wounded_speed','Скорость с раной (Wound)']])inputField(group,label,[...path,key],source[key]??'default',bruteSpeedNames,value=>editRequest([...path,key],value==='default'?null:value));
+ inputField(group,'Регенерация (Regeneration)',[...path,'regeneration'],source.regeneration??'default',bruteRegenerationNames,value=>editRequest([...path,'regeneration'],value==='default'?null:value));
+ parent.append(group);monsterNaturalAttacks(parent,path,source,{brute:true});
+}
+function naturalCombatFields(parent,path,source){
+ const group=node('div',undefined,'visual-fields');
+ inputField(group,'Подтверждение ведущего (GM)',[...path,'gm_confirmation_id'],source.gm_confirmation_id??'');
+ inputField(group,'Скорость (Speed)',[...path,'speed'],source.speed??'normal',{slow:'Медленная (Slow)',normal:'Обычная (Normal)',fast:'Быстрая (Fast)'});
+ inputField(group,'Природная броня (Armour)',[...path,'natural_armour'],source.natural_armour??0).min='0';
+ for(const [key,label] of Object.entries({usable_hands:'Пользуется руками (Hands)',enduring_strength:'Неутомимая сила (Enduring Strength)',crown_of_antlers:'Корона рогов (Crown of Antlers)',fearsome:'Страшный (Fearsome)'}))inputField(group,label,[...path,key],source[key]??false);
+ inputField(group,'Захват и разрыв (Pin and Tear), ID двух атак',[...path,'pin_and_tear'],(source.pin_and_tear||[]).join(', '),null,raw=>editRequest([...path,'pin_and_tear'],raw.trim()?raw.split(',').map(item=>item.trim()):null));
+ parent.append(group);monsterNaturalAttacks(parent,path,source,{natural:true});
+}
+function bruteWoundTags(source){
+ if(!source)return [];
+ const tags=[];
+ for(const [key,label] of Object.entries(bruteConditionThresholds))if(source[key]!=null)tags.push([label,'От '+source[key]+' ран (Wounds)']);
+ for(const [key,label] of Object.entries(bruteWoundFlags))if(source[key])tags.push([label,'Подтверждение: '+source.gm_confirmation_id]);
+ if(source.speed)tags.push(['Скорость (Speed)',bruteSpeedNames[source.speed]]);
+ if(source.wounded_speed)tags.push(['Скорость с раной (Wound)',bruteSpeedNames[source.wounded_speed]]);
+ if(source.regeneration)tags.push([bruteRegenerationNames[source.regeneration],'Подтверждение: '+source.gm_confirmation_id]);
+ return tags;
 }
 function inputField(parent,title,path,value,choices=null,onChange=null){
  const label=node('label',title);let input;
@@ -107,7 +190,32 @@ function renderNpcAllies(parent,data){
  for(const [index,ally] of allies.entries()){
   const npc=ally.npc,person=card('Союзник '+(index+1)+' · '+ally.actor_id);person.classList.add('npc-card');const path=['npc_allies',index,'npc'];
   const heading=person.querySelector('h3');heading.classList.add('character-heading');const actions=npcAllyFileControls(index),remove=actionButton('remove','Удалить союзного NPC '+ally.actor_id,true);remove.disabled=busy;remove.onclick=()=>{const current=read();current.npc_allies=current.npc_allies.filter((_,i)=>i!==index);if(current.player_side_activation_order)current.player_side_activation_order=current.player_side_activation_order.filter(id=>id!==ally.actor_id);editRequest([],current);};actions.append(remove);heading.append(actions);
-  const identity=node('div',undefined,'visual-fields character-identity');inputField(identity,'Имя / ID',['npc_allies',index,'actor_id'],ally.actor_id,null,value=>{const current=read();if([...current.party,...current.npc_allies.filter((_,i)=>i!==index)].some(m=>m.actor_id===value))throw Error('Этот ID уже занят.');const old=current.npc_allies[index].actor_id;current.npc_allies[index].actor_id=value;if(current.player_side_activation_order)current.player_side_activation_order=current.player_side_activation_order.map(id=>id===old?value:id);editRequest([],current);});inputField(identity,'Ранения (Wounds)',[...path,'injury_policy'],npc.injury_policy||'minion',{minion:'Приспешник (Minion)',champion:'Чемпион (Champion)'});person.append(identity);
+  const identity=node('div',undefined,'visual-fields character-identity');inputField(identity,'Имя / ID',['npc_allies',index,'actor_id'],ally.actor_id,null,value=>{const current=read();if([...current.party,...current.npc_allies.filter((_,i)=>i!==index)].some(m=>m.actor_id===value))throw Error('Этот ID уже занят.');const old=current.npc_allies[index].actor_id;current.npc_allies[index].actor_id=value;if(current.player_side_activation_order)current.player_side_activation_order=current.player_side_activation_order.map(id=>id===old?value:id);editRequest([],current);});inputField(identity,'Тип NPC',[...path,'injury_policy'],npc.injury_policy||'minion',{minion:'Приспешник (Minion)',brute:'Брут (Brute)',champion:'Чемпион (Champion)',monstrosity:'Чудовище (Monstrosity)'},value=>{const current=read().npc_allies[index].npc;current.injury_policy=value;if(!['brute','monstrosity'].includes(value))delete current.wound_limit;if(value!=='monstrosity')delete current.monstrosity;if(value!=='brute')delete current.brute_wounds;if(value!=='minion')delete current.swarm;editRequest(path,current);});
+  if(npc.support){npcSupportFields(identity,[...path,'support'],npc.support);const clear=actionButton('remove','Удалить способности (Abilities)',true);clear.onclick=()=>{const current=read().npc_allies[index].npc;delete current.support;editRequest(path,current);};identity.append(clear);}
+  else{const addSupport=actionButton('add','Добавить способности (Abilities)',true);addSupport.onclick=()=>editRequest([...path,'support'],{gm_confirmation_id:'',automatic_help:'horde'});identity.append(addSupport);}
+  if(npc.injury_policy!=='monstrosity'){
+   inputField(identity,'Природный бой (Natural Attacks)',[...path,'natural_combat'],Boolean(npc.natural_combat),null,enabled=>editRequest([...path,'natural_combat'],enabled?{gm_confirmation_id:'',attacks:[{id:'claws',skill:'melee',damage_modifier:0}]}:undefined));
+   if(npc.natural_combat)naturalCombatFields(identity,[...path,'natural_combat'],npc.natural_combat);
+  }
+  if((npc.injury_policy||'minion')==='minion'){
+   inputField(identity,'Рой (Swarm)',[...path,'swarm'],Boolean(npc.swarm),null,enabled=>{const current=read().npc_allies[index].npc;if(enabled)current.swarm={extermination_successes:5,gm_confirmation_id:''};else delete current.swarm;editRequest(path,current);});
+   if(npc.swarm){
+    inputField(identity,'Необходимые успехи (Exacting Test)',[...path,'swarm','extermination_successes'],npc.swarm.extermination_successes).min='1';
+    inputField(identity,'Подтверждение ведущего (GM)',[...path,'swarm','gm_confirmation_id'],npc.swarm.gm_confirmation_id);
+   }
+  }
+  if(['brute','monstrosity'].includes(npc.injury_policy)){const limit=inputField(identity,'Предел ран (Wounds)',[...path,'wound_limit'],npc.wound_limit??'',null,raw=>{const value=integer(raw);if(value<2)throw Error('Профиль требует не менее двух ран (Wounds).');editRequest([...path,'wound_limit'],value);});limit.type='number';limit.min='2';limit.required=true;}
+  if(npc.injury_policy==='brute'){
+   inputField(identity,'Подтверждённые эффекты ран (Wounds)',[...path,'brute_wounds'],Boolean(npc.brute_wounds),null,enabled=>editRequest([...path,'brute_wounds'],enabled?{gm_confirmation_id:''}:undefined));
+   if(npc.brute_wounds)bruteWoundFields(identity,[...path,'brute_wounds'],npc.brute_wounds);
+  }
+  if(npc.injury_policy==='monstrosity'){
+   inputField(identity,'Размер (Size)',[...path,'monstrosity','size'],npc.monstrosity?.size??'',null,raw=>{const value=integer(raw);if(value<1)throw Error('Размер должен быть положительным.');editRequest([...path,'monstrosity'],{...npc.monstrosity,size:value,reaction:npc.monstrosity?.reaction||'undead_monstrosity'});});
+   inputField(identity,'Подтверждение ведущего (GM)',[...path,'monstrosity','gm_confirmation_id'],npc.monstrosity?.gm_confirmation_id??'',null,raw=>editRequest([...path,'monstrosity'],{...npc.monstrosity,gm_confirmation_id:raw,reaction:npc.monstrosity?.reaction||'undead_monstrosity'}));
+   inputField(identity,'Реакция (Reaction)',[...path,'monstrosity','reaction'],npc.monstrosity?.reaction||'undead_monstrosity',{undead_monstrosity:'Неживое чудовище (Undead Monstrosity)',monstrous_flight:'Чудовищный полёт (Monstrous Flight)',unsteady:'Нетвёрдая опора (Unsteady)',monstrous_regeneration:'Чудовищная регенерация (Monstrous Regeneration)'});
+   monsterNaturalAttacks(identity,[...path,'monstrosity'],npc.monstrosity);
+  }
+  person.append(identity);
   for(const [keys,title] of [[Object.keys(characteristicTerms),'Характеристики (Characteristics)'],[Object.keys(skillTerms),'Навыки (Skills)']]){
    person.append(node('h4',title));const grid=node('div',undefined,'visual-fields character-stats'+(title.startsWith('Навыки')?' skill-stats':''));
    const supported=new Set(['weapon_skill','ballistic_skill','strength','toughness','initiative','agility','reason','fellowship','melee','defence','athletics','endurance','throwing','brawn','shooting','dexterity','recall','awareness','leadership','charm','stealth','willpower']);
@@ -159,8 +267,139 @@ function renderRequestVisual(data){
  if(data.scene?.airspace)inputField(sceneGrid,'Опасность падения (Hazard Rating)',['scene','airspace','fall_hazard_rating'],data.scene.airspace.fall_hazard_rating).min='1';
  const blocking=node('div',undefined,'scene-blocking'),blockingInput=inputField(blocking,'Враги перекрывают проходы',['scene','enemy_zone_blocking'],data.scene?.enemy_zone_blocking??false);
  const blockingHint=node('p','Решение ведущего (GM): враги в Ближней дистанции (Close Range) перекрывают узкие выходы из исходной Зоны (Zone) и проходы через промежуточные Зоны (Zones).','visual-note');blockingHint.id='scene-enemy-zone-blocking-hint';blockingInput.setAttribute('aria-describedby',blockingHint.id);blocking.append(blockingHint);sceneGrid.append(blocking);
+ const obstacles=node('div',undefined,'scene-blocking');obstacles.append(node('h4','Физические препятствия (Obstacles)'));
+ const obstacleRows=data.scene?.physical_obstacles||[];
+ for(const [index,obstacle] of obstacleRows.entries()){
+  const row=node('div',undefined,'visual-fields'),path=['scene','physical_obstacles',index];
+  inputField(row,'ID препятствия',[...path,'id'],obstacle.id);
+  inputField(row,'Первая зона (Zone)',[...path,'first_zone'],obstacle.first_zone);
+  inputField(row,'Вторая зона (Zone)',[...path,'second_zone'],obstacle.second_zone);
+  inputField(row,'Категория размера (Size)',[...path,'size'],obstacle.size).min='1';
+  inputField(row,'Подтверждение ведущего (GM)',[...path,'gm_confirmation_id'],obstacle.gm_confirmation_id);
+  inputField(row,'Можно пролететь (Flight)',[...path,'fly_over'],obstacle.fly_over??false);
+  const remove=actionButton('remove','Удалить препятствие',true);remove.onclick=()=>editRequest(['scene','physical_obstacles'],obstacleRows.filter((_,i)=>i!==index));row.append(remove);obstacles.append(row);
+ }
+ const addObstacle=actionButton('add','Добавить физическое препятствие');addObstacle.onclick=()=>{
+  let number=1;while(obstacleRows.some(row=>row.id==='obstacle-'+number))number++;
+  editRequest(['scene','physical_obstacles'],[...obstacleRows,{id:'obstacle-'+number,first_zone:0,second_zone:1,size:1,gm_confirmation_id:''}]);
+ };obstacles.append(addObstacle,node('p','Ведущий задаёт соседние наземные зоны и сравнимую с Чудовищами (Monstrosities) категорию размера.','visual-note'));sceneGrid.append(obstacles);
+ const water=data.scene?.water;
+ const waterBlock=node('div',undefined,'scene-blocking');waterBlock.append(node('h4','Вода (Water)'));
+ if(!water){const enable=actionButton('add','Добавить водную геометрию');enable.onclick=()=>editRequest(['scene','water'],{zones:[],passages:[],hazards:[],rescues:[]});waterBlock.append(enable);}
+ else{
+  for(const [index,zone] of (water.zones||[]).entries()){
+   const path=['scene','water','zones',index],row=node('div',undefined,'visual-fields');
+   inputField(row,'Факт ID',[...path,'id'],zone.id);
+   inputField(row,'Подтверждение ведущего (GM)',[...path,'gm_confirmation_id'],zone.gm_confirmation_id);
+   inputField(row,'Водная зона ID',[...path,'zone_id'],zone.zone_id);
+   inputField(row,'Открытая вода (Open Water)',[...path,'open_water'],zone.open_water);
+   inputField(row,'Сухое начальное положение, ID участников',[...path,'initial_dry_actor_ids'],(zone.initial_dry_actor_ids||[]).join(', '),null,raw=>editRequest([...path,'initial_dry_actor_ids'],raw.split(',').map(id=>id.trim()).filter(Boolean)));
+   waterBlock.append(row);
+  }
+  const addZone=actionButton('add','Добавить водную зону');addZone.onclick=()=>{const rows=water.zones||[];let i=1;while(rows.some(row=>row.id==='water-'+i))i++;editRequest(['scene','water','zones'],[...rows,{id:'water-'+i,gm_confirmation_id:'',zone_id:'arena:zone:1',open_water:true,initial_dry_actor_ids:[]}]);};waterBlock.append(addZone);
+  for(const [index,passage] of (water.passages||[]).entries()){
+   const path=['scene','water','passages',index],row=node('div',undefined,'visual-fields');
+   for(const [key,label] of Object.entries({id:'Переход ID',gm_confirmation_id:'Подтверждение ведущего (GM)',origin_zone_id:'Исходная зона ID',destination_zone_id:'Конечная зона ID',water_zone_id:'Водная зона ID'}))inputField(row,label,[...path,key],passage[key]);
+   inputField(row,'Сухой переход (Dry)',[...path,'dry'],passage.dry??false,null,dry=>editRequest(path,{...passage,dry,...(dry?{swimmable:false,swimming_test:null}:{})}));
+   const remove=actionButton('remove','Удалить переход',true);remove.onclick=()=>editRequest(['scene','water','passages'],water.passages.filter((_,i)=>i!==index));row.append(remove);waterBlock.append(row);
+  }
+  const add=actionButton('add','Добавить сухой переход');add.onclick=()=>{const rows=water.passages||[];let i=1;while(rows.some(row=>row.id==='dry-'+i))i++;editRequest(['scene','water','passages'],[...rows,{id:'dry-'+i,gm_confirmation_id:'',origin_zone_id:'arena:zone:0',destination_zone_id:'arena:zone:1',water_zone_id:'arena:zone:1',swimmable:false,dry:true}]);};waterBlock.append(add);
+  const json=node('textarea');json.value=pretty(water);json.rows=5;json.setAttribute('aria-label','Водная геометрия (JSON)');const apply=node('button','Применить JSON');apply.type='button';apply.onclick=()=>{try{editRequest(['scene','water'],JSON.parse(json.value));}catch(error){message(error.message,'error');}};waterBlock.append(json,apply);
+ }
+ sceneGrid.append(waterBlock);
+ for(const [path,title,fields,defaults] of [
+  [['mounted_monster_targets'],'Атака по верховому чудовищу (Mounted Monstrosity)',{actor_id:'Атакующий ID',rider_id:'Всадник ID',round_number:'Раунд (Round)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:data.party[0]?.actor_id||'',rider_id:'generated-npc:1',round_number:1,gm_confirmation_id:''}],
+  [['scene','monster_breaths'],'Дыхание чудовища (Monster Breath)',{actor_id:'Всадник или отделившийся дракон ID',round_number:'Раунд (Round)',zone:'Зона (Zone)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:'generated-npc:1',round_number:1,zone:0,gm_confirmation_id:''}],
+  [['scene','wyvern_stench_drops'],'Зловоние (Foul Stench)',{wyvern_id:'Виверна / речной тролль ID',target_id:'Цель ID',round_number:'Раунд (Round)',item_id:'Сбрасываемый предмет ID'},{wyvern_id:'generated-npc:1',target_id:data.party[0]?.actor_id||'',round_number:1,item_id:'shield'}],
+  [['scene','noble_service_links'],'Благородная служба (Noble Service)',{helper_id:'Оруженосец ID',knight_id:'Рыцарь ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{helper_id:'generated-npc:1',knight_id:'generated-npc:2',gm_confirmation_id:''}],
+  [['scene','zone_features'],'Особенности зоны (Zone Features)',{index:'Индекс зоны',difficult_terrain:'Сложная местность (Difficult Terrain)',underground_difficult_terrain:'Подземная сложность (Difficult Terrain)',cover:'Укрытие (Cover)',concealment:'Сокрытие (Concealment)'},{index:0,difficult_terrain:false,underground_difficult_terrain:false,cover:false,concealment:false}],
+  [['scene','thievable_items'],'Предметы для кражи (Trappings)',{id:'Предмет ID',owner_id:'Владелец ID',owner_arrival_source:'Прибывший владелец (JSON)',kind:'Тип (trapping/asset/coin)',physical:'Физический предмет (JSON kind, unit_id или source_item_id, unit_index)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'purse',owner_id:data.party[0]?.actor_id||'',kind:'coin',physical:null,gm_confirmation_id:''}],
+  [['scene','thieving_blighter_attempts'],'Ловкий вор (Thieving Blighter)',{thief_id:'Вор ID',thief_arrival_source:'Прибывший вор (JSON)',owner_id:'Владелец ID',owner_arrival_source:'Прибывший владелец (JSON)',item_id:'Предмет ID',round_number:'Раунд (Round)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{thief_id:'generated-npc:1',owner_id:data.party[0]?.actor_id||'',item_id:'purse',round_number:1,gm_confirmation_id:''}],
+  [['scene','stolen_item_pickups'],'Подбор похищенного предмета (Pick Up)',{actor_id:'Подбирающий ID',actor_arrival_source:'Прибывший подбирающий (JSON)',item_id:'Предмет ID',round_number:'Раунд (Round)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:data.party[0]?.actor_id||'',item_id:'loot',round_number:1,gm_confirmation_id:''}],
+  [['scene','trained_pets'],'Обученные питомцы (Trained Pets)',{owner_id:'Владелец ID',kind:'Вид животного (Kind)',gm_confirmation_id:'Подтверждение ведущего (GM)',zone_id:'Воздушная зона ID (для птицы)',body:'Тело (Body)'},{owner_id:data.party[0]?.actor_id||'',kind:'dog',gm_confirmation_id:'',zone_id:null,body:null}],
+  [['scene','prebattle_spots'],'Обнаружение в засаде (Lurker)',{id:'Объявление ID',observer_id:'Наблюдатель ID',footpad_id:'Разбойник ID',gm_confirmation_id:'Подтверждение ведущего (GM)',opposed:'Встречная проверка (Opposed)'},{id:'spot:1',observer_id:data.party[0]?.actor_id||'',footpad_id:'generated-npc:1',gm_confirmation_id:'',opposed:true}],
+  [['scene','prebattle_pickpockets'],'Карманная кража (Pickpocket)',{id:'Объявление ID',thief_id:'Вор ID',owner_id:'Владелец ID',item_id:'Предмет ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'pickpocket:1',thief_id:data.party[0]?.actor_id||'',owner_id:'generated-npc:1',item_id:'purse',gm_confirmation_id:''}],
+  [['scene','prebattle_barters'],'Торг (Barter)',{id:'Объявление ID',buyer_id:'Покупатель ID',merchant_id:'Купец ID',gm_confirmation_id:'Подтверждение ведущего (GM)',purchase_id:'Покупка ID',buyer_status:'Положение покупателя (Status)',price_status:'Цена (Status)',hidden_cost:'Скрытая цена (Hidden Cost)'},{id:'barter:1',buyer_id:data.party[0]?.actor_id||'',merchant_id:'generated-npc:1',gm_confirmation_id:'',purchase_id:'purchase:1',buyer_status:'silver',price_status:'silver',hidden_cost:'favour'}],
+  [['scene','persuade_opportunities'],'Убеждение (Persuade)',{id:'Объявление ID',actor_id:'Говорящий ID',target_id:'NPC ID',round_number:'Раунд (Round)',gm_confirmation_id:'Подтверждение ведущего (GM)',reason:'Причина',skill:'Навык (charm/leadership)',outcome:'Исход (agreement/withdraw)',opposed:'Встречная проверка (Opposed)',dice_modifier:'Модификатор кубиков',bribe_confirmed:'Взятка подтверждена'},{id:'persuade:1',actor_id:data.party[0]?.actor_id||'',target_id:'generated-npc:1',round_number:1,gm_confirmation_id:'',reason:'',skill:'charm',outcome:'agreement',opposed:true,dice_modifier:0,bribe_confirmed:false}],
+  [['scene','professional_pride_purchases'],'Профессиональная гордость (Professional Pride)',{id:'Покупка ID',buyer_id:'Покупатель ID',artisan_id:'Ремесленник ID',item_id:'Физический предмет ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'purchase:1',buyer_id:data.party[0]?.actor_id||'',artisan_id:'generated-npc:1',item_id:'',gm_confirmation_id:''}],
+  [['scene','combat_vehicles'],'Боевой транспорт (Vehicles)',{id:'Транспорт ID',gm_confirmation_id:'Подтверждение ведущего (GM)',kind:'Вид (Kind)',driver_id:'Возница ID',passenger_ids:'Пассажиры ID через запятую',secure_passenger_ids:'Закреплённые пассажиры ID',traction_required:'Требуемые животные (Animals)',traction_present:'Имеющиеся животные (Animals)',traction_animals:'Фактическая упряжь (JSON)',initial_faults:'Поломки (Faults)',initial_speed_loss:'Потеря скорости (Speed)',initial_ablaze_rating:'Горение (Ablaze)',profile_defeat_disposition:'Исход поражения (killed/knocked_out)'},{id:'vehicle:1',gm_confirmation_id:'',kind:'chariot',driver_id:data.party[0]?.actor_id||'',passenger_ids:[],secure_passenger_ids:[],traction_required:2,traction_present:2,traction_animals:[],initial_faults:0,initial_speed_loss:0,initial_ablaze_rating:0,profile_defeat_disposition:'knocked_out'}],
+  [['scene','vehicle_drives'],'Управление транспортом (Drive)',{id:'Объявление ID',vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',driver_id:'Возница ID',destination_zone:'Индекс зоны',mode:'Режим (Movement)',target_id:'Цель тарана ID',intermediate_zone:'Промежуточная зона'},{id:'drive:1',vehicle_id:'vehicle:1',round_number:1,driver_id:data.party[0]?.actor_id||'',destination_zone:0,mode:'free',target_id:null,intermediate_zone:null}],
+  [['scene','vehicle_attacks'],'Атака транспорта (Attack)',{id:'Объявление ID',vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',attacker_id:'Атакующий ID'},{id:'vehicle-attack:1',vehicle_id:'vehicle:1',round_number:1,attacker_id:'generated-npc:1'}],
+  [['scene','vehicle_animal_attacks'],'Атака животного упряжи (Attack)',{id:'Объявление ID',vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',driver_id:'Возница ID',animal_id:'Животное ID',target_id:'Цель ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'animal-attack:1',vehicle_id:'vehicle:1',round_number:1,driver_id:data.party[0]?.actor_id||'',animal_id:'',target_id:'generated-npc:1',gm_confirmation_id:''}],
+  [['scene','vehicle_traction_losses'],'Потеря тяги (Fault)',{vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',animal_id:'Животное ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{vehicle_id:'vehicle:1',round_number:1,animal_id:'',gm_confirmation_id:''}],
+  [['scene','vehicle_skittish'],'Испуганная упряжь (Skittish)',{id:'Объявление ID',vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',driver_id:'Возница ID',animal_ids:'Животные ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'skittish:1',vehicle_id:'vehicle:1',round_number:1,driver_id:data.party[0]?.actor_id||'',animal_ids:[],gm_confirmation_id:''}],
+  [['scene','vehicle_traction_recoveries'],'Восстановление животного (Recover)',{id:'Объявление ID',vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',driver_id:'Возница ID',animal_id:'Животное ID',condition:'Состояние (staggered/blinded)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'animal-recover:1',vehicle_id:'vehicle:1',round_number:1,driver_id:data.party[0]?.actor_id||'',animal_id:'',condition:'staggered',gm_confirmation_id:''}],
+  [['scene','vehicle_boardings'],'Посадка и сход (Boarding)',{id:'Объявление ID',vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',actor_id:'Участник ID',mode:'Режим (board/leave)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'boarding:1',vehicle_id:'vehicle:1',round_number:1,actor_id:data.party[0]?.actor_id||'',mode:'board',gm_confirmation_id:''}],
+  [['scene','vehicle_douses'],'Тушение транспорта (Douse)',{id:'Объявление ID',vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',actor_id:'Участник ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'douse:1',vehicle_id:'vehicle:1',round_number:1,actor_id:data.party[0]?.actor_id||'',gm_confirmation_id:''}],
+  [['scene','vehicle_luggage'],'Потерянный багаж (Lost Luggage)',{vehicle_id:'Транспорт ID',round_number:'Раунд (Round)',owner_id:'Владелец ID',weapon_id:'Физический предмет ID',catcher_id:'Ловящий ID'},{vehicle_id:'vehicle:1',round_number:1,owner_id:data.party[0]?.actor_id||'',weapon_id:'',catcher_id:null}],
+  [['scene','npc_grudge_policies'],'Свести счёты (Grudges to Settle)',{actor_id:'Шахтёр ID',focus_actor_id:'Противник ID'},{actor_id:'generated-npc:1',focus_actor_id:data.party[0]?.actor_id||''}],
+  [['scene','wilderness_zones'],'Дикая местность (Wilderness)',{index:'Индекс зоны',gm_confirmation_id:'Подтверждение ведущего (GM)',wilderness:'Дикая местность (Wilderness)',woodland:'Лес (Woodland)',vegetation:'Растительность (Vegetation)',woodland_difficult_terrain:'Лесная сложная местность (Difficult Terrain)',ruins_difficult_terrain:'Руины (Difficult Terrain)',vertical_difficult_terrain:'Вертикальное препятствие (Difficult Terrain)'},{index:0,gm_confirmation_id:'',wilderness:true,woodland:false,vegetation:false,woodland_difficult_terrain:false,ruins_difficult_terrain:false,vertical_difficult_terrain:false}],
+  [['scene','innate_tanglefoot'],'Путы (Tanglefoot)',{actor_id:'Жрец ID',round_number:'Раунд (Round)',zone:'Индекс зоны',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:'generated-npc:1',round_number:1,zone:0,gm_confirmation_id:''}],
+  [['scene','vampire_sunlight'],'Солнечный свет (Sunlight)',{caster_id:'Вампир ID',gm_confirmation_id:'Подтверждение ведущего (GM)',zones:'Зоны через запятую',rounds:'Раунды через запятую'},{caster_id:'generated-npc:1',gm_confirmation_id:'',zones:[0],rounds:[1]}],
+  [['scene','vampire_weaknesses'],'Уязвимость вампира (Weakness)',{caster_id:'Вампир ID',gm_confirmation_id:'Подтверждение ведущего (GM)',kind:'Источник слабости',round_number:'Раунд (Round)',source_id:'Источник ID'},{caster_id:'generated-npc:1',gm_confirmation_id:'',kind:'silver',round_number:1,source_id:''}],
+  [['scene','vampire_dark_master_choices'],'Тёмный владыка ночи (Night’s Dark Master)',{caster_id:'Вампир ID',round_number:'Раунд (Round)',kind:'Выбранная слабость',gm_confirmation_id:'Подтверждение ведущего (GM)'},{caster_id:'generated-npc:1',round_number:1,kind:'sunlight',gm_confirmation_id:''}],
+  [['scene','npc_dwellers_hazards'],'Обитатели глубин (Dwellers Below)',{caster_id:'Некромант ID',gm_confirmation_id:'Подтверждение ведущего (GM)',triggers:'Моменты воздействия через запятую',profile_defeat_disposition:'Исход поражения (killed/knocked_out)'},{caster_id:'generated-npc:1',gm_confirmation_id:'',triggers:['appearance'],profile_defeat_disposition:'knocked_out'}],
+  [['scene','swarm_environmental_tests'],'Уничтожение роя (Swarm Extermination)',{actor_id:'Действующий ID',target_id:'Рой ID',round_number:'Раунд (Round)',skill:'Навык (Skill)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:'pc',target_id:'generated-npc:1',round_number:1,skill:'brawn',gm_confirmation_id:''}],
+  [['scene','brayhorn_uses'],'Рог зверолюдей (Brayhorn)',{id:'Объявление ID',actor_id:'Вождь ID',round_number:'Раунд (Round)',recipients:'Получатели и выбор (JSON)'},{id:'brayhorn:1',actor_id:'generated-npc:1',round_number:1,recipients:[{actor_id:'generated-npc:1',choice:'remove_staggered'}]}],
+  [['scene','changelings'],'Подменыш (Changeling)',{actor_id:'NPC ID',gm_confirmation_id:'Подтверждение ведущего (GM)',humanoid_identity_id:'Личность ID',murder_aspect_round:'Раунд смены облика (необязательно)',disguise_round:'Раунд возврата (необязательно)',observations:'Наблюдения (JSON)'},{actor_id:'generated-npc:1',gm_confirmation_id:'',humanoid_identity_id:'',observations:[]}],
+  [['scene','shimmering_twins'],'Мерцающий двойник (Shimmering Twin)',{caster_id:'Ведьма ID',zone:'Индекс зоны',gm_confirmation_id:'Подтверждение ведущего (GM)'},{caster_id:'generated-npc:1',zone:0,gm_confirmation_id:''}],
+  [['scene','charging_bulls'],'Атака быка (Charging Bull)',{actor_id:'Минотавр ID',round_number:'Раунд (Round)',zone_id:'Целевая зона ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:'generated-npc:1',round_number:1,zone_id:'arena:zone:0',gm_confirmation_id:''}],
+  [['scene','ogre_throws'],'Могучий бросок (Mighty Throw)',{actor_id:'Огр ID',round_number:'Раунд (Round)',zone_id:'Зона приземления ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:'generated-npc:1',round_number:1,zone_id:'arena:zone:0',gm_confirmation_id:''}],
+  [['scene','giant_throws'],'Бросок Великана (Get Lost)',{actor_id:'Великан ID',round_number:'Раунд (Round)',zone_id:'Зона приземления ID',gm_confirmation_id:'Подтверждение ведущего (GM)',on_top_actor_id:'Цель приземления ID (необязательно)',on_top_body:'Тело цели (first/second)'},{actor_id:'generated-npc:1',round_number:1,zone_id:'arena:zone:0',gm_confirmation_id:''}],
+  [['scene','cunning_plans'],'Хитрый план (Cunning Plan)',{actor_id:'Гоблин ID',round_number:'Раунд (Round)',zone_id:'Зона ID',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:'generated-npc:1',round_number:1,zone_id:'arena:zone:0',gm_confirmation_id:''}],
+  [['scene','battle_howls'],'Боевой вой (Battle Howl)',{actor_id:'Говорящий ID',round_number:'Раунд (Round)',listener_ids:'Слышащие союзники через запятую',gm_confirmation_id:'Подтверждение ведущего (GM)'},{actor_id:'generated-npc:1',round_number:1,listener_ids:['generated-npc:2'],gm_confirmation_id:''}],
+  [['scene','cooler_heads_uses'],'Хладнокровие (Cooler Heads Prevail)',{id:'ID действия',actor_id:'Говорящий ID',round_number:'Раунд (Round)',target_ids:'Цели по порядку, через запятую',target_bodies:'Тела Билокации (Bilocation, JSON)',gm_confirmation_id:'Подтверждение ведущего (GM)'},{id:'cooler-heads-1',actor_id:'generated-npc:1',round_number:1,target_ids:['generated-npc:2'],target_bodies:[],gm_confirmation_id:''}]
+ ]){
+  const section=node('div',undefined,'scene-blocking');section.append(node('h4',title));
+  const rows=path.reduce((value,key)=>value?.[key],data)||[];
+  for(const [index,value] of rows.entries()){
+   const row=node('div',undefined,'visual-fields');
+   for(const [key,label] of Object.entries(fields)){
+    if(['target_ids','listener_ids','passenger_ids','secure_passenger_ids','animal_ids'].includes(key))inputField(row,label,[...path,index,key],(value[key]||[]).join(', '),null,raw=>editRequest([...path,index,key],raw.split(',').map(id=>id.trim()).filter(Boolean)));
+    else if(key==='physical')inputField(row,label,[...path,index,key],value[key]==null?'':JSON.stringify(value[key]),null,raw=>editRequest([...path,index,key],raw.trim()===''?null:JSON.parse(raw)));
+    else if(key.endsWith('_arrival_source'))inputField(row,label,[...path,index,key],value[key]==null?'':JSON.stringify(value[key]),null,raw=>{
+     const next={...value},identifier=key.replace(/_arrival_source$/,'_id');
+     if(raw.trim()==='')delete next[key];else{next[key]=JSON.parse(raw);delete next[identifier];}
+     editRequest([...path,index],next);
+    });
+    else if(Object.hasOwn(fields,key.replace(/_id$/,'_arrival_source'))&&key.endsWith('_id'))inputField(row,label,[...path,index,key],value[key]??'',null,raw=>{
+     const next={...value};
+     if(raw.trim()==='')delete next[key];else{next[key]=raw.trim();delete next[key.replace(/_id$/,'_arrival_source')];}
+     editRequest([...path,index],next);
+    });
+    else if(key==='recipients'||key==='observations'||key==='target_bodies'||key==='traction_animals')inputField(row,label,[...path,index,key],JSON.stringify(value[key]||[]),null,raw=>{const parsed=JSON.parse(raw);if(!Array.isArray(parsed))throw Error('Ожидается массив.');editRequest([...path,index,key],parsed);});
+    else if(key==='zones'||key==='rounds'||key==='triggers')inputField(row,label,[...path,index,key],(value[key]||[]).join(', '),null,raw=>editRequest([...path,index,key],raw.split(',').map(item=>item.trim()).filter(Boolean).map(item=>key==='triggers'?item:integer(item))));
+    else if(path[1]==='trained_pets'&&key==='kind')inputField(row,label,[...path,index,key],value[key],{dog:'Собака (Dog)',hunting_bird:'Ловчая птица (Hunting Bird)'});
+    else if(path[1]==='combat_vehicles'&&key==='kind')inputField(row,label,[...path,index,key],value[key],{trade_cart:'Торговая телега (Trade Cart)',light_chariot:'Лёгкая колесница (Light Chariot)',chariot:'Колесница (Chariot)',personal_coach:'Личная карета (Personal Coach)',stagecoach:'Дилижанс (Stagecoach)',travelling_stage:'Передвижная сцена (Travelling Stage)',baggage_wagon:'Повозка (Baggage Wagon)',pump_wagon:'Помповая повозка (Pump Wagon)'},kind=>editRequest([...path,index],{...value,kind,traction_required:kind==='pump_wagon'?null:kind==='trade_cart'?1:2,traction_present:kind==='pump_wagon'?null:kind==='trade_cart'?1:2,traction_animals:[]}));
+    else if(path[1]==='vehicle_drives'&&key==='mode')inputField(row,label,[...path,index,key],value[key],{free:'Свободное перемещение (Free)',manoeuvre:'Манёвр (Manoeuvre)',ram:'Таран (Ram)'});
+    else if(['intermediate_zone','traction_required','traction_present','murder_aspect_round','disguise_round'].includes(key))inputField(row,label,[...path,index,key],String(value[key]??''),null,raw=>editRequest([...path,index,key],raw.trim()===''?null:integer(raw)));
+    else if(defaults[key]===null)inputField(row,label,[...path,index,key],value[key]??'',null,raw=>editRequest([...path,index,key],raw||null));
+    else if(typeof defaults[key]==='number')inputField(row,label,[...path,index,key],value[key]??defaults[key],null,raw=>editRequest([...path,index,key],integer(raw)));
+    else if(typeof defaults[key]==='boolean')inputField(row,label,[...path,index,key],value[key]??defaults[key]);
+    else if(key==='on_top_body')inputField(row,label,[...path,index,key],value[key]??'',{ '':'Обычная цель', first:'Первое тело', second:'Второе тело'},raw=>editRequest([...path,index,key],raw||null));
+    else if(key==='on_top_actor_id')inputField(row,label,[...path,index,key],value[key]??'',null,raw=>editRequest([...path,index,key],raw||null));
+    else inputField(row,label,[...path,index,key],value[key]);
+   }
+   const remove=actionButton('remove','Удалить объявление',true);remove.onclick=()=>editRequest(path,rows.filter((_,i)=>i!==index));row.append(remove);section.append(row);
+  }
+  const add=actionButton('add','Добавить объявление');add.onclick=()=>editRequest(path,[...rows,defaults]);section.append(add);sceneGrid.append(section);
+ }
+ {
+  const group=node('div',undefined,'scene-blocking'),retreat=data.scene?.group_retreat;
+  group.append(node('h4','Групповое отступление (Retreat)'));
+  inputField(group,'Объявлено (Retreat)',['scene','group_retreat'],Boolean(retreat),null,enabled=>editRequest(['scene','group_retreat'],enabled?{id:'retreat:1',gm_confirmation_id:'',round_number:1,initiator_id:data.party[0]?.actor_id||'',consenting_pc_ids:data.party.map(row=>row.actor_id)}:null));
+  if(retreat){
+   for(const [key,label] of Object.entries({id:'ID',gm_confirmation_id:'Подтверждение ведущего (GM)',initiator_id:'Инициатор ID',rearguard_id:'Арьергард ID',price_actor_id:'PC для цены ID',valuable_weapon_id:'Ценный предмет ID',misfortune_id:'Несчастье (Misfortune) ID'}))inputField(group,label,['scene','group_retreat',key],retreat[key]??'',null,raw=>editRequest(['scene','group_retreat',key],raw||null));
+   inputField(group,'Раунд (Round)',['scene','group_retreat','round_number'],retreat.round_number??1);
+   inputField(group,'Цена (Alternative Price)',['scene','group_retreat','alternative_price'],retreat.alternative_price??'none',{none:'Нет',blood:'Кровь (Blood)',materiel:'Снаряжение (Materiel)',misfortune:'Несчастье (Misfortune)'},raw=>editRequest(['scene','group_retreat','alternative_price'],raw==='none'?null:raw));
+   for(const [key,label] of Object.entries({consenting_pc_ids:'Согласившиеся PC',pursuer_ids:'Преследователи (Pursuers)',watch_call_ids:'Вызовы стражи ID'}))inputField(group,label,['scene','group_retreat',key],(retreat[key]||[]).join(', '),null,raw=>editRequest(['scene','group_retreat',key],raw.split(',').map(id=>id.trim()).filter(Boolean)));
+   for(const [key,label] of Object.entries({escape_choices:'Выборы побега (Escape Choices)',ally_fates:'Исходы союзников (JSON)',arrival_pursuers:'Прибывшие преследователи (JSON)'}))inputField(group,label,['scene','group_retreat',key],JSON.stringify(retreat[key]||[]),null,raw=>editRequest(['scene','group_retreat',key],JSON.parse(raw)));
+   inputField(group,'Бросок осложнений (Run For Your Lives)',['scene','group_retreat','roll_multiple_complications'],retreat.roll_multiple_complications??false);
+  }
+  sceneGrid.append(group);
+ }
  const companions=node('div',undefined,'scene-blocking'),companionsInput=inputField(companions,'Спешенные животные (Mounts) — участники боя',['scene','dismounted_mounts_are_combatants'],data.scene?.dismounted_mounts_are_combatants??false);
- const companionsHint=node('p','Решение ведущего (GM): учитывать оставшихся без всадника животных (Mounts) как участников боя. По умолчанию они не участвуют; тактика ожидания и восстановления (Recover) сохраняется.','visual-note');companionsHint.id='scene-dismounted-mount-combatants-hint';companionsInput.setAttribute('aria-describedby',companionsHint.id);companions.append(companionsHint);sceneGrid.append(companions);
+ const companionsHint=node('p','Решение ведущего (GM): учитывать оставшихся без всадника животных (Mounts) как участников боя. Обычные животные используют ожидание и восстановление (Recover). Отделившиеся Чудовища (Monstrosities) продолжают бой самостоятельно.','visual-note');companionsHint.id='scene-dismounted-mount-combatants-hint';companionsInput.setAttribute('aria-describedby',companionsHint.id);companions.append(companionsHint);sceneGrid.append(companions);
  const acoustics=node('div',undefined,'scene-blocking'),music=data.scene?.music_acoustics;
  inputField(acoustics,'Слышимость музыки (Battlefield Musician)',['scene','music_acoustics'],music==null?'none':'configured',{none:'Факт не задан',configured:'Задать условия слышимости'},value=>editRequest(['scene','music_acoustics'],value==='none'?null:{audible_confirmed:true,blocked_zone_pairs:[]}));
  if(music!=null){
@@ -175,6 +414,8 @@ function renderRequestVisual(data){
  acoustics.append(node('p','Явное решение ведущего (GM) о слышимости по сцене; указанные пары Зон (Zones) исключаются. Средняя дистанция (Medium Range) ограничивает вдохновение, а слышимость сигналов задаётся отдельно от дальности.','visual-note'));sceneGrid.append(acoustics);
  const platterLabel=node('label','Блюдо мира (Platter of Peace)'),platterEditor=node('textarea');platterEditor.rows=3;platterEditor.value=pretty(data.scene?.platter_of_peace||null);platterEditor.dataset.path='scene/platter_of_peace';platterEditor.setAttribute('aria-label','Блюдо мира (Platter of Peace)');
  platterEditor.onchange=()=>{try{const value=JSON.parse(platterEditor.value),current={...read().scene};if(value===null)delete current.platter_of_peace;else current.platter_of_peace=value;editRequest(['scene'],current);}catch(error){message(error.message,'error');}};platterLabel.append(platterEditor);sceneGrid.append(platterLabel);
+ const watchLabel=node('label','Подкрепление стражника (Whistleblower)'),watchEditor=node('textarea');watchEditor.rows=4;watchEditor.value=pretty(data.scene?.whistleblower_calls||[]);watchEditor.dataset.path='scene/whistleblower_calls';watchEditor.setAttribute('aria-label','Подкрепление стражника (Whistleblower)');
+ watchEditor.onchange=()=>{try{const value=JSON.parse(watchEditor.value);if(!Array.isArray(value))throw new Error('Ожидается список объявлений (Array)');editRequest(['scene','whistleblower_calls'],value);}catch(error){message(error.message,'error');}};watchLabel.append(watchEditor);sceneGrid.append(watchLabel);
  renderSurgeryRiskPolicy(sceneGrid,data.scene||{});
  scene.append(sceneGrid);scene.append(node('p','Начало новой сессии: персонажи здоровы, Судьба (Fate) и талант Удачливый (Lucky) доступны полностью. Решения и расход ресурсов рассчитываются в каждом бою.','visual-note'));root.append(scene);
  const advanced=node('details',undefined,'visual-card');advanced.open=!!data.search_space;advanced.append(node('summary','Ограничения генерации NPC — необязательно'));
@@ -201,17 +442,70 @@ function renderRequestVisual(data){
  space.append(grid);
  const choices=node('div',undefined,'visual-fields');
  const bodyChoices=Object.fromEntries(bodyArmourIds.map(key=>[key,armourNames[key]]));
- const choiceDefaults={injury_policy:['minion'],secondary_armour:[null],helmet:[null],barding:[false],initial_loaded:[true],weapon_grip:['1h','2h'],mount:[null],rider_kind:['human','elf','other'],allowed_origins:[null],allowed_statuses:[null],musician_instrument_hands:[1,2]};
+ const choiceDefaults={injury_policy:['minion'],secondary_armour:[null],helmet:[null],barding:[false],initial_loaded:[true],weapon_grip:['1h','2h'],mount:[null],rider_kind:Object.keys(riderKindNames).filter(id=>id!=='none'),allowed_origins:[null],allowed_statuses:[null],musician_instrument_hands:[1,2]};
  const choiceTitles={injury_policy:'Тип ранений NPC (NPC Wounds)',weapon:'Оружие (Weapons)',armour:'Броня (Armour)',secondary_armour:'Дополнительный комплект (Layered Armour)',helmet:'Шлем (Helmet)',shield:'Щит (Shield)',barding:'Конская броня (Barding)',initial_loaded:'Начальный заряд (Loaded)',weapon_grip:'Хват копья / древкового оружия (Grip)',mount:'Ездовое животное (Mount)',rider_kind:'Происхождение всадника (Rider)',allowed_origins:'Происхождение (Origin)',allowed_statuses:'Общественное положение (Status)',musician_instrument_hands:'Хват инструментов (Musician’s Gear)'};
- for(const [key,options] of [['injury_policy',{minion:'Миньон (Minion)',champion:'Чемпион (Champion)'}],['weapon',Object.fromEntries(generatedWeaponIds.map(key=>[key,generatedWeaponNames[key]]))],['armour',{none:'Без брони',...bodyChoices}],['secondary_armour',{none:'Без второго комплекта',...bodyChoices}],['helmet',{none:'Без шлема',helmet:armourNames.helmet,helm_of_the_hunt:armourNames.helm_of_the_hunt}],['shield',{none:'Без щита',shield:armourNames.shield,briarroot_shield:armourNames.briarroot_shield}],['barding',{'false':'Без конской брони','true':armourNames.barding}],['initial_loaded',{'false':'Не заряжено (Unloaded)','true':'Заряжено (Loaded)'}],['weapon_grip',{'1h':'Одна рука (1H)','2h':'Две руки (2H)'}],['mount',combatMountNames],['rider_kind',{human:riderKindNames.human,elf:riderKindNames.elf,other:riderKindNames.other}],['allowed_origins',talentOriginNames],['allowed_statuses',talentStatusNames],['musician_instrument_hands',{'1':'Одна рука (1H)','2':'Две руки (2H)'}]]){
+ for(const [key,options] of [['injury_policy',{minion:'Миньон (Minion)',brute:'Брут (Brute)',champion:'Чемпион (Champion)',monstrosity:'Чудовище (Monstrosity)'}],['weapon',Object.fromEntries(generatedWeaponIds.map(key=>[key,generatedWeaponNames[key]]))],['armour',{none:'Без брони',...bodyChoices}],['secondary_armour',{none:'Без второго комплекта',...bodyChoices}],['helmet',{none:'Без шлема',helmet:armourNames.helmet,helm_of_the_hunt:armourNames.helm_of_the_hunt}],['shield',{none:'Без щита',shield:armourNames.shield,briarroot_shield:armourNames.briarroot_shield}],['barding',{'false':'Без конской брони','true':armourNames.barding}],['initial_loaded',{'false':'Не заряжено (Unloaded)','true':'Заряжено (Loaded)'}],['weapon_grip',{'1h':'Одна рука (1H)','2h':'Две руки (2H)'}],['mount',combatMountNames],['rider_kind',Object.fromEntries(Object.entries(riderKindNames).filter(([id])=>id!=='none'))],['allowed_origins',talentOriginNames],['allowed_statuses',talentStatusNames],['musician_instrument_hands',{'1':'Одна рука (1H)','2':'Две руки (2H)'}]]){
   if(key==='allowed_origins'&&!valourAllowed&&!longbeardAllowed&&!Array.isArray(data.search_space?.[key]))continue;
   if(key==='allowed_statuses'&&!vouchAllowed&&!Array.isArray(data.search_space?.[key]))continue;
   if(key==='musician_instrument_hands'&&!musicAllowed&&!Array.isArray(data.search_space?.[key]))continue;
   const group=node('div');group.append(node('h4',choiceTitles[key]));
   for(const [raw,name] of Object.entries(options)){
    const value=key==='musician_instrument_hands'?Number(raw):['barding','initial_loaded'].includes(key)?raw==='true':raw==='none'?null:raw,label=node('label',name,'toggle-field'),input=node('input');input.type='checkbox';input.checked=(data.search_space?.[key]||choiceDefaults[key]||[]).includes(value);input.dataset.path='search_space/'+key+'/'+raw;if(armourHints[raw])label.title=armourHints[raw];
-   input.addEventListener('change',()=>{const current=read().search_space,values=[...(current[key]||choiceDefaults[key]||[])];current[key]=input.checked?[...values,value]:values.filter(v=>v!==value);if(['armour','secondary_armour'].includes(key)&&!['armour','secondary_armour'].some(axis=>(current[axis]||[]).includes('armour_of_agilulf')))current.agilulf_code_confirmed=null;if(key==='weapon'&&!current.weapon.includes('ogre_pistol'))current.ogre_fit_confirmed=null;editRequest(['search_space'],current);});label.prepend(input);group.append(label);
+   input.addEventListener('change',()=>{const current=read().search_space,values=[...(current[key]||choiceDefaults[key]||[])];current[key]=input.checked?[...values,value]:values.filter(v=>v!==value);if(['armour','secondary_armour'].includes(key)&&!['armour','secondary_armour'].some(axis=>(current[axis]||[]).includes('armour_of_agilulf')))current.agilulf_code_confirmed=null;if(key==='weapon'&&!current.weapon.includes('ogre_pistol'))current.ogre_fit_confirmed=null;if(key==='injury_policy'&&!current.injury_policy.includes('brute'))delete current.allowed_brute_wound_sources;if(key==='injury_policy'&&!current.injury_policy.includes('minion'))delete current.allowed_swarm_sources;editRequest(['search_space'],current);});label.prepend(input);group.append(label);
   }choices.append(group);
+ }
+ if((data.search_space?.injury_policy||[]).some(role=>['brute','monstrosity'].includes(role))){
+  const limit=inputField(choices,'Допустимые пределы профильных ран (Wounds)',['search_space','wound_limit'],(data.search_space.wound_limit||[]).join(', '),null,raw=>{const values=raw.trim().split(/[,;\s]+/).map(integer);if(!values.length||values.some(value=>value<2)||new Set(values).size!==values.length)throw Error('Укажите различные пределы ран от двух.');editRequest(['search_space','wound_limit'],values);});limit.required=true;
+ }
+ {
+  const group=node('div');group.append(node('h4','Врождённые способности (Abilities)'));
+  const sources=data.search_space?.allowed_support_sources||[];
+  for(const [index,source] of sources.entries()){
+   const profile=node('div');npcSupportFields(profile,['search_space','allowed_support_sources',index],source);
+   const remove=actionButton('remove','Удалить источник',true);remove.onclick=()=>editRequest(['search_space','allowed_support_sources'],sources.filter((_,i)=>i!==index));profile.append(remove);group.append(profile);
+  }
+  const add=actionButton('add','Добавить источник',true);add.onclick=()=>editRequest(['search_space','allowed_support_sources'],[...sources,{gm_confirmation_id:'',automatic_help:'horde'}]);group.append(add);choices.append(group);
+ }
+ if((data.search_space?.injury_policy||[]).includes('minion')){
+  const group=node('div');group.append(node('h4','Рои (Swarms)'));const sources=data.search_space.allowed_swarm_sources||[];
+  for(const [index,source] of sources.entries()){
+   const path=['search_space','allowed_swarm_sources',index];
+   inputField(group,'Необходимые успехи (Exacting Test)',[...path,'extermination_successes'],source.extermination_successes).min='1';
+   inputField(group,'Подтверждение ведущего (GM)',[...path,'gm_confirmation_id'],source.gm_confirmation_id);
+   const remove=actionButton('remove','Удалить источник роя',true);remove.onclick=()=>editRequest(['search_space','allowed_swarm_sources'],sources.filter((_,i)=>i!==index));group.append(remove);
+  }
+  const add=actionButton('add','Добавить рой (Swarm)',true);add.onclick=()=>editRequest(['search_space','allowed_swarm_sources'],[...sources,{extermination_successes:5,gm_confirmation_id:''}]);group.append(add);choices.append(group);
+ }
+ {
+  const group=node('div');group.append(node('h4','Природный бой (Natural Attacks)'));
+  const sources=data.search_space.allowed_natural_combat_sources||[];
+  for(const [index,source] of sources.entries()){
+   const profile=node('div');naturalCombatFields(profile,['search_space','allowed_natural_combat_sources',index],source);
+   const remove=actionButton('remove','Удалить профиль',true);remove.onclick=()=>editRequest(['search_space','allowed_natural_combat_sources'],sources.filter((_,i)=>i!==index));profile.append(remove);group.append(profile);
+  }
+  const add=actionButton('add','Добавить профиль',true);add.onclick=()=>editRequest(['search_space','allowed_natural_combat_sources'],[...sources,{gm_confirmation_id:'',attacks:[{id:'claws',skill:'melee',damage_modifier:0}]}]);group.append(add);choices.append(group);
+ }
+ if((data.search_space?.injury_policy||[]).includes('brute')){
+  const group=node('div');group.append(node('h4','Эффекты ран Брутов (Brutes)'));
+  group.append(node('p','Базовый профиль без особых эффектов включён. Дополнительные варианты требуют подтверждения ведущего.','visual-note'));
+  const sources=data.search_space.allowed_brute_wound_sources||[];
+  for(const [index,source] of sources.entries()){
+   const profile=node('div');bruteWoundFields(profile,['search_space','allowed_brute_wound_sources',index],source);
+   const remove=actionButton('remove','Удалить профиль',true);remove.onclick=()=>editRequest(['search_space','allowed_brute_wound_sources'],sources.filter((_,i)=>i!==index));profile.append(remove);group.append(profile);
+  }
+  const add=actionButton('add','Добавить профиль',true);add.onclick=()=>editRequest(['search_space','allowed_brute_wound_sources'],[...sources,{gm_confirmation_id:''}]);group.append(add);choices.append(group);
+ }
+ if((data.search_space?.injury_policy||[]).includes('monstrosity')){
+  const group=node('div');group.append(node('h4','Чудовища (Monstrosities)'));
+  const sources=data.search_space.allowed_monstrosity_sources||[];
+  for(const [index,source] of sources.entries()){
+   inputField(group,'Размер (Size)',['search_space','allowed_monstrosity_sources',index,'size'],source.size,null,raw=>{const value=integer(raw);if(value<1)throw Error('Размер должен быть положительным.');editRequest(['search_space','allowed_monstrosity_sources',index,'size'],value);});
+   inputField(group,'Подтверждение ведущего (GM)',['search_space','allowed_monstrosity_sources',index,'gm_confirmation_id'],source.gm_confirmation_id);
+   inputField(group,'Реакция (Reaction)',['search_space','allowed_monstrosity_sources',index,'reaction'],source.reaction,{undead_monstrosity:'Неживое чудовище (Undead Monstrosity)',monstrous_flight:'Чудовищный полёт (Monstrous Flight)',unsteady:'Нетвёрдая опора (Unsteady)',monstrous_regeneration:'Чудовищная регенерация (Monstrous Regeneration)'});
+   monsterNaturalAttacks(group,['search_space','allowed_monstrosity_sources',index],source);
+   const remove=actionButton('remove','Удалить профиль',true);remove.onclick=()=>editRequest(['search_space','allowed_monstrosity_sources'],sources.filter((_,i)=>i!==index));group.append(remove);
+  }
+  const add=actionButton('add','Добавить профиль',true);add.onclick=()=>editRequest(['search_space','allowed_monstrosity_sources'],[...sources,{size:1,reaction:'undead_monstrosity',gm_confirmation_id:''}]);group.append(add);choices.append(group);
  }
  const talismans=node('div');talismans.append(node('h4','Талисманы (Talismans)'));
  const talismanOptions=[null,...Object.keys(talismanNames).filter(kind=>kind!=='none'&&kind!=='luckstone').map(kind=>({kind,initial_lucky_dice:0})),...[0,1,2,3].map(initial_lucky_dice=>({kind:'luckstone',initial_lucky_dice})),...(data.search_space?.talisman||[]).filter(source=>source?.uses?.length)];
@@ -331,7 +625,7 @@ function renderResultVisual(result,root=byId('result-visual')){
   const statistics=card(dirty?'Статистика исходного состава':'Статистика');statistics.classList.add('result-statistics');
   if(dirty)statistics.append(node('span','Черновик · оценки неактуальны','badge draft-badge'));
   else statistics.append(targetAssessmentBadge(candidate,validated));
-  const metrics=node('div',undefined,'result-metrics');for(const [title,value] of [['Победы игроков',percent(candidate.win_rate)],['Средние раунды',Number(candidate.mean_started_rounds).toFixed(2)],['Симуляций',candidate.trials]]){const item=node('div',title);item.append(node('strong',value));metrics.append(item);}statistics.append(metrics);
+  const metrics=node('div',undefined,'result-metrics');for(const [title,value] of [['Победы игроков',percent(candidate.win_rate)],['Средние раунды',Number(candidate.mean_started_rounds).toFixed(2)],['Симуляций',candidate.trials]]){const item=node('div',title);item.append(node('strong',value));metrics.append(item);}if(candidate.party_retreated_count){const item=node('div','Отступления (Retreat)');item.append(node('strong',candidate.party_retreated_count));metrics.append(item);}statistics.append(metrics);
   if(candidate.win_interval_95)statistics.append(node('p','Интервал оценки побед (95%): '+candidate.win_interval_95.map(percent).join(' — '),'visual-note'));
   const assessment=candidate.target_assessment;
   const targetNote=node('p',(dirty?'Исходные оценки':assessment.status==='unsupported'?'Оценки с неподдержанными исходами':'По оценкам выборки')+': победы '+(assessment.win_rate_in_range?'в допуске':'вне допуска')+' ±10 п.п. · раунды '+(assessment.started_rounds_in_range?'в допуске':'вне допуска')+' ±1.','visual-note target-assessment-note');
@@ -351,15 +645,20 @@ function renderResultVisual(result,root=byId('result-visual')){
   const outcomes=candidate.outcomes||{};statistics.append(node('p','Победы: '+outcomes.objective_achieved+' · Поражения: '+outcomes.party_defeated+' · Лимит раундов: '+outcomes.round_limit+' · Неподдержанные ситуации: '+outcomes.unsupported_path,'visual-note'));box.append(statistics);
   for(const [index,npc] of (npcs||[]).entries()){
    const creature=card('Противник '+(index+1));creature.classList.add('npc-card');creature.querySelector('h3').classList.add('npc-heading');creature.querySelector('h3').append(npcFileControls(candidate,index,result));const tables=node('div',undefined,'npc-stat-tables');tables.append(npcStatTable('Характеристики (Characteristics)',Object.keys(characteristicTerms),{...(npc.talent_facts||{}),...npc,...(npc.ranged||{})}),npcStatTable('Навыки (Skills)',Object.keys(skillTerms),{...(npc.talent_facts||{}),...npc,...(npc.ranged||{})}));creature.append(tables);
+   const role=npc.injury_policy||'minion';creature.append(node('p',({minion:'Приспешник (Minion)',brute:'Брут (Brute)',champion:'Чемпион (Champion)',monstrosity:'Чудовище (Monstrosity)'}[role]||role)+(['brute','monstrosity'].includes(role)?' · Предел ран (Wounds): '+npc.wound_limit:''),'visual-note'));
    const loadout=node('dl',undefined,'npc-loadout');
    const weaponTags=(npc.weapons||[]).map(item=>{const weapon=generatedWeaponNames[item.weapon]||item.weapon;
    const weaponHint=twoHandedWeaponHints[item.weapon]||{pistol:'Одноручное, оптимальная дальность (Optimum Range) Close–Short; Урон (Damage)5, игнорирует броню; Перезарядка (Reload)3 успеха.',repeater_pistol:'Одноручное, оптимальная дальность (Optimum Range) Close–Short; Урон (Damage)5, игнорирует броню. Возможный залп +2d открывает Перезарядку (Reload)3 успеха; режим выбирается автоматически.',repeater_handbow:'Одноручное, оптимальная дальность (Optimum Range) Close–Short; Урон (Damage)4. Возможный залп +1d открывает Перезарядку (Reload)3 успеха; режим выбирается автоматически.',knuckledusters:'Одноручное (1H), атака Грубой силой (Brawn); Damage = Strength − 1. Не даёт Защиту (Defence). +1d к Скрытности (Stealth) для сокрытия.',cavalry_spear:'Одноручное (1H), дальность Close–Short; Damage = Strength. +1d к Ближнему бою (Melee) при верховом Натиске (Charge).',lance:'Одноручное (1H), Close Range; Damage = Strength + 1. Верховой Натиск (Charge) даёт +1d к Melee и +1 Damage; нельзя применять Dual Wield.',dagger:'Одноручное, Close Range; Damage = Strength − 1. +1d к Stealth для сокрытия.',staff:'Одноручное, Close Range; Damage = Strength. +1d к Athletics при пересечении Difficult Terrain.',axe:'Одноручное, Close Range; Damage = Strength. +1 Damage против бронированной (armoured) цели.',sword:'Одноручное, Close Range; Damage = Strength. +1d к Защите (Defence), пока владелец не Ошеломлён (Staggered).',warhammer:'Одноручное, Close Range; Damage = Strength. +1d к Ближнему бою (Melee) против Ошеломлённой (Staggered) цели.',morning_star:'Одноручное, Close Range; Damage = Strength + 1. −1d к Ближнему бою (Melee), пока владелец Ошеломлён (Staggered); нельзя применять dual wield.',pickaxe:'Двуручное (2H), Close Range; Damage = Strength + 1. +1d к Труду (Toil) при добыче ресурсов.',flail:'Двуручное (2H), Close Range; Damage = Strength + 3. −2d к Ближнему бою (Melee) при Staggered.',billhook:'Двуручное (2H), Close Range; Damage = Strength + 2. +1d к Ближнему бою (Melee) против верховой цели (mounted enemy).',halberd:'Двуручное (2H), Close Range; Damage = Strength + 2. +1 Damage против бронированной (armoured) цели.',glaive:'Двуручное (2H), Close Range; Damage = Strength + 2. +1d к Защите (Defence) при отсутствии Staggered.',greataxe:'Двуручное (2H), Close Range; Damage = Strength + 3. −1d к Ближнему бою (Melee); +1 Damage против бронированной (armoured) цели.',greatsword:'Двуручное (2H), Close Range; Damage = Strength + 3. −1d к Ближнему бою (Melee); +1d к Защите (Defence) при отсутствии Staggered.',greathammer:'Двуручное (2H), Close Range; Damage = Strength + 3. −1d к Ближнему бою (Melee); +1d против Staggered enemy.'}[item.weapon]||weapon;const pose=item.location==='carried'?'При себе (Carried)':item.hand==='both'?'В обеих руках (Both Hands)':item.hand==='right'?'В правой руке (Right Hand)':'В левой руке (Left Hand)';return [weapon+(item.quantity>1?' × '+item.quantity:''),weaponHint+' '+pose+'.'+(typeof item.initially_loaded==='boolean'?(item.initially_loaded?' Заряжено (Loaded).':' Не заряжено (Unloaded).'):'')];});
-   if(!(npc.weapons||[]).some(item=>item.location==='held')&&Number.isInteger(npc.brawn))weaponTags.unshift(['Безоружный бой (Unarmed)','Режим атаки Грубой силой (Brawn), не предмет. Успех накладывает Ошеломлён (Staggered); отдельного Damage нет.']);
+   if(!(npc.weapons||[]).some(item=>item.location==='held')&&!(npc.monstrosity||npc.brute_wounds)?.natural_attacks?.length&&!npc.natural_combat&&Number.isInteger(npc.brawn))weaponTags.unshift(['Безоружный бой (Unarmed)','Режим атаки Грубой силой (Brawn), не предмет. Успех накладывает Ошеломлён (Staggered); отдельного Damage нет.']);
    const armourTags=[],protection=npc.armour;
    for(const kind of protection?.body||[])armourTags.push([armourNames[kind]||kind,(armourHints[kind]||kind)+(protection.benefit!==kind?' Преимущества этого комплекта не выбраны; его штрафы сохраняются.':'')]);
    for(const kind of [protection?.helmet,protection?.shield,protection?.barding?'barding':null])if(kind)armourTags.push([armourNames[kind]||kind,armourHints[kind]||kind]);
-   const toolTags=(npc.tools||[]).map(item=>[item.instrument_name||'Инструменты музыканта (Musician’s Gear)',item.hands_required+' рук · '+(heldLocations[item.location]||item.location)]);
+   const toolTags=(npc.tools||[]).map(item=>[item.instrument_name||(item.kind==='grimoire'?'Гримуар (Grimoire)':'Инструменты музыканта (Musician’s Gear)'),item.hands_required+' рук · '+(heldLocations[item.location]||item.location)]);
    const groups=[['Оружие (Weapons)',weaponTags,'Оружие не задано'],['Инструменты (Trade Tools)',toolTags,'Инструменты не заданы'],['Броня (Armour)',armourTags,'Броня не надета'],['Расходники (Consumables)',[],'Генератор пока не выдаёт расходники'],['Таланты (Talents)',(npc.talents||[]).map(t=>[talentLabel(t.id),talentHint(t.id)+(['honour_bound','blessings_of_the_lady'].includes(t.id)&&npc.oath_context?' '+oathContextHint(npc.oath_context):'')]),'Таланты не выбраны']];
+   const natural=[...((npc.monstrosity||npc.brute_wounds)?.natural_attacks||[]),...(npc.natural_combat?.attacks||[])];
+   if(natural.length)groups.push(['Естественные атаки (Natural Attacks)',natural.map(attack=>[attack.id,(skillTerms[attack.skill]?.original||attack.skill)+' · Урон (Damage) '+(npc.strength+attack.damage_modifier)+(attack.disabled_from_wounds!=null?' · отключается от '+attack.disabled_from_wounds+' ран (Wounds)':'')]),'']);
+   if(npc.support)groups.push(['Способности (Abilities)',npcSupportTags(npc.support),'Подтверждение: '+npc.support.gm_confirmation_id]);
+   if(npc.brute_wounds)groups.push(['Эффекты ран (Wounds)',bruteWoundTags(npc.brute_wounds),'Подтверждение: '+npc.brute_wounds.gm_confirmation_id]);
    if(arcaneItemTags(npc.magic?.arcane_items).length)groups.push(['Магические приспособления (Arcane Items)',arcaneItemTags(npc.magic.arcane_items),'']);
    if(npc.consumables?.length)groups.push(['Зелья (Potions)',npc.consumables.map(item=>[(consumableNames[item.kind]||item.kind)+' ×'+item.quantity,item.characteristic?enhancementNames[item.characteristic]:item.id]),'']);
    const enchantedTags=[],enchanted=npc.enchanted_items;

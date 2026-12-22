@@ -47,6 +47,21 @@ from towr.domain.pc_runtime_features import PcMechanism, pc_mechanism_active
 
 def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: TestDecisionProvider) -> PcMeleeProof | PcEncounterStop | None:
     """Return the first actual reaction, stop selection, or None; preserve priority."""
+    grudge=expected_pc_npc_grudge_encounter(state)
+    if grudge is not None:return grudge
+    from towr.domain.pc_troll_stupidity_models import expected_troll_stupidity
+    stupidity = expected_troll_stupidity(state)
+    if stupidity is not None:return stupidity
+    from towr.domain.pc_npc_distraction_models import expected_pc_npc_distraction_expiry
+    distraction_expiry=expected_pc_npc_distraction_expiry(state)
+    if distraction_expiry is not None:return distraction_expiry
+    from towr.domain.pc_whistleblower_models import expected_whistleblower_signal, expected_whistleblower_arrival
+    signal = expected_whistleblower_signal(state)
+    if signal is not None:
+        from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+        return expected_whisper_speech_exhale(state,'whistleblower') or signal
+    arrival = expected_whistleblower_arrival(state)
+    if arrival is not None:return arrival
     from towr.domain.pc_vow_models import expected_questing_recovery
     questing=expected_questing_recovery(state)
     if questing is not None:return questing
@@ -141,6 +156,20 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
     for resolver in (_settle_previous_effect,_resolve_physical_reaction):
         result=resolver(state,rng,decisions)
         if result is not None:return result
+    from towr.domain.pc_vampire_models import expected_vampire_feeding
+    feeding=expected_vampire_feeding(state)
+    if feeding is not None:return feeding
+    from towr.domain.pc_gullet_models import expected_gullet_transition
+    gullet=expected_gullet_transition(state)
+    if gullet is not None:return gullet
+    from towr.domain.pc_battle_howl_models import expected_battle_howl,expected_battle_howl_echo
+    from towr.domain.pc_enchanted_drinks_models import expected_whisper_speech_exhale
+    howl=expected_battle_howl(state)
+    if howl is not None:
+        return expected_whisper_speech_exhale(state,'battle_howl') or howl
+    echo=expected_battle_howl_echo(state)
+    if echo is not None:
+        return expected_whisper_speech_exhale(state,'battle_howl_echo') or echo
     from towr.engine.pc_interceptor_execution import resolve_pc_interceptor
     if state.interceptions:
         # These actual HIT/equipment effects precede the next movement,
@@ -150,13 +179,52 @@ def resolve_pc_reaction_step(state: PcMeleeState, rng: RandomSource, decisions: 
                 expected_npc_shield_drop(state),
                 pc_melee_briarroot_weapon_drop(state) if pc_mechanism_active(state,PcMechanism.BRIARROOT) else None):
             if result is not None:return result
+    from towr.domain.pc_troll_hag_models import execute_whirlpool_drag
+    drag=execute_whirlpool_drag(state,rng,decisions)
+    if drag is not None:return drag
     intercept=resolve_pc_interceptor(state,rng,decisions)
     if intercept is not None:return intercept
+    from towr.domain.pc_vehicle_models import execute_vehicle_consequence
+    vehicle=execute_vehicle_consequence(state,rng,decisions)
+    if vehicle is not None:return vehicle
     for resolver in (_resolve_area_reaction, _resolve_water_reaction,
             _resolve_mounted_critical_reaction, _resolve_magic_reaction):
         result = resolver(state, rng, decisions)
         if result is not None:
             return result
+    from towr.domain.pc_hail_arrow_models import expected_reaction_charge_abandonment
+    abandoned_charge=expected_reaction_charge_abandonment(state)
+    if abandoned_charge is not None:return abandoned_charge
+    from towr.domain.pc_thieving_blighter_models import expected_stolen_item_drop,expected_stolen_item_pickup
+    stolen=expected_stolen_item_drop(state) or expected_stolen_item_pickup(state)
+    if stolen is not None:return stolen
+    from towr.engine.pc_prebattle_people_execution import execute_prebattle_people
+    prebattle=execute_prebattle_people(state,rng,decisions)
+    if prebattle is not None:return prebattle
+    from towr.domain.pc_vehicle_models import execute_vehicle_free_move
+    drive=execute_vehicle_free_move(state,rng,decisions)
+    if drive is not None:return drive
+    from towr.engine.pc_thieving_blighter_execution import execute_thieving_blighter_theft
+    theft=execute_thieving_blighter_theft(state,rng,decisions)
+    if theft is not None:return theft
+    from towr.domain.pc_changeling_models import expected_changeling_transformation,execute_changeling_observation
+    transformation=expected_changeling_transformation(state)
+    if transformation is not None:return transformation
+    observation=execute_changeling_observation(state,rng,decisions)
+    if observation is not None:return observation
+    from towr.domain.pc_giant_models import execute_giant_throw,expected_giant_landing
+    thrown=execute_giant_throw(state,rng,decisions)
+    if thrown is not None:return thrown
+    landing=expected_giant_landing(state)
+    if landing is not None:return landing
+    from towr.domain.pc_innate_priest_models import expected_innate_sigmar
+    innate_sigmar=expected_innate_sigmar(state)
+    if innate_sigmar is not None:return innate_sigmar
+    from towr.domain.pc_cunning_plan_models import expected_cunning_plan_signal,execute_pc_cunning_plan_retreat
+    plan=expected_cunning_plan_signal(state)
+    if plan is not None:return expected_whisper_speech_exhale(state,'cunning_plan') or plan
+    retreat=execute_pc_cunning_plan_retreat(state,rng,decisions)
+    if retreat is not None:return retreat
     from towr.engine.pc_silver_horn_execution import expected_silver_horn_step
     horn=expected_silver_horn_step(state,rng,decisions)
     if horn is not None:return horn
@@ -313,8 +381,9 @@ def _resolve_physical_reaction(state, rng, decisions):
     if lost_weapon is not None:
         return lost_weapon
     # Wound/equipment losses above also apply without any mount. Only this
-    # remaining tail belongs exclusively to mounted/detached creature sources.
-    if not pc_mechanism_active(state, PcMechanism.MOUNTS):
+    # remaining tail also settles wounded airborne Monstrosities.
+    if not pc_mechanism_active(state, PcMechanism.MOUNTS) and not state.monster_flight_losses and not any(
+            pet.fall_source_index is not None for pet in state.pets):
         return None
     dismount = expected_pc_dismount(state)
     if dismount is not None:
@@ -344,7 +413,8 @@ def _resolve_physical_reaction(state, rng, decisions):
     if departure is not None:
         return departure
     from towr.domain.pc_companion_landing_models import expected_companion_landing
-    landing = expected_companion_landing(state)
+    from towr.domain.pc_monster_landing_models import expected_monster_landing
+    landing = expected_companion_landing(state) or expected_monster_landing(state)
     if landing is not None:
         return landing
     from towr.domain.pc_carpet_models import expected_pc_carpet_move
@@ -362,20 +432,29 @@ def _resolve_area_reaction(state, rng, decisions):
     remount = expected_back_in_saddle_move(state) if mounted else None
     if remount is not None:
         return remount
+    from towr.domain.pc_wyvern_stench_models import expected_wyvern_stench
+    stench=expected_wyvern_stench(state)
+    if stench is not None:return stench
+    from towr.domain.pc_monster_breath_models import expected_monster_breath_hazard
     from towr.domain.pc_weapon_area_models import weapon_hazard_completion, expected_weapon_area_step, expected_ablaze_hazard, PcWeaponHazardRequest, PcWeaponHazardProof, weapon_hazard_resolution_request
-    weapon_phase = (weapon_hazard_completion(state) or expected_weapon_area_step(state) or expected_ablaze_hazard(state)
-        if pc_mechanism_active(state, PcMechanism.AREA) else None)
+    from towr.domain.pc_unsteady_models import expected_unsteady_hazard
+    from towr.domain.pc_necropolis_curse_models import expected_necropolis_curse
+    from towr.domain.pc_gullet_models import expected_gullet_hazard
+    from towr.domain.pc_giant_models import expected_giant_hazard
+    from towr.domain.pc_vehicle_models import expected_vehicle_hazard
+    weapon_phase = (weapon_hazard_completion(state) or expected_necropolis_curse(state) or expected_gullet_hazard(state) or expected_giant_hazard(state) or expected_vehicle_hazard(state) or expected_weapon_area_step(state) or expected_unsteady_hazard(state) or expected_monster_breath_hazard(state) or expected_ablaze_hazard(state)
+        if pc_mechanism_active(state, PcMechanism.AREA) or state.necropolis_curses else None)
     if weapon_phase is not None:
         if type(weapon_phase) is PcWeaponHazardRequest:
             actor = weapon_phase.actor_id
             if actor in scenario.pc_activation_order:
-                test, decline, glorious, _ = _resolve_pc_test(state, actor, Skill.ENDURANCE, weapon_phase.avoidance_test, rng, decisions)
+                test, decline, glorious, _ = _resolve_pc_test(state, actor, weapon_phase.exposure.avoidance_skill, weapon_phase.avoidance_test, rng, decisions)
             else:
                 test = resolve_test(weapon_phase.avoidance_test, rng, decisions=decisions)
                 decline = glorious = None
             result = resolve_hazard(weapon_hazard_resolution_request(weapon_phase, test), rng, decisions=decisions)
-            from towr.domain.pc_falling_models import falling_npc_disposition
-            disposition = falling_npc_disposition(scenario, actor) if actor in scenario.npc_activation_order and result.profile_wound is not None else None
+            from towr.domain.pc_weapon_area_models import weapon_hazard_disposition
+            disposition = weapon_hazard_disposition(state,weapon_phase,result)
             return PcWeaponHazardProof(weapon_phase, test, result, decline, glorious, disposition)
         else:
             return weapon_phase
@@ -431,12 +510,13 @@ def _resolve_magic_reaction(state, rng, decisions):
                     return build_magic_effect(state,rng)
             if task.kind is PcMagicTaskKind.RECAST_SMASH_RESISTANCE:
                 from towr.domain.pc_magic_models import PcMagicEffectProof
-                from towr.domain.pc_smash_models import recast_smash_holder_test
+                from towr.domain.pc_smash_models import recast_smash_holder_test,_current_holder
 
                 target, test = recast_smash_holder_test(state, task)
-                if target.owner_id in scenario.pc_activation_order:
+                holder=_current_holder(state,target)
+                if holder in scenario.pc_activation_order:
                     roll, decline, glorious, _ = _resolve_pc_test(
-                        state, target.owner_id, Skill.ATHLETICS, test, rng, decisions, allow_honour=False)
+                        state, holder, Skill.ATHLETICS, test, rng, decisions, allow_honour=False)
                     return PcMagicEffectProof(task, roll, fate_decline=decline, glorious=glorious)
                 return PcMagicEffectProof(task, resolve_test(test, rng, decisions=decisions))
             if task.kind is PcMagicTaskKind.PIT_RESISTANCE:
@@ -452,12 +532,15 @@ def _resolve_magic_reaction(state, rng, decisions):
                     return PcMagicEffectProof(task,roll,fate_decline=decline,glorious=glorious)
                 return PcMagicEffectProof(task,resolve_test(test,rng,decisions=decisions))
             if task.kind in (PcMagicTaskKind.RALLY,PcMagicTaskKind.CURSE_RESISTANCE,
-                    PcMagicTaskKind.MIND_RAZOR_RESISTANCE,PcMagicTaskKind.MISCAST_RIFT_WITNESS):
+                    PcMagicTaskKind.MIND_RAZOR_RESISTANCE,PcMagicTaskKind.DEVOLVE_RESISTANCE,PcMagicTaskKind.MISCAST_RIFT_WITNESS):
                 from towr.domain.pc_formal_buff_models import rally_test
                 from towr.domain.pc_cowardly_flight_models import curse_resistance
                 from towr.domain.pc_magic_models import PcMagicEffectProof
                 if task.kind is PcMagicTaskKind.RALLY:
                     test = rally_test(state, task)
+                elif task.kind is PcMagicTaskKind.DEVOLVE_RESISTANCE:
+                    from towr.domain.pc_bray_magic_models import devolve_test
+                    test=devolve_test(state,task)
                 elif task.kind is PcMagicTaskKind.MIND_RAZOR_RESISTANCE:
                     from towr.domain.pc_illusion_spell_models import mind_razor_test
                     test = mind_razor_test(state,task)
@@ -510,11 +593,11 @@ def _resolve_magic_reaction(state, rng, decisions):
             return observation
         reaction = next_pc_countercasting_request(state)
         if reaction is None:
-            from towr.domain.pc_smash_models import complete_smash_opposition, next_smash_opposition
+            from towr.domain.pc_smash_models import complete_smash_opposition, next_smash_opposition,_current_holder
             opposition = next_smash_opposition(state)
             if opposition is not None:
                 target, request = opposition
-                actor = target.owner_id
+                actor = _current_holder(state,target)
                 if actor in scenario.pc_activation_order:
                     test, decline, glorious, _ = _resolve_pc_test(
                         state,actor,Skill.ATHLETICS,request,rng,decisions,allow_honour=False)

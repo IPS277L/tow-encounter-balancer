@@ -22,8 +22,11 @@ class DistractOpportunity:
     skill: Skill
     round_number: int
     target_source: MiraclePatientSource | None = field(default=None, kw_only=True)
+    bribe_confirmed: bool = field(default=False, kw_only=True)
 
     def __post_init__(self):
+        if type(self.bribe_confirmed) is not bool:
+            raise TypeError('Distract bribe requires its actual confirmed fact')
         ids = (self.id,self.actor_id) if self.target_id is None else (self.id,self.actor_id,self.target_id)
         if any(type(value) is not str or not value.strip() for value in ids):
             raise TypeError('Distract needs a confirmed opportunity and exact actor IDs')
@@ -45,8 +48,11 @@ class DistractOpportunity:
 class DistractAudienceMember:
     target_id: str
     minimum_successes: int
+    bribe_confirmed: bool = field(default=False, kw_only=True)
 
     def __post_init__(self):
+        if type(self.bribe_confirmed) is not bool:
+            raise TypeError('group Distract bribe requires its actual confirmed fact')
         if type(self.target_id) is not str or not self.target_id.strip():
             raise TypeError('Distract audience requires actual target IDs')
         if type(self.minimum_successes) is not int or self.minimum_successes < 1:

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from towr.domain.pc_magic_source_models import PcSpellId
+    from towr.domain.pc_magic_source_models import PcSpellId, NPC_ONLY_SPELLS
 
 
 @dataclass(frozen=True,slots=True)
@@ -20,11 +20,12 @@ class GrimoireSource:
     literacy_confirmed:bool
 
     def __post_init__(self):
-        from towr.domain.pc_magic_source_models import PcSpellId
+        from towr.domain.pc_magic_source_models import PcSpellId, NPC_ONLY_SPELLS
         if type(self.tool_source_id) is not str or not self.tool_source_id.strip():
             raise TypeError('grimoire knowledge retains its actual physical tool source ID')
         if (type(self.spells) is not tuple or not self.spells
-                or any(type(spell) is not PcSpellId for spell in self.spells)
+                or any(type(spell) is not PcSpellId or (spell in NPC_ONLY_SPELLS and spell not in (
+                    PcSpellId.THE_SUMMONING,PcSpellId.GATHERING_DARKNESS,PcSpellId.DAEMONIC_VESSEL)) for spell in self.spells)
                 or len(set(self.spells))!=len(self.spells)):
             raise ValueError('grimoire retains distinct actually supported formal spells')
         if type(self.own) is not bool or type(self.literacy_confirmed) is not bool:

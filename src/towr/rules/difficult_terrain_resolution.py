@@ -93,7 +93,7 @@ def _complete_difficult_terrain_after_test(request,athletics_result):
     updated_state=_terrain_spatial_state(request)
     state=request.state
     actor=state.placement_for(request.actor_id)
-    if athletics_result.succeeded:
+    if athletics_result.effective_successes>=request.minimum_successes:
         outcome = DifficultTerrainOutcome.CROSSED_SAFELY
         prone_application = None
         conditions = request.actor_conditions

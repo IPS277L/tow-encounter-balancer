@@ -6,9 +6,10 @@ from towr.domain.weapon_catalog import WeaponKind
 
 
 def pc_extra_attack_actors(scenario) -> tuple[str, ...]:
-    """Eligible source owners, including a real carried Duellist Blades unit."""
+    """Eligible source owners, including a real carried Duellist Blades unit or Orc Boss."""
+    from towr.domain.pc_waaagh_models import furious_charge_source
     return tuple(member.actor_id for member in scenario.party
-        if WeaponKind.DUELLIST_BLADES in pc_initial_weapon_kinds(member))
+        if WeaponKind.DUELLIST_BLADES in pc_initial_weapon_kinds(member) or furious_charge_source(member))
 
 
 @dataclass(frozen=True, slots=True)

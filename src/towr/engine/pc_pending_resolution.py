@@ -88,6 +88,10 @@ def resolve_pending_pc_step(
         return None
     pending = state.pending[0]
     pc_actor = state.pending_actor_id
+    from towr.domain.pc_monstrosity_models import resolve_pc_monstrosity_reaction
+    proof = resolve_pc_monstrosity_reaction(state, rng, decisions)
+    if proof is not None:
+        return proof
     proof = _resolve_wave_consequence(state, pending, pc_actor, rng)
     if proof is not None:
         return proof
@@ -95,6 +99,9 @@ def resolve_pending_pc_step(
     if proof is not None:
         return proof
     if isinstance(pending, AttackerStaggerRequest):
+        from towr.domain.pc_vehicle_traction_models import pending_vehicle_traction_stagger
+        traction=pending_vehicle_traction_stagger(state)
+        if traction is not None:return traction
         stance = expected_defensive_stance(state)
         if stance is not None:
             return stance

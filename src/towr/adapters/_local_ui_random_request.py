@@ -6,13 +6,14 @@ from math import gcd
 from towr.adapters.dynamic_encounter_json import parse_dynamic_encounter_request
 from towr.domain.ranged_weapon_profiles import RangedWeaponHands
 from towr.domain.weapon_capability_models import weapon_ranged_requirements
-from towr.domain.weapon_catalog import WEAPON_PROFILES, WeaponGroup, WeaponKind
+from towr.domain.weapon_catalog import WEAPON_PROFILES, WeaponGroup, WeaponKind, NPC_ONLY_WEAPON_KINDS
 from towr.domain.weapon_inventory_models import weapon_reload_target
 
 
 # Magic items and GM-specific equipment must be granted explicitly by the user.
 _WEAPONS = tuple(profile for profile in WEAPON_PROFILES
-    if not profile.magical and profile.kind is not WeaponKind.OGRE_PISTOL)
+    if not profile.magical and profile.kind is not WeaponKind.OGRE_PISTOL
+    and profile.kind not in NPC_ONLY_WEAPON_KINDS)
 _BACKUP = ('dagger', 'staff', 'axe', 'sword', 'warhammer', 'morning_star')
 
 

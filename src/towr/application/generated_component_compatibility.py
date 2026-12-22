@@ -171,11 +171,9 @@ def body_armour_choices(space, weapon=None):
 
 
 def rider_choices(space, mount):
-    if mount is CombatMount.DEMIGRYPH:
-        return tuple(kind for kind in space.rider_kind if kind is RiderKind.HUMAN)
-    if mount in (CombatMount.PEGASUS, CombatMount.GREAT_STAG):
-        return tuple(kind for kind in space.rider_kind if kind in (RiderKind.HUMAN,RiderKind.ELF))
-    return (None,)
+    from towr.domain.pc_mount_models import mount_rider_kinds
+    allowed = mount_rider_kinds(mount)
+    return allowed if allowed == (None,) else tuple(kind for kind in space.rider_kind if kind in allowed)
 
 
 def component_values(npc):
@@ -271,6 +269,12 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
         return False
     facts=component_values(npc)
     return (npc.injury_policy in space.injury_policy
+        and (npc.wound_limit is None or npc.wound_limit in space.wound_limit)
+        and (npc.monstrosity is None or npc.monstrosity in space.allowed_monstrosity_sources)
+        and (npc.brute_wounds is None or npc.brute_wounds in space.allowed_brute_wound_sources)
+        and (npc.support is None or npc.support in space.allowed_support_sources)
+        and (npc.swarm is None or npc.swarm in space.allowed_swarm_sources)
+        and (npc.natural_combat is None or npc.natural_combat in space.allowed_natural_combat_sources)
         and all(facts[name] in getattr(space,name) or name in ('brawn','endurance')
             and getattr(npc,name) is None for name in ordinary_component_names())
         and len(npc.weapons) in space.weapon_count
@@ -331,6 +335,8 @@ def contains_generated_components(space,npc:GeneratedNpc)->bool:
             or any(item in source.tools and matches_magic_source(npc,source) for source in space.allowed_magic_sources)
             or any((item in source.tools or source.wizard is not None and item in source.wizard.tools)
                 and matches_familiar_source(npc,source) for source in space.allowed_familiar_sources)
+            or npc.support is not None and npc.support.grimoire is not None and item.kind is ToolKind.GRIMOIRE
+                and item.id==npc.support.grimoire.tool_source_id
             or item in space.allowed_grooming_kits for item in npc.tools)
         and (npc.medical is None and not any(item.kind.value=='physickers_kit' for item in npc.tools)
             or any(matches_medical_source(npc,source) for source in space.allowed_medical_sources))

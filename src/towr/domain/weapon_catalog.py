@@ -1,4 +1,4 @@
-"""Printed weapon facts from PG1.4 IV92–96 and GM1.1 VI82–84/VII103.
+"""Printed weapon facts from PG1.4 IV92–96 and GM1.1 VI82–84/VII103/148/169/182.
 
 This catalogue does not admit equipment to a scenario or execute its Traits.
 Trait codes identify explicit future owners; they are not a rules language.
@@ -50,6 +50,7 @@ class WeaponKind(str, Enum):
     HANDGUN = 'handgun'
     BLUNDERBUSS = 'blunderbuss'
     HOCHLAND_LONG_RIFLE = 'hochland_long_rifle'
+    HOCHLAND_SHARPSHOOTER_RIFLE = 'hochland_sharpshooter_rifle'
     REPEATER_HANDBOW = 'repeater_handbow'
     REPEATER_CROSSBOW = 'repeater_crossbow'
     REPEATER_PISTOL = 'repeater_pistol'
@@ -71,6 +72,12 @@ class WeaponKind(str, Enum):
     UNWAVERING_SPEAR = 'unwavering_spear'
     SWORD_OF_JUSTICE = 'sword_of_justice'
     OGRE_PISTOL = 'ogre_pistol'
+    LARGE_CLUB = 'large_club'
+    HOOKS_BLADES_AND_MACES = 'hooks_blades_and_maces'
+    SCYTHING_HALBERD = 'scything_halberd'
+    KHOPESH = 'khopesh'
+    PLANKS_AND_HAMMERS = 'planks_and_hammers'
+    ASSORTED_PROJECTILES = 'assorted_projectiles'
 
 
 class WeaponGroup(str, Enum):
@@ -125,6 +132,7 @@ class WeaponTrait(str, Enum):
     BLACKPOWDER_LORE_REQUIRED = 'blackpowder_lore_required'
     HIT_NEARBY_STAGGER = 'hit_nearby_stagger'
     AIM_REQUIRED = 'aim_required'
+    UNAIMED_ATTACK_GRIM = 'unaimed_attack_grim'
     WOUNDS_TABLE_PLUS_ONE_DIE = 'wounds_table_plus_one_die'
     NO_DIRECT_WOUND = 'no_direct_wound'
     BURDENED_INSTEAD_OF_DAMAGE = 'burdened_instead_of_damage'
@@ -157,6 +165,9 @@ MAGIC_WEAPON_KINDS = frozenset((WeaponKind.DRAGON_BOW, WeaponKind.DUELLIST_BLADE
     WeaponKind.GROTARGGS_HAMMER, WeaponKind.HEADSMANS_AXE, WeaponKind.MORNING_STAR_OF_FRACASSE,
     WeaponKind.SCARAB_KNIFE, WeaponKind.TRICKSTER_BLADE, WeaponKind.UNWAVERING_SPEAR,
     WeaponKind.SWORD_OF_JUSTICE))
+NPC_ONLY_WEAPON_KINDS = frozenset((WeaponKind.LARGE_CLUB, WeaponKind.HOOKS_BLADES_AND_MACES,
+    WeaponKind.SCYTHING_HALBERD, WeaponKind.KHOPESH, WeaponKind.PLANKS_AND_HAMMERS,
+    WeaponKind.ASSORTED_PROJECTILES, WeaponKind.HOCHLAND_SHARPSHOOTER_RIFLE))
 _VARIABLE_GRIP = frozenset((WeaponKind.FOOT_SPEAR, WeaponKind.POLEARM))
 _RANGE_RANK = {band: index for index, band in enumerate(RangedWeaponRange)}
 
@@ -245,14 +256,15 @@ class WeaponProfile:
 
 def _melee(kind, offset, *, hands=RangedWeaponHands.ONE_HANDED, traits=(),
         maximum=RangedWeaponRange.CLOSE, magical=False, page=93):
+    npc_only = kind in NPC_ONLY_WEAPON_KINDS
     return WeaponProfile(kind, WeaponGroup.MELEE,
         Skill.BRAWN if kind in (WeaponKind.UNARMED, WeaponKind.KNUCKLEDUSTERS) else Skill.MELEE,
         hands, kind is not WeaponKind.UNARMED,
         WeaponDamageKind.NONE if offset is None else WeaponDamageKind.STRENGTH, offset,
         maximum, None, None, kind in _VARIABLE_GRIP, magical,
         hands is RangedWeaponHands.ONE_HANDED and kind not in (WeaponKind.MORNING_STAR, WeaponKind.LANCE),
-        traits, WeaponBook.GAMEMASTER_GUIDE if magical else WeaponBook.PLAYER_GUIDE,
-        'VI' if magical else 'IV', page)
+        traits, WeaponBook.GAMEMASTER_GUIDE if magical or npc_only else WeaponBook.PLAYER_GUIDE,
+        'VII' if npc_only else 'VI' if magical else 'IV', page)
 
 
 def _shooting(kind, *, traits=()):
@@ -260,19 +272,22 @@ def _shooting(kind, *, traits=()):
     # Ogre Pistol's distinct Close–Medium optimum; no current enum is expanded.
     source = ranged_weapon_combat_profile(RangedWeaponId(kind.value))
     strength = source.damage_kind is RangedWeaponDamageKind.STRENGTH
-    ogre = kind is WeaponKind.OGRE_PISTOL
+    npc_page = {WeaponKind.OGRE_PISTOL: 103, WeaponKind.HOCHLAND_SHARPSHOOTER_RIFLE: 114}.get(kind)
     return WeaponProfile(kind, WeaponGroup.SHOOTING, Skill.SHOOTING, source.hands, True,
         WeaponDamageKind.STRENGTH if strength else WeaponDamageKind.FIXED,
         0 if strength else source.damage_value, source.maximum_range,
         source.optimum_range_min, source.optimum_range_max, False, False, False, traits,
-        WeaponBook.GAMEMASTER_GUIDE if ogre else WeaponBook.PLAYER_GUIDE,
-        'VII' if ogre else 'IV', 103 if ogre else 95)
+        WeaponBook.GAMEMASTER_GUIDE if npc_page else WeaponBook.PLAYER_GUIDE,
+        'VII' if npc_page else 'IV', npc_page or 95)
 
 
-def _throwing(kind, offset, minimum, maximum, *, hands=RangedWeaponHands.ONE_HANDED, traits=()):
+def _throwing(kind, offset, minimum, maximum, *, hands=RangedWeaponHands.ONE_HANDED, traits=(), page=96):
+    npc_only = kind in NPC_ONLY_WEAPON_KINDS
     return WeaponProfile(kind, WeaponGroup.THROWING, Skill.THROWING, hands, True,
         WeaponDamageKind.NONE if offset is None else WeaponDamageKind.STRENGTH, offset,
-        None, minimum, maximum, False, False, False, traits, WeaponBook.PLAYER_GUIDE, 'IV', 96)
+        None, minimum, maximum, False, False, False, traits,
+        WeaponBook.GAMEMASTER_GUIDE if npc_only else WeaponBook.PLAYER_GUIDE,
+        'VII' if npc_only else 'IV', page)
 
 
 _W, _T, _R, _H = WeaponKind, WeaponTrait, RangedWeaponRange, RangedWeaponHands
@@ -306,6 +321,7 @@ WEAPON_PROFILES: tuple[WeaponProfile, ...] = (
     _shooting(_W.HANDGUN, traits=(_T.IGNORES_ARMOUR, _T.RELOAD_THREE_SUCCESSES, _T.BLACKPOWDER_LORE_REQUIRED)),
     _shooting(_W.BLUNDERBUSS, traits=(_T.SHORT_SHOOTING_PLUS_TWO, _T.HIT_NEARBY_STAGGER, _T.RELOAD_THREE_SUCCESSES, _T.BLACKPOWDER_LORE_REQUIRED)),
     _shooting(_W.HOCHLAND_LONG_RIFLE, traits=(_T.AIM_REQUIRED, _T.IGNORES_ARMOUR, _T.WOUNDS_TABLE_PLUS_ONE_DIE, _T.RELOAD_FOUR_SUCCESSES, _T.BLACKPOWDER_LORE_REQUIRED)),
+    _shooting(_W.HOCHLAND_SHARPSHOOTER_RIFLE, traits=(_T.UNAIMED_ATTACK_GRIM, _T.IGNORES_ARMOUR, _T.WOUNDS_TABLE_PLUS_ONE_DIE, _T.RELOAD_THREE_SUCCESSES, _T.BLACKPOWDER_LORE_REQUIRED)),
     _shooting(_W.REPEATER_HANDBOW, traits=(_T.OPTIONAL_SHOOTING_PLUS_ONE, _T.RELOAD_THREE_AFTER_BONUS)),
     _shooting(_W.REPEATER_CROSSBOW, traits=(_T.OPTIONAL_SHOOTING_PLUS_ONE, _T.RELOAD_THREE_AFTER_BONUS)),
     _shooting(_W.REPEATER_PISTOL, traits=(_T.IGNORES_ARMOUR, _T.OPTIONAL_SHOOTING_PLUS_TWO, _T.RELOAD_THREE_AFTER_BONUS, _T.BLACKPOWDER_LORE_REQUIRED)),
@@ -337,6 +353,12 @@ WEAPON_PROFILES: tuple[WeaponProfile, ...] = (
     _melee(_W.SWORD_OF_JUSTICE, 1, magical=True, page=84,
         traits=(_T.WOUNDS_TABLE_PLUS_ONE_DIE, _T.CHAMPION_OR_PC_SINGLE_COMBAT_GLORIOUS)),
     _shooting(_W.OGRE_PISTOL, traits=(_T.IGNORES_ARMOUR, _T.RELOAD_THREE_SUCCESSES, _T.BLACKPOWDER_LORE_REQUIRED)),
+    _melee(_W.LARGE_CLUB, 1, page=182),
+    _melee(_W.HOOKS_BLADES_AND_MACES, 2, hands=_H.TWO_HANDED, page=148),
+    _melee(_W.SCYTHING_HALBERD, 2, hands=_H.TWO_HANDED, page=169),
+    _melee(_W.KHOPESH, 1, page=169),
+    _melee(_W.PLANKS_AND_HAMMERS, 0, page=160),
+    _throwing(_W.ASSORTED_PROJECTILES, 1, _R.SHORT, _R.MEDIUM, page=160),
 )
 _PROFILE_BY_KIND = MappingProxyType({profile.kind: profile for profile in WEAPON_PROFILES})
 if len(_PROFILE_BY_KIND) != len(WEAPON_PROFILES) or set(_PROFILE_BY_KIND) != set(WeaponKind):

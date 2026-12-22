@@ -7,6 +7,10 @@ from towr.domain.test_models import Skill
 
 def other_aim_action_receipt(proof):
     """Receipts from shared action owners."""
+    from towr.domain.pc_thieving_blighter_models import PcStolenItemPickupProof
+    if type(proof) is PcStolenItemPickupProof:return None if proof.result is None else proof.result.slot.execution
+    from towr.domain.pc_vehicle_models import PcVehicleDriveProof,PcVehicleAttackProof
+    if type(proof) in (PcVehicleDriveProof,PcVehicleAttackProof):return proof.receipt
     from towr.domain.pc_short_size_hiding import PcShortSizeHidingProof
     from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldCarefulProof
     from towr.domain.pc_broken_battlefield_models import PcBrokenRunProof
@@ -61,16 +65,17 @@ def actor_awareness_profile(state, actor):
     if actor in state.source.pc_activation_order:
         from towr.domain.pc_potion_models import pc_effective_definition
         owner = pc_effective_definition(state, actor)
-    elif actor in state.source.npc_activation_order:
-        owner = state.source.enemy(actor).definition.generated_components
     else:
-        from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+        from towr.domain.pc_npc_source_registry import pc_npc_creature_source,pc_npc_actor_ids
         from towr.domain.faith_creature_source_models import FullCreatureSource
         owner=pc_npc_creature_source(state,actor)
         if type(owner) is FullCreatureSource:
             from towr.domain.test_models import InlineProfile
             return (None if owner.characteristics.initiative<1 else
                 InlineProfile(owner.characteristics.initiative,owner.skills.awareness))
+        if owner is None and actor in pc_npc_actor_ids(state):
+            from towr.domain.pc_book_npc_test_sources import book_skulking_profile
+            return book_skulking_profile(state.enemy(actor).definition,Skill.AWARENESS)
     return None if owner is None or owner.awareness is None else owner.awareness_profile
 
 

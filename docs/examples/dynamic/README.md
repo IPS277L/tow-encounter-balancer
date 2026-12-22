@@ -2043,6 +2043,17 @@ PC, союзники и противники используют общий а�
 
 Необязательное `scene.water` описывает направленные водные переходы, возможность плавать, фактическую Атлетику (Athletics), GM-позицию при провале и отдельные опасности (Hazards). По умолчанию оно `null`; полная форма — [схема воды](../../../src/towr/adapters/schemas/water-scene-common.schema.json), механика и принятые условия — [C60](../../decisions/ADR-0141-all-talents-and-shared-acquisition.md#c60-водные-пути-опасности-и-фактическое-спасение-мананна--принято). Хождение по воде (Waterwalk) применяется к настоящему переходу; спасение Мананном требует конкретного события и маршрута.
 
+Для моста или настила используйте `dry: true` в `scene.water.passages` вместе с `swimmable: false`. Если бой начинается в водной зоне, `initial_dry_actor_ids` в соответствующем элементе `zones` перечисляет участников на сухом участке. Для экипажа подтверждаются все исходные пассажиры и водитель. Обратный переход объявляется отдельно. Например:
+
+```json
+{
+  "zones": [{"id":"river","gm_confirmation_id":"gm:river","zone_id":"arena:zone:0","open_water":true,"initial_dry_actor_ids":["pc"]}],
+  "passages": [{"id":"bridge","gm_confirmation_id":"gm:bridge","origin_zone_id":"arena:zone:0","destination_zone_id":"arena:zone:1","water_zone_id":"arena:zone:0","swimmable":false,"dry":true}]
+}
+```
+
+Эти поля доступны в разделе «Вода (Water)» визуального редактора. Полные объявления опасностей и спасения сохраняются в редакторе JSON.
+
 `scene.faith_context.nearby_profile_defeat_disposition` задаёт `killed` либо `knocked_out` для фактического профильного поражения от близких волн Деформации (Warped Form) и Мушкетона (Blunderbuss), только когда точного прежнего решения нет. Это явный GM-источник C61, а не дополнительная рана или Attack-пара. При возможном таком воздействии под защитой Морра исход необходим до симуляций. Независимые причины смерти, ран и состояний сохраняются.
 
 #### Опасность вынужденного маршрута (Hazard)
@@ -2126,6 +2137,29 @@ Optional `creatures` содержит отдельные явные GM-факт�
 
 Это фрагмент сцены, а не готовый запрос. `actor_id` должен существовать в каждом допустимом кандидате; для generated NPC можно ссылаться только на гарантированный минимум. Отсутствующий факт не заменяется `true` или отрицанием Беспомощный (Defenceless). Пустой `terminal_wounds` не разрешает оставить цель полностью пригодной после раны24–27+: для такого survival нужен соответствующий полный [GM-source C38](../../decisions/ADR-0141-all-talents-and-shared-acquisition.md#c38-физические-последствия-смертельных-ран-под-защитой-морра--принято). Эти факты сами не наносят ран, не накладывают состояния (Conditions) и не дают Веру (Faith). Обязательны `gm_confirmation_id`, `consciousness`, `terminal_wounds`; `creatures`, `terminal_restorations` и `world` необязательны. Неизвестные и пропущенные обязательные поля отвергаются, `null`/отсутствие всего контекста допустимы. Транспортная версия остаётся1.
 
+
+Для Повелителя дикой природы (Lord of the Wild) в `faith_context.world.beast_orders[]` можно задать `beast_arrival_source` вместо `beast_id`. В `combat_goal` и `misunderstood_goal` для `attack`/ `follow` аналогично используется `target_arrival_source` вместо `target_id`. Например, зверь прибывает через заранее объявленное Чудо (Miracle):
+
+```json
+{
+  "gm_confirmation_id": "gm:command",
+  "beast_arrival_source": {
+    "kind": "miracle_reinforcement",
+    "owner_id": "pc",
+    "source_id": "gm:reinforcements",
+    "reinforcement_id": "beast",
+    "occurrence": 1
+  },
+  "intended_order_id": "guard",
+  "within_understanding": true,
+  "great_danger": false,
+  "far_from_hunting_grounds": false,
+  "accessible_actor_ids": ["pc"],
+  "combat_goal": {"kind": "hold"}
+}
+```
+
+Указывается один способ ссылки в каждой позиции (исходный ID либо селектор). Для селектора `mount_companion`, `prayer_summon`, `daemon_rift` отдельный `source_id` отсутствует; `raised_skeleton`, `spectral_steed` требуют ID объявления; `miracle_reinforcement` требует оба ID. Открывать молитву до появления тела симулятор не будет. Правила применения и последствия — PG1.4 VII141 и [ADR-0185](../../decisions/ADR-0185-generated-brutes-and-npc-types.md#фактические-появления-и-повелитель-дикой-природы-lord-of-the-wild).
 
 Поле `faith_context.miracle_offers[].reinforcements` сохраняет принятый C55: несколько записей `id`, `npc`, `arrival`, `disposition`, `nature` за одно чудо (Miracle). `npc.kind=generated` использует общие динамические компоненты; `npc.kind=creature` требует полного собственного источника всех характеристик (Characteristics), навыков (Skills), физических предметов и исполняемых способностей. `arrival` задаёт `zone_id`, точные `close_actor_ids` и независимые `portal_sides`; одинаковая зона сама не даёт Close. `disposition=remain|leave_at_battle_end` задаётся GM, первый ход наступает со следующего раунда. Необязательные `conscious`, `undead`, `undead_mind` не получают придуманных значений по умолчанию. Подробный формат — [текущая схема](../../../src/towr/adapters/schemas/faith-reinforcement.schema.json). Это пока транспорт источника и проверяемые native компоненты: общий запуск Веры (Faith) через генератор/симуляцию остаётся закрытым до завершения всей области.
 
@@ -2559,3 +2593,102 @@ $env:PYTHONPATH = 'src'
 ```
 
 Проверка кольца использует его собственные 4/4/2. Объявление ранее сотворённого Дубового щита (Oaken Shield) через кольцо в `ongoing_spells` дополнительно содержит `ring_cast: true`. Для рога нужны actual Music Lore, Общительность (Fellowship) и Лидерство (Leadership), а также `scene.music_acoustics`. `body` и `enemy_body` указывают физические тела, если требуется. Все объявленные использования должны лежать в пределах боя. При генерации рога разрешите соответствующий набор Music Lore в `search_space.allowed_lore_sets` или талант Боевой музыкант (Battlefield Musician). [Решения](../../decisions/ADR-0184-final-enchanted-items.md).
+
+## Составные Бруты (Brutes)
+
+В ручном пространстве поиска выберите допустимые типы и пределы ран, например `"injury_policy": ["minion", "brute", "champion"], "wound_limit": [2, 3]`. Эти значения являются полями `search_space`. Брут (Brute) получает один из разрешённых пределов, Приспешник (Minion) по-прежнему побеждается одной раной, Чемпион (Champion) использует таблицу ран. Для фиксированного союзника и отдельного файла NPC поле `injury_policy` имеет значение `"brute"`, а `wound_limit` — одно целое число от двух. В интерфейсе ручной настройки доступен выбор Брутов и ввод пределов. В карточке результата виден полученный предел. Начальный автоматический пул сохраняет прежний состав.
+
+### Чудовища (Monstrosities)
+
+Для немонтированного Чудовища (Monstrosity) с реакцией Неживое чудовище (Undead Monstrosity), Чудовищный полёт (Monstrous Flight), Нетвёрдая опора (Unsteady) или Чудовищная регенерация (Monstrous Regeneration) задайте в `search_space` роль `monstrosity`, допустимые пределы `wound_limit` и список `allowed_monstrosity_sources`. Например, `[{"size":2,"reaction":"undead_monstrosity","gm_confirmation_id":"gm:bone-construct"}]`. Для союзного или сохранённого составного NPC тот же объект находится в `monstrosity`. Размер и природу подтверждает ведущий. В текущем блоке пространство с Чудовищами требует `mount: [null]` и отсутствия Летающего ковра (Flying Carpet).
+
+Физическое препятствие (Obstacle) задаётся в `scene.physical_obstacles`, а в нативном запросе — в `scenario.battlefield.physical_obstacles`:
+
+```json
+{
+  "physical_obstacles": [
+    {"id": "wall", "first_zone": 0, "second_zone": 1, "size": 2, "gm_confirmation_id": "gm:wall", "fly_over": true}
+  ]
+}
+```
+
+Индексы соседних наземных зон указываются по возрастанию. Размер использует ту же категорию ведущего, что и у Чудовищ. Чудовище размера 2 и больше проходит эту границу. `fly_over: true` разрешает пересечь её в воздушных зонах при законном полёте, по умолчанию пролёт запрещён. Препятствие сохраняется после движения. Видимость и сложная местность (Difficult Terrain) объявляются отдельно. Поля доступны в форме сцены. [Решение](../../decisions/ADR-0185-generated-brutes-and-npc-types.md#физические-препятствия-obstacles).
+
+Дополнительно в том же объекте `monstrosity` (или в элементе `allowed_monstrosity_sources`) можно задать естественные атаки (Natural Attacks) в порядке применения:
+
+```json
+{
+  "size": 2,
+  "reaction": "monstrous_flight",
+  "gm_confirmation_id": "gm:monster",
+  "natural_attacks": [
+    {"id": "claws", "skill": "melee", "damage_modifier": 1, "prone_on_hit": true},
+    {"id": "maw", "skill": "melee", "damage_modifier": 0, "prone_only": true},
+    {"id": "stomp", "skill": "brawn", "damage_modifier": -1}
+  ]
+}
+```
+
+`damage_modifier` прибавляется к Силе (Strength), пул берётся из фактических характеристик и навыков. Дополнительные свойства `drained_on_hit`, `forbids_give_ground` и `untargeted_enemies` подтверждает ведущий. По умолчанию свойства выключены. При выбранном оружии одна обычная атака предшествует естественным, при его отсутствии первый доступный удар расходует действие. Последующие удары отражаются в `immediate_attack_counts`, для фиксированного союзника — в `npc_ally_counts.attacks`. Составные профили можно редактировать и сохранять через UI.
+
+Профиль также принимает `speed` (`slow`, `normal`, `fast`), `fly: true` для независимого Полёта (Fly), `flight_lost_from_wounds` и `unwounded_casting_bonus: true`. Реакция `monstrous_flight` уже предоставляет право полёта. У конкретной естественной атаки можно указать `disabled_from_wounds`, например 3 для Топтания (Stomp Attack) Великана (Giant). Оба порога должны быть меньше `wound_limit`. Для Костяного дракона (Bone Dragon) используйте `reaction: "undead_monstrosity"`, `speed: "fast"`, `fly: true`, `flight_lost_from_wounds: 3` и предел ран 5, GM1.1 VII174. При утрате полёта в воздухе персонаж приземляется на следующем собственном ходу. Лечение ниже порога отменяет обязанность. Генератор выбирает совместимые пределы, поля доступны в UI и сохраняются в обоих JSON1. [Решения](../../decisions/ADR-0185-generated-brutes-and-npc-types.md#профильные-пороги-ран-чудовищ-monstrosities).
+
+Для `reaction: "monstrous_regeneration"` симулятор автоматически лечит одну подходящую рану (Wound) в конце собственного хода, при необходимости получает Пошатывание (Staggered). Объявленная реакция подавляет следующую возможность, а огненные раны требуют обычного лечения.
+
+По умолчанию при доступном выборе применяется рана (Wound). Опциональный массив `monstrosity_reactions` на верхнем уровне запроса привязывает намерение ведущего к точному воздействию, например `[{"impact_id":"r1:pc:kernel:monstrosity-impact","target_id":"generated-npc:1"}]`. Для этого цель должна гарантированно участвовать в бою и иметь полный источник Чудовища. ID указывается относительно боя и сохраняется в нативном запросе повторного воспроизведения. Для полёта используйте `reaction: "monstrous_flight"`. При наличии объявленного воздушного пространства реакция предпочитает вертикальный маршрут. Для фактически прибывающего через Демонический разлом (Daemon Rift) укажите вместо `target_id` объект `arrival_source`, например `{"kind":"daemon_rift","owner_id":"pc","occurrence":1}`. Для Чуда (Miracle) используйте `kind: "miracle_reinforcement"`, `owner_id`, `source_id` (ID предложения Чуда), `reinforcement_id` и `occurrence`. Полный источник соответствующего Чудовища обязателен. Все четыре немонтированные реакции подключены. Бой верхом на Чудовищах остаётся в очереди.
+
+
+### Верховые Чудовища (Mounted Monstrosities)
+
+Для генерации укажите `mount: ["griffon"]`, `rider_kind: ["human", "elf"]`, `barding: [false]` в `search_space`. Другие пары — `bone_dragon` с `liche` или `tomb_king`, `forest_dragon` с `wood_elf`, `wyvern` с `orc_boss`. Для сохранённого персонажа эти поля имеют одиночные значения из того же набора. Тип ранений (Injury Policy) определяет раны всадника; маунт автоматически получает собственный книжный предел. Требуется пространственная сцена.
+
+На конкретном раунде можно объявить атаку по самому маунту, оплачиваемое дыхание дракона или сброс предмета при входе Виверны в зону. Например, для разрешённого Лесного дракона (Forest Dragon) на первой позиции:
+
+```json
+{
+  "mounted_monster_targets": [
+    {"actor_id": "pc", "rider_id": "generated-npc:1", "round_number": 1, "gm_confirmation_id": "gm:target"}
+  ],
+  "scene": {
+    "monster_breaths": [
+      {"actor_id": "generated-npc:1", "round_number": 1, "zone": 0, "gm_confirmation_id": "gm:breath"}
+    ]
+  }
+}
+```
+
+Это фрагмент существующего запроса; в `scene` сохраняются обязательные параметры дистанций. Для отделившегося дракона используйте суффикс `:mount` в его actor_id. `scene.wyvern_stench_drops` позволяет объявить, например, `{"round_number":1,"wyvern_id":"generated-npc:1","target_id":"pc","item_id":"shield"}` для реального щита владельца. Без объявления сброса используется свободная рука либо Отвлечение (Distracted). В нативном повторе оба списка эффектов находятся в `scenario.battlefield`, список целей в `scenario.mounted_monster_targets`. [Решения](../../decisions/ADR-0185-generated-brutes-and-npc-types.md#верховые-чудовища-mounted-monstrosities).
+
+### Профильные пороги ран Брутов (Brutes)
+
+В `search_space` можно задать подтверждённые варианты, например:
+
+```json
+{
+  "injury_policy": ["brute"],
+  "wound_limit": [2, 3],
+  "allowed_brute_wound_sources": [
+    {"gm_confirmation_id": "gm:ogre", "speed": "fast", "wounded_speed": "normal"},
+    {"gm_confirmation_id": "gm:troll", "regeneration": "troll"},
+    {"gm_confirmation_id": "gm:stag", "drained_from_wounds": 2}
+  ]
+}
+```
+
+Обычный Брут без дополнительных порогов также остаётся вариантом. На сохранённом NPC или союзнике указывается один объект `brute_wounds`. Порог состояния или утраты способности предшествует поражению. `feel_no_pain` требует предела 2, `flight_lost_from_wounds` требует `fly: true`, `wounded_speed` требует базовой `speed`. `natural_attacks` использует тот же формат отдельных естественных атак, что у Чудовищ (Monstrosities), с `untargeted_enemies` для Разящих когтей (Raking Claws). Для `regeneration: "warped_form"` необходима пространственная сцена и при возможном поражении NPC собственной стороны существующее явное `faith_context.nearby_profile_defeat_disposition`. [Решения](../../decisions/ADR-0185-generated-brutes-and-npc-types.md#профильные-пороги-ран-брутов-brutes).
+
+
+### Врождённая поддержка NPC (Abilities)
+
+На конкретном NPC `support` содержит `gm_confirmation_id`, необязательный `automatic_help` (`torches_and_pitchforks`, `strength_in_numbers`, `horde`, `power_of_the_waaagh`) и подтверждённые флаги `noble_service`, `cooler_heads`, `heard_it_all_before`, `look_out_sir`, `martial_prowess`, `ladys_grace`, `paragons`, `unbreakable`. В `search_space.allowed_support_sources` задаются допустимые варианты; отсутствие объекта остаётся допустимым базовым профилем. `look_out_sir` требует Status, `cooler_heads` получает фактическое Fellowship/Leadership. В `scene.noble_service_links` задаются `helper_id`, `knight_id`, `gm_confirmation_id`, в `scene.cooler_heads_uses` — `id`, `actor_id`, `round_number`, упорядоченные `target_ids`, `gm_confirmation_id`. Без последнего объявления Cooler Heads автоматически выбирает доступных своих бойцов. Все объявленные генерируемые позиции сохраняют требуемую способность. Для Distract на официальное лицо (`heard_it_all_before`) ведущий подтверждает взятку `bribe_confirmed` у одиночной заявки или каждого участника аудитории.
+
+Хохландский стрелок (Hochland Sharpshooter), GM1.1 VII114: `support.rapid_reload` даёт второе действие после успешной перезарядки (Reload). Для специальной винтовки в `search_space.weapon` используется `hochland_sharpshooter_rifle`; в `allowed_support_sources` должна быть запись с `gm_confirmation_id`, `rapid_reload: true`, `snipers_nest: true`. Требуются обычные разрешённые параметры стрельбы, перезарядки и прицеливания. Винтовка доступна NPC; обычная `hochland_long_rifle` сохраняет профиль Player’s Guide.
+
+Дополнительные флаги `brute_wounds` — `fearsome`, `stupidity`, `vomit`, `stone_troll`, `river_troll`, `quickening_storm`, `undead_warlord`, `sundering_blow`. `quickening_storm` требует пространственной сцены и подтверждённого исхода поражения для NPC собственной стороны, аналогично Warped Form. `scene.wyvern_stench_drops` также принимает ID River Troll в `wyvern_id`.
+
+
+### Кража и подбор похищенного предмета (Thieving Blighter)
+
+В `scene.thievable_items` исходный предмет задаётся `id`, `owner_id`, `kind: "trapping"`, `gm_confirmation_id`, `physical: {"kind":"weapon","unit_id":"..."}`. Для инструмента используется `kind: "tool"` внутри `physical`. Если исходный владелец появится в бою, вместо `owner_id` задаётся `owner_arrival_source`, а вместо `unit_id` — `source_item_id` и необязательный `unit_index` (по умолчанию 0). Селектор использует прежние поля `kind`, `owner_id`, `occurrence`, `source_id`, `reinforcement_id` согласно типу появления. Источник должен содержать действительный предмет.
+
+`scene.thieving_blighter_attempts` задаёт `item_id`, `thief_id` либо `thief_arrival_source`, `owner_id` либо `owner_arrival_source`, `round_number`, `gm_confirmation_id`. Для фактического подбора после кражи другим бойцом добавляется, например, `scene.stolen_item_pickups: [{"actor_id":"generated-npc:2","item_id":"loot","round_number":2,"gm_confirmation_id":"gm:pickup"}]`. Для прибывшего подбирающего применяется `actor_arrival_source`. Объявление ждёт фактической позиции, свободной руки и доступности предмета; цена действия определяется обычными правилами Восстановления (Recover). [Решение](../../decisions/ADR-0185-generated-brutes-and-npc-types.md#повторная-передача-и-фактические-появления--принято).

@@ -10,6 +10,8 @@ from towr.domain.test_models import Skill, TestRequest
 
 if TYPE_CHECKING:
     from towr.domain.npc_roster_models import NpcDefinition
+    from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
+    from towr.domain.potion_models import ConsumableItem
 
 
 PROTECTION_PREPARATION_RULE_ID = "RULE-NPC-008:protection-preparation"
@@ -26,6 +28,8 @@ class HalflingStealthProtectionPermission:
 
     defender_id: str
     definition: NpcDefinition
+    enhancement: PcNpcPotionRecoverProof | None = field(default=None,kw_only=True)
+    enhancement_stock: tuple[ConsumableItem,...] = field(default=(),kw_only=True)
 
     def __post_init__(self) -> None:
         from towr.domain.npc_roster_models import NpcDefinition
@@ -35,8 +39,52 @@ class HalflingStealthProtectionPermission:
         if type(self.definition) is not NpcDefinition:
             raise TypeError('Stealth permission requires a complete NPC definition')
         validate_pc_book_npc_definition(self.definition)
-        if self.definition.id != 'pc-book-npc:halfling_thief_dagger':
-            raise ValueError('Now You See Me requires the canonical Halfling Thief')
+        from towr.domain.npc_support_models import npc_support_source
+        if (not getattr(npc_support_source(self.definition),'now_you_see_me',False)
+                or not any(row.skill is Skill.STEALTH for row in self.definition.protection)):
+            raise ValueError('Now You See Me requires the confirmed Halfling Thief ability')
+
+        if self.enhancement is not None:
+            from towr.domain.pc_npc_potion_models import PcNpcPotionRecoverProof
+            from towr.domain.potion_models import ConsumableKind,ConsumableItem
+            proof=self.enhancement
+            if type(proof) is not PcNpcPotionRecoverProof or proof.actor_id!=self.defender_id:
+                raise ValueError('Stealth enhancement requires actual owner potion Recover')
+            if (type(self.enhancement_stock) is not tuple or any(type(row) is not ConsumableItem for row in self.enhancement_stock)
+                    or self.definition.generated_components is not None and self.enhancement_stock!=self.definition.generated_components.consumables):
+                raise ValueError('Stealth enhancement changed the confirmed potion supply')
+            for row in self.enhancement_stock:replace(row)
+            item=proof.item
+            source=next((row for row in self.enhancement_stock if row.id==item.id),None)
+            if (source is None or item.kind is not ConsumableKind.ENHANCEMENT or item.characteristic!='agility'
+                    or source.kind is not item.kind or source.characteristic!=item.characteristic or item.quantity>source.quantity
+                    or proof.selection.item_id!=item.id or proof.selection.wound_sequence is not None
+                    or proof.result.source_request!=proof.request):
+                raise ValueError('Stealth enhancement requires actual supplied Agility potion')
+            replace(proof.request);replace(proof.result)
+        elif self.enhancement_stock:
+            raise ValueError('Stealth enhancement stock requires the actual paid receipt')
+
+    @property
+    def profile(self):
+        base=next(row.test_profile for row in self.definition.protection if row.skill is Skill.STEALTH)
+        if self.enhancement is None:return base
+        return replace(base,dice=base.dice+1,pool_cap=None if base.pool_cap is None else base.pool_cap+2)
+
+
+def halfling_stealth_permission(state,actor,definition):
+    """Bind the actual own paid potion, or ordinary printed/confirmed profile."""
+    from towr.domain.pc_npc_potion_models import npc_potion_bonus,PcNpcPotionRecoverProof
+    from towr.domain.pc_npc_source_registry import pc_npc_creature_source
+    from towr.domain.pc_elemental_weather_models import moon_boundary_reached,EnvironmentMoment
+    from towr.domain.potion_models import ConsumableKind
+    if not npc_potion_bonus(state,actor,'agility'):
+        return HalflingStealthProtectionPermission(actor,definition)
+    proof=next(row for row in reversed(state.history) if type(row) is PcNpcPotionRecoverProof and row.actor_id==actor
+        and row.item.kind is ConsumableKind.ENHANCEMENT and row.item.characteristic=='agility'
+        and not moon_boundary_reached(state,row.request.round_state.round_number,EnvironmentMoment.SUNSET))
+    source=pc_npc_creature_source(state,actor)
+    return HalflingStealthProtectionPermission(actor,definition,enhancement=proof,enhancement_stock=source.consumables)
 
 
 class UnopposedReason(str, Enum):
@@ -44,6 +92,8 @@ class UnopposedReason(str, Enum):
     DEFENCELESS = "defenceless"
     BURIED = "buried"
     HAIL_ARROW = "hail_arrow"
+    SWARM_EXTERMINATION = 'swarm_extermination'
+    GULLET = 'gullet'
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +131,7 @@ class ProtectionPreparationRequest:
     snake_charmer: SnakeCharmerProtection | None = field(default=None, kw_only=True)
     buried: bool = field(default=False, kw_only=True)
     unopposed_rule_id: str | None = field(default=None, kw_only=True)
+    vehicle_ram: str | None = field(default=None,kw_only=True)
 
     def __post_init__(self) -> None:
         _non_empty(self.id, "protection preparation id")
@@ -89,7 +140,9 @@ class ProtectionPreparationRequest:
             raise TypeError("attack must be an AttackRequest")
         if not isinstance(self.attack_skill, Skill):
             raise TypeError("attack_skill must be a Skill")
-        if self.attack_skill not in ATTACK_SKILLS:
+        if self.vehicle_ram is not None and (type(self.vehicle_ram) is not str or not self.vehicle_ram.strip() or self.attack_skill is not Skill.DEXTERITY):
+            raise ValueError('Ram protection requires actual vehicle Dexterity Attack')
+        if self.attack_skill not in ATTACK_SKILLS and not (self.attack_skill is Skill.DEXTERITY and self.vehicle_ram is not None):
             raise ValueError("unsupported incoming attack skill")
         for value in (self.defender_is_aware, self.defender_is_defenceless,
                       self.defender_wields_weapon, self.defender_holds_shield,self.buried):
@@ -157,6 +210,22 @@ def _expected_protection(request: ProtectionPreparationRequest) -> tuple[
     AttackRequest, tuple[Skill, ...], tuple[UnopposedReason, ...], tuple[str, ...],
 ]:
     if request.unopposed_rule_id is not None:
+        from towr.domain.gullet_models import GULLET_INTERNAL_RULE_ID
+        if request.unopposed_rule_id==GULLET_INTERNAL_RULE_ID:
+            if (request.attack.defender_test is not None or request.selected_skill is not None
+                    or request.options or request.snake_charmer is not None or request.halfling_stealth_permission is not None):
+                raise ValueError('Gullet internal attack requires its exact unopposed Test')
+            return request.attack,(),(UnopposedReason.GULLET,),(
+                request.rule_id,PROTECTION_ELIGIBILITY_RULE_ID,GULLET_INTERNAL_RULE_ID)
+        from towr.domain.swarm_models import SWARM_EXTERMINATION_RULE_ID, SwarmExterminationImpactSpec
+        if request.unopposed_rule_id == SWARM_EXTERMINATION_RULE_ID:
+            if (type(request.attack.impact_spec) is not SwarmExterminationImpactSpec
+                    or request.attack.impact_spec.target_id != request.defender_id
+                    or request.attack.defender_test is not None or request.selected_skill is not None
+                    or request.options or request.snake_charmer is not None or request.halfling_stealth_permission is not None):
+                raise ValueError('Swarm Extermination requires the exact unopposed Test')
+            return request.attack,(),(UnopposedReason.SWARM_EXTERMINATION,),(
+                request.rule_id,PROTECTION_ELIGIBILITY_RULE_ID,SWARM_EXTERMINATION_RULE_ID)
         from towr.domain.pc_hail_arrow_models import HAIL_ARROW_RULE_ID, is_hail_impact
         if (request.unopposed_rule_id != HAIL_ARROW_RULE_ID or request.attack_skill is not Skill.SHOOTING
                 or not is_hail_impact(request.attack.impact_spec) or request.attack.defender_test is not None
@@ -213,7 +282,7 @@ def _expected_protection(request: ProtectionPreparationRequest) -> tuple[
         if type(profile) is not InlineProfile:
             raise TypeError('Halfling Stealth requires its printed InlineProfile')
         replace(profile)
-        if profile != permission.definition.protection[0].test_profile:
+        if profile != permission.profile:
             raise ValueError('Stealth Test changed its canonical numeric source')
         rules = (*rules, NOW_YOU_SEE_ME_RULE_ID)
     return replace(request.attack, defender_test=option.test), tuple(eligible), (), rules

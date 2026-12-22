@@ -83,6 +83,10 @@ def pc_backup_candidate_hand(state: PcMeleeState, actor_id: str) -> PcWeaponHand
             or turn is None or turn.actor_id != actor_id or turn.action_slots
             or not state.live_enemies or not usable_hands(member)):
         return None
+    from towr.domain.weapon_inventory_models import WeaponItemLocation
+    if not any(item.kind is policy.weapon and item.source.initial_location is WeaponItemLocation.CARRIED
+            and item.location is WeaponItemLocation.CARRIED for item in member.weapon_inventory.items):
+        return None
     from towr.domain.pc_melee_models import PC_RANGED_WEAPONS
     from towr.domain.pc_weapon_models import pc_weapon_allows_close_shooting
     if participant.pc.weapon in PC_RANGED_WEAPONS and not pc_weapon_allows_close_shooting(participant.pc.weapon):

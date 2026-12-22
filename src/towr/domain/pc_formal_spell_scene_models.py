@@ -17,8 +17,11 @@ class PcRuntimeDispelAccess:
                 PcSpellId.HAMMERHAND, PcSpellId.OAKEN_SHIELD, PcSpellId.FLEETFOOT, PcSpellId.RALLY,
                 PcSpellId.IGNITE_MISSILES,PcSpellId.FIERY_AEGIS,PcSpellId.FLAMING_SWORD,
                 PcSpellId.SUMMON_EARTH_SPIRIT,PcSpellId.GLITTERING_ROBE,PcSpellId.COLUMN_OF_CRYSTAL,
-                PcSpellId.SHIMMERING_BEAST,PcSpellId.FOOLS_GOLD,PcSpellId.GLAMOUR,PcSpellId.MORRS_APPARITION,
+                PcSpellId.SHIMMERING_BEAST,PcSpellId.SHIMMERING_TWIN,PcSpellId.FOOLS_GOLD,PcSpellId.GLAMOUR,PcSpellId.MORRS_APPARITION,
                 PcSpellId.BILOCATION,PcSpellId.VANHELS_DANSE_MACABRE,
+                PcSpellId.NPC_VANHELS_DANSE_MACABRE,PcSpellId.DJAFS_INCANTATION_OF_CURSED_BLADES,
+                PcSpellId.USEKHPS_INCANTATION_OF_DESICCATION,PcSpellId.NPC_THE_DWELLERS_BELOW,PcSpellId.NIGHTS_DARK_MASTER,PcSpellId.DEVOLVE,
+                PcSpellId.TROLL_BRAINZ,PcSpellId.FOETID_WHIRLPOOL,
                 PcSpellId.THE_DWELLERS_BELOW,PcSpellId.FACE_OF_DEATH,PcSpellId.RAISE_THE_DEAD,
                 PcSpellId.INVIGORATING_VITAE,PcSpellId.SCREAMING_SKULL,PcSpellId.SPECTRAL_STEED,*ENVIRONMENT_SPELLS):
             raise ValueError('runtime Dispelling requires a supported ongoing formal spell')
@@ -177,16 +180,16 @@ def ground_zone_id(state, zone):
     return f'{state.source.facts.zone_id}:zone:{zone}'
 
 
-def wind_blast_occupants(state, zones):
+def wind_blast_occupants(state, zones,*,origin=None):
     from towr.domain.pc_actor_models import pc_active_actor_ids
-    from towr.domain.pc_bilocation_combat import bilocation_body_owners, physical_spell_targets
+    from towr.domain.pc_bilocation_combat import bilocation_body_owners
+    from towr.domain.pc_trained_pet_models import physical_area_targets,area_target_zone
     if state.battlefield is None:
         return pc_active_actor_ids(state)
     protected = {(row.actor_id, ground_zone_id(state, row.zone)) for row in state.source.battlefield.wind_shelters}
-    positions = {row.entity_id: row.zone_id for row in state.battlefield.spatial.placements}
     owners = bilocation_body_owners(state)
-    return tuple(actor for actor in physical_spell_targets(state,pc_active_actor_ids(state))
-        if positions.get(actor) in zones and (owners.get(actor,actor), positions[actor]) not in protected)
+    return tuple(actor for actor in physical_area_targets(state,pc_active_actor_ids(state),origin=origin)
+        if (zone:=area_target_zone(state,actor)) in zones and (owners.get(actor,actor),zone) not in protected)
 
 
 def wind_blast_areas(state, actor, potency, committed_zones=()):
@@ -255,7 +258,8 @@ def combustible_hazard_task(cast, hazard, actor, event, *, body=None):
 
 def combustible_appearance_tasks(state, pending, ignition):
     from towr.domain.pc_actor_models import pc_active_actor_ids
-    from towr.domain.pc_bilocation_combat import freeze_bilocation_spell_tasks, physical_spell_targets
+    from towr.domain.pc_bilocation_combat import freeze_bilocation_spell_tasks
+    from towr.domain.pc_trained_pet_models import physical_area_targets,area_target_zone
     from towr.domain.pc_countercasting_models import completed_casting_proofs
     from towr.domain.pc_improvised_spell_models import PettyHazardTrigger
     source = next(row for row in state.source.battlefield.combustible_objects if row.id==ignition.target_id)
@@ -263,7 +267,18 @@ def combustible_appearance_tasks(state, pending, ignition):
         return ()
     cast = next(row for row in reversed(completed_casting_proofs(state.history)) if row.source_id==pending.spell_source_id)
     zone = ground_zone_id(state,source.zone)
-    occupants = {row.entity_id for row in state.battlefield.spatial.placements_in(zone)}
     tasks = tuple(combustible_hazard_task(cast,source.hazard,actor,'appearance')
-        for actor in physical_spell_targets(state,pc_active_actor_ids(state)) if actor in occupants)
+        for actor in physical_area_targets(state,pc_active_actor_ids(state)) if area_target_zone(state,actor)==zone)
     return freeze_bilocation_spell_tasks(state,tasks)
+
+
+def validate_intrinsic_dispel_access(source):
+    """GM-specific ongoing targets must belong to the actual intrinsic caster."""
+    from towr.domain.pc_magic_source_models import NPC_ONLY_SPELLS,wizard_knows_spell
+    from towr.domain.pc_magic_actor_models import source_actor_wizard
+    scene=source.battlefield
+    if scene is None:
+        return
+    for row in scene.runtime_dispel_access:
+        if row.spell in NPC_ONLY_SPELLS and not wizard_knows_spell(source_actor_wizard(source,row.caster_id),row.spell):
+            raise ValueError('runtime NPC spell access requires the actual intrinsic caster and known spell')

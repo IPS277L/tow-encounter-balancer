@@ -73,6 +73,7 @@ class _PcRuntimeOwner:
         # and mounted/retained state remain in the canonical frame banks.
         from towr.domain.pc_mount_companion_sources import mount_companion_profile
         from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
+        self._pet_sources={row.actor_id:row for row in template.pets}
         self._companion_sources = {}
         self._companion_profiles = {}
         self._initial_mounts = {row.actor_id: row for row in template.mounts}
@@ -125,6 +126,9 @@ class _PcRuntimeOwner:
         exited=before.exited_npc_ids
         if appended:
             from towr.domain.pc_npc_exit_models import PcNpcExitProof
+            from towr.domain.pc_persuade_models import PcPersuadeProof
+            if type(proof) is PcPersuadeProof and proof.withdrew:
+                exited=tuple(actor for actor in self._npc_ids if actor in (*exited,proof.offer.target_id))
             from towr.domain.pc_fascinating_rift_models import PcFascinatingRiftClose
             if type(proof) is PcNpcExitProof and frame.source.npc_broken_exit_policy is not None:
                 members=set((*exited,proof.request.actor_id))
@@ -149,7 +153,7 @@ class _PcRuntimeOwner:
                         raise TypeError('runtime bank changed its declared row type: '+name)
                     if known.get(id(row)) is row:
                         continue
-                    self._readmit_changed_row(name, row)
+                    self._readmit_changed_row(name, row, frame)
             elif value is not None and is_dataclass(value):
                 replace(value)
         if tuple(row.actor_id for row in frame.party) != self._pc_ids:
@@ -158,6 +162,8 @@ class _PcRuntimeOwner:
             raise ValueError('runtime NPC bank changed source membership or order')
         if tuple(row.snapshot.state.actor_id for row in frame.companions) != tuple(self._companion_sources):
             raise ValueError('runtime companion bank changed source membership or order')
+        if tuple(row.actor_id for row in frame.pets)!=tuple(self._pet_sources):
+            raise ValueError('runtime pet bank changed source membership or order')
         if bool(frame.pending or frame.pending_wound is not None) != (frame.pending_actor_id is not None):
             raise ValueError('runtime continuation lost its actual pending owner')
         from towr.domain.pc_runtime_features import PcMechanism
@@ -173,13 +179,17 @@ class _PcRuntimeOwner:
                 raise ValueError('runtime frame introduced a mechanism absent from its complete source')
         self._issued[id(frame)] = frame
 
-    def _readmit_changed_row(self, name, row):
+    def _readmit_changed_row(self, name, row, frame):
         if name == 'enemies':
             from towr.domain.injury_models import CharacterInjuryState, ProfileInjuryState
             from towr.domain.turn_models import CombatSide
             state = row.state
-            if (row.definition is not self._definitions.get(state.actor_id)
-                    or type(state.side) is not CombatSide
+            from towr.domain.pc_changeling_models import changeling_transformation
+            transform=changeling_transformation(frame,state.actor_id)
+            definition=self._definitions.get(state.actor_id) if transform is None else transform.aspect.definition
+            if row.definition is not definition and (transform is None or row.definition!=definition):
+                raise ValueError('runtime NPC changed definition without its actual Changeling transformation')
+            if (type(state.side) is not CombatSide
                     or type(state.injury) not in (CharacterInjuryState, ProfileInjuryState)):
                 raise ValueError('runtime NPC changed its fixed definition, side type or injury role')
             original = self.template.enemy(state.actor_id)
@@ -191,6 +201,10 @@ class _PcRuntimeOwner:
             replace(state)
             replace(row)
         else:
+            if name=='pets':
+                original=self._pet_sources.get(row.actor_id)
+                if original is None or row.source!=original.source or row.snapshot.definition!=original.snapshot.definition or row.snapshot.state.side is not original.snapshot.state.side:
+                    raise ValueError('runtime pet changed its fixed source, definition or side')
             if name == 'companions':
                 original = self._companion_sources.get(row.snapshot.state.actor_id)
                 if (original is None or row.rider_id != original.rider_id
@@ -207,7 +221,7 @@ class _PcRuntimeOwner:
                 replace(row.injury.conditions)
                 replace(row.daily_wounds)
                 _readmit_fate(row.fate,row.actor_id)
-                validate_pc_weapon_inventory(row,self.template.source.participant(row.actor_id))
+                validate_pc_weapon_inventory(row,self.template.source.participant(row.actor_id),state=frame)
 
     def companion_profile(self, frame, actor):
         self.require_frame(frame)

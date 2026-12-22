@@ -22,6 +22,7 @@ from towr.domain.weapon_inventory_models import WeaponGrip,WeaponItemLocation
 from towr.domain.weapon_use_models import WeaponUse,build_weapon_use
 
 if TYPE_CHECKING:
+    from towr.domain.pc_troll_hag_models import PcWhirlpoolCrossing
     from towr.domain.pc_beast_movement_models import PcBeastMovementProof
     from towr.domain.pc_faith_movement_models import PcFaithFreeMoveResult
     from towr.domain.pc_melee_result_models import PcFateDecline
@@ -59,9 +60,10 @@ def _movement_parts(proof):
             from towr.domain.pc_water_route_models import water_route_original_producer
             from towr.domain.pc_interceptor_movement_models import PcInterceptorMovementProof
             from towr.domain.pc_silver_horn_models import PcSilverHornEffectProof
-            if type(water_route_original_producer(proof.source,proof.producer_index)) in (PcInterceptorMovementProof,PcSilverHornEffectProof):
-                # Its actual off-turn Athletics belongs to the enclosing
-                # Interceptor permission, not an ordinary active-turn move.
+            from towr.domain.pc_troll_hag_models import PcWhirlpoolDragProof
+            if type(water_route_original_producer(proof.source,proof.producer_index)) in (PcInterceptorMovementProof,PcSilverHornEffectProof,PcWhirlpoolDragProof):
+                # Off-turn Athletics belongs to the enclosing permission.
+                # A forced Whirlpool continuation is already its consequence.
                 return None
         replace(proof)
         if proof.result is None:return None
@@ -136,6 +138,7 @@ class PcTerrainTraversalRequest:
     crossed_zone_ids: tuple[str,...]
     staff_use: WeaponUse | None
     traversal: DifficultTerrainTraversalRequest
+    whirlpool: PcWhirlpoolCrossing | None = None
 
     def __post_init__(self):
         if any(type(value) is not str or not value.strip() for value in (self.id,self.actor_id)):
@@ -151,6 +154,12 @@ class PcTerrainTraversalRequest:
         if type(self.traversal) is not DifficultTerrainTraversalRequest:
             raise TypeError('terrain resolution requires the exact K1 source')
         replace(self.traversal)
+        from towr.domain.pc_troll_hag_models import PcWhirlpoolCrossing
+        if self.whirlpool is not None:
+            if type(self.whirlpool) is not PcWhirlpoolCrossing:raise TypeError('Whirlpool terrain retains its actual source')
+            replace(self.whirlpool)
+        if self.traversal.minimum_successes!=(1 if self.whirlpool is None else self.whirlpool.minimum_successes):
+            raise ValueError('terrain Test threshold differs from its actual contributing source')
         if (self.traversal.id!=self.id or self.traversal.actor_id!=actor
                 or self.traversal.round_state!=clock or self.traversal.state!=before.spatial
                 or self.traversal.completed_crossing!=after.spatial):
@@ -222,7 +231,9 @@ def _terrain_test(state,actor,test_id,staff):
             modifier.rule_id=='RULE-HEALTH-008:blinded' for modifier in quality):
         quality=(*quality,QualityModifier('RULE-HEALTH-008:blinded',TestQuality.GRIM))
     from towr.domain.pc_luckstone_models import prepare_luckstone_test
-    return prepare_luckstone_test(state,actor,replace(test,dice_modifiers=modifiers,quality_modifiers=quality))
+    from towr.domain.pc_professional_pride_models import weapon_pride_test
+    test=weapon_pride_test(state,actor,replace(test,dice_modifiers=modifiers,quality_modifiers=quality),staff)
+    return prepare_luckstone_test(state,actor,test)
 
 
 def terrain_test_required_for_route(state,actor,path,*,battlefield=None,moved=True):
@@ -285,10 +296,21 @@ def expected_pc_terrain_traversal(state):
         if state.source.battlefield.control_help:
             from towr.domain.pc_control_help_models import mounted_terrain_test
             test = mounted_terrain_test(state,actor,test,clock,before.spatial.placement_for(actor).zone_id,path,move)
+        from towr.domain.pc_battlefield_manoeuvre_models import PcBattlefieldChargeProof
+        from towr.domain.pc_water_manoeuvre_models import PcWaterManoeuvreCompletionProof
+        from towr.domain.pc_battle_howl_models import battle_howl_quality
+        from towr.domain.charge_models import ChargeMovementRequest
+        charge=(type(route_owner) is PcBattlefieldChargeProof
+            or type(route_owner) is PcPortalManoeuvreProof and type(route_owner.request.intent) is ChargeMovementRequest
+            or type(route_owner) is PcWaterManoeuvreCompletionProof and route_owner.charge_movement is not None)
+        test=battle_howl_quality(state,actor,test,charge=charge)
+        from towr.domain.pc_troll_hag_models import whirlpool_crossing
+        whirlpool=whirlpool_crossing(state,actor,crossed)
         traversal=DifficultTerrainTraversalRequest(identifier,state.round_state,before.spatial,actor,
             injury.conditions,test,after.spatial.placement_for(actor).zone_id,
-            completed_crossing=after.spatial,acrobatic=actor_acrobatic_source(state,actor),path_entity_ids=pc_enemy_path_blockers(state,actor,path,battlefield=before))
-        return PcTerrainTraversalRequest(identifier,actor,index,move,after,crossed,staff,traversal)
+            completed_crossing=after.spatial,acrobatic=actor_acrobatic_source(state,actor),path_entity_ids=pc_enemy_path_blockers(state,actor,path,battlefield=before),
+            minimum_successes=1 if whirlpool is None else whirlpool.minimum_successes)
+        return PcTerrainTraversalRequest(identifier,actor,index,move,after,crossed,staff,traversal,whirlpool)
     return None
 
 
@@ -338,4 +360,10 @@ def project_pc_terrain(state,proof):
         updates.update(pc_actor_npc_update(state,actor,injury=replace(injury,conditions=canonical.conditions)))
     from towr.domain.pc_portal_manoeuvre_models import finish_pc_portal_charge_terrain
     finish_pc_portal_charge_terrain(state,proof,updates)
+    if (expected.whirlpool is not None and test.effective_successes<expected.whirlpool.minimum_successes
+            and canonical.destination_zone_id==expected.whirlpool.centre_zone_id):
+        from towr.domain.pc_morr_body_models import MorrPhysicalView
+        from towr.domain.pc_troll_hag_models import whirlpool_wound_pending
+        pending=whirlpool_wound_pending(MorrPhysicalView(state,updates),actor,expected.whirlpool,expected.id)
+        if pending is not None:updates['magic_pending']=pending
     return updates

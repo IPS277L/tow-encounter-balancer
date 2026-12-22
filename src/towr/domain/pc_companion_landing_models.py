@@ -230,8 +230,10 @@ def companion_landing_after_turn_start(state,start):
     _turn_start(start)
     expected=start_combat_turn(CombatTurnStartRequest(start.request_id,state.round_state,start.turn.actor_id))
     _same(start,expected,'prospective landing lost its actual preceding Turn Start clock')
-    return expected_companion_landing(MorrPhysicalView(state,{
-        'round_state':start.state,'history':(*state.history,start)}))
+    view = MorrPhysicalView(state,{
+        'round_state':start.state,'history':(*state.history,start)})
+    from towr.domain.pc_monster_landing_models import expected_monster_landing
+    return expected_companion_landing(view) or expected_monster_landing(view)
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,7 +311,8 @@ def expected_companion_landing(state):
     for index, receipt in enumerate(state.history):
         from towr.domain.pc_portal_forced_movement_models import PcPortalForcedMovementProof
         from towr.domain.faith_portal_forced_models import PortalForcedPhase
-        if type(receipt) is PcPortalForcedMovementProof and receipt.phase is PortalForcedPhase.COMPULSORY_LANDING:
+        if (type(receipt) is PcPortalForcedMovementProof and receipt.phase is PortalForcedPhase.COMPULSORY_LANDING
+                and type(receipt.producer) is PcCompanionLandingProof):
             replace(receipt)
             if receipt.source is not receipt.request.source or receipt.producer_index!=index:
                 raise ValueError('Portal landing changed its actual paid physical source position')

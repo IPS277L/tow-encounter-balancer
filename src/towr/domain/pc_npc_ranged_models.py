@@ -84,6 +84,14 @@ def initial_pc_npc_weapon_inventories(source) -> tuple[NpcParticipantSnapshot, .
             inventory=initial_weapon_inventory(actor,(item,),active_item_id=weapon_unit_id(actor,item.id,0),
                 shield_hand=WeaponGrip.RIGHT if enemy.state.holds_shield else None)
         else:
+            from towr.domain.pc_book_npc_test_sources import book_theft_weapon_source
+            printed=book_theft_weapon_source(source,actor,enemy.definition)
+            if printed is not None:
+                inventory=printed.initial_snapshot(actor,enemy.state.side).state.weapon_inventory
+                if enemy.state.weapon_inventory is not None and enemy.state.weapon_inventory != inventory:
+                    raise ValueError('initial printed theft inventory differs from its selected physical loadout')
+                result.append(replace(enemy,state=replace(enemy.state,weapon_inventory=inventory)))
+                continue
             if enemy.state.weapon_inventory is not None:
                 raise ValueError('an opaque NPC source cannot claim an inferred weapon inventory')
             result.append(enemy)
@@ -140,7 +148,8 @@ def pc_active_npc_ranged_profile(state,actor):
     from towr.domain.faith_creature_source_models import FullCreatureSource
     source=pc_npc_creature_source(state,actor)
     profile=pc_npc_ranged_profile(enemy.definition,None if item is None else item.kind,
-        creature_source=source if type(source) is FullCreatureSource else None)
+        creature_source=source if type(source) is FullCreatureSource else None,
+        transferred_item=item if item is not None and item.initial_actor_id!=actor else None)
     from towr.domain.pc_npc_potion_models import npc_potion_bonus
     bonus=npc_potion_bonus(state,actor,'strength')
     return replace(profile,strength=profile.strength+bonus) if bonus else profile
@@ -197,9 +206,12 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
         raise ValueError('NPC physical inventories changed source actor membership')
     from towr.domain.pc_melee_result_models import PcAttackProof, validate_pc_melee_source_types
     from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.pc_detachment_models import DetachmentPermission
     from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant, stand_and_shoot_spent_weapon
     from towr.domain.pc_magic_weapon_models import magic_resource_history_step, scarab_sunset_rounds
     sunset_rounds = scarab_sunset_rounds(state.source.battlefield)
+    from towr.domain.pc_thieving_blighter_models import physical_theft_proof_receipt,has_physical_weapon_theft
+    transfers=has_physical_weapon_theft(state.source)
     for original in initial:
         enemy=state.enemy(original.state.actor_id)
         actual, expected = enemy.state.weapon_inventory, original.state.weapon_inventory
@@ -210,10 +222,16 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
         if type(actual) is not WeaponInventoryState:
             raise TypeError('NPC physical source requires its exact common inventory')
         replace(actual)
-        if tuple(item.id for item in actual.items) != tuple(item.id for item in expected.items):
-            raise ValueError('NPC inventory changed its finite source membership')
         actor = original.state.actor_id
         for proof in state.history:
+            transfer=physical_theft_proof_receipt(proof) if transfers else None
+            if transfer is not None and type(transfer.before) is WeaponInventoryState:
+                if transfer.previous_owner_id==actor:
+                    _validate_transfer_weapon_resources(expected,transfer.before)
+                    expected=transfer.after
+                elif transfer.owner_id==actor:
+                    _validate_transfer_weapon_resources(expected,transfer.recipient_before)
+                    expected=transfer.recipient_after
             expected=magic_resource_history_step(expected,proof,actor,sunset_rounds=sunset_rounds)
             if type(proof) is PcAttackProof and proof.npc_ranged_shot is not None:
                 shot = proof.npc_ranged_shot.execution
@@ -223,8 +241,9 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
             elif type(proof) is PcNpcRangedReloadProof and proof.request.actor_id == actor:
                 previous,current = proof.result.previous_state,proof.result.state
             elif (type(proof) is PcImmediateStrikeProof and proof.request.actor_id == actor
-                    and type(proof.request.decision) is StandAndShootGrant):
-                previous = npc_ranged_weapon_from_unit(expected.item(proof.request.decision.use.primary_item_id))
+                    and (type(proof.request.decision) is StandAndShootGrant
+                        or type(proof.request.grant) is DetachmentPermission and proof.request.grant.skill is Skill.SHOOTING)):
+                previous = npc_ranged_weapon_from_unit(expected.item(proof.weapon_intent.attack_use.primary_item_id))
                 current = stand_and_shoot_spent_weapon(previous, proof.request)
             else:
                 continue
@@ -239,6 +258,8 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
                 validate_pc_melee_source_types(current,previous)
             else:
                 expected = expected.with_item(replace(item,reload=current))
+        if tuple(item.id for item in actual.items)!=tuple(item.id for item in expected.items):
+            raise ValueError('NPC inventory changed its finite source membership')
         for actual_item, expected_item in zip(actual.items,expected.items,strict=True):
             # Location, grip and selection are replayed by the physical owner;
             # this owner authenticates origin and full Shooting resources only.
@@ -246,6 +267,68 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
             if actual_item != canonical:
                 raise ValueError('NPC weapon changed source, instance or actual K1 resource history')
             validate_pc_melee_source_types(actual_item,canonical)
+
+
+def validate_pc_transferred_weapon_resources(state):
+    from towr.domain.pc_thieving_blighter_models import physical_theft_proof_receipt
+    from towr.domain.pc_melee_result_models import PcAttackProof,PcHelpProof,pc_melee_proof_event
+    from towr.domain.pc_weapon_inventory import initial_pc_weapon_inventory
+    from towr.domain.pc_ranged_models import PcRangedReloadProof
+    from towr.domain.pc_magic_weapon_models import magic_resource_history_step,scarab_sunset_rounds
+    from towr.domain.pc_immediate_attack_models import PcImmediateStrikeProof
+    from towr.domain.pc_detachment_models import DetachmentPermission
+    from towr.domain.pc_stand_and_shoot_models import StandAndShootGrant,stand_and_shoot_spent_weapon
+    scene=state.source.battlefield
+    if scene is None or not scene.thievable_items:return
+    transfers=tuple(receipt for proof in state.history if (receipt:=physical_theft_proof_receipt(proof)) is not None
+        and type(receipt.before) is WeaponInventoryState)
+    actors={actor for receipt in transfers for actor in (receipt.previous_owner_id,receipt.owner_id)}
+    sunset_rounds=scarab_sunset_rounds(scene)
+    for member in state.party:
+        actor=member.actor_id
+        if actor not in actors:continue
+        expected=initial_pc_weapon_inventory(state.source.participant(actor))
+        for wrapped in state.history:
+            transfer=physical_theft_proof_receipt(wrapped)
+            if transfer is not None and type(transfer.before) is WeaponInventoryState:
+                if transfer.previous_owner_id==actor:
+                    _validate_transfer_weapon_resources(expected,transfer.before)
+                    expected=transfer.after
+                elif transfer.owner_id==actor:
+                    _validate_transfer_weapon_resources(expected,transfer.recipient_before)
+                    expected=transfer.recipient_after
+            proof=pc_melee_proof_event(wrapped)
+            expected=magic_resource_history_step(expected,proof,actor,sunset_rounds=sunset_rounds)
+            if type(proof) is PcAttackProof and proof.ranged_shot is not None and proof.request.actor_id==actor:
+                shot=proof.ranged_shot.execution
+                previous,current=shot.previous_weapon_state,shot.weapon_state
+            elif type(proof) is PcRangedReloadProof and proof.request.actor_id==actor:
+                previous,current=proof.result.previous_state,proof.result.state
+            elif type(proof) is PcHelpProof and proof.ranged_use is not None and proof.request.actor_id==actor:
+                previous,current=proof.ranged_use.previous_weapon_state,proof.ranged_use.weapon_state
+            elif (type(proof) is PcImmediateStrikeProof and proof.request.actor_id==actor
+                    and (type(proof.request.decision) is StandAndShootGrant
+                        or type(proof.request.grant) is DetachmentPermission and proof.request.grant.skill is Skill.SHOOTING)):
+                previous=npc_ranged_weapon_from_unit(expected.item(proof.weapon_intent.attack_use.primary_item_id))
+                current=stand_and_shoot_spent_weapon(previous,proof.request)
+            else:continue
+            item=expected.item(previous.weapon_instance_id)
+            if previous!=npc_ranged_weapon_from_unit(item):
+                raise ValueError('transferred weapon Reload changed its actual PC resource history')
+            if type(previous) is not FreeReloadWeaponState:
+                expected=expected.with_item(replace(item,reload=current))
+            elif current!=previous:raise ValueError('free shot cannot change its actual resource')
+        _validate_transfer_weapon_resources(expected,member.weapon_inventory)
+
+
+def _validate_transfer_weapon_resources(expected,before):
+    from towr.domain.pc_melee_result_models import validate_pc_melee_source_types
+    if tuple(item.id for item in expected.items)!=tuple(item.id for item in before.items):
+        raise ValueError('physical transfer changed preceding weapon membership')
+    for old,current in zip(expected.items,before.items,strict=True):
+        canonical=replace(old,location=current.location,grip=current.grip)
+        if canonical!=current:raise ValueError('physical transfer changed preceding weapon resources')
+        validate_pc_melee_source_types(current,canonical)
 
 
 def npc_ranged_hands_available(state,actor,*,reload=False):
@@ -391,17 +474,23 @@ def prepare_pc_npc_ranged_shot(state: PcMeleeState, request: AttackActionExecuti
     # these traits; K1 proves each one independently and exactly once.
     kernel = request.kernel_request
     impact = kernel.attack.impact_spec
-    if type(impact) is not DamageImpactSpec:
-        raise TypeError('NPC ranged preparation requires an exact Damage impact')
+    from towr.domain.swarm_models import SwarmExterminationImpactSpec
+    if type(impact) not in (DamageImpactSpec, SwarmExterminationImpactSpec):
+        raise TypeError('NPC ranged preparation requires an exact Damage or Swarm extermination impact')
+    unprepared_impact = replace(impact,damage_modifiers=tuple(m for m in impact.damage_modifiers
+        if m.rule_id != ARMOURED_TARGET_DAMAGE_BONUS_RULE_ID)) if type(impact) is DamageImpactSpec else impact
+    from towr.domain.ranged_weapon_attack_preparation_models import SHARPSHOOTER_UNAIMED_RULE_ID
     unprepared = replace(request,kernel_request=replace(kernel,attack=replace(kernel.attack,
-        attacker_test=replace(test,dice_modifiers=tuple(m for m in test.dice_modifiers
+        attacker_test=replace(test,quality_modifiers=tuple(m for m in test.quality_modifiers
+            if m.rule_id != SHARPSHOOTER_UNAIMED_RULE_ID),dice_modifiers=tuple(m for m in test.dice_modifiers
             if m.rule_id not in (OUTSIDE_OPTIMUM_RANGE_RULE_ID,SHORT_RANGE_SHOOTING_BONUS_RULE_ID,
                 AIM_FOLLOW_UP_RULE_ID))),
-        impact_spec=replace(impact,damage_modifiers=tuple(m for m in impact.damage_modifiers
-            if m.rule_id != ARMOURED_TARGET_DAMAGE_BONUS_RULE_ID)),
+        impact_spec=unprepared_impact,
         secondary_effects=tuple(effect for effect in kernel.attack.secondary_effects
             if effect.rule_id != BLUNDERBUSS_NEARBY_STAGGER_RULE_ID)),
         wound_dice_modifiers=tuple(m for m in kernel.wound_dice_modifiers
+            if m.rule_id != WOUNDS_TABLE_BONUS_RULE_ID),
+        additional_profile_wounds=tuple(m for m in kernel.additional_profile_wounds
             if m.rule_id != WOUNDS_TABLE_BONUS_RULE_ID)))
     preparation = RangedWeaponAttackPreparationRequest(
         id=pc_melee_action_id(state,actor)+':ranged:prepare',weapon_state=weapon,attack=unprepared,
@@ -496,5 +585,8 @@ def npc_ranged_reload_test(state: PcMeleeState,actor_id: str,test_id: str,*,assi
     if assisted:
         from towr.domain.pc_reload_help_models import apply_reload_help
         test = apply_reload_help(state,actor_id,test,drained=drained)
+    from towr.domain.pc_professional_pride_models import professional_pride_test
+    weapon=pc_npc_ranged_weapon(state,actor_id)
+    test=professional_pride_test(state,actor_id,test,(weapon.weapon_instance_id,))
     from towr.domain.pc_luckstone_models import prepare_luckstone_test
     return prepare_luckstone_test(state,actor_id,filter_honour_test(test))

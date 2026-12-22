@@ -36,14 +36,28 @@ def pc_flagellant_policy(source, actor_id):
     return next((p for p in source.npc_flagellant_policies if p.actor_id == actor_id), None)
 
 
+def _feel_no_pain_policy(state, actor):
+    from towr.domain.brute_wound_models import brute_wound_source
+    from towr.domain.pc_actor_models import pc_actor_npc_snapshot
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids
+    if actor not in pc_npc_actor_ids(state):
+        return None
+    definition = pc_actor_npc_snapshot(state,actor).definition
+    source = brute_wound_source(definition)
+    if source is None or not source.feel_no_pain:
+        return None
+    selected = pc_flagellant_policy(state.source,actor)
+    if selected is None and definition.brute_wounds is not None:
+        from towr.domain.pc_flagellant_policy_models import PcFlagellantPolicy
+        selected = PcFlagellantPolicy(actor,PcFeelNoPainPolicy.WOUND_AT_ZERO,True)
+    return selected
+
+
 def pc_flagellant_first_stagger_spec(state, actor_id):
-    policy = pc_flagellant_policy(state.source, actor_id)
+    policy = _feel_no_pain_policy(state, actor_id)
     if policy is None or policy.feel_no_pain is not PcFeelNoPainPolicy.WOUND_AT_ZERO:
         return None
     enemy = state.enemy(actor_id)
-    validate_pc_book_npc_definition(enemy.definition)
-    if enemy.definition.id not in FLAGELLANT_DEFINITION_IDS:
-        raise ValueError('Feel No Pain requires its canonical Flagellant')
     injury = enemy.state.injury
     if injury.defeated or injury.wounds != 0 or injury.conditions.has(Condition.STAGGERED):
         return None
@@ -51,13 +65,10 @@ def pc_flagellant_first_stagger_spec(state, actor_id):
 
 
 def pc_flagellant_recover_selected(state, actor_id):
-    policy = pc_flagellant_policy(state.source, actor_id)
+    policy = _feel_no_pain_policy(state, actor_id)
     if policy is None or not policy.recover_when_wounded:
         return False
     enemy = state.enemy(actor_id)
-    validate_pc_book_npc_definition(enemy.definition)
-    if enemy.definition.id not in FLAGELLANT_DEFINITION_IDS:
-        raise ValueError('Flagellant Recover requires its canonical source')
     return not injury_is_defeated(enemy.state.injury) and enemy.state.injury.wounds == 1 and actor_id not in state.exited_npc_ids
 
 
@@ -122,7 +133,7 @@ def build_pc_flagellant_miss_wound(state):
             or state.round_state.active_turn is None):
         return None
     actor = state.round_state.active_turn.actor_id
-    if actor not in state.source.npc_activation_order or pc_flagellant_first_stagger_spec(state, actor) is None:
+    if pc_flagellant_first_stagger_spec(state, actor) is None:
         return None
     return ProfileWoundRequest(state.pending[0].attack_id+':feel-no-pain:wound', ProfileNpcType.BRUTE,
         state.enemy(actor).state.injury,target_id=actor)

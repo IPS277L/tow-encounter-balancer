@@ -131,14 +131,20 @@ def smash_scene_object_disabled(state, object_id):
         or bool(state.source.battlefield.smash_objects) and object_id in _prior_damage(state))
 
 
+def _current_holder(state,target):
+    from towr.domain.pc_thieving_blighter_models import physical_weapon_custodian
+    return physical_weapon_custodian(state,target.owner_id,target.weapon_id)
+
+
 def _reachable_holder_placements(state, target):
     from towr.domain.pc_actor_models import pc_active_actor_ids
     from towr.domain.pc_bilocation_combat import shared_spell_target_placements
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 
-    if target.owner_id not in pc_active_actor_ids(state):
+    owner=_current_holder(state,target)
+    if owner not in pc_active_actor_ids(state):
         return ()
-    return shared_spell_target_placements(state,target.caster_id,target.owner_id,(RangedWeaponRange.CLOSE,))
+    return shared_spell_target_placements(state,target.caster_id,owner,(RangedWeaponRange.CLOSE,))
 
 
 def _reachable(state, target):
@@ -156,7 +162,7 @@ def _reachable(state, target):
             and spatial.placement_for(target.caster_id).zone_id == ground_zone_id(state, target.zone))
     if not _reachable_holder_placements(state,target):
         return False
-    inventory = pc_actor_inventory(state,target.owner_id)
+    inventory = pc_actor_inventory(state,_current_holder(state,target))
     from towr.domain.pc_arcane_casting_models import is_staff_of_power
     if inventory is None or not any(item.id == target.weapon_id
         and item.kind not in MAGIC_WEAPON_KINDS and not is_staff_of_power(state,item) and item.location in (WeaponItemLocation.HELD,WeaponItemLocation.CARRIED)
@@ -171,11 +177,6 @@ def weapon_temporarily_magical(state, weapon_id):
     if active_formal_effects(state,PcSpellId.FLAMING_SWORD,weapon_id):
         return True
     if any(binding.weapon_id == weapon_id for binding in state.briarroot_bindings):
-        return True
-    from towr.domain.pc_ongoing_spell_models import _spell_ended_ids
-    if any(row.bound_object is not None and row.instance.bound_object.item_id == weapon_id
-            and row.instance.id not in _spell_ended_ids(state.source,state.history)
-            for row in state.source.ongoing_spells):
         return True
     if getattr(state,'faith_actors',()):
         from towr.domain.faith_catalog import PrayerId
@@ -197,7 +198,7 @@ def smash_plan(state, actor, potency, targets):
     destroyed = blocked_scene_objects(state)
     from towr.domain.pc_platter_models import platter_prevents_violence
     for target in state.source.battlefield.smash_objects:
-        if platter_prevents_violence(state,actor,target.owner_id):
+        if platter_prevents_violence(state,actor,_current_holder(state,target)):
             continue
         if (target.caster_id == actor and (targets is None or target.id in targets)
                 and target.id not in destroyed
@@ -219,7 +220,7 @@ def smash_effect_updates(state,effect):
     if effect.target.weapon_id is None:
         return {}
     from towr.domain._pc_projection_common import _inventory_conditions
-    return _inventory_conditions(state, disable_held_or_carried_weapon(state,effect.target.owner_id,effect.target.weapon_id))
+    return _inventory_conditions(state, disable_held_or_carried_weapon(state,_current_holder(state,effect.target),effect.target.weapon_id))
 
 
 def disable_held_or_carried_weapon(state,owner,weapon_id):
@@ -243,6 +244,7 @@ class PcSmashOpposition:
     tie_break: TieBreak
     fate_decline: PcFateDecline | None = None
     glorious: FateGloriousSpendResult | None = None
+    holder_id: str | None = field(default=None,kw_only=True)
 
     def __post_init__(self):
         if (type(self.target) is not PcSmashObject or self.target.weapon_id is None
@@ -252,7 +254,7 @@ class PcSmashOpposition:
 
     @property
     def actor_id(self):
-        return self.target.owner_id
+        return self.holder_id or self.target.owner_id
 
     def project(self, pool, previous_successes):
         contribution = pool.casting_successes - previous_successes
@@ -282,7 +284,7 @@ def smash_holder_test(state, target_id, source_id):
     if view is None:
         return None
     from towr.domain.pc_falling_models import prepare_physical_test
-    request = prepare_physical_test(view,target.owner_id,source_id+':smash-athletics',Skill.ATHLETICS)
+    request = prepare_physical_test(view,_current_holder(state,target),source_id+':smash-athletics',Skill.ATHLETICS)
     return target, request
 
 
@@ -292,7 +294,7 @@ def _smash_holder(state,target_id):
     from towr.domain.pc_pit_of_despair_models import pit_burial
 
     target = next(row for row in state.source.battlefield.smash_objects if row.id == target_id)
-    owner = target.owner_id
+    owner = _current_holder(state,target)
     if (owner is None or owner == target.caster_id or not _reachable(state,target)
             or pc_actor_inventory(state,owner).item(target.weapon_id).location is not WeaponItemLocation.HELD):
         return target,None,None
@@ -349,11 +351,12 @@ def project_recast_smash(state, proof):
     if type(proof.result) is not TestResult or proof.result.honour_bound is not None:
         raise TypeError('a held weapon keeps its actual Athletics opposition to repeated Smash')
     updates = {}
-    project_distract_test(state, updates, target.owner_id, Skill.ATHLETICS, test, proof.result,
+    actor=_current_holder(state,target)
+    project_distract_test(state, updates, actor, Skill.ATHLETICS, test, proof.result,
         proof.fate_decline, proof.glorious, allow_honour=False)
     score = proof.result.effective_successes
     if score == 0 or score == 1 and (
-            pc_opposed_tie_break(state, target.caster_id, target.owner_id).winner is OpposedSide.INITIATOR):
+            pc_opposed_tie_break(state, target.caster_id, actor).winner is OpposedSide.INITIATOR):
         # Record the same material result as ordinary Smash after the Test.
         return updates, replace(proof.task, id=proof.task.id + ':after-opposition', kind=PcMagicTaskKind.SMASH_OBJECT)
     return updates, None
@@ -368,8 +371,9 @@ def complete_smash_opposition(state,test,decline=None,glorious=None):
     if next_opposition is None:
         raise ValueError('there is no actual pending Smash opposition')
     target,request = next_opposition
-    if target.owner_id in state.source.pc_activation_order:
-        _, fate = validate_pc_test_fate(state,target.owner_id,Skill.ATHLETICS,request,test,
+    actor=_current_holder(state,target)
+    if actor in state.source.pc_activation_order:
+        _, fate = validate_pc_test_fate(state,actor,Skill.ATHLETICS,request,test,
             decline,glorious,allow_honour=False)
     else:
         if decline is not None or glorious is not None or test.honour_bound is not None:
@@ -377,4 +381,5 @@ def complete_smash_opposition(state,test,decline=None,glorious=None):
         validate_completed_talent_test(request,test)
         fate = None
     return PcSmashOpposition(target,request,test,
-        pc_opposed_tie_break(state,target.caster_id,target.owner_id),decline,glorious), fate
+        pc_opposed_tie_break(state,target.caster_id,actor),decline,glorious,
+        holder_id=actor if actor!=target.owner_id else None), fate

@@ -44,6 +44,10 @@ def resolve_pc_extra_step(state: PcMeleeState, rng: RandomSource, decisions: Tes
         if strike is None:
             raise ValueError('committed Bash has no actual ready Melee strike')
         return _execute_immediate_strike(state, *strike, rng, decisions)
+    from towr.domain.pc_monstrosity_attack_models import build_pc_monstrosity_strike
+    monster_strike = build_pc_monstrosity_strike(state)
+    if monster_strike is not None:
+        return _execute_immediate_strike(state, *monster_strike, rng, decisions)
     demigryph_strike = build_pc_demigryph_strike(state)
     if demigryph_strike is not None:
         return _execute_demigryph_strike(state, *demigryph_strike, rng, decisions)

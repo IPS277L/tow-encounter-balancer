@@ -13,7 +13,7 @@ def build_pc_prayer_stagger_request(state,target,identifier,*,can_leave_zone,req
     from towr.domain.pc_flagellant_models import pc_flagellant_first_stagger_spec
     from towr.domain.pc_oath_models import pc_oath_wound_options
     from towr.domain.talent_actor_models import actor_acquired_talents
-    from towr.domain.talent_injury_models import hardy_wound_dice_modifiers
+    from towr.domain.pc_nehekharan_models import actor_wound_dice_modifiers
     injury=pc_actor_injury(state,target)
     coward=first=permission=None
     if target in state.source.pc_activation_order:policy=TargetInjuryPolicy.PLAYER
@@ -32,9 +32,11 @@ def build_pc_prayer_stagger_request(state,target,identifier,*,can_leave_zone,req
         ledger=next((row for row in state.morr_protections if row.target_id==target),None)
         if ledger is None or ledger.dead:raise ValueError('further Prayer harm needs its actual living profile source')
         permission=MorrProfileHarmPermission(ledger,identifier+':wound')
+    from towr.domain.pc_npc_wound_models import brute_must_choose_wound
     return StaggerImpactRequest(identifier,target,policy,injury,can_leave_zone,
         state.battlefield is not None and target in state.battlefield.spatial.gave_ground_entity_ids,
-        wound_dice_modifiers=(hardy_wound_dice_modifiers(actor_acquired_talents(state,target))
+        must_choose_wound=brute_must_choose_wound(state,target),
+        wound_dice_modifiers=(actor_wound_dice_modifiers(state,target,actor_acquired_talents(state,target))
             if policy in (TargetInjuryPolicy.PLAYER,TargetInjuryPolicy.CHAMPION) else ()),
         wound_negation_options=pc_oath_wound_options(state,target),
         minion_stagger_defeat=None if require_choice else coward,

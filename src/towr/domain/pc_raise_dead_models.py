@@ -114,6 +114,7 @@ def skeleton_warrior(weapon: SkeletonWeapon):
     from towr.domain.movement_models import MovementSpeed
     from towr.domain.npc_attack_preparation_models import NpcAttackProfile
     from towr.domain.npc_roster_models import NpcDefinition, NpcProtectionProfile
+    from towr.domain.npc_support_models import NpcSupportSource, AutomaticHelpAbility
     from towr.domain.ranged_weapon_profiles import RangedWeaponHands, RangedWeaponRange
     from towr.domain.resolution_models import TargetInjuryPolicy
     from towr.domain.test_models import InlineProfile, Skill
@@ -135,7 +136,8 @@ def skeleton_warrior(weapon: SkeletonWeapon):
     armour = ArmourLoadout(shield=ShieldKind.SHIELD if spear else None)
     protection = (NpcProtectionProfile(SKELETON_RULE_ID, Skill.ATHLETICS, InlineProfile(2, 2)),)
     definition = NpcDefinition('skeleton-warrior:' + weapon.value, SKELETON_RULE_ID,
-        TargetInjuryPolicy.MINION, 1, ResilienceProfile(3, 1, armoured=True), attacks, protection)
+        TargetInjuryPolicy.MINION, 1, ResilienceProfile(3, 1, armoured=True), attacks, protection,
+        support=NpcSupportSource(SKELETON_RULE_ID,AutomaticHelpAbility.HORDE))
     return FullCreatureSource(SKELETON_RULE_ID, CreatureCharacteristics(2, 2, 3, 3, 2, 2, 1, 1),
         CreatureSkills(3, 2, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1),
         MovementSpeed.SLOW, definition,

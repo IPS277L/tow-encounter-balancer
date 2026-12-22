@@ -42,11 +42,11 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
             'pickaxe','flail','billhook','halberd','glaive','greataxe','greatsword','greathammer']
         common=json.loads(files('towr.adapters.schemas').joinpath('pc-melee-common.schema.json')
             .read_text(encoding='utf-8'))
-        from towr.domain.weapon_catalog import WeaponKind
+        from towr.domain.weapon_catalog import WeaponKind, NPC_ONLY_WEAPON_KINDS
         declared=common['$defs']['pc']['properties']['weapon']
         self.assertEqual(set(declared),{'enum'})
-        self.assertEqual(set(declared['enum']),{kind.value for kind in WeaponKind})
-        self.assertEqual(len(declared['enum']),len(WeaponKind))
+        self.assertEqual(set(declared['enum']),{kind.value for kind in WeaponKind if kind not in NPC_ONLY_WEAPON_KINDS})
+        self.assertEqual(len(declared['enum']),len(WeaponKind)-len(NPC_ONLY_WEAPON_KINDS))
         for balance,variable_grip in ((balance,grip) for balance in (False,True)
                 for grip in ('left','right','both')):
             raw=document(balance=balance,party_size=len(weapons))
@@ -290,6 +290,7 @@ class PcMeleeJsonSchemaTests(unittest.TestCase):
             # The current shared contract also admits an explicit profile
             # Monstrosity; generated NPCs have their separate narrower source.
             changed['scenario']['enemies'][1]['definition']['injury_policy']='monstrosity'
+            changed['scenario']['enemies'][1]['definition']['monstrosity']=dict(size=2,reaction='undead_monstrosity',gm_confirmation_id='gm:fixture-monster')
             schema.validate_pc_melee_simulation_document(changed)
 
     def test_current_documents_and_shared_refs_resolve_offline(self):

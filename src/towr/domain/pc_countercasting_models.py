@@ -239,10 +239,14 @@ def next_pc_countercasting_request(state):
     from towr.domain.pc_dispel_scroll_models import available_dispel_scroll, prepare_dispel_scroll
     used={p.actor_id for p in state.history if type(p) is PcCountercastingProof
         and p.comparison.source.round_number==state.round_state.round_number}
+    from towr.domain.pc_bray_magic_models import devolved
     for actor in pc_opponent_ids(state,caster):
+        if devolved(state,actor):continue
         identifier=window.start.request.id+':counter:'+str(len(actor))+':'+actor
         using_scroll=available_dispel_scroll(state,actor,identifier+':willpower',MagicWillpowerPurpose.COUNTERCASTING)
-        if actor in used or not (using_scroll or actor_has_talent(state,actor,TalentId.DISPELLER)): continue
+        from towr.domain.npc_spellcasting_models import actor_intrinsic_spellcasting
+        if actor in used or not (using_scroll or actor_has_talent(state,actor,TalentId.DISPELLER)
+                or actor_intrinsic_spellcasting(state,actor) is not None): continue
         if pc_actor_injury(state,actor).conditions.has(Condition.DEFENCELESS): continue
         if pc_enemy_range(state,actor,caster) is RangedWeaponRange.EXTREME: continue
         wizard=actor_wizard(state,actor)

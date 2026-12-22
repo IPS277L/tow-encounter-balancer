@@ -27,6 +27,7 @@ class PcMagicTaskKind(str, Enum):
     STAGGER = 'stagger'
     PRONE = 'prone'
     NEXT_TEST_PENALTY = 'next_test_penalty'
+    NEXT_TEST_GRIM = 'next_test_grim'
     STENCH_RESPONSE = 'stench_response'
     SUNLIGHT_BLINDNESS = 'sunlight_blindness'
     SPELL_CONDITION = 'spell_condition'
@@ -39,6 +40,7 @@ class PcMagicTaskKind(str, Enum):
     CURSE_RETREAT = 'curse_retreat'
     CURSE_RESISTANCE = 'curse_resistance'
     MIND_RAZOR_RESISTANCE = 'mind_razor_resistance'
+    DEVOLVE_RESISTANCE = 'devolve_resistance'
     APPARITION = 'apparition'
     THROW_VOICE = 'throw_voice'
     FINAL_ACT = 'final_act'
@@ -54,6 +56,9 @@ class PcMagicTaskKind(str, Enum):
     MISCAST_HAZARD_ZONE = 'miscast_hazard_zone'
     MISCAST_TRANSFIGURATION = 'miscast_transfiguration'
     STAUNCH = 'staunch'
+    NPC_NECROMANCY_HEAL = 'npc_necromancy_heal'
+    MORK_CURSE_ARMOUR = 'mork_curse_armour'
+    BIG_SMARTZ = 'big_smartz'
     SPELL_HAZARD = 'spell_hazard'
     SPELL_HAZARD_WOUND = 'spell_hazard_wound'
     RANDOM_WOUND = 'random_wound'
@@ -98,6 +103,7 @@ class PcMagicTask:
     pit_round: int | None = field(default=None,kw_only=True)
     pit_monstrosity: bool | None = field(default=None,kw_only=True)
     ignores_armour: bool = field(default=False,kw_only=True)
+    whole_zone_spell: bool = field(default=False,kw_only=True)
     bilocation_target: BilocationImpactTarget | None = field(default=None, kw_only=True)
     spell_effect_id: str | None = field(default=None, kw_only=True)
     wound_die_rule_id: str | None = field(default=None, kw_only=True)
@@ -131,8 +137,11 @@ class PcMagicTask:
             raise TypeError('magic task value must be an exact integer')
         if type(self.ignores_armour) is not bool or self.ignores_armour and self.kind is not PcMagicTaskKind.DAMAGE:
             raise TypeError('only magical Damage may carry armour-ignoring provenance')
+        if type(self.whole_zone_spell) is not bool or self.whole_zone_spell and self.kind is not PcMagicTaskKind.DAMAGE:
+            raise TypeError('whole-Zone spell coverage requires its actual Damage task')
         if self.kind in (PcMagicTaskKind.DAMAGE, PcMagicTaskKind.SPELL_HAZARD_WOUND,
-                PcMagicTaskKind.CURSE_RESISTANCE, PcMagicTaskKind.STAUNCH, PcMagicTaskKind.SMASH_OBJECT,
+                PcMagicTaskKind.CURSE_RESISTANCE, PcMagicTaskKind.DEVOLVE_RESISTANCE, PcMagicTaskKind.STAUNCH, PcMagicTaskKind.NPC_NECROMANCY_HEAL,
+                PcMagicTaskKind.MORK_CURSE_ARMOUR, PcMagicTaskKind.SMASH_OBJECT,
                 PcMagicTaskKind.RECAST_SMASH_RESISTANCE,
                 PcMagicTaskKind.PIT_RESISTANCE,PcMagicTaskKind.RUST_OBJECT,PcMagicTaskKind.RAISE_DEAD,
                 PcMagicTaskKind.CURSE_OF_YEARS, PcMagicTaskKind.SEANCE):

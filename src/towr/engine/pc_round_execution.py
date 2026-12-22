@@ -57,14 +57,21 @@ def resolve_pc_round_step(
         or pc_miracle_battle_outcome(state) or pc_reinforcement_battle_outcome(state))
     if ended is not None:
         return finish_battle(ended)
+    from towr.domain.pc_whistleblower_models import PcWhistleblowerSignalProof, PcWhistleblowerArrivalProof
+    if (scenario.battlefield is not None and scenario.battlefield.whistleblower_calls
+            and state.round_state.active_turn is not None and (not state.live_party or not state.live_enemies)):
+        unarrived = {row.id for row in state.history if type(row) is PcWhistleblowerSignalProof} - {
+            row.signal.id for row in state.history if type(row) is PcWhistleblowerArrivalProof}
+        if unarrived:
+            return resolve_pc_turn_end(state,rng,decisions)
     turn=state.round_state.active_turn
     if (turn is not None and turn.actor_id in {p.actor_id for p in scenario.npc_warped_form_policies}
             and turn.action_slots and all(slot.closed for slot in turn.action_slots)):
         return resolve_pc_turn_end(state,rng,decisions)
     turn=state.round_state.active_turn
-    if (turn is not None and turn.actor_id in scenario.npc_activation_order
-            and state.enemy(turn.actor_id).definition.id=='pc-book-npc:great_stag'
-            and turn.action_slots and all(slot.closed for slot in turn.action_slots)):
+    from towr.domain.pc_crown_models import active_stag_crown
+    if (turn is not None and turn.action_slots and all(slot.closed for slot in turn.action_slots)
+            and active_stag_crown(state)):
         from towr.domain.pc_pit_of_despair_models import PIT_ESCAPE
         if turn.action_slots[-1].declaration == PIT_ESCAPE:
             return resolve_pc_turn_end(state,rng,decisions)
@@ -79,6 +86,9 @@ def resolve_pc_round_step(
     from towr.domain.pc_profile_critical_models import pc_critical_end_required
     if (not state.live_party or not state.live_enemies) and pc_critical_end_required(state):
         return resolve_pc_turn_end(state,rng,decisions)
+    from towr.domain.pc_group_retreat_models import execute_group_retreat_step
+    retreat=execute_group_retreat_step(state,rng,decisions)
+    if retreat is not None:return retreat
     if not state.live_party:
         return finish_battle(PcMeleeOutcome.PARTY_DEFEATED)
     if not state.live_enemies:

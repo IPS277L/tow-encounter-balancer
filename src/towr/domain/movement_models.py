@@ -75,6 +75,7 @@ class DifficultTerrainTraversalRequest:
     rule_id: str = "RULE-COMBAT-013:difficult-terrain-traversal"
     completed_crossing: SpatialBattleState | None = field(default=None,kw_only=True)
     acrobatic: AcrobaticSource | None = field(default=None,kw_only=True)
+    minimum_successes: int = field(default=1,kw_only=True)
 
     def __post_init__(self) -> None:
         validate_acrobatic_source(self.acrobatic,self.actor_id)
@@ -96,6 +97,8 @@ class DifficultTerrainTraversalRequest:
             raise TypeError("skill must be a Skill")
         if self.skill is not Skill.ATHLETICS:
             raise ValueError("Difficult Terrain Test must use Athletics")
+        if type(self.minimum_successes) is not int or self.minimum_successes<1:
+            raise ValueError('Difficult Terrain requires a positive exact success threshold')
         _validate_bool(self.crosses_obstacle, "crosses_obstacle")
         _validate_non_empty_string(self.rule_id, "rule_id")
 
@@ -281,7 +284,7 @@ class DifficultTerrainTraversalResult:
         if self.state != expected_state:
             raise ValueError("Difficult Terrain changed unrelated spatial state")
 
-        if self.athletics_test_result.succeeded:
+        if self.athletics_test_result.effective_successes>=source.minimum_successes:
             if self.outcome is not DifficultTerrainOutcome.CROSSED_SAFELY:
                 raise ValueError("successful terrain Test must cross safely")
             if self.prone_application is not None:
@@ -302,11 +305,13 @@ class DifficultTerrainTraversalResult:
                 raise ValueError("Prone application has another source")
             if application.was_already_present:
                 raise ValueError("moving actor cannot already be Prone")
-            if application.blocked or application.blocked_by_rule_id is not None:
-                raise ValueError("Difficult Terrain Prone cannot be blocked")
-            expected_conditions = self.previous_conditions.with_condition(
-                Condition.PRONE
-            )
+            from towr.rules.condition_effect_resolution import resolve_condition_application
+            from towr.domain.condition_models import ConditionApplicationRequest
+            expected_application=resolve_condition_application(ConditionApplicationRequest(
+                self.request_id+':prone',self.previous_conditions,Condition.PRONE,self.rule_id))
+            if application!=expected_application:
+                raise ValueError('Difficult Terrain Prone changed its actual condition immunity')
+            expected_conditions = expected_application.state
             if application.state != expected_conditions:
                 raise ValueError("Prone application changed unrelated Conditions")
             if self.conditions != expected_conditions:
@@ -494,6 +499,7 @@ class FreeMovementResult:
             graph=self.previous_state.graph,
             placements=expected_placements,
             round_number=self.previous_state.round_number,
+            attached_aliases=self.previous_state.attached_aliases,
             gave_ground_entity_ids=(
                 self.previous_state.gave_ground_entity_ids
             ),
@@ -1057,6 +1063,7 @@ class FreeMoveProneRemovalResult:
             graph=self.previous_state.graph,
             placements=self.previous_state.placements,
             round_number=self.previous_state.round_number,
+            attached_aliases=self.previous_state.attached_aliases,
             gave_ground_entity_ids=(
                 self.previous_state.gave_ground_entity_ids
             ),

@@ -382,4 +382,5 @@ def retain_bilocation_placement(
             for actor in spatial.difficult_terrain_tested_entity_ids if actor != lost),
     )
     close_pairs = tuple((keep_id(a), keep_id(b)) for a, b in field.close_pairs if lost not in (a, b))
-    return replace(field, spatial=spatial, close_pairs=close_pairs)
+    return replace(field, spatial=spatial, close_pairs=close_pairs,
+        dry_water_positions=tuple((keep_id(actor),zone) for actor,zone in field.dry_water_positions if actor!=lost))

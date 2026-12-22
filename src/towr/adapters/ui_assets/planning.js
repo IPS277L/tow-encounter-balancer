@@ -1,8 +1,8 @@
 
 let planningError=null;
 const precisionIds=['candidates','exploration','top','finalTrials'];
-const generatedWeaponIds=Object.freeze(['knuckledusters','cavalry_spear','lance','staff','dagger','foot_spear','polearm','axe','sword','warhammer','morning_star','pickaxe','flail','billhook','halberd','glaive','greataxe','greatsword','greathammer','pistol','repeater_pistol','repeater_handbow','sling','shortbow','warbow','longbow','crossbow','handgun','blunderbuss','hochland_long_rifle','repeater_crossbow','repeater_handgun','weighted_net','rock','throwing_spear','throwing_axe','throwing_knives','oil_flask','blasting_charge','dragon_bow','duellist_blades','grotarggs_hammer','headsmans_axe','morning_star_of_fracasse','scarab_knife','trickster_blade','unwavering_spear','sword_of_justice','ogre_pistol']);
-const explicitlyPermittedWeaponIds=new Set(['dragon_bow','duellist_blades','grotarggs_hammer','headsmans_axe','morning_star_of_fracasse','scarab_knife','trickster_blade','unwavering_spear','sword_of_justice','ogre_pistol']);
+const generatedWeaponIds=Object.freeze(['knuckledusters','cavalry_spear','lance','staff','dagger','foot_spear','polearm','axe','sword','warhammer','morning_star','pickaxe','flail','billhook','halberd','glaive','greataxe','greatsword','greathammer','pistol','repeater_pistol','repeater_handbow','sling','shortbow','warbow','longbow','crossbow','handgun','blunderbuss','hochland_long_rifle','hochland_sharpshooter_rifle','repeater_crossbow','repeater_handgun','weighted_net','rock','throwing_spear','throwing_axe','throwing_knives','oil_flask','blasting_charge','dragon_bow','duellist_blades','grotarggs_hammer','headsmans_axe','morning_star_of_fracasse','scarab_knife','trickster_blade','unwavering_spear','sword_of_justice','ogre_pistol']);
+const explicitlyPermittedWeaponIds=new Set(['hochland_sharpshooter_rifle','dragon_bow','duellist_blades','grotarggs_hammer','headsmans_axe','morning_star_of_fracasse','scarab_knife','trickster_blade','unwavering_spear','sword_of_justice','ogre_pistol']);
 function planningParty(data){
  return [...data.party,...(data.npc_allies||[]).map(({npc})=>({characteristics:{...npc,...(npc.ranged||{})},skills:{...npc,...(npc.ranged||{})},talents:npc.talents||[],talent_facts:npc.talent_facts,equipment:{weapons:npc.weapons||[],armour:npc.armour?.shield?[{kind:npc.armour.shield,location:'right_hand'}]:[]}}))];
 }
@@ -63,7 +63,7 @@ function simulationCostEstimate(data){
  const mean=values=>{if(!Array.isArray(values)||!values.length||values.some(value=>!Number.isFinite(value)||value<=0))throw Error('Проверьте характеристики участников.');return values.reduce((sum,value)=>sum+value,0)/values.length;};
  const count=(min+max)/2,actors=count+planningParty(data).length;
  if(!Array.isArray(space.weapon)||!space.weapon.length||!Array.isArray(space.abilities)||!space.abilities.length||space.abilities.some(group=>!Array.isArray(group)))return null;
- const rangedWeapons=new Set(['pistol','repeater_pistol','repeater_handbow','shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','blunderbuss','hochland_long_rifle','sling','dragon_bow','ogre_pistol']);
+ const rangedWeapons=new Set(['pistol','repeater_pistol','repeater_handbow','shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','blunderbuss','hochland_long_rifle','hochland_sharpshooter_rifle','sling','dragon_bow','ogre_pistol']);
  const weaponCounts=space.weapon_count;if(!Array.isArray(weaponCounts)||!weaponCounts.length||weaponCounts.some(value=>!Number.isSafeInteger(value)||value<0))return null;
  const meanWeapons=weaponCounts.reduce((sum,value)=>sum+value,0)/weaponCounts.length,rangedShare=space.weapon.filter(weapon=>rangedWeapons.has(weapon)).length/space.weapon.length;
  const npcRanged=weaponCounts.reduce((sum,n)=>sum+1-Math.pow(1-rangedShare,n),0)/weaponCounts.length;
@@ -215,6 +215,39 @@ function formatSearchTime(estimate){
  if(estimate.high<3600)return range(Math.max(1,Math.round(estimate.low/60)),Math.max(1,Math.ceil(estimate.high/60)),'мин');
  return range((estimate.low/3600).toFixed(1),(estimate.high/3600).toFixed(1),'ч');
 }
+function bruteWoundOptions(space,limits){
+ const sources=space.allowed_brute_wound_sources||[];
+ const flags=['cancel_aim','distract_attacker','glorious_next_attack','melee_die_per_wound','must_choose_wound_at_zero','feel_no_pain','fly','fearsome','stupidity','vomit','stone_troll','river_troll','quickening_storm','undead_warlord','sundering_blow']
+ const thresholds=['broken_from_wounds','staggered_from_wounds','prone_from_wounds','drained_from_wounds','flight_lost_from_wounds'];
+ const validThreshold=value=>value==null||Number.isSafeInteger(value)&&value>=1;
+ const validSpeed=value=>value==null||['slow','normal','fast'].includes(value);
+ const sourceError=()=>Error('Проверьте подтверждённые эффекты ран Брутов (Brutes), естественные атаки и допустимые пределы ран (Wounds).');
+ if(!Array.isArray(sources))throw sourceError();
+ if(sources.length&&!(space.injury_policy||[]).includes('brute'))throw sourceError();
+ let variants=limits.length;
+ const seen=new Set();
+ for(const source of sources){
+  if(!source||typeof source.gm_confirmation_id!=='string'||!source.gm_confirmation_id.trim()
+      ||flags.some(key=>source[key]!==undefined&&typeof source[key]!=='boolean')
+      ||thresholds.some(key=>!validThreshold(source[key]))
+      ||!validSpeed(source.speed)||!validSpeed(source.wounded_speed)
+      ||source.wounded_speed!=null&&source.speed==null||source.flight_lost_from_wounds!=null&&!source.fly
+      ||source.stone_troll&&source.river_troll||source.regeneration!=null&&!['troll','warped_form'].includes(source.regeneration))throw sourceError();
+  const attacks=source.natural_attacks??[],attackFlags=['prone_only','untargeted_enemies','prone_on_hit','drained_on_hit','forbids_give_ground'];
+  if(!Array.isArray(attacks)||attacks.some(attack=>!attack||typeof attack.id!=='string'||!attack.id.trim()||attack.id.startsWith('generated')
+      ||!['melee','brawn'].includes(attack.skill)||!Number.isSafeInteger(attack.damage_modifier)||Math.min(...space.strength)+attack.damage_modifier<0
+      ||!validThreshold(attack.disabled_from_wounds)||attackFlags.some(key=>attack[key]!==undefined&&typeof attack[key]!=='boolean')||attack.prone_on_hit&&attack.drained_on_hit)
+      ||new Set(attacks.map(attack=>attack.id)).size!==attacks.length)throw sourceError();
+  const normalized={gm_confirmation_id:source.gm_confirmation_id,speed:source.speed??null,wounded_speed:source.wounded_speed??null,regeneration:source.regeneration??null,
+   ...Object.fromEntries(flags.map(key=>[key,source[key]??false])),...Object.fromEntries(thresholds.map(key=>[key,source[key]??null])),natural_attacks:attacks.map(attack=>({id:attack.id,skill:attack.skill,damage_modifier:attack.damage_modifier,
+    ...Object.fromEntries(attackFlags.map(key=>[key,attack[key]??false])),disabled_from_wounds:attack.disabled_from_wounds??null}))};
+  const key=JSON.stringify(normalized);if(seen.has(key))throw sourceError();seen.add(key);
+  const minimum=1+Math.max(1,...thresholds.map(key=>source[key]??0),...attacks.map(attack=>attack.disabled_from_wounds??0));
+  const compatible=limits.filter(limit=>limit>=minimum&&(!source.feel_no_pain||limit===2));
+  if(!compatible.length)throw sourceError();variants+=compatible.length;
+ }
+ return variants;
+}
 function automaticSearchPlan(data){
  const space=planningSearchSpace(data);
  const positive=value=>{if(!Number.isSafeInteger(value)||value<1)throw Error('Для автоплана нужны положительные целые численность и предел раундов.');return value;};
@@ -223,14 +256,26 @@ function automaticSearchPlan(data){
  const rounds=data.targets?.started_rounds?.numerator/data.targets?.started_rounds?.denominator;
  if(min>max||!Number.isFinite(p)||p<0||p>1||!Number.isFinite(rounds)||rounds<1||rounds>cap||!Array.isArray(data.party)||!data.party.length)throw Error('Проверьте состав и цели боя для автоплана.');
  let profiles=1,bits=0;
+ const supportSources=space.allowed_support_sources||[];
+ const supportFlags=['noble_service','cooler_heads','heard_it_all_before','look_out_sir','martial_prowess','ladys_grace','paragons','unbreakable','supporting_action','detachment','whistleblower'];
+ const supportKinds=['torches_and_pitchforks','strength_in_numbers','horde','power_of_the_waaagh'];
+ if(!Array.isArray(supportSources)||supportSources.some(source=>!source||!source.gm_confirmation_id?.trim()
+   ||source.automatic_help!=null&&!supportKinds.includes(source.automatic_help)
+   ||supportFlags.some(key=>source[key]!==undefined&&typeof source[key]!=='boolean')
+   ||!source.automatic_help&&!supportFlags.some(key=>source[key])))throw Error('Укажите подтверждённые врождённые способности (Abilities).');
+ if(supportSources.some(source=>source.look_out_sir)&&!(space.allowed_statuses||[]).some(status=>status!=null))throw Error('Берегитесь, господин (Look Out Sir!) требует общественного положения (Status).');
+ profiles*=1+supportSources.length;bits+=Math.log2(1+supportSources.length);
+
  for(const key of ['weapon_skill','strength','toughness','agility','melee','defence','athletics','weapon','armour','shield','abilities']){
   const values=space[key];if(!Array.isArray(values)||!values.length)throw Error('Задайте допустимые значения: '+key);
   profiles=Math.min(1e12,profiles*values.length);bits+=Math.log2(values.length);
  }
  for(const [key,fallback] of [['injury_policy',['minion']],['secondary_armour',[null]],['helmet',[null]],['barding',[false]],['talisman',[null]],['consumables',[[]]],['enchanted_items',[{}]],['mount',[null]],['weapon_count',[1,2,3]],['initial_loaded',[true]],['brawn',[3,4,5]],['endurance',[3,4,5]]]){const values=space[key]||fallback;if(!Array.isArray(values)||!values.length)throw Error('Задайте допустимые значения: '+key);profiles=Math.min(1e12,profiles*values.length);bits+=Math.log2(values.length);}
+ if(!(space.injury_policy||[]).includes('brute')&&space.allowed_brute_wound_sources?.length)bruteWoundOptions(space,[]);
+ if((space.injury_policy||[]).some(role=>['brute','monstrosity'].includes(role))){const values=space.wound_limit;if(!Array.isArray(values)||!values.length||values.some(value=>!Number.isSafeInteger(value)||value<2)||new Set(values).size!==values.length)throw Error('Укажите допустимые пределы профильных ран (Wounds).');const roles=space.injury_policy;let variants=roles.filter(role=>!['brute','monstrosity'].includes(role)).length;if(roles.includes('brute'))variants+=bruteWoundOptions(space,values);if(roles.includes('monstrosity')){const sources=space.allowed_monstrosity_sources;if(!Array.isArray(sources)||!sources.length||sources.some(row=>!Number.isSafeInteger(row.size)||row.size<1||!['undead_monstrosity','monstrous_flight','unsteady','monstrous_regeneration'].includes(row.reaction)||!row.gm_confirmation_id?.trim()))throw Error('Укажите подтверждённые профили Чудовищ (Monstrosities).');variants+=values.length*sources.length;}const ratio=variants/roles.length;profiles=Math.min(1e12,profiles*ratio);bits+=Math.log2(ratio);}
  if(space.weapon.includes('scarab_knife')){const values=space.scarab_initial_charges||[0];if(!Array.isArray(values)||!values.length||values.some(value=>!Number.isSafeInteger(value)||value<0))throw Error('Проверьте начальные заряды Ножа скарабея (Scarab Knife).');profiles=Math.min(1e12,profiles*values.length);bits+=Math.log2(values.length);}
  const extraWeaponBits=Math.max(0,Math.max(...space.weapon_count)-1)*Math.log2(space.weapon.length);profiles=Math.min(1e12,profiles*Math.pow(2,Math.min(40,extraWeaponBits)));bits+=extraWeaponBits;
- const shooting=space.weapon.some(weapon=>['pistol','repeater_pistol','repeater_handbow','sling','shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','blunderbuss','hochland_long_rifle'].includes(weapon));
+ const shooting=space.weapon.some(weapon=>['pistol','repeater_pistol','repeater_handbow','sling','shortbow','warbow','longbow','crossbow','repeater_crossbow','handgun','repeater_handgun','blunderbuss','hochland_long_rifle','hochland_sharpshooter_rifle'].includes(weapon));
  if(shooting){
   for(const key of ['ballistic_skill','initiative','shooting','dexterity',...(space.weapon.some(weapon=>!['pistol','repeater_pistol','repeater_handbow'].includes(weapon))?['awareness']:[])]){const values=space[key]||(key==='awareness'?[3,4,5]:null);if(!Array.isArray(values)||!values.length)throw Error('Задайте допустимые значения: '+key);profiles=Math.min(1e12,profiles*values.length);bits+=Math.log2(values.length);}
  }

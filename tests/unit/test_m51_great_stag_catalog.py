@@ -93,6 +93,8 @@ class GreatStagCatalogTests(unittest.TestCase):
         actual = pc_npc_drained_profile_wound_state(definition, second, second_change)
         self.assertTrue(actual.conditions.has(Condition.DRAINED))
         self.assertEqual(actual.wounds, 2)
+        double_change = ProfileStateChangeRequest(ProfileNpcType.BRUTE, 0, 2, False)
+        self.assertEqual(pc_npc_drained_profile_wound_state(definition, second, double_change),actual)
         with self.assertRaises(ValueError):
             pc_npc_drained_profile_wound_state(definition, first, second_change)
         defeated = replace(actual, wounds=3, defeated=True)

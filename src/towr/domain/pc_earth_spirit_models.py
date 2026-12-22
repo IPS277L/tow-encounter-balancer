@@ -147,7 +147,8 @@ def earth_spirit_hazard_exposure(state,spirit,actor,event,exposed,*,body=None):
     from towr.domain.pc_magic_miscast_plan import PcMagicTask, PcMagicTaskKind
     from towr.domain.pc_magic_models import PcPettyHazardExposure, spell_effect_potency
     from towr.domain.pc_platter_models import platter_prevents_body_harm
-    if platter_prevents_body_harm(state,spirit.caster_id,actor,body=body):
+    from towr.domain.pc_gullet_models import gullet_external_target
+    if not gullet_external_target(state,actor,body=body) or platter_prevents_body_harm(state,spirit.caster_id,actor,body=body):
         return None
     subject = actor if body is None else body.body_id
     identifier = f'{spirit.instance_id}:hazard:{spirit.zone_since}:{event}:{len(subject)}:{subject}'
@@ -313,6 +314,8 @@ def _appearance_subjects(state,mode,zone):
                 for subject in water_physical_subjects(state,row.entity_id) if subject in live)
         elif row.entity_id in copies:
             subjects.append(copies[row.entity_id])
+    from towr.domain.pc_trained_pet_models import physically_present_pets,pet_zone
+    subjects.extend(row.actor_id for row in physically_present_pets(state) if pet_zone(state,row)==zone)
     return tuple(dict.fromkeys(subjects))
 
 

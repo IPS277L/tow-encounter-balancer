@@ -156,6 +156,9 @@ def _project_physical_consequences(state,proof,materialize,delegate):
             enemies=tuple(replace(item,state=replace(item.state,current_resilience=resilience))
                 if item.state.actor_id==proof.actor_id else item for item in enemies)
         updates=dict(mounts=mounts,enemies=enemies)
+        from towr.domain.pc_battlefield_models import detach_battlefield_alias
+        if state.battlefield is not None:
+            updates['battlefield']=detach_battlefield_alias(state.battlefield,proof.actor_id)
         if proof.spectral_field is not None:
             updates['battlefield'] = proof.spectral_field
             updates['companions'] = tuple(replace(row,retained_since_round=proof.spectral_round)
@@ -192,6 +195,10 @@ def _project_physical_consequences(state,proof,materialize,delegate):
     landing=expected_companion_landing(state)
     if landing is not None or type(proof) is PcCompanionLandingProof:
         return materialize(history=(*state.history,proof),**project_companion_landing(state,proof))
+    from towr.domain.pc_monster_landing_models import PcMonsterLandingProof,expected_monster_landing,project_monster_landing
+    monster_landing=expected_monster_landing(state)
+    if monster_landing is not None or type(proof) is PcMonsterLandingProof:
+        return materialize(history=(*state.history,proof),**project_monster_landing(state,proof))
     from towr.domain.pc_carpet_models import PcCarpetMoveProof,expected_pc_carpet_move,project_pc_carpet_move
     carpet=expected_pc_carpet_move(state)
     if carpet is not None or type(proof) is PcCarpetMoveProof:
@@ -204,9 +211,15 @@ def _project_physical_consequences(state,proof,materialize,delegate):
     remount = expected_back_in_saddle_move(state)
     if remount is not None or type(proof) is PcBackInSaddleMoveProof:
         return materialize(history=(*state.history, proof), **project_back_in_saddle_move(state, proof))
+    from towr.domain.pc_wyvern_stench_models import PcWyvernStenchProof,expected_wyvern_stench,project_wyvern_stench
+    stench=expected_wyvern_stench(state)
+    if stench is not None or type(proof) is PcWyvernStenchProof:
+        return materialize(history=(*state.history,proof),**project_wyvern_stench(state,proof))
+    from towr.domain.pc_monster_breath_models import expected_monster_breath_hazard
     from towr.domain.pc_weapon_area_models import (WEAPON_AREA_PROOFS,weapon_hazard_completion,
         expected_weapon_area_step,expected_ablaze_hazard,project_weapon_area_step)
-    weapon_phase=weapon_hazard_completion(state) or expected_weapon_area_step(state) or expected_ablaze_hazard(state)
+    from towr.domain.pc_unsteady_models import expected_unsteady_hazard
+    weapon_phase=weapon_hazard_completion(state) or expected_weapon_area_step(state) or expected_unsteady_hazard(state) or expected_monster_breath_hazard(state) or expected_ablaze_hazard(state)
     if weapon_phase is not None or type(proof) in WEAPON_AREA_PROOFS:
         if type(proof) not in WEAPON_AREA_PROOFS:
             raise ValueError('actual weapon area/fire consequences must finish before continuation')

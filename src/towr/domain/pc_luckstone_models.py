@@ -180,9 +180,9 @@ def validate_luckstone_step(state, proof):
             task = proof.task
             actor = task.target_id
             if task.kind is PcMagicTaskKind.RECAST_SMASH_RESISTANCE:
-                from towr.domain.pc_smash_models import recast_smash_holder_test
+                from towr.domain.pc_smash_models import recast_smash_holder_test,_current_holder
                 target,request = recast_smash_holder_test(state,task)
-                actor = target.owner_id
+                actor = _current_holder(state,target)
             elif task.kind is PcMagicTaskKind.PIT_RESISTANCE:
                 from towr.domain.pc_pit_of_despair_models import pit_test
                 request = pit_test(state,task)

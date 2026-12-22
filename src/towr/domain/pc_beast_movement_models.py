@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 def beast_destination(state,binding):
     goal=binding.goal
     if goal.kind in (BeastGoalKind.ATTACK,BeastGoalKind.FOLLOW):
-        from towr.domain.pc_actor_models import pc_combatant_actor_ids
-        if goal.target_id not in pc_combatant_actor_ids(state):return None
+        from towr.domain.pc_beast_command_models import beast_goal_target_present
+        if not beast_goal_target_present(state, binding):return None
         return state.battlefield.spatial.placement_for(goal.target_id).zone_id
     if goal.kind is BeastGoalKind.MOVE:return goal.zone_id
     if goal.kind is BeastGoalKind.LEAVE:return goal.exit.zone_id
@@ -91,6 +91,9 @@ def beast_movement_choice(state,*,run=False):
     if turn is None or state.battlefield is None or state.pending or state.pending_wound is not None:return None
     binding=pc_beast_command(state,turn.actor_id)
     if binding is None or not _needs_movement(state,binding):return None
+    if not run:
+        from towr.domain.pc_beast_command_models import beast_charge_proposal
+        if beast_charge_proposal(state) is not None:return None
     from towr.domain.pc_actor_models import pc_actor_injury
     conditions=pc_actor_injury(state,turn.actor_id).conditions
     if any(conditions.has(row) for row in (Condition.PRONE,Condition.DEFENCELESS,Condition.BROKEN)):

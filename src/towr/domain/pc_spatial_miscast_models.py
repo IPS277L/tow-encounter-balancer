@@ -216,6 +216,7 @@ def miscast_hazard_appearance_tasks(state, zone):
     from towr.domain.pc_actor_models import pc_active_actor_ids
     from towr.domain.pc_bilocation_combat import bilocation_targets_by_placement
     from towr.domain.pc_water_movement_models import water_physical_subjects
+    from towr.domain.pc_trained_pet_models import physically_present_pets,pet_zone
 
     alive = set(pc_active_actor_ids(state))
     bodies = bilocation_targets_by_placement(state)
@@ -228,4 +229,7 @@ def miscast_hazard_appearance_tasks(state, zone):
             tasks.extend(miscast_hazard_task(state, zone, subject, 'appearance', body=body if subject == actor else None)
                 for subject in water_physical_subjects(state, actor)
                 if not platter_prevents_body_harm(state,zone.caster_id,subject,body=body if subject == actor else None))
+    from towr.domain.pc_platter_models import platter_prevents_body_harm
+    tasks.extend(miscast_hazard_task(state,zone,row.actor_id,'appearance') for row in physically_present_pets(state)
+        if pet_zone(state,row)==zone.zone_id and not platter_prevents_body_harm(state,zone.caster_id,row.actor_id))
     return tuple(tasks)
