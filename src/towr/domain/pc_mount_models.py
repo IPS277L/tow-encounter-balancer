@@ -71,6 +71,9 @@ class RiderKind(str, Enum):
     ORC = 'orc'
 
 
+# PG1.4 IV97–98. The Skeletal Steed uses the horse equipment family.
+BARDING_MOUNTS = (CombatMount.HORSE, CombatMount.BRETONNIAN_WARHORSE,
+    CombatMount.ELVEN_STEED, CombatMount.SKELETAL_STEED, CombatMount.DEMIGRYPH, CombatMount.PEGASUS)
 MONSTROSITY_MOUNTS = (CombatMount.BONE_DRAGON, CombatMount.GRIFFON,
     CombatMount.FOREST_DRAGON, CombatMount.WYVERN)
 GREENSKIN_MOUNTS=(CombatMount.GIANT_WOLF,CombatMount.GIANT_SPIDER,CombatMount.GIANT_BOAR)
@@ -233,6 +236,8 @@ def actor_source_mount(source):
 
 def validate_monster_rider_source(source, origin):
     mount = source.mount
+    if source.armour is not None and source.armour.barding and mount not in BARDING_MOUNTS:
+        raise ValueError('Barding requires a horse, Demigryph or Pegasus')
     if mount in GREENSKIN_MOUNTS:
         from towr.domain.generated_npc_models import GeneratedNpc
         if type(source) is not GeneratedNpc or origin is not None:
@@ -245,8 +250,6 @@ def validate_monster_rider_source(source, origin):
     if mount not in MONSTROSITY_MOUNTS:return
     if not rider_origin_matches(source.rider_kind,origin):
         raise ValueError('Monstrosity rider requires its actual compatible origin')
-    if source.armour is not None and source.armour.barding:
-        raise ValueError('Barding is not available for these Monstrosity mounts')
 
 
 def initial_pc_mounts(source: PcMeleeScenario) -> tuple[PcMountedState, ...]:
@@ -495,7 +498,6 @@ def pc_mounted_attack_effects(state: PcMeleeState, actor: str, target: str,
         return ()
     if mount in GREENSKIN_MOUNTS:
         from towr.domain.attack_models import ConditionOnHitSpec
-        from towr.domain.condition_models import EffectClassification
         return ((ConditionOnHitSpec(Condition.DRAINED,GIANT_SPIDER_RIDER_RULE_ID,EffectClassification.UNCLASSIFIED),)
             if mount is CombatMount.GIANT_SPIDER else ())
     if mount in MONSTROSITY_MOUNTS:

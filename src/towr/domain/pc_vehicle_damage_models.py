@@ -369,7 +369,7 @@ def _fault_roll(state,cause,die,passenger_die,rng=None,decisions=None,retained=N
         decline=glorious=None
         if retained is None:
             if actor in state.source.pc_activation_order:
-                from towr.engine.pc_test_execution import resolve_pc_test
+                from towr.rules.pc_test_resolution import resolve_pc_test
                 result,decline,glorious,_=resolve_pc_test(view,actor,skill,test,rng,decisions)
             else:
                 from towr.rules.test_resolution import resolve_test

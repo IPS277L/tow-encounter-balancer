@@ -141,6 +141,19 @@ def incoming_shot(state):
 
 
 class PortalForcedNativeTests(TestCase):
+    def test_explicit_mount_undeath_belongs_only_to_the_confirmed_body(self):
+        from towr.domain.pc_summon_registry_models import pc_creature_undead_status
+        from towr.domain.pc_last_rites_models import _undead_fact
+
+        ordinary = prepare_pc_melee_state(scene())
+        self.assertIs(pc_creature_undead_status(ordinary, 'pc:mount'), False)
+        with self.assertRaisesRegex(ValueError, 'confirmed non-undead'):
+            _undead_fact(ordinary, 'pc:mount')
+        declared = prepare_pc_melee_state(scene(landing=True))
+        self.assertIs(pc_creature_undead_status(declared, 'pc:mount'), True)
+        self.assertIs(pc_creature_undead_status(declared, 'pc'), False)
+        self.assertIs(pc_creature_undead_status(declared, 'priest:mount'), False)
+
     def test_explicit_environmental_outcome_keeps_its_real_hazard_without_an_extra_wound(self):
         from towr.domain.faith_portal_forced_models import PortalForcedHazardFact,PortalForcedHazardKind
         concrete=PortalForcedHazardFact('actual:stumble-on-safe-landing','gm:landing-stumble',

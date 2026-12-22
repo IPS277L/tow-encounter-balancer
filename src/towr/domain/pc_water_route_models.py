@@ -62,7 +62,7 @@ def water_mounted_body_can_continue(state,actor):
     return True
 
 
-def _cancelled(state,segment,producer_index):
+def water_continuation_cancelled(state,segment,producer_index):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_prayer_rally_models import _confirmed_dead
     from towr.domain.condition_models import Condition
@@ -105,7 +105,7 @@ def _cancelled(state,segment,producer_index):
     return False
 
 
-def _prepared(source,index,segment):
+def prepare_water_continuation(source,index,segment):
     from towr.domain.pc_actor_models import pc_actor_injury
     from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
     from towr.domain.pc_water_hazard_models import expected_pc_water_hazard,water_hazard_completion
@@ -147,7 +147,7 @@ class PcWaterRouteContinuationProof:
         pending=pending_pc_water_route(self.source)
         if pending is None or pending[0]!=self.producer_index:
             raise ValueError('water continuation is detached, reordered or already consumed')
-        segment=pending[1];cancelled=_cancelled(self.source,segment,self.producer_index)
+        segment=pending[1];cancelled=water_continuation_cancelled(self.source,segment,self.producer_index)
         if segment.paused_stand_and_shoot:
             from towr.domain.pc_stand_and_shoot_models import build_stand_and_shoot
             if build_stand_and_shoot(self.source) is not None:
@@ -155,7 +155,7 @@ class PcWaterRouteContinuationProof:
         if cancelled:
             if self.result is not None:raise ValueError('an unavailable body cannot execute or teleport a retained water route')
         else:
-            expected=_prepared(self.source,self.producer_index,segment)
+            expected=prepare_water_continuation(self.source,self.producer_index,segment)
             if type(self.result) is not PortalRouteSegmentResult or not _same(self.result.request,expected):
                 raise ValueError('water continuation must resume exactly its retained literal route and current actual body')
             canonical=replace(self.result)
@@ -184,29 +184,6 @@ class PcWaterRouteContinuationProof:
     def fate_spends(self):
         from towr.domain.pc_portal_prayer_models import pc_portal_test_spends
         return () if self.result is None else pc_portal_test_spends(self.result.ordered_test_fates)
-
-
-def execute_pc_water_continuation(source,rng,decisions=None):
-    from towr.domain.pc_portal_prayer_models import execute_pc_portal_segment
-    if source.pending or source.pending_wound is not None or source.magic_pending is not None:
-        return None
-    pending=pending_pc_water_route(source)
-    if pending is None:return None
-    index,segment=pending
-    if segment.paused_stand_and_shoot:
-        from towr.domain.pc_blunderbuss_models import current_pc_blunderbuss_wave
-        from towr.domain.pc_cleaving_blow_models import current_cleaving_wave, expected_cleaving_start
-        if (current_pc_blunderbuss_wave(source) is not None or current_cleaving_wave(source) is not None
-                or expected_cleaving_start(source) is not None):
-            return None
-        from towr.domain.pc_stand_and_shoot_models import build_stand_and_shoot
-        from towr.engine.pc_free_strike_execution import execute_immediate_strike
-        shot = build_stand_and_shoot(source)
-        if shot is not None:
-            return execute_immediate_strike(source, *shot, rng, decisions)
-    if _cancelled(source,segment,index):return PcWaterRouteContinuationProof(source,index)
-    prepared=_prepared(source,index,segment)
-    return PcWaterRouteContinuationProof(source,index,execute_pc_portal_segment(prepared,rng,decisions))
 
 
 def apply_pc_water_continuation(before,proof,updates):

@@ -195,7 +195,9 @@ function renderInventory(parent,member,index){
  const warnings=[],active=(gear.weapons||[]).filter(w=>w.location!=='carried');
  if(!active.length)parent.append(node('p','На начало боя — безоружный бой (Unarmed): проверка Грубой силы (Brawn), без предмета и обязательного использования рук.','visual-note'));
  if(playerBrawnRequired(member)&&!Number.isSafeInteger(member.skills?.brawn))warnings.push('Для безоружного боя (Unarmed), кастетов (Knuckledusters) и Молота Гротаргга (Grotargg’s Hammer) укажите Грубую силу (Brawn).');
- if((gear.armour||[]).some(a=>a.kind==='barding'&&a.location==='worn')&&!member.mount)warnings.push('Конская броня (Barding) требует настоящего маунта (Mount).');
+ if((gear.armour||[]).some(a=>a.kind==='barding'&&a.location==='worn')&&
+    !['horse','bretonnian_warhorse','elven_steed','skeletal_steed','demigryph','pegasus'].includes(member.mount))
+   warnings.push('Конская броня (Barding) требует лошадь (Horse), демигрифа (Demigryph) или пегаса (Pegasus).');
  if(wornBody.length>1&&!wornBody.some(item=>item.id===gear.armour_benefit_id))warnings.push('Выберите комплект, дающий преимущества брони (Armour Benefits).');
  if(wearingAgilulf&&member.agilulf_code_confirmed!==true)warnings.push('Для Доспеха Агилульфа (Armour of Agilulf) требуется подтверждение GM о рыцарском кодексе.');
  if(mountRiderKinds[member.mount]&&!mountRiderKinds[member.mount].includes(member.rider_kind))warnings.push('Происхождение всадника должно соответствовать требованиям маунта (Mount).');

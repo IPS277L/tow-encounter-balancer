@@ -36,6 +36,7 @@ from towr.rules.kernel import resolve_kernel_attack
 from towr.rules.condition_effect_resolution import resolve_condition_after_give_ground
 from tests.helpers import SequenceRandom
 from tests.support.pc_tactics_fixtures import automatic_source
+from tests.support.mount_cases import BARDABLE, NPC_ONLY, RIDER_CASES
 from towr.domain.generated_npc_models import GeneratedNpc, GeneratedWeapon
 from towr.domain.pc_battlefield_models import PcBattlefieldSpec
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
@@ -71,7 +72,7 @@ def mounted_view(mount=CombatMount.HORSE, *, rider_kind=None,
     return SimpleNamespace(source=source, enemy=lambda queried: source.npc_sources[0],
         participant=lambda queried: SimpleNamespace(injury=injury),
         mounts=(() if mount is None else (PcMountedState(actor, mount, mounted),)),
-        companions=(), pending=(), pending_wound=None, history=())
+        companions=(), magic_pending=None, reinforcements=(), pending=(), pending_wound=None, history=())
 
 
 class ArmourMountTests(unittest.TestCase):
@@ -80,7 +81,7 @@ class ArmourMountTests(unittest.TestCase):
         for mount in CombatMount:
             with self.subTest(mount=mount):
                 self.assertEqual(mount_source_resilience_bonus(mount),
-                    2 if mount in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG) else 1)
+                    RIDER_CASES[mount][1])
         for malformed in ('horse', 1, False):
             with self.subTest(malformed=malformed), self.assertRaises(TypeError):
                 mount_source_resilience_bonus(malformed)
@@ -105,13 +106,15 @@ class ArmourMountTests(unittest.TestCase):
     def test_actual_barding_and_mount_bonus_drop_together_for_both_sides(self):
         for actor in ('rider', 'enemy'):
             for mount in CombatMount:
-                kind = RiderKind.HUMAN if mount in (CombatMount.DEMIGRYPH, CombatMount.PEGASUS, CombatMount.GREAT_STAG) else None
-                for barding in (False, True):
+                if actor == 'rider' and mount in NPC_ONLY:
+                    continue
+                kind, bonus = RIDER_CASES[mount]
+                for barding in ((False, True) if mount in BARDABLE else (False,)):
                     state = mounted_view(mount, rider_kind=kind, actor=actor,
                         armour=ArmourLoadout(barding=barding))
                     with self.subTest(actor=actor, mount=mount, barding=barding):
                         self.assertEqual(mount_resilience_bonus(state, actor),
-                            (2 if mount in (CombatMount.DEMIGRYPH,CombatMount.GREAT_STAG) else 1) + int(barding))
+                            bonus + int(barding))
                         state.mounts = (replace(state.mounts[0], mounted=False),)
                         self.assertEqual(mount_resilience_bonus(state, actor), 0)
 

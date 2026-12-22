@@ -148,8 +148,9 @@ class EncounterEquipment:
         barding=tuple(a for a in worn if a.kind is ArmourItemKind.BARDING)
         if len(helmets)>1 or len(barding)>1:
             raise ValueError('Допустим один шлем (Helmet) и один комплект конской брони (Barding).')
-        if barding and mount is None:
-            raise ValueError('Конская броня (Barding) требует фактического маунта (Mount).')
+        from towr.domain.pc_mount_models import BARDING_MOUNTS
+        if barding and mount not in BARDING_MOUNTS:
+            raise ValueError('Конская броня (Barding) требует лошадь (Horse), демигрифа (Demigryph) или пегаса (Pegasus).')
         selected=next((a for a in body if a.id==self.armour_benefit_id),None)
         if self.armour_benefit_id is not None and selected is None:
             raise ValueError('Источник защиты должен ссылаться на надетую броню (Armour).')

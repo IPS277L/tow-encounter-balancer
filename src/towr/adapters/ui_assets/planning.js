@@ -105,7 +105,7 @@ function modelSearchTime(data){
 }
 // Local wall time already includes the selected process throughput. The model
 // only normalises observed NPC counts; it never supplies an unmeasured ETA.
-const measuredTimingRevision='prepared-runtime-20261129-2';
+const measuredTimingRevision='prepared-runtime-npc-sources-3';
 const measuredTimingStorage='towr-measured-search-time:'+measuredTimingRevision;
 const measuredTimingLifetime=7*24*60*60*1000;
 let activeSearchTiming=null;

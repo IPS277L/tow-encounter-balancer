@@ -505,8 +505,8 @@ def _project_pc_step(state,proof,materialize,delegate):
         PcSocialIllusionInspectionProof, prepare_social_illusion_inspection, project_social_illusion_inspection,
     )
     from towr.domain.pc_changeling_models import ChangelingObservationProof,prepare_changeling_observation,project_changeling_observation
-    from towr.domain.pc_changeling_models import ChangelingTransformationProof,expected_changeling_transformation,project_changeling_transformation
-    if type(proof) is ChangelingTransformationProof:
+    from towr.domain.pc_changeling_models import ChangelingTransformationProof,ChangelingBlockedProof,expected_changeling_transformation,project_changeling_transformation
+    if type(proof) in (ChangelingTransformationProof, ChangelingBlockedProof):
         return materialize(history=(*state.history,proof),**project_changeling_transformation(state,proof))
     if type(proof) in (CombatActionSlotResult,PcTurnEndProof,PcIncapacitatedTurnEndProof) and expected_changeling_transformation(state) is not None:
         raise ValueError('settle the actual Changeling transformation before continuing')

@@ -8379,6 +8379,19 @@
                   "definition": {
                     "anyOf": [
                       {
+                        "required": ["id"],
+                        "properties": {
+                          "id": {
+                            "enum": [
+                              "pc-book-npc:free_company_militia_blades",
+                              "pc-book-npc:empire_state_trooper_halberd",
+                              "pc-book-npc:empire_state_trooper_spear",
+                              "pc-book-npc:knight_white_wolf_hammer"
+                            ]
+                          }
+                        }
+                      },
+                      {
                         "required": [
                           "swarm"
                         ],

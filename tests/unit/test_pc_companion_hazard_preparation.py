@@ -23,7 +23,8 @@ from towr.domain.pc_magic_models import PcMagicModifier
 from towr.domain.pc_magic_miscast_plan import PcMagicTaskKind
 from towr.domain.pc_melee_result_models import PcMeleeState, initial_pc_melee_state
 from towr.domain.pc_mount_companion_sources import initial_mount_companion_snapshot
-from towr.domain.pc_mount_models import CombatMount, RiderKind
+from towr.domain.pc_mount_models import CombatMount
+from tests.support.mount_cases import BARDABLE, NPC_ONLY, RIDER_CASES
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.resolution_models import HazardExposureRequest
 from towr.domain.talent_catalog import TalentId
@@ -39,8 +40,9 @@ class Preparation(SimpleNamespace):
 def view(kind=CombatMount.HORSE, *, barding=False):
     original = automatic_source(pc_count=1, enemy_count=1)
     armour = ArmourLoadout((BodyArmour.ITHILMAR,), BodyArmour.ITHILMAR, barding=barding)
-    rider_kind = RiderKind.HUMAN if kind in (CombatMount.PEGASUS, CombatMount.DEMIGRYPH, CombatMount.GREAT_STAG) else None
-    member = replace(original.party[0], mount=kind, rider_kind=rider_kind,
+    rider_kind = RIDER_CASES[kind][0]
+    pc_kind = CombatMount.HORSE if kind in NPC_ONLY else kind
+    member = replace(original.party[0], mount=pc_kind, rider_kind=RIDER_CASES[pc_kind][0],
         armour=armour, armour_worn=True,
         pc=replace(original.party[0].pc, armour_bonus=body_resilience_bonus(armour)),
         talents=(free_talent(TalentId.ACROBATIC),))
@@ -77,10 +79,21 @@ class PcCompanionHazardPreparationTests(unittest.TestCase):
             (CombatMount.SKELETAL_STEED, (3, 3, 6), (4, 4, 8)),
             (CombatMount.DEMIGRYPH, (4, 3, 8), (4, 3, 8)),
             (CombatMount.PEGASUS, (3, 3, 6), (4, 4, 8)),
-            (CombatMount.GREAT_STAG, (5, 3, 10), (5, 4, 10)))
+            (CombatMount.GREAT_STAG, (5, 3, 10), (5, 4, 10)),
+            (CombatMount.GIANT_WOLF, (3, 3, 6), (4, 4, 8)),
+            (CombatMount.GIANT_SPIDER, (3, 3, 6), (4, 3, 8)),
+            (CombatMount.GIANT_BOAR, (3, 3, 6), (3, 3, 6)),
+            (CombatMount.BONE_DRAGON, (6, 4, 12), (4, 4, 8)),
+            (CombatMount.GRIFFON, (5, 3, 10), (4, 4, 8)),
+            (CombatMount.FOREST_DRAGON, (6, 3, 12), (4, 4, 8)),
+            (CombatMount.WYVERN, (6, 3, 12), (4, 3, 8)))
+        self.assertEqual({row[0] for row in cases}, set(CombatMount))
         for kind, endurance, athletics in cases:
             state = view(kind)
-            for actor in ('pc1:mount', 'minion1:mount'):
+            if kind in NPC_ONLY:
+                with self.assertRaises(ValueError):
+                    replace(state.source.party[0], mount=kind, rider_kind=RIDER_CASES[kind][0])
+            for actor in (('minion1:mount',) if kind in NPC_ONLY else ('pc1:mount', 'minion1:mount')):
                 for skill, expected in ((Skill.ENDURANCE, endurance), (Skill.ATHLETICS, athletics)):
                     with self.subTest(kind=kind, actor=actor, skill=skill):
                         source = exposure(actor, skill)
@@ -94,6 +107,10 @@ class PcCompanionHazardPreparationTests(unittest.TestCase):
 
     def test_own_barding_penalty_is_not_a_rider_exception(self):
         for kind in CombatMount:
+            if kind not in BARDABLE:
+                with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'Barding'):
+                    view(kind, barding=True)
+                continue
             state = view(kind, barding=True)
             for actor in ('pc1:mount', 'minion1:mount'):
                 with self.subTest(kind=kind, actor=actor):

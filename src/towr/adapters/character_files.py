@@ -34,7 +34,13 @@ def parse_character_file(text: str | bytes, kind: str) -> dict:
     document = read_request(text, DynamicEncounterInputError,
         lambda value, _kind: validator.validate(value))
     if kind == 'player':
+        from towr.domain.pc_mount_models import BARDING_MOUNTS
         equipment = document['equipment']
+        if document.get('mount') not in BARDING_MOUNTS and any(
+                row['kind']=='barding' and row['location']=='worn' for row in equipment['armour']):
+            raise DynamicEncounterInputError(Code.INVALID_INPUT,
+                'Конская броня (Barding) требует лошадь (Horse), демигрифа (Demigryph) или пегаса (Pegasus).',
+                path='/equipment/armour')
         enchanted=parse_enchanted_items(equipment.get('enchanted_items'),path='/equipment/enchanted_items',error_type=DynamicEncounterInputError)
         if enchanted.hail_arrows or enchanted.flying_carpet:
             from towr.domain.enchanted_item_models import validate_enchanted_equipment

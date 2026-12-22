@@ -469,7 +469,7 @@ class PcPortalManoeuvreProof:
 
 def execute_pc_portal_manoeuvre(request,rng,decisions=None):
     from towr.domain.pc_portal_prayer_models import execute_pc_portal_segment
-    from towr.engine.pc_test_execution import resolve_pc_test
+    from towr.rules.pc_test_resolution import resolve_pc_test
     from towr.rules.test_resolution import resolve_test
     def athletics(view,actor,base):
         if actor in view.source.pc_activation_order:

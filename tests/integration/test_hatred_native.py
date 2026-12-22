@@ -215,6 +215,7 @@ class HatredNativeTests(PcPreparedAssertions, TestCase):
             conditions=fresh.party[0].injury.conditions.with_condition(Condition.DISTRACTED))),))
         retained=PcMeleeStep(external,expected_pc_hatred(external)).state
         self.assertTrue(retained.hatred[0].external_condition)
+        self.assertFalse(retained.hatred[0].replaced_by_focus)
         blind=replace(retained,party=(replace(retained.party[0],injury=replace(retained.party[0].injury,
             conditions=retained.party[0].injury.conditions.with_condition(Condition.BLINDED))),))
         removed=PcMeleeStep(blind,expected_pc_hatred(blind)).state
@@ -262,6 +263,11 @@ class HatredNativeTests(PcPreparedAssertions, TestCase):
         self.assertTrue(refreshes[0].rows[0].owns_condition)
         replaced=next(proof for proof in refreshes if proof.rows[0].external_condition)
         self.assertFalse(replaced.rows[0].owns_condition)
+        self.assertTrue(replaced.rows[0].replaced_by_focus)
+        forged=replace(replaced)
+        object.__setattr__(forged,'rows',(replace(replaced.rows[0],replaced_by_focus=False),))
+        with self.assertRaises(ValueError):
+            PcMeleeStep(replaced.source,forged)
         self.assertEqual(pc_hatred_distraction_modifiers(replaced.source,'brewguard1',('pc1',)),())
         from towr.domain.pc_npc_distraction_models import pc_npc_distraction_test_modifiers
         self.assertEqual(pc_npc_distraction_test_modifiers(replaced.source,'brewguard1','pc1'),())
@@ -270,8 +276,12 @@ class HatredNativeTests(PcPreparedAssertions, TestCase):
         expiry=next(index for index,proof in enumerate(proofs) if type(proof) is PcNpcDistractionExpiredProof)
         resumed=next(proof for proof in proofs[expiry+1:] if type(proof) is PcHatredProof)
         self.assertTrue(resumed.rows[0].owns_condition)
+        self.assertFalse(resumed.rows[0].replaced_by_focus)
+        self.assertEqual(resumed.changes, ())
         self.assertEqual(resumed.rows[0].visible_enemy_ids,('pc2',))
         self.assertEqual(pc_hatred_distraction_modifiers(result.state,'brewguard1',('pc2',)),())
+        self.assertEqual(pc_hatred_distraction_modifiers(result.state,'brewguard1'),
+            (DiceModifier(HATRED_DISTRACTION_RULE_ID,-1),))
         self.assertTrue(result.state.enemy('brewguard1').state.injury.conditions.has(Condition.DISTRACTED))
 
     def test_paid_arrival_uses_its_own_acquisition_groups_and_actual_present_enemies(self):

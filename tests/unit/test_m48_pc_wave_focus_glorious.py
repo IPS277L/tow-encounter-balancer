@@ -58,7 +58,7 @@ def state(source,history,*,causes=(),wounded=(),defeated=()):
         enemies.append(replace(enemy,state=replace(enemy.state,injury=injury)))
     enemies=tuple(enemies)
     return SimpleNamespace(source=source,history=tuple(history),npc_distractions=tuple(causes),
-        enemies=enemies,pending=(),pending_wound=None,hatred=(),
+        enemies=enemies,pending=(),pending_wound=None,hatred=(),magic_modifiers=(),
         enemy=lambda actor:next(e for e in enemies if e.state.actor_id==actor))
 
 

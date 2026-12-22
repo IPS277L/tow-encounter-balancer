@@ -12,6 +12,7 @@ from towr.domain.pc_monster_breath_models import (
     SOPORIFIC_BREATH_RULE_ID,
 )
 from towr.domain.pc_mount_models import CombatMount, RiderKind
+from towr.domain.pc_necropolis_curse_models import NECROPOLIS_CURSE_RULE_ID
 from towr.domain.pc_melee_result_models import pc_melee_proof_event
 from towr.domain.pc_weapon_area_models import PcWeaponHazardProof, PcWeaponAreaEndProof, PcWeaponHazardCompletionProof
 from towr.domain.test_models import Skill
@@ -133,7 +134,13 @@ class MonsterBreathTests(PcPreparedAssertions, TestCase):
         self.assertEqual(proof.receipt.round_number,2)
         self.assertEqual(proof.rule_id,DESICCATION_BREATH_RULE_ID)
         hazards=breath_steps(result,PcWeaponHazardProof)
-        self.assertEqual(tuple(row.proof.request.actor_id for row in hazards),('pc',actor+':mount'))
+        curse, *breath = (row.proof.request for row in hazards)
+        self.assertEqual((curse.actor_id, curse.exposure.rule_id), ('pc', NECROPOLIS_CURSE_RULE_ID))
+        self.assertNotEqual(curse.event_id, proof.id)
+        self.assertEqual(tuple(request.actor_id for request in breath), ('pc',actor+':mount'))
+        for request in breath:
+            self.assertEqual(request.event_id, proof.id)
+            self.assertEqual(request.exposure.rule_id, DESICCATION_BREATH_RULE_ID)
         for row in hazards:
             self.assertEqual(row.proof.request.exposure.rating,3)
             self.assertIs(row.proof.request.exposure.avoidance_skill,Skill.WILLPOWER)

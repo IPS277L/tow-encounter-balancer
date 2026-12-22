@@ -488,16 +488,18 @@ def _kernel_impact_updates(state, request, result, pc_actor, pc_fate, pc_injury,
             and staggered_impact
             and (unarmed or not condition_forces_wound(expected.kernel_request,result.attack))):
         secondary_rules = (expected.kernel_request.first_stagger_wound.rule_id,*secondary_rules)
+    if result.stagger is not None and result.stagger.gave_ground:
+        from towr.domain.attack_models import ConditionAfterGiveGroundSpec
+        # K1 records on-hit effects before retreat triggers and the nearby wave.
+        secondary_rules = tuple(dict.fromkeys((*secondary_rules,
+            *(effect.rule_id for effect in kernel.attack.secondary_effects
+                if type(effect) is ConditionAfterGiveGroundSpec),
+            *(effect.rule_id for effect in pc_attack_wound_condition_effects(kernel)))))
     if result.attack.outcome is AttackOutcome.HIT:
         for effect in expected.kernel_request.attack.secondary_effects:
             if type(effect) is NearbyTargetsStaggerSpec:
                 followups = (*followups,NearbyTargetsStaggerRequest(expected.kernel_request.id,effect.rule_id))
                 secondary_rules = (*secondary_rules,effect.rule_id)
-    if result.stagger is not None and result.stagger.gave_ground:
-        from towr.domain.attack_models import ConditionAfterGiveGroundSpec
-        secondary_rules=tuple(effect.rule_id for effect in kernel.attack.secondary_effects
-            if type(effect) is ConditionAfterGiveGroundSpec)+tuple(effect.rule_id
-            for effect in pc_attack_wound_condition_effects(kernel))+secondary_rules
     _same((result.target_state,result.condition_applications,result.applied_secondary_rule_ids),
         (target,applications,secondary_rules),'PC Attack changed its canonical on-hit Condition application or target')
     _same(result.follow_ups,followups,'PC Attack altered mandatory follow-up order')

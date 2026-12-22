@@ -12,22 +12,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
-    name: ${{ matrix.shard }}
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - unit-1
-          - unit-2
-          - integration-1
-          - integration-2
-          - integration-3
-          - integration-4
-          - integration-5
-          - integration-6
+    timeout-minutes: 10
+    outputs:
+      groups: ${{ steps.discovery.outputs.groups }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,17 +25,82 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - name: Install test dependencies
+      - run: python -m pip install -e .
+      - uses: actions/cache/restore@v6
+        continue-on-error: true
+        with:
+          path: regression-times
+          key: regression-times-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: regression-times-v1-
+      - name: Plan all shards from the same discovery and timing snapshot
+        id: discovery
+        env:
+          PYTHONPATH: src:.
         run: |
-          python - <<'PY'
-          import subprocess
-          import sys
-          import tomllib
-          from pathlib import Path
-          project = tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))
-          subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['project']['dependencies']])
-          PY
+          python -m tools.run_regression list --timings regression-times --save-plan regression-plan.json
+          python -c 'import json; from tools.regression_timings import GROUPS; print("groups=" + json.dumps(GROUPS))' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: regression-plan
+          path: regression-plan.json
+          if-no-files-found: error
+          overwrite: true
+  tests:
+    needs: plan
+    name: ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install project, console script and dependencies
+        run: python -m pip install -e .
+      - uses: actions/download-artifact@v8
+        with:
+          name: regression-plan
+      - name: Select runner Chrome for browser tests
+        if: startsWith(matrix.shard, 'integration-')
+        run: |
+          browser=$(command -v google-chrome)
+          "$browser" --version
+          echo "TOWR_UI_BROWSER=$browser" >> "$GITHUB_ENV"
       - name: Run unittest shard
         env:
           PYTHONPATH: src:.
-        run: python -m tools.run_regression ${{ matrix.shard }}
+        run: >-
+          python -m tools.run_regression ${{ matrix.shard }}
+          --plan regression-plan.json --record ${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: regression-times-${{ matrix.shard }}
+          path: ${{ matrix.shard }}.json
+          if-no-files-found: warn
+          overwrite: true
+  timings:
+    needs: [plan, tests]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: regression-times-*
+          path: regression-times
+          merge-multiple: true
+      - uses: actions/cache/save@v6
+        if: hashFiles('regression-times/*.json') != ''
+        with:
+          path: regression-times
+          key: regression-times-v1-${{ github.run_id }}-${{ github.run_attempt }}

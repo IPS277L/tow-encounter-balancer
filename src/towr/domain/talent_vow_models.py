@@ -106,9 +106,14 @@ def characteristic_maxima(origin, talents=()):
 
 def validate_native_vow_immunities(state):
     """Current bodies must retain precisely their own immutable source grants."""
+    from towr.domain.pc_changeling_models import changeling_transformation
     bodies=[(row.injury.conditions,state.source.participant(row.actor_id).talents,None) for row in state.party]
     sources=(*state.source.npc_sources,*(row.source.initial_snapshot for row in state.reinforcements))
-    bodies.extend((state.enemy(row.state.actor_id).state.injury.conditions,row.definition.talents,row.definition) for row in sources)
+    for row in sources:
+        current = state.enemy(row.state.actor_id)
+        aspect = changeling_transformation(state, row.state.actor_id)
+        definition = row.definition if aspect is None else aspect.after.definition
+        bodies.append((current.state.injury.conditions, definition.talents, definition))
     bodies.extend((row.snapshot.state.injury.conditions,row.snapshot.definition.talents,row.snapshot.definition)
         for row in (*state.companions, *state.summons))
     for conditions,talents,definition in bodies:

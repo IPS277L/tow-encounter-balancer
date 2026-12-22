@@ -201,6 +201,7 @@ def npc_ranged_inventory_update_enemies(enemies: tuple[NpcParticipantSnapshot, .
 
 
 def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
+    from towr.domain.pc_changeling_models import ChangelingTransformationProof
     initial = initial_pc_npc_inventory_sources(state)
     if tuple(enemy.state.actor_id for enemy in state.enemies) != tuple(enemy.state.actor_id for enemy in state.source.npc_sources):
         raise ValueError('NPC physical inventories changed source actor membership')
@@ -233,6 +234,10 @@ def validate_pc_npc_ranged_weapons(state: PcMeleeState) -> None:
                     _validate_transfer_weapon_resources(expected,transfer.recipient_before)
                     expected=transfer.recipient_after
             expected=magic_resource_history_step(expected,proof,actor,sunset_rounds=sunset_rounds)
+            if type(proof) is ChangelingTransformationProof and proof.actor_id == actor:
+                # The form owner verifies before → after. Bind that pair to
+                # the shots and partial reloads preceding this change as well.
+                _validate_transfer_weapon_resources(expected, proof.before.state.weapon_inventory)
             if type(proof) is PcAttackProof and proof.npc_ranged_shot is not None:
                 shot = proof.npc_ranged_shot.execution
                 if shot.source_request.attack.actor_id != actor:

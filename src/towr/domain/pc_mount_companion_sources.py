@@ -19,7 +19,7 @@ from towr.domain.npc_attack_preparation_models import NpcAttackProfile
 from towr.domain.npc_roster_models import (
     NpcDefinition, NpcParticipantSnapshot, NpcParticipantState, NpcProtectionProfile,
 )
-from towr.domain.pc_mount_models import CombatMount, MONSTROSITY_MOUNTS
+from towr.domain.pc_mount_models import BARDING_MOUNTS, CombatMount, MONSTROSITY_MOUNTS
 from towr.domain.ranged_weapon_profiles import RangedWeaponRange
 from towr.domain.resolution_models import TargetInjuryPolicy
 from towr.domain.test_models import InlineProfile, Skill
@@ -99,12 +99,12 @@ def _inputs(kind, barding):
         raise TypeError('mount companion requires its exact CombatMount source')
     if type(barding) is not bool:
         raise TypeError('mount companion Barding requires an exact boolean')
+    if barding and kind not in BARDING_MOUNTS:
+        raise ValueError('Barding requires a horse, Demigryph or Pegasus')
 
 
-def _canonical_monster(kind, barding):
+def _canonical_monster(kind):
     """The four rideable Monstrosity profiles, with their own printed traits."""
-    if barding:
-        raise ValueError('Monstrosity mount has no admitted Barding source')
     if kind is CombatMount.BONE_DRAGON:
         page = 174
         characteristics = MountCompanionCharacteristics(4, 0, 6, 6, 2, 4, 2, 1)
@@ -164,7 +164,7 @@ def _canonical_monster(kind, barding):
 def _canonical(kind, barding):
     _inputs(kind, barding)
     if kind in MONSTROSITY_MOUNTS:
-        return _canonical_monster(kind, barding)
+        return _canonical_monster(kind)
     if kind is CombatMount.DEMIGRYPH:
         page, name = 175, 'wicked_claws'
         characteristics = MountCompanionCharacteristics(4, 0, 5, 4, 4, 4, 2, 1)

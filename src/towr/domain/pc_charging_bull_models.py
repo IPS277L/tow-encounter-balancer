@@ -195,7 +195,7 @@ def _recipients(state,selected,result):
 
 def resolve_charging_bull(state,rng,decisions):
     from towr.domain.pc_bilocation_combat import focus_for_bilocation_target
-    from towr.engine.pc_test_execution import resolve_pc_test
+    from towr.rules.pc_test_resolution import resolve_pc_test
     from towr.rules.test_resolution import resolve_test
     from towr.rules.opposed_test import complete_opposed_test
     from towr.rules.skill_improvise_resolution import prepare_skill_improvise,complete_skill_improvise

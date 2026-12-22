@@ -187,7 +187,15 @@ def _journal(state):
             replace(proof.request)
             replace(fresh)
             from towr.domain.pc_aim_source_models import actor_awareness_profile
-            profile = actor_awareness_profile(state, actor)
+            # A later transformation must not rewrite the Awareness source
+            # of an earlier Aim, including one spent on Stand and Shoot.
+            scene = state.source.battlefield
+            at_aim = state
+            if scene is not None and any(row.actor_id == actor and row.murder_aspect_round is not None
+                    for row in scene.changelings):
+                from towr.domain.pc_morr_body_models import MorrPhysicalView
+                at_aim = MorrPhysicalView(state, dict(history=state.history[:index]))
+            profile = actor_awareness_profile(at_aim, actor)
             if (profile is None or fresh.source_request != proof.request
                     or proof.request.actor_id != actor or fresh.bonus.actor_id != actor
                     or proof.request.awareness_test.profile != profile

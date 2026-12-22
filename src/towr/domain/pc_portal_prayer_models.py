@@ -1216,7 +1216,7 @@ def _calculate_segment(request,crossings,test_fates,water_tests=(),*,roll=None):
 
 
 def execute_pc_portal_segment(request,rng,decisions=None):
-    from towr.engine.pc_prayer_test_execution import resolve_pc_prayer_test
+    from towr.rules.pc_prayer_test_resolution import resolve_pc_prayer_test
     from towr.domain.pc_prayer_test_fate_models import PcPrayerTestFate
     from towr.rules.test_resolution import resolve_test
     def roll(view,base,frozen):

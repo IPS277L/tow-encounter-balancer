@@ -1,5 +1,7 @@
 # ADR-0141 — все таланты (Talents) и общий источник приобретения
 
+[Приложение с принятыми уточнениями и ссылками на связанные решения](../decisions-talents.md). Актуальная граница приведена в [матрице](../implementation-coverage.md).
+
 Статус: **принято пользователем2026-11-19; реализация начата**. Приняты A/B/C3, Feigned Flight раз за раунд (C1) и взаимная нейтрализация противоположных tie-preferences с обычным книжным tie-break (C2). Область: все59общих талантов (Talents), PC/союзники/NPC с книжными ограничениями. Это одна предметная веха; подготовка каталога не означает её завершения.
 
 ## Видящий духов (Spiteseer) и Прикосновение Ветров (Touched by the Winds)
@@ -281,7 +283,7 @@ PG79 обязывает отложить Lance/dominion и продолжать 
 
 Источники: PG1.4 III76 (Feigned Flight/Fight As One/Frightening), V119/124 (Give Ground/кавалерия), GM1.1 VII175–176 (Demigryph/Great Stag). Полный блок исполняется для всех применимых сторон. Принятые B/C1 и ADR-0096 повторно не согласовываются.
 
-Публичная зависимость: `CombatMount.great_stag` и текущие JSON enum, без новой версии. Human/Elf, Fast/+2Resilience, настоящая отдельная Brute3 body (T5, W2Drained), Mighty Antlers Melee4d/3 cap8 Dam6 и Trample Brawn5d/3 cap10 Dam5 только против Prone. Последний Skill/causal target сохраняет ADR-0096. Full Plate/Barding не получают ненапечатанных исключений. Всадник получает Fearsome/Crown of Antlers и Prone до Give Ground при successful Charge attack. Crown выбирает фактическую допустимую зону отступления цели; автоматический выбор использует реальные доступные маршруты. Источники тела, спешивание/возвращение, раны, броня и инвентарь остаются общими.
+Публичная зависимость: `CombatMount.great_stag` и текущие JSON enum, без новой версии. Human/Elf, Fast/+2Resilience, настоящая отдельная Brute3 body (T5, W2Drained), Mighty Antlers Melee4d/3 cap8 Dam6 и Trample Brawn5d/3 cap10 Dam5 только против Prone. Последний Skill/causal target сохраняет ADR-0096. Полный латный доспех (Full Plate Armour) сохраняет обычный штраф. Конская броня (Barding) для Великого оленя (Great Stag) недоступна по PG1.4 IV97–98. Всадник получает Fearsome/Crown of Antlers и Prone до Give Ground при successful Charge attack. Crown выбирает фактическую допустимую зону отступления цели; автоматический выбор использует реальные доступные маршруты. Источники тела, спешивание/возвращение, раны, броня и инвентарь остаются общими.
 
 Принятый порядок: разрешения выдаются после полного окончания последствий настоящей Attack. Одна другая mount weapon/другая цель открывает Fight As One; третье действие разрешено только совместным typed source Fight As One+Crown, с двумя разными естественными оружиями маунта. Законные цепочки: rider Attack A → Crown Trample A → Fight As One Antlers B либо rider Attack A → Fight As One Antlers B → Crown Trample B. B отличается от A; Trample остаётся у своей настоящей Prone-causer цели без переназначения. Исчезнувшая цель или потерянный хват/маунт не создают новую атаку. Ordinary actions/Fate не получают общий slot3. Автоматика выбирает доступные attack/targets по существующей оценке, без новых ручных policies.
 

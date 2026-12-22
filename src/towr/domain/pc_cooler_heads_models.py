@@ -122,7 +122,7 @@ class PcCoolerHeadsSelection:
             replace(target)
 
 
-def _persistent_condition(state, actor, injury):
+def persistent_distraction_without_hatred(state, actor, injury):
     from towr.domain.pc_ailment_prayer_models import pc_ailment_conditions
     from towr.domain.pc_magic_models import external_magic_conditions
     from towr.domain.pc_prayer_condition_models import pc_prayer_ongoing_conditions
@@ -136,11 +136,15 @@ def _persistent_condition(state, actor, injury):
             if suppression.target_id == actor for effect in suppression.suppressed_effects
             if type(effect) is WoundConditionEffect and not injury.wounds[effect.wound_sequence-1].healed
             and effect.duration is not WoundEffectDuration.UNTIL_REMOVED)
+    return Condition.DISTRACTED in retained
+
+
+def _persistent_condition(state, actor, injury):
     from towr.domain.pc_hatred_models import visible_hated_enemies
     from towr.domain.talent_actor_models import actor_acquired_talents
     from towr.domain.talent_catalog import TalentId
     hatred = next((talent for talent in actor_acquired_talents(state,actor) if talent.id is TalentId.HATRED),None)
-    return (Condition.DISTRACTED in retained or hatred is not None
+    return (persistent_distraction_without_hatred(state, actor, injury) or hatred is not None
         and bool(visible_hated_enemies(state,actor,hatred)))
 
 

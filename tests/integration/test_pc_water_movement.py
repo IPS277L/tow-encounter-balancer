@@ -107,8 +107,7 @@ class PcWaterMovementTests(TestCase):
         state=PcMeleeStep(before,movement).state
         self.assertIs(battlefield_range(state.battlefield,'pc1','minion1'),RangedWeaponRange.SHORT)
         self.assertIsNotNone(pending_pc_water_route(state))
-        from towr.domain.pc_water_route_models import execute_pc_water_continuation
-        with self.assertRaises((ValueError,TypeError)):execute_pc_water_continuation(state,SequenceRandom(()))
+        with self.assertRaises((ValueError,TypeError)):resolve_pc_water_route(state,SequenceRandom(()))
         actual=resolve_pc_water_hazard(state,SequenceRandom((10,)*20))
         self.assertFalse(actual.result.avoided)
         state=PcMeleeStep(state,actual).state

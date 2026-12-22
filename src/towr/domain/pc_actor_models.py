@@ -251,6 +251,7 @@ def pc_active_actor_ids(state, side: CombatSide | None = None) -> tuple[str, ...
     return _pc_actor_activation_order(state, side)
 
 
+@_actor_query_operation
 def pc_retained_activation_order(state, clock, retained: tuple[str, ...]) -> tuple[str, ...]:
     """Keep earlier slots alongside confirmed arrivals in the supplied clock."""
     known = frozenset((*retained, *(row.entity_id for row in clock.participants)))
@@ -262,6 +263,7 @@ def pc_retained_activation_order(state, clock, retained: tuple[str, ...]) -> tup
         for actor in order if (actor in priority) is opening and pc_actor_side(state, actor) is side)
 
 
+@_actor_query_operation
 def _pc_actor_activation_order(state, side, retained_ids=None) -> tuple[str, ...]:
     companions = _companions(state)
     from towr.domain.pc_summon_registry_models import pc_summon_bank

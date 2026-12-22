@@ -258,7 +258,7 @@ class PcWaterSwimmingProof:
 
 
 def execute_pc_water_swimming(request,rng,decisions=None):
-    from towr.engine.pc_prayer_test_execution import resolve_pc_prayer_test
+    from towr.rules.pc_prayer_test_resolution import resolve_pc_prayer_test
     if type(request) is not PcWaterSwimmingRequest:raise TypeError('swimming execution requires its actual prepared phase')
     replace(request)
     return PcWaterSwimmingProof(request,resolve_pc_prayer_test(request.view,request.test,rng,decisions))

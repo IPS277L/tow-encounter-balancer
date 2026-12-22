@@ -676,7 +676,13 @@ class LocalUiBrowserTests(unittest.TestCase):
                         else:
                             result = subprocess.run([BROWSER, *arguments], capture_output=True, timeout=75)
                             dom = result.stdout.decode('utf-8', errors='replace')
-                        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+                        if result.returncode:
+                            # The Linux stack dump can bury the startup error
+                            # beyond the excerpt retained in Actions annotations.
+                            lines = result.stderr.decode('utf-8', errors='replace').splitlines()
+                            reason = next((line for line in lines if 'FATAL' in line), None)
+                            self.fail(f'{BROWSER} exited with {result.returncode}: '
+                                + (reason or '\n'.join(lines))[:700])
                         error_at = dom.find('data-ui-error=')
                         self.assertTrue('data-ui-check="passed"' in dom,
                             dom[error_at:error_at+2200] if error_at >= 0

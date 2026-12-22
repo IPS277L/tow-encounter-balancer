@@ -114,6 +114,13 @@ class PcMountedAttackTests(unittest.TestCase):
                     for weapon, attack in zip(pc_mount_attack_abilities(mount),printed,strict=True):
                         self.assertEqual(pc_mount_attack_profile(mount,weapon),(weapon,attack.test_profile,attack.damage))
                         self.assertIs(pc_mount_weapon_skill(weapon),attack.skill)
+                elif mount in (CombatMount.GIANT_WOLF, CombatMount.GIANT_SPIDER, CombatMount.GIANT_BOAR):
+                    expected = {
+                        CombatMount.GIANT_WOLF: (PcMountAttackAbility.CLAMPING_JAWS, InlineProfile(3,3), 3),
+                        CombatMount.GIANT_SPIDER: (PcMountAttackAbility.POISONOUS_FANGS, InlineProfile(3,3), 3),
+                        CombatMount.GIANT_BOAR: (PcMountAttackAbility.GORING_TUSKS, InlineProfile(3,4), 3),
+                    }
+                    self.assertEqual((ability, profile, damage.base), expected[mount])
                 elif mount is CombatMount.DEMIGRYPH:
                     self.assertEqual((ability, profile, damage.base),
                         (PcMountAttackAbility.WICKED_CLAWS, InlineProfile(4, 4, 8), 5))

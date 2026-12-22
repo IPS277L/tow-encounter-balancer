@@ -328,7 +328,7 @@ def _execute_drive(state,selected,rng,decisions):
         actor=selected[0].driver_id
         from towr.domain.test_models import Skill
         if actor in state.source.pc_activation_order:
-            from towr.engine.pc_test_execution import resolve_pc_test
+            from towr.rules.pc_test_resolution import resolve_pc_test
             result,decline,glorious,_=resolve_pc_test(state,actor,Skill.DEXTERITY,test,rng,decisions)
         else:
             from towr.rules.test_resolution import resolve_test

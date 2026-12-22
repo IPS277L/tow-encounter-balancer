@@ -95,16 +95,11 @@ class FrighteningSourceTests(TestCase):
         # A foreign descriptor cannot acquire a printed Ability by stealing
         # only the catalog's ID; here the changed source rule is unambiguous.
         forged=replace(creature,definition=replace(creature.definition,source_rule_id='authored:foreign'))
-        from types import SimpleNamespace
         from unittest.mock import patch
-        with patch('towr.domain.pc_actor_models.pc_actor_side',side_effect=lambda state,actor: CombatSide.PLAYERS_AND_ALLIES
-                if actor=='pc1' else CombatSide.OPPOSITION),patch('towr.domain.pc_actor_models.pc_companion',return_value=None),patch(
-                'towr.domain.pc_mount_models._active_mount',return_value=None),patch(
-                'towr.domain.pc_summon_registry_models.pc_summon',return_value=None),patch(
-                'towr.domain.pc_npc_source_registry.pc_npc_creature_source',return_value=None),patch(
-                'towr.domain.pc_actor_models.pc_actor_npc_snapshot',return_value=forged):
-            view=SimpleNamespace(source=SimpleNamespace(pc_activation_order=('pc1',)))
-            self.assertFalse(pc_actor_fearsome(view,target))
+        state=prepare_pc_melee_state(replace(source,enemies=(creature,)))
+        with patch('towr.domain.pc_actor_models.pc_actor_npc_snapshot',return_value=forged):
+            with self.assertRaisesRegex(ValueError,'canonical printed combat profile'):
+                pc_actor_fearsome(state,target)
 
     def test_skeletal_steed_uses_same_actual_fearsome_immunity_without_becoming_fearsome(self):
         source,actor,target=description(target_mount=CombatMount.DEMIGRYPH)

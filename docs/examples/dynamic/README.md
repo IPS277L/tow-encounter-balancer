@@ -66,11 +66,52 @@ $env:PYTHONPATH = 'src'
 
 NPC хранит общий descriptor `armour`: `body`, `benefit`, `helmet`, `shield`, `barding`. В ручном пространстве поиска ему соответствуют оси `armour`, `secondary_armour`, `helmet`, `shield` и `barding`. Прежний `light_armour:bool` удалён. Автоматический пул включает обычную броню; редкие магические предметы нужно явно разрешить соответствующими значениями осей. Доспех Агилульфа (Armour of Agilulf) требует `agilulf_code_confirmed:true` у персонажа либо в пространстве поиска: это подтверждение GM, что условия сцены совместимы с кодексом. Без подтверждения предмет не выдаётся молча.
 
-Маунты (Mounts) задаются отдельно: Horse, Bretonnian Warhorse, Elven Steed, Skeletal Steed, Demigryph, Pegasus. Автоматический пул включает Horse и обычные Bretonnian/Elven варианты; остальные требуют явного разрешения. Для Demigryph нужен `rider_kind:"human"`, для Pegasus — `"human"` либо `"elf"`; происхождение не выводится из имени. Barding требует совместимого фактического маунта. Реальные атаки маунта, спешивание, снятие только его бонусов и породные исключения исполняются в бою.
+Конскую броню (Barding) можно надеть только на `horse`, `bretonnian_warhorse`, `elven_steed`, `skeletal_steed`, `demigryph` или `pegasus` (PG1.4 IV97–98). Для остальных скакунов в поиске указывайте `"barding": [false]`. В смешанном наборе `[false, true]` генератор подбирает только совместимые сочетания. Персонаж может возить снятый комплект с `"location": "carried"`. Автоматический пул включает Horse и обычные Bretonnian/Elven варианты; остальные требуют явного разрешения. Для Demigryph нужен `rider_kind:"human"`, для Pegasus — `"human"` либо `"elf"`; происхождение не выводится из имени. Реальные атаки маунта, спешивание, снятие только его бонусов и породные исключения исполняются в бою.
 
 Необязательный `scene.airspace` по умолчанию равен `null`. Объект `{"open_sky_confirmed":true,"fall_hazard_rating":2}` включает слой воздушных зон (Zones) и Полёт (Fly). Все начинают на земле. Вынужденное падение проходит настоящую проверку Атлетики (Athletics) против опасности (Hazard), со всеми последствиями раны (Wound), Падения ничком (Prone) и Судьбы (Fate). GM может изменить положительный рейтинг: 2 — условие этого примера сцены, а не общее правило высоты.
 
 Сила (Strength), штрафы Ловкости (Agility), независимые причины Обременения (Burdened), фактический хват щита, опутывание оружия Щитом живых корней (Briarroot Shield) и метеоритная защита учитываются в реальных проверках и повторе боя. Один успешный альтернативный Brawn Recover освобождает от одного выбранного опутывания. Это исполнение Armour; остальные магические предметы (Magic Items), таланты (Talents) и одежда (Outfits) остаются в своей очереди. [Перечень и решения](../../decisions/ADR-0139-all-armour-and-protection.md).
+
+### Смена облика (Changeling)
+
+В `scene.changelings` можно задать, например, `{"actor_id":"generated-npc:1","gm_confirmation_id":"gm:spirit","humanoid_identity_id":"bestigor","murder_aspect_round":1,"disguise_round":2}`. Нужны два раунда и совместимый исходный профиль. Имя облика не выдаёт способностей. Ведущий разрешает полные источники через `allowed_support_sources` и `allowed_brute_wound_sources`. При несовместимых ранах попытка пропускается, причина остаётся в истории боя. Восстановление облика не возвращает предметы в руки. [Состав допустимых источников и порядок переходов](../../decisions/ADR-0185-generated-brutes-and-npc-types.md#обратная-смена-облика-changeling--принято).
+
+Для такого бойца в `search_space` можно задать `"allowed_talents":["magic_resistance","frightening"]`. Генератор выбирает совместимые приобретения. В боевой форме они недоступны, после возврата действуют снова. Для конкретной проверки наблюдения укажите полный источник в `allowed_perception_sources`. Например, при переходах выше наблюдение с талантом Зоркий (Keen Eyed) за действие в первом раунде пропускается, во втором требуется отдельная возможность.
+
+Для боевого варианта укажите в `search_space` поля `"allowed_talents":["bash_attack","wild_attack","defensive_stance"]`, `"strength":[5]` и `"weapon_skill":[3]`. Чтобы дать шанс на Оглушающий удар (Bash Attack) в исходном облике, оставьте до превращения хотя бы один ход, например `"murder_aspect_round":2` и `"disguise_round":3`. Задайте `"weapon":["knuckledusters","sword"]` и `"weapon_count":[2]`. После нового Пошатывания (Staggered) от Мощи (Brawn) для дополнительного удара нужен доступный предмет Ближнего боя (Melee). Возврат облика оставляет брошенное оружие на земле до подбора. [Примеры боёв и генерации](../../../tests/integration/test_changeling_native.py).
+
+Для реакций задайте `"allowed_talents":["riposte","feigned_flight","interceptor"]`, `"weapon_skill":[5]` и `"agility":[5]`. При превращении на втором собственном ходу противник ещё может получить Ответный выпад (Riposte) в начале второго раунда, если успеет успешно защититься до этого хода. Перехватчик (Interceptor) требует реального Отступления (Give Ground) врага, доступного маршрута и возможности немедленного удара. [Сценарий с двумя меняющими облик NPC](../../../tests/integration/test_interceptor_native.py).
+
+Для Поддержки (Supporting Action) и Отряда (Detachment) добавьте в `search_space.allowed_support_sources` два варианта — `{"gm_confirmation_id":"gm:trooper","supporting_action":true}` и `{"gm_confirmation_id":"gm:militia","detachment":true}`. Генератор может выбрать их разным NPC. Для фиксированной пары задайте соответствующие `support` у двух сохранённых союзников. Враг должен войти на Близкую дистанцию (Close) к первому. Второй должен находиться в соседней зоне без врага на Близкой дистанции (Close). Если кто-то из пары принял облик духа, эта пара не сработает. [Примеры с подбором оружия и выстрелом из арбалета (Crossbow)](../../../tests/integration/test_changeling_detachment.py).
+
+Для ответного выстрела оставьте превращение на втором ходу и возврат на третьем. Укажите в `scene` поле `"range":"medium"`. В `search_space` задайте `"weapon":["pistol"]`, `"weapon_count":[1]`, `"initial_loaded":[true]`, `"initiative":[5]`, `"awareness":[6]`, `"ballistic_skill":[5]`, `"shooting":[6]` и `"allowed_talents":["stand_and_shoot","lightning_reflexes"]`. Генератор может выбрать эти таланты. Для Стоять и стрелять (Stand and Shoot) нужно успеть прицелиться на предыдущем ходу в того, кто затем объявит Натиск (Charge). Возвращение в исходный облик не заряжает пистолет. [Сценарии с пистолетом и метательным копьём (Throwing Spear)](../../../tests/integration/test_changeling_ranged.py).
+
+Для облика Хохландского стрелка (Hochland Sharpshooter) с той же дистанцией и раундами смены облика замените поля в `search_space` по [проверенному сценарию](../../../tests/integration/test_changeling_sharpshooter.py).
+
+```json
+{
+  "weapon": ["hochland_sharpshooter_rifle"],
+  "weapon_count": [1],
+  "initial_loaded": [false],
+  "shield": [null],
+  "ballistic_skill": [4],
+  "shooting": [5],
+  "initiative": [4],
+  "dexterity": [5],
+  "awareness": [4],
+  "injury_policy": ["brute"],
+  "wound_limit": [2],
+  "allowed_talents": [],
+  "allowed_support_sources": [
+    {"gm_confirmation_id": "gm:sharpshooter", "rapid_reload": true, "snipers_nest": true}
+  ],
+  "allowed_brute_wound_sources": [
+    {"gm_confirmation_id": "gm:w1", "cancel_aim": true}
+  ]
+}
+```
+
+Винтовке нужны обе способности в одном разрешённом источнике. Генератор может выбрать отдельный порог `cancel_aim` для потери Прицеливания (Aim) от первой раны. Для гарантированного порога используйте сохранённого NPC с этим полем в `brute_wounds`. Успешная Быстрая перезарядка (Rapid Reload) даёт одно второе действие даже при наличии одноимённого таланта. Брошенную винтовку после возврата нужно подобрать. Если выстрел уже состоялся, она останется разряженной.
 
 ## Локальный UI
 

@@ -103,15 +103,15 @@ def _undead_fact(before,target):
     from towr.domain.pc_summon_registry_models import pc_creature_undead_status
     status=pc_creature_undead_status(before,target)
     if status is False:raise ValueError('Last Rites cannot relabel a confirmed non-undead creature')
+    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
+    canonical=pc_undead_minion_source(before,target)
+    if canonical is not None:
+        return LastRitesUndeadFact(None,target,canonical_undead_source=canonical)
     if status is True:
         portal=context.portal_scene
         mind=None if portal is None else next((row for row in portal.undead_minds if row.actor_id==target),None)
         return LastRitesUndeadFact(context.gm_confirmation_id if mind is None else mind.gm_confirmation_id,target)
-    from towr.domain.pc_undead_minion_models import pc_undead_minion_source
-    canonical=pc_undead_minion_source(before,target)
-    if canonical is None:
-        raise ValueError('Last Rites requires actual GM undeath or the actual canonical Undead Minion source')
-    return LastRitesUndeadFact(None,target,canonical_undead_source=canonical)
+    raise ValueError('Last Rites requires actual GM undeath or the actual canonical Undead Minion source')
 
 
 def _corpse(before,target):
@@ -579,7 +579,8 @@ def apply_pc_last_rites_ack(before,proof,updates):
     view=MorrPhysicalView(before,updates);target=proof.target_id
     enemy=pc_actor_npc_snapshot(view,target)
     if type(proof) is PcLastRitesMinionAck:
-        changed=replace(enemy,state=replace(enemy.state,wields_weapon=False,available_attack_ids=()))
+        from towr.domain.pc_minion_defeat_models import minion_defeat_equipment_snapshot
+        changed=minion_defeat_equipment_snapshot(enemy)
         updates.update(pc_actor_npc_update(view,target,snapshot=changed))
         defeated=True
     else:

@@ -94,6 +94,7 @@ class PcHatredState:
     visible_enemy_ids: tuple[str, ...]
     owns_condition: bool
     external_condition: bool
+    replaced_by_focus: bool
 
     def __post_init__(self):
         _id(self.actor_id)
@@ -106,8 +107,11 @@ class PcHatredState:
             _id(actor)
         if len(set(self.visible_enemy_ids)) != len(self.visible_enemy_ids) or self.actor_id in self.visible_enemy_ids:
             raise ValueError('Hatred witnesses cannot repeat a body or include the owner')
-        if type(self.owns_condition) is not bool or type(self.external_condition) is not bool:
+        if any(type(value) is not bool for value in (
+                self.owns_condition, self.external_condition, self.replaced_by_focus)):
             raise TypeError('Hatred ownership keeps exact booleans derived by its native proof')
+        if self.replaced_by_focus and not self.external_condition:
+            raise ValueError('A replacing focus requires an external Distracted condition')
         if self.owns_condition and (self.external_condition or not self.visible_enemy_ids):
             raise ValueError('Hatred cannot own another source or an absent visible cause')
 
@@ -131,23 +135,32 @@ class PcHatredConditionChange:
 
 def _expected_rows(state):
     from towr.domain.pc_actor_models import pc_actor_injury
+    from towr.domain.pc_cooler_heads_models import persistent_distraction_without_hatred
+    from towr.domain.pc_troll_stupidity_models import active_stupidity
     previous = {row.actor_id: row for row in getattr(state, 'hatred', ())}
     rows, changes = [], []
     for actor, talents in _actor_sources(state):
         talent = next((row for row in talents if row.id is TalentId.HATRED), None)
         if talent is None:
             continue
-        before = pc_actor_injury(state, actor).conditions
+        injury = pc_actor_injury(state, actor)
+        before = injury.conditions
         old = previous.get(actor)
         visible = visible_hated_enemies(state, actor, talent)
-        external = before.has(Condition.DISTRACTED) and (
-            _external_focus(state, actor) is not None or old is None or not old.owns_condition)
+        # A visible group can keep Distracted continuously present across
+        # focus expiry. Distinguish that handoff from an unrelated condition.
+        distracted = before.has(Condition.DISTRACTED)
+        focused = distracted and _external_focus(state, actor) is not None
+        external = distracted and (focused or old is None or not old.owns_condition)
+        if external and not focused and old is not None and old.replaced_by_focus:
+            external = (persistent_distraction_without_hatred(state, actor, injury)
+                or active_stupidity(state, actor))
         immune = before.immunity(Condition.DISTRACTED) is not None
         owns = bool(visible) and not external and not immune
         after = (before.with_condition(Condition.DISTRACTED) if owns else
             before.without_condition(Condition.DISTRACTED) if old is not None and old.owns_condition
                 and not external else before)
-        rows.append(PcHatredState(actor, talent, visible, owns, external))
+        rows.append(PcHatredState(actor, talent, visible, owns, external, focused))
         if before != after:
             changes.append(PcHatredConditionChange(actor, before, after))
     return tuple(rows), tuple(changes)

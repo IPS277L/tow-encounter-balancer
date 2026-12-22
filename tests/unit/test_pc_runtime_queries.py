@@ -21,6 +21,38 @@ class PcRuntimeQueryTests(TestCase):
         self.frame=self.owner.current
         self.actor='pc1:mount'
 
+    def test_npc_sources_belong_to_one_live_frame_and_cold_reads_stay_independent(self):
+        from towr.domain import pc_npc_source_registry as registry
+        read = registry.pc_npc_source_snapshots
+        cold = self.prepared._template
+        forecast = pc_forecast_frame(self.frame)
+        with patch.object(registry, '_admit_sources', wraps=registry._admit_sources) as admit:
+            sources = read(self.frame)
+            self.assertTrue(sources)
+            self.assertIs(read(self.frame), sources)
+            self.assertIs(registry.pc_npc_source(self.frame, sources[0].state.actor_id), sources[0])
+            self.assertEqual(admit.call_count, 1)
+            self.assertEqual(read(forecast), sources)
+            self.assertEqual(read(cold), sources)
+            self.assertEqual(read(cold), sources)
+            self.assertEqual(admit.call_count, 4)
+        with self.assertRaises(ValueError):
+            read(copy(self.frame))
+        self.owner.release_views()
+        with self.assertRaises(ValueError):
+            read(forecast)
+        self.owner.close()
+        with self.assertRaises(ValueError):
+            read(self.frame)
+
+    def test_failed_npc_admission_is_never_reused(self):
+        from towr.domain import pc_npc_source_registry as registry
+        original = registry._admit_sources
+        with patch.object(registry, '_admit_sources', side_effect=ValueError('bad source')):
+            with self.assertRaisesRegex(ValueError, 'bad source'):
+                registry.pc_npc_source_snapshots(self.frame)
+        self.assertEqual(registry.pc_npc_source_snapshots(self.frame), original(self.frame))
+
     def test_owned_profile_queries_do_not_rebuild_all_initial_animals(self):
         with patch('towr.domain.pc_mount_companion_owner.initial_pc_companions',
                 side_effect=AssertionError('reconstructed immutable mount roster')):

@@ -241,7 +241,7 @@ def execute_pc_water_manoeuvre(source,rng,decisions):
         actor=original.actor_id
         from towr.domain.test_models import Skill
         if actor in source.source.pc_activation_order:
-            from towr.engine.pc_test_execution import resolve_pc_test
+            from towr.rules.pc_test_resolution import resolve_pc_test
             test,decline,glorious,_=resolve_pc_test(source,actor,Skill.ATHLETICS,extension.athletics_test,rng,decisions)
         else:
             from towr.rules.test_resolution import resolve_test

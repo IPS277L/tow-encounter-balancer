@@ -6,7 +6,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 from towr.domain.movement_models import MovementSpeed
 from towr.domain.minion_defeat_models import NpcDefeatDisposition
-from towr.domain.pc_mount_models import CombatMount
+from towr.domain.pc_mount_models import BARDING_MOUNTS, CombatMount
 
 if TYPE_CHECKING:
     from towr.domain.faith_portal_scene_models import PortalActorSideFact
@@ -92,6 +92,8 @@ class VehicleTractionAnimal:
                 CombatMount.ELVEN_STEED,CombatMount.SKELETAL_STEED,CombatMount.GIANT_BOAR,CombatMount.GIANT_WOLF):
             raise ValueError('vehicle traction requires its supported actual animal species')
         if type(self.barding) is not bool:raise TypeError('traction Barding requires exact bool')
+        if self.barding and self.kind not in BARDING_MOUNTS:
+            raise ValueError('traction Barding requires a compatible horse')
 
 
 @dataclass(frozen=True,slots=True)

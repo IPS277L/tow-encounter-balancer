@@ -76,7 +76,13 @@ def pc_creature_undead_status(state, actor: str) -> bool | None:
     from towr.domain.pc_actor_models import pc_companion
     if pc_companion(state,actor) is not None:
         from towr.domain.pc_companion_effect_models import companion_profile
-        return companion_profile(state,actor).undead
+        # A species can supply undeath itself. An explicit scene fact about
+        # this individual also survives separation from its rider (PG VII145).
+        if companion_profile(state,actor).undead:
+            return True
+        scene = state.source.battlefield
+        context = None if scene is None else scene.faith_context
+        return context is not None and context.undead_status(actor) is True
     from towr.domain.pc_reinforcement_models import pc_reinforcement
     from towr.domain.faith_creature_source_models import FullCreatureSource
     row=pc_reinforcement(state,actor)

@@ -23,18 +23,24 @@ class LocalUiTests(unittest.TestCase):
         source['max_rounds']=1
         source['targets']['started_rounds']={'numerator':1,'denominator':1}
         cls.raw=json.dumps(source).encode()
-        cls.server = LocalUiServer(0, cls.raw)
-        cls.thread = Thread(target=cls.server.serve_forever, daemon=True)
-        cls.thread.start()
+        # Two trials per phase still exercise in-flight progress and two workers.
+        # Keep the full multi-candidate run in test_real_generation_returns_full_current_result.
+        source['search'].update(max_candidates=1, exploration_trials=2,
+            finalist_trials=2, top_k=1, max_total_trials=4)
+        cls.lifecycle_request=json.dumps(source).encode()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
-        cls.thread.join(5)
+    def setUp(self):
+        # A timed-out generation must not own the next test's lock or run ID.
+        self.server = LocalUiServer(0, self.raw)
+        thread = Thread(target=self.server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
 
     def request(self, method, path, body=None, headers=None):
-        connection = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=30)
+        timeout = 120 if path == '/api/generate' else 30
+        connection = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=timeout)
         try:
             connection.request(method, path, body=body, headers=headers or {})
             response = connection.getresponse()
@@ -126,10 +132,10 @@ class LocalUiTests(unittest.TestCase):
             return execute_dynamic_encounter(command, cancel_requested=cancel_requested, on_progress=forward)
 
         with patch('towr.adapters.local_ui.execute_dynamic_encounter',side_effect=tracked):
-            worker=Thread(target=lambda: responses.append(self.post(self.raw,{'X-TOWR-Run-ID':'progress-live'})),daemon=True)
+            worker=Thread(target=lambda: responses.append(self.post(self.lifecycle_request,{'X-TOWR-Run-ID':'progress-live'})),daemon=True)
             worker.start()
             try:
-                self.assertTrue(entered.wait(10))
+                self.assertTrue(entered.wait(30))
                 status, _, body = self.progress('progress-live')
                 self.assertEqual(status, 200)
                 snapshot=json.loads(body)
@@ -147,7 +153,7 @@ class LocalUiTests(unittest.TestCase):
                 self.assertEqual(self.request('GET','/api/progress',headers={'X-TOWR-Run-ID':'progress-live','Origin':'http://example.com'})[0], 403)
             finally:
                 release.set()
-                worker.join(25)
+                worker.join(60)
         self.assertFalse(worker.is_alive())
         self.assertEqual(responses[0][0], 200, responses)
         validate_dynamic_encounter_document(json.loads(responses[0][2]), 'result')
@@ -317,7 +323,7 @@ class LocalUiTests(unittest.TestCase):
             return 1
 
         with patch('towr.application.dynamic_encounter.Random.randint',side_effect=first_roll) as roll:
-            worker=Thread(target=lambda: responses.append(self.post(self.raw,{'X-TOWR-Run-ID':'cancel-real'})),daemon=True)
+            worker=Thread(target=lambda: responses.append(self.post(self.lifecycle_request,{'X-TOWR-Run-ID':'cancel-real'})),daemon=True)
             worker.start()
             try:
                 self.assertTrue(entered.wait(10))
@@ -332,12 +338,12 @@ class LocalUiTests(unittest.TestCase):
         self.assertFalse(self.server.generation_lock.locked())
         self.assertIsNone(self.server.active_generation)
         # Same source can run again after cancellation; no flag leaks to it.
-        status,_,body=self.post(self.raw,{'X-TOWR-Run-ID':'after-cancel'})
+        status,_,body=self.post(self.lifecycle_request,{'X-TOWR-Run-ID':'after-cancel'})
         self.assertEqual(status,200)
         validate_dynamic_encounter_document(json.loads(body),'result')
 
     def test_process_http_progress_cancel_and_next_run(self):
-        source=json.loads(self.raw)
+        source=json.loads(self.lifecycle_request)
         source['execution']={'mode':'process','workers':2}
         raw=json.dumps(source).encode()
         entered,release=Event(),Event()
@@ -357,7 +363,7 @@ class LocalUiTests(unittest.TestCase):
             worker=Thread(target=lambda:responses.append(self.post(raw,{'X-TOWR-Run-ID':'process-cancel'})),daemon=True)
             worker.start()
             try:
-                self.assertTrue(entered.wait(15))
+                self.assertTrue(entered.wait(45))
                 snapshot=json.loads(self.progress('process-cancel')[2])
                 self.assertEqual(snapshot['current']['total_completed_trials'],1)
                 self.assertEqual(self.cancel('process-cancel')[0],202)

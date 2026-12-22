@@ -237,8 +237,10 @@ class PcDemigryphTests(unittest.TestCase):
             strike.target_id, strike.id, mount_attack=True)
         proof = PcDemigryphStrikeProof(strike, prepare_protection(protection), result,
             weapon_intent=weapon_intent)
+        with self.assertRaisesRegex(ValueError, 'only a mount Attack'):
+            replace(weapon_intent, mount_attack=False)
         for changed in (replace(weapon_intent, action_id='foreign'),
-                replace(weapon_intent, mount_attack=False)):
+                replace(weapon_intent, mount_attack=False, mount_weapon=None)):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 replace(proof, weapon_intent=changed)
         consumed = replace(state, history=(*state.history, proof))

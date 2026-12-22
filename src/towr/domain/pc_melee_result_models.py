@@ -1113,7 +1113,7 @@ from towr.domain.pc_bilocation_combat import (
     PcBilocationChannelStart, PcBilocationChannelEnd,
 )
 from towr.domain.pc_social_illusion_models import PcSocialIllusionInspectionProof
-from towr.domain.pc_changeling_models import ChangelingObservationProof,ChangelingTransformationProof
+from towr.domain.pc_changeling_models import ChangelingObservationProof,ChangelingTransformationProof,ChangelingBlockedProof
 from towr.domain.pc_group_retreat_models import PcRetreatCoverProof,PcGroupRetreatProof,expected_group_retreat
 from towr.domain.pc_thieving_blighter_models import PcThievingBlighterTheftProof,PcStolenItemDropProof,PcStolenItemPickupProof
 from towr.domain.pc_prebattle_people_models import PcPrebattlePeopleProof,expected_prebattle_people
@@ -1136,7 +1136,7 @@ PcMeleeProof = (
     PcHatredProof | PcTrollStupidityProof |
     PcHoldLineIntentProof | PcHoldLineProof | PcGoldenVoiceProof | PcScrutinyProof | PcDistractProof | PcGroupDistractProof | PcCoolerHeadsActionProof | PcWhistleblowerSignalProof | PcWhistleblowerArrivalProof | PcBattleHowlProof | PcBattleHowlEchoProof | PcWaaaghProof | PcCunningPlanSignalProof | PcCunningPlanRetreatProof | PcGulletCaptureProof | PcGulletReleaseProof | PcInnateSigmarProof | PcInnateBeaconProof | PcVampireFeedingProof | PcInnateTanglefootProof | PcSwarmEnvironmentalProof | PcGiantRollProof | PcGiantJumpProof | PcGiantUnavailableProof | PcGiantThrowProof | PcWhirlpoolDragProof | PcGiantLandingProof | PcDistractEnded | PcDistractRecovery | PcSteerClearProof | PcChariotControlProof | PcQuickChangeProof | PcInvestigationProof | PcPerceptionProof | PcShortSizeHidingProof |
     PcIngestionProof | PcIngestionCompletionProof | PcIngestionAilmentProof | PcEarthSpiritOrderProof |
-    PcCrystalColumnCrossing | PcShimmeringBeastProof | PcSocialIllusionInspectionProof | ChangelingObservationProof | ChangelingTransformationProof | PcRetreatCoverProof | PcGroupRetreatProof | PcThievingBlighterTheftProof | PcStolenItemDropProof | PcStolenItemPickupProof | PcPrebattlePeopleProof | PcPersuadeProof | PcVehicleDriveProof | PcVehicleAttackProof | PcVehicleFaultProof | PcVehicleDepartureProof | PcVehicleFireProof | PcVehicleBoardingProof | PcVehicleDouseProof | PcVehicleTractionExposureProof | PcVehicleTractionStaggerProof | PcVehicleTractionRecoveryProof | PcVehicleTractionControlProof |
+    PcCrystalColumnCrossing | PcShimmeringBeastProof | PcSocialIllusionInspectionProof | ChangelingObservationProof | ChangelingTransformationProof | ChangelingBlockedProof | PcRetreatCoverProof | PcGroupRetreatProof | PcThievingBlighterTheftProof | PcStolenItemDropProof | PcStolenItemPickupProof | PcPrebattlePeopleProof | PcPersuadeProof | PcVehicleDriveProof | PcVehicleAttackProof | PcVehicleFaultProof | PcVehicleDepartureProof | PcVehicleFireProof | PcVehicleBoardingProof | PcVehicleDouseProof | PcVehicleTractionExposureProof | PcVehicleTractionStaggerProof | PcVehicleTractionRecoveryProof | PcVehicleTractionControlProof |
     PcVitaeProof | PcSkullAttackProof | PcSkullBreakProof | PcSpectralMountProof | PcSpectralEnd | PcSpectralArrival |
     PcBilocationAppearance | PcBilocationFocus | PcBilocationRevealProof | PcBilocationEnd |
     PcBilocationChannelStart | PcBilocationChannelEnd |

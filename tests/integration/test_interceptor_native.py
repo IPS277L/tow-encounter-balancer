@@ -34,6 +34,19 @@ def scene():
         facts=replace(source.facts,all_opponents_close=False,can_leave_zone=True,outnumbering_bonus_approved=False))
 
 
+def allied_interceptor_scene():
+    from towr.domain.turn_models import CombatSide
+    from towr.domain.minion_defeat_models import MinionDefeatDecision,NpcDefeatDisposition
+    source=scene();first=source.party[0]
+    ally=replace(npc(),agility=5,talents=(paid_talent(TalentId.INTERCEPTOR),)).participant(
+        'ally',side=CombatSide.PLAYERS_AND_ALLIES)
+    source=replace(source,party=(first,),pc_activation_order=('pc1',),enemy_target_priority=('pc1','ally'),
+        npc_allies=(ally,),npc_defeat_decisions=(
+            MinionDefeatDecision('ally','minion1',NpcDefeatDisposition.KILLED,True),
+            MinionDefeatDecision('minion1','ally',NpcDefeatDisposition.KILLED,True)))
+    return source
+
+
 def raw(step):return pc_melee_proof_event(step.proof)
 
 
@@ -175,15 +188,7 @@ class InterceptorNativeTests(PcPreparedAssertions,TestCase):
         self.assertEqual(raw(rows[-1]).request.source_round.active_turn.actor_id,'minion1')
 
     def test_allied_npc_uses_its_own_off_turn_permission_without_fate(self):
-        from towr.domain.turn_models import CombatSide
-        from towr.domain.minion_defeat_models import MinionDefeatDecision,NpcDefeatDisposition
-        source=scene();first=source.party[0]
-        ally=replace(npc(),agility=5,talents=(paid_talent(TalentId.INTERCEPTOR),)).participant(
-            'ally',side=CombatSide.PLAYERS_AND_ALLIES)
-        source=replace(source,party=(first,),pc_activation_order=('pc1',),enemy_target_priority=('pc1','ally'),
-            npc_allies=(ally,),npc_defeat_decisions=(
-                MinionDefeatDecision('ally','minion1',NpcDefeatDisposition.KILLED,True),
-                MinionDefeatDecision('minion1','ally',NpcDefeatDisposition.KILLED,True)))
+        source=allied_interceptor_scene()
         rows=first_interception(source)
         strike=rows[-1];proof=raw(strike)
         self.assertEqual(proof.request.actor_id,'ally')
@@ -191,6 +196,53 @@ class InterceptorNativeTests(PcPreparedAssertions,TestCase):
         self.assertIsNone(proof.glorious)
         self.assertIsNone(proof.fate_decline)
         self.assertEqual(PcMeleeStep(*deepcopy((strike.source,strike.proof))).state,strike.state)
+
+    def test_changeling_retreat_and_interception_finish_before_either_actor_changes(self):
+        from tests.support.magic_weapon_battles import native_document
+        from towr.adapters.pc_melee_json import parse_pc_melee_simulation_request
+        from towr.domain.pc_changeling_models import ChangelingDisguise, ChangelingTransformationProof
+        from towr.domain.pc_feigned_flight_models import PcFeignedFlightProof
+        from towr.domain.pc_interceptor_models import _eligibility, _used
+        from towr.domain.pc_melee_result_models import validate_pc_melee_state_source
+        from towr.domain.talent_actor_models import actor_has_talent
+        import json
+
+        source = allied_interceptor_scene()
+        talents = {'minion1': TalentId.FEIGNED_FLIGHT, 'ally': TalentId.INTERCEPTOR}
+        forms = tuple(ChangelingDisguise(actor, 'gm:' + actor, 'human',
+            murder_aspect_round=1, disguise_round=2) for actor in talents)
+        source = replace(source, battlefield=replace(source.battlefield, changelings=forms), max_rounds=2)
+        replay = parse_pc_melee_simulation_request(json.dumps(native_document(source))).request.scenario
+        self.assertEqual(replay, source)
+        result = run_pc_melee_scenario(replay, PrefixDice((10,10,10,1,1,1)))
+        self.assertIsNone(result.unsupported)
+        self.assertEqual(result.state.interceptions, ())
+        flight, = (raw(s) for s in result.steps if type(raw(s)) is PcFeignedFlightProof)
+        opening, = (raw(s) for s in result.steps if type(raw(s)) is PcInterceptorOpenProof)
+        decision, = (raw(s) for s in result.steps if type(raw(s)) is PcInterceptorDecisionProof)
+        strike, = (s for s in result.steps if type(raw(s)) is PcImmediateStrikeProof)
+        closing, = (s for s in result.steps if type(raw(s)) is PcInterceptorEndProof)
+        self.assertEqual(flight.ground.mover_id, 'minion1')
+        self.assertEqual(opening.trigger.ground, flight.ground)
+        self.assertEqual(opening.candidates, ('ally',))
+        self.assertEqual(decision.grant.actor_id, 'ally')
+        self.assertEqual(raw(strike).request.target_id, flight.actor_id)
+        self.assertEqual(strike.state.round_state, opening.source.round_state)
+        self.assertEqual(closing.state.pending, opening.source.pending)
+        self.assertEqual(closing.state.pending_actor_id, opening.source.pending_actor_id)
+        changed = [s for s in result.steps if type(raw(s)) is ChangelingTransformationProof]
+        self.assertEqual([raw(s).actor_id for s in changed], ['ally', 'minion1'] * 2)
+        for step in changed:
+            actor = raw(step).actor_id
+            self.assertEqual(actor_has_talent(step.state, actor, talents[actor]), raw(step).aspect is None)
+            self.assertFalse(step.state.interceptions)
+        self.assertTrue(_used(changed[0].state, 'ally'))
+        self.assertIn('minion1', changed[1].state.battlefield.spatial.gave_ground_entity_ids)
+        self.assertFalse(_used(changed[2].state, 'ally'))
+        self.assertIsNone(_eligibility(changed[2].state, opening.trigger, 'ally'))
+        with self.assertRaisesRegex(ValueError, 'Feigned Flight changed its actual spatial prefix'):
+            replace(result.state, history=(*result.state.history, flight))
+        validate_pc_melee_state_source(result.state)
 
     def test_difficult_terrain_really_rolls_off_turn_and_retains_prone_failure(self):
         rows=continue_to_strike(enemy_terrain_interception(),PrefixDice((10,10,10,1,1,1)))

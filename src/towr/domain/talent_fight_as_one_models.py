@@ -164,9 +164,9 @@ class MountedCrownGrant:
         if self.is_companion:
             from towr.domain.pc_mount_companion_sources import mount_companion_profile
             body=self.source_mount
-            sources=tuple(mount_companion_profile(CombatMount.GREAT_STAG,barding=barding).definition for barding in (False,True))
+            stag = mount_companion_profile(CombatMount.GREAT_STAG).definition
             valid_mount=(body.snapshot.state.actor_id==self.actor_id and body.retained_since_round is not None
-                and any(_same(body.snapshot.definition,source) for source in sources)
+                and _same(body.snapshot.definition,stag)
                 and not body.snapshot.state.injury.defeated)
         else:
             valid_mount=(self.source_mount.mount is CombatMount.GREAT_STAG and self.source_mount.mounted

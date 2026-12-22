@@ -12,6 +12,9 @@ UNDEAD_WARLORD_RULE_ID = 'RULE-PROFILE-UNDEAD-002:undead-warlord'
 def actor_brute_source(state, actor):
     for row in state.source.npc_sources:
         if row.state.actor_id == actor:
+            if row.definition.brute_wounds is not None and getattr(state.source.battlefield, 'changelings', ()):
+                from towr.domain.pc_npc_source_registry import pc_npc_current_source
+                row = pc_npc_current_source(state, actor)
             return brute_wound_source(row.definition)
     for row in getattr(state,'reinforcements',()):
         if row.source.actor_id == actor:

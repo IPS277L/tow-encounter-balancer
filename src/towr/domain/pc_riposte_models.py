@@ -137,10 +137,12 @@ def resolve_pc_riposte(state, rng, decisions):
     source = pending_riposte(state)
     if source is None:
         return None
+    from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
     from towr.domain.pc_give_ground_models import automatic_pc_stagger_reaction
     from towr.domain.pc_martyr_models import pc_martyr_decisions
     from towr.domain.pc_oath_models import LadyWoundDecisions
     from towr.rules.stagger_impact_resolution import resolve_stagger_impact
+    state = canonical_pc_bound_frame(state)
     index, _, request, undead = source
     decisions = _RiposteDecisions(LadyWoundDecisions(pc_martyr_decisions(state, decisions)),
         automatic=automatic_pc_stagger_reaction(state, request.target_id), undead=undead)
@@ -255,7 +257,8 @@ def project_riposte(state, proof):
     from towr.domain._pc_projection_common import _same
     from towr.domain.pc_drowned_prayer_models import _put_injury
     if type(proof) is PcRiposteProof:
-        _same(proof.source, state, 'Riposte changed its complete preceding source')
+        from towr.domain._pc_runtime_frame import canonical_pc_bound_frame
+        _same(proof.source, canonical_pc_bound_frame(state), 'Riposte changed its complete preceding source')
         replace(proof)
         result = proof.result
         updates = dict(pending=result.follow_ups, pending_wound=result.pending_character_wound,

@@ -42,6 +42,7 @@ def complete_character(before,*,near_miss=False):
 
 class PcLastRitesTests(TestCase):
     def test_minion_actual_direct_cause_precedes_once_only_equipment_cleanup(self):
+        from towr.domain.weapon_inventory_models import WeaponItemLocation
         before=prepare_pc_melee_state(scene())
         pending,proof=pray(before)
         old=before.enemy('minion1').state
@@ -56,6 +57,11 @@ class PcLastRitesTests(TestCase):
         self.assertEqual(pending.participant('pc').fate,before.participant('pc').fate)
         ack=expected_pc_last_rites_ack(pending)
         after=PcMeleeStep(pending,ack).state
+        self.assertEqual(body.weapon_inventory,old.weapon_inventory)
+        held = body.weapon_inventory.active
+        self.assertIs(held.location, WeaponItemLocation.HELD)
+        dropped = after.enemy('minion1').state.weapon_inventory.item(held.id)
+        self.assertEqual(dropped, replace(held, location=WeaponItemLocation.DROPPED, grip=None))
         self.assertEqual(after.enemy('minion1').state.available_attack_ids,())
         self.assertFalse(after.enemy('minion1').state.wields_weapon)
         self.assertEqual(after.enemy('minion1').state.injury,body.injury)

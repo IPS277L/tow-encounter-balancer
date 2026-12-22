@@ -189,7 +189,7 @@ def _complete(state,use,request,test,decline,glorious):
 def resolve_swarm_environment_test(state,rng,decisions):
     use,request=_preparation(state)
     if use.actor_id in state.source.pc_activation_order:
-        from towr.engine.pc_test_execution import resolve_pc_test
+        from towr.rules.pc_test_resolution import resolve_pc_test
         test,decline,glorious,_=resolve_pc_test(state,use.actor_id,use.skill,request.test,rng,decisions)
     else:
         from towr.rules.test_resolution import resolve_test

@@ -29,6 +29,25 @@ def command(request):
 
 
 class ImmediateAttackCountJsonTests(unittest.TestCase):
+    def test_printed_owners_require_counters_without_an_explicit_support_component(self):
+        from tests.support.pc_book_npc_scenarios import book_pc_scenario
+        from towr.adapters.pc_melee_json_schema import _validator
+        from towr.simulation.pc_immediate_attack_statistics import immediate_attack_count_actors
+
+        validation = _validator('result').evolve(schema={
+            '$ref': 'urn:towr:pc-melee:common:1#/$defs/immediateAttackSummaryPresence'})
+        for kind in ('militia', 'troopers', 'spear_troopers', 'wolf_knights', 'empire_knights'):
+            with self.subTest(kind=kind):
+                source = book_pc_scenario(footpads=0, townsfolk=0, **{kind: 1})
+                actors = immediate_attack_count_actors(source)
+                self.assertEqual(bool(actors), kind != 'empire_knights')
+                request = dict(scenario=scenario_document(source))
+                counts = dict(immediate_attack_counts=[dict(actor_id=a, count=0) for a in actors],
+                    total_immediate_attack_count=0)
+                validation.validate(dict(request=request, summary=counts if actors else {}))
+                with self.assertRaises(ValidationError):
+                    validation.validate(dict(request=request, summary={} if actors else counts))
+
     def test_balance_candidates_keep_source_ordered_counters_in_current_json(self):
         from towr.adapters.pc_melee_json import encode_pc_melee_balance_result, parse_pc_melee_balance_request
         from towr.adapters.pc_melee_json_schema import validate_pc_melee_balance_document

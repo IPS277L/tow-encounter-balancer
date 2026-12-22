@@ -22,7 +22,7 @@ def document():
     raw=request_document()
     raw['party'][0].update(mount='great_stag',rider_kind='elf')
     raw['search_space'].update(weapon_count=[1],initial_loaded=[True],mount=['great_stag'],
-        rider_kind=['human','elf'],barding=[False,True])
+        rider_kind=['human','elf'],barding=[False])
     npc=fixed_space(mount=(CombatMount.GREAT_STAG,),rider_kind=(RiderKind.HUMAN,)).sample(Random(1))
     raw['npc_allies']=npc_allies_document((npc.participant('actual:ally',side=CombatSide.PLAYERS_AND_ALLIES),))
     return raw
@@ -50,6 +50,39 @@ class GreatStagJsonTests(TestCase):
             ruleset=raw['ruleset'],scenario=scenario_document(source),simulation=dict(master_seed='42',trials=1),
             execution=dict(mode='sequential'))
         self.assertEqual(parse_pc_melee_simulation_request(json.dumps(replay)).request.scenario,source)
+
+    def test_barding_may_be_carried_but_not_worn_by_stag_in_either_family(self):
+        from towr.adapters.pc_melee_json_errors import PcMeleeInputError
+        raw = document()
+        player = raw['party'][0]
+        item = dict(id='horse-armour', kind='barding', location='carried')
+        player['equipment']['armour'].append(item)
+        self.assertEqual(parse_character_file(json.dumps(player), 'player'), player)
+        command = parse_dynamic_encounter_request(json.dumps(raw))
+        enemy = command.request.space.sample(Random(4))
+        source = command.request.scenario((enemy,), 'great-stag:source')
+        scenario = scenario_document(source)
+        scenario['party'][0]['armour']['barding'] = True
+        replay = dict(schema_version='1', kind='pc_melee_simulation', request_id='great-stag:source',
+            ruleset=raw['ruleset'], scenario=scenario, simulation=dict(master_seed='42', trials=1),
+            execution=dict(mode='sequential'))
+        with self.assertRaises(PcMeleeInputError):
+            parse_pc_melee_simulation_request(json.dumps(replay))
+        item['location'] = 'worn'
+        with self.assertRaises(DynamicEncounterInputError):
+            parse_character_file(json.dumps(player), 'player')
+        with self.assertRaises(DynamicEncounterInputError):
+            parse_dynamic_encounter_request(json.dumps(raw))
+        raw = document()
+        raw['npc_allies'][0]['npc']['armour']['barding'] = True
+        with self.assertRaises(DynamicEncounterInputError):
+            parse_dynamic_encounter_request(json.dumps(raw))
+        with self.assertRaises(DynamicEncounterInputError):
+            parse_character_file(json.dumps(raw['npc_allies'][0]['npc']), 'npc')
+        raw = document()
+        raw['search_space']['barding'] = [False, True]
+        with self.assertRaises(DynamicEncounterInputError):
+            parse_dynamic_encounter_request(json.dumps(raw))
 
     def test_missing_other_or_unknown_rider_sources_fail_before_a_trial(self):
         original=document()

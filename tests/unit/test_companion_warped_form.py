@@ -19,6 +19,7 @@ from towr.domain.pc_battlefield_models import _close_key, with_actor_placement
 from towr.domain.pc_melee_models import PcMeleeScenario
 from towr.domain.pc_melee_result_models import PcMeleeState, initial_pc_melee_state
 from towr.domain.pc_mount_models import CombatMount
+from towr.domain.pc_monster_regeneration_models import PcRegenerationState, PcRegenerationWound
 from towr.domain.pc_npc_catalog import PcBookNpcProfile, create_pc_book_npc
 from towr.domain.pc_warped_form_models import (
     PcWarpedFormActivationProof, PcWarpedFormTargetProof, PcWarpedFormProfileProof,
@@ -62,6 +63,7 @@ class PreparedWave:
     mounts: tuple
     battlefield: object
     round_state: object
+    regeneration: tuple[PcRegenerationState, ...]
     history: tuple = ()
     pending: tuple = ()
     pending_wound: object = None
@@ -127,7 +129,8 @@ def prepared(*, kind=CombatMount.HORSE, staggered=False, initial_wounds=0):
     clock = execute_recover_action(request, rng).round_state
     rng.assert_exhausted()
     return PreparedWave(base, source, base.party, (*base.enemies, wolf), tuple(companions),
-        tuple(replace(row, mounted=False) for row in base.mounts), battlefield, clock)
+        tuple(replace(row, mounted=False) for row in base.mounts), battlefield, clock,
+        (PcRegenerationState(CASTER, (PcRegenerationWound(0, fire=False),)),))
 
 
 def impact(state):
@@ -145,19 +148,23 @@ def opened(**options):
     state = prepared(**options)
     activation = expected_pc_warped_form_activation(state)
     state = project_warped_form_step(state, activation)
-    # Original source targets retain their order and ordinary rules.
-    for actor in ('minion1', 'pc1'):
-        if next_warped_form_target(state).target_id != actor:
-            raise AssertionError('original wave order changed')
-        state, _ = impact(state)
-    return state
+    if next_warped_form_target(state).target_id != 'pc1':
+        raise AssertionError('expected first rider before its companion')
+    return impact(state)[0]
 
 
 class CompanionWarpedFormTests(unittest.TestCase):
-    def test_snapshot_appends_actual_close_bodies_after_original_order_without_turns_or_fate(self):
+    def test_wave_requires_a_known_non_fire_wound(self):
+        state = prepared()
+        with self.assertRaisesRegex(ValueError, 'Wound origins'):
+            expected_pc_warped_form_activation(replace(state, regeneration=()))
+        fire = PcRegenerationState(CASTER, (PcRegenerationWound(0, fire=True),))
+        self.assertIsNone(expected_pc_warped_form_activation(replace(state, regeneration=(fire,))))
+
+    def test_snapshot_uses_battlefield_order_without_extra_turns_or_fate(self):
         state = prepared(kind=CombatMount.DEMIGRYPH)
         activation = expected_pc_warped_form_activation(state)
-        self.assertEqual(activation.target_ids, ('minion1', 'pc1', *BODIES))
+        self.assertEqual(activation.target_ids, ('pc1', BODIES[0], 'minion1', BODIES[1]))
         self.assertEqual(state.source.npc_warped_form_policies[0].close_actor_ids, ('minion1', 'pc1'))
         after = project_warped_form_step(state, activation)
         self.assertEqual(after.round_state, state.round_state)
@@ -171,13 +178,18 @@ class CompanionWarpedFormTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             project_warped_form_step(after, activation)
 
-    def test_mounted_inactive_dead_and_same_zone_without_close_are_excluded(self):
+    def test_attached_animal_uses_rider_position_and_detached_needs_own_close(self):
         for mode in ('mounted', 'inactive', 'dead', 'short'):
             with self.subTest(mode=mode):
                 state = prepared()
                 first, second = state.companions
                 if mode == 'mounted':
-                    state = replace(state, mounts=(replace(state.mounts[0], mounted=True), state.mounts[1]))
+                    state = replace(state, mounts=(replace(state.mounts[0], mounted=True), state.mounts[1]),
+                        companions=(replace(first, retained_since_round=None), second),
+                        battlefield=replace(state.battlefield,close_pairs=tuple(pair for pair in
+                            state.battlefield.close_pairs if BODIES[0] not in pair),
+                            spatial=replace(state.battlefield.spatial,placements=tuple(row for row in
+                                state.battlefield.spatial.placements if row.entity_id != BODIES[0]))))
                 elif mode == 'inactive':
                     state = replace(state, companions=(replace(first, retained_since_round=None), second))
                 elif mode == 'dead':
@@ -188,8 +200,9 @@ class CompanionWarpedFormTests(unittest.TestCase):
                     state = replace(state, battlefield=replace(state.battlefield,
                         close_pairs=tuple(pair for pair in state.battlefield.close_pairs
                             if pair != _close_key(CASTER, BODIES[0]))))
-                self.assertEqual(expected_pc_warped_form_activation(state).target_ids,
-                    ('minion1', 'pc1', BODIES[1]))
+                expected = ('pc1', BODIES[0], 'minion1', BODIES[1]) if mode == 'mounted' else (
+                    'pc1', 'minion1', BODIES[1])
+                self.assertEqual(expected_pc_warped_form_activation(state).target_ids, expected)
 
     def test_body_stagger_updates_only_its_own_bank_and_keeps_frozen_target_order(self):
         state = opened(kind=CombatMount.DEMIGRYPH)
@@ -205,6 +218,8 @@ class CompanionWarpedFormTests(unittest.TestCase):
         self.assertEqual(after.round_state, state.round_state)
         self.assertTrue(pc_actor_injury(after, BODIES[0]).conditions.has(Condition.STAGGERED))
         self.assertFalse(pc_actor_injury(state, BODIES[0]).conditions.has(Condition.STAGGERED))
+        self.assertEqual(next_warped_form_target(after).target_id, 'minion1')
+        after, _ = impact(after)
         self.assertEqual(next_warped_form_target(after).target_id, BODIES[1])
         with self.assertRaises(ValueError):
             project_warped_form_step(after, proof)
@@ -265,6 +280,8 @@ class CompanionWarpedFormTests(unittest.TestCase):
         self.assertEqual(pc_actor_injury(settled, BODIES[0]).wounds, 0)
         with self.assertRaises(ValueError):
             project_warped_form_step(settled, ack)
+        self.assertEqual(next_warped_form_target(settled).target_id, 'minion1')
+        settled, _ = impact(settled)
         after, target = impact(settled)
         settled = project_warped_form_step(after,
             PcWarpedFormMinionDefeatProof(target.activation_id, BODIES[1]))

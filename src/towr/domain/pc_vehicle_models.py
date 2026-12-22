@@ -76,7 +76,7 @@ def execute_vehicle_reserved(state,rng,decisions):
     actor=selected[0].attacker_id;use=selected[2]
     decline=glorious=None
     if actor in state.source.pc_activation_order:
-        from towr.engine.pc_test_execution import resolve_pc_test
+        from towr.rules.pc_test_resolution import resolve_pc_test
         result,decline,glorious,_=resolve_pc_test(state,actor,use.skill,test,rng,decisions,allow_honour=False)
     else:
         from towr.rules.test_resolution import resolve_test

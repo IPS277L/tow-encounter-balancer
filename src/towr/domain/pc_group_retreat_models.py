@@ -516,7 +516,7 @@ def _retreat_test_updates(state,updates,actor,request,roll,decline=None,glorious
 def _retreat_pursuit(state,current,rng=None,decisions=None,retained=None):
     from towr.domain.pc_morr_body_models import MorrPhysicalView
     from towr.domain.test_models import Skill,OpposedTestResult,OpposedTestRequest
-    from towr.engine.pc_test_execution import resolve_pc_test
+    from towr.rules.pc_test_resolution import resolve_pc_test
     from towr.rules.test_resolution import resolve_test
     from towr.rules.opposed_test import complete_opposed_test
     from towr.domain.faith_prayer_test_models import _same

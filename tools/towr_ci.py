@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -61,11 +62,18 @@ def diagnostic(job):
     if check.isdecimal():
         try:
             annotations = read(f"/check-runs/{check}/annotations?per_page=100")
-            messages = [row["message"] for row in annotations if row["annotation_level"] == "failure"
-                        and not row["message"].startswith("Process completed with exit code")]
+            messages = Counter()
+            for row in annotations:
+                message = row["message"]
+                if row["annotation_level"] != "failure" or message.startswith("Process completed with exit code"):
+                    continue
+                if (row.get("path") or "").endswith(".py") and row.get("start_line"):
+                    message = f"{row['path']}:{row['start_line']}: {message}"
+                messages[message] += 1
             if messages:
-                for message in messages[:5]:
-                    print(message[:1300])
+                for message, count in list(messages.items())[:5]:
+                    prefix = f"[{count}x] " if count > 1 else ""
+                    print(prefix + message[:1300])
                 if len(messages) > 5:
                     print(f"Additional annotations: {len(messages) - 5}")
                 return
@@ -81,7 +89,7 @@ def diagnostic(job):
         print("Job log unavailable. Check Actions read permission and log retention.")
 
 
-def report_run(run):
+def report_run(run, *, summary=False, job_name=None):
     result = run["conclusion"] or run["status"]
     run_id = int(run["id"])
     print(f"{run['path'].split('/')[-1]}: {result}  {WEB}/{run_id}")
@@ -98,13 +106,14 @@ def report_run(run):
     for job in failures:
         steps = [step["name"] for step in job.get("steps", []) if step["conclusion"] == "failure"]
         print(f"  {job['name']}  {', '.join(steps)}  {WEB}/{run_id}/job/{int(job['id'])}")
-        diagnostic(job)
+        if not summary and (job_name is None or job["name"] == job_name):
+            diagnostic(job)
     if failures or result in ("failure", "timed_out"):
         return 1
     return 2
 
 
-def report(head, branch, sha):
+def report(head, branch, sha, *, summary=False, job_name=None):
     query = {"event": "push", "per_page": 100}
     if branch:
         query["branch"] = branch
@@ -129,13 +138,17 @@ def report(head, branch, sha):
             print(f"{path.split('/')[-1]}: no run for this push SHA")
             codes.append(2)
             continue
-        codes.append(report_run(max(matching, key=lambda r: (r["created_at"], r["id"]))))
+        newest = max(matching, key=lambda r: (r["created_at"], r["id"]))
+        codes.append(report_run(newest, summary=summary, job_name=job_name))
     return 1 if 1 in codes else max(codes)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sha", help="Full 40-character commit SHA, default latest recorded push on this branch")
+    detail = parser.add_mutually_exclusive_group()
+    detail.add_argument("--summary", action="store_true", help="List failures without fetching annotations or logs")
+    detail.add_argument("--job", help="Fetch diagnostics only for this exact failed job name")
     args = parser.parse_args()
     if args.sha is not None and not re.fullmatch(r"[a-f0-9]{40}", args.sha):
         parser.error("Expected a complete lowercase commit SHA")
@@ -143,7 +156,7 @@ def main():
         head = git("rev-parse", "HEAD")
         branch = git("branch", "--show-current")
         sha = args.sha or (head if not branch else None)
-        return report(head, "" if sha else branch, sha)
+        return report(head, "" if sha else branch, sha, summary=args.summary, job_name=args.job)
     except HTTPError as error:
         print(f"GitHub Actions unavailable (HTTP {error.code}).", file=sys.stderr)
     except (URLError, OSError, ValueError, KeyError, subprocess.CalledProcessError):

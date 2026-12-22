@@ -57,7 +57,7 @@ from towr.domain.pc_battlefield_models import PcBattlefieldSpec
 from towr.domain.battlefield_music_models import BattlefieldMusicAcoustics
 from towr.domain.pc_single_combat_models import PcSingleCombatPair
 from towr.domain.talent_actor_models import GENERATED_TALENT_POOL
-from towr.domain.pc_mount_models import CombatMount,RiderKind
+from towr.domain.pc_mount_models import BARDING_MOUNTS,CombatMount,RiderKind
 from towr.domain.pc_mounted_monster_target_models import MountedMonsterTarget,validate_mounted_monster_targets
 from towr.domain.minion_defeat_models import MinionDefeatDecision, NpcDefeatDisposition
 from towr.domain.pc_melee_models import PcMeleeFacts, PcMeleeParticipant, PcMeleeScenario, PC_RANGED_WEAPONS
@@ -518,10 +518,9 @@ class NpcSearchSpace:
             raise ValueError('worn Agilulf choice requires its explicit confirmed chivalric scene')
         if self.agilulf_code_confirmed is False:
             raise ValueError('an unconfirmed chivalric scene cannot enable an Agilulf proposal')
-        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
-        if any(mount is None or mount in MONSTROSITY_MOUNTS for mount in self.mount) and False not in self.barding:
-            raise ValueError('unmounted choices require an admissible no-Barding loadout')
-        if True in self.barding and not any(mount is not None and mount not in MONSTROSITY_MOUNTS for mount in self.mount):
+        if any(mount not in BARDING_MOUNTS for mount in self.mount) and False not in self.barding:
+            raise ValueError('mount choices incompatible with Barding require an admissible no-Barding loadout')
+        if True in self.barding and not any(mount in BARDING_MOUNTS for mount in self.mount):
             raise ValueError('Barding choice has no admissible mounted participant')
         if any(not self._rider_choices(mount) for mount in self.mount):
             raise ValueError('mount choice has no admissible explicit rider ancestry')
@@ -739,10 +738,9 @@ class NpcSearchSpace:
             raise ValueError('required Magic sample needs a permitted Wizard source')
         magic_origin = (None if required_magic is None else
             wizard_talent_facts(required_magic.talent_facts, required_magic.wizard).origin)
-        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
         mount_choices = tuple(mount for mount in self.mount
             if (required_spectral_steed is None or mount is None)
-            and (RustObjectKind.BARDING not in required_rust_armour or mount is not None and mount not in MONSTROSITY_MOUNTS))
+            and (RustObjectKind.BARDING not in required_rust_armour or mount in BARDING_MOUNTS))
         origins=tuple(origin for origin in self.allowed_origins if self._spectral_origin_compatible(required_spectral_steed,origin,
             required_magic,required_faith,required_familiar,required_voice,required_scrutiny,required_perception)
             and origin_sources_compatible(origin,
@@ -959,8 +957,7 @@ class NpcSearchSpace:
             for index,kind in enumerate(kinds))
         weapons=self._pose(items,facts['shield'],chivalric=chivalric,tools=medical_tools)
         facts['abilities']=rng.choice(((),) if all(weapon_printed_damage(WeaponKind(kind.value),strength=1) is None for kind in kinds) else self.abilities)
-        from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
-        barding_choices=tuple(value for value in self.barding if (not value or facts['mount'] is not None and facts['mount'] not in MONSTROSITY_MOUNTS)
+        barding_choices=tuple(value for value in self.barding if (not value or facts['mount'] in BARDING_MOUNTS)
             and (RustObjectKind.BARDING not in required_rust_armour or value))
         if not barding_choices:
             raise ValueError('rust target requires permitted Barding on an actual mount')
@@ -3106,10 +3103,9 @@ class DynamicEncounterRequest:
                     and status not in space.allowed_statuses for source in sources):
                 continue
             magic_origin = wizard_talent_facts(magic.talent_facts, magic.wizard).origin
-            from towr.domain.pc_mount_models import MONSTROSITY_MOUNTS
             mount_choices = tuple(mount for mount in space.mount
                 if (required_spectral_steed is None or mount is None)
-                and (RustObjectKind.BARDING not in required_rust_armour or mount is not None and mount not in MONSTROSITY_MOUNTS))
+                and (RustObjectKind.BARDING not in required_rust_armour or mount in BARDING_MOUNTS))
             if any(space._spectral_origin_compatible(required_spectral_steed,origin,*sources)
                     and origin_sources_compatible(origin,*sources)
                     and any(origin_rider_choices(magic_origin, origin_rider_choices(origin,space._rider_choices(mount)))
@@ -3245,14 +3241,26 @@ class DynamicEncounterRequest:
             if any(row.actor_id==actor and row.murder_aspect_round is not None for row in self.battlefield.changelings):
                 from towr.domain.weapon_catalog import MAGIC_WEAPON_KINDS
                 from towr.domain.armour_models import MUNDANE_BODY_ARMOUR
-                space=replace(space,weapon=tuple(kind for kind in space.weapon if WeaponKind(kind.value) not in MAGIC_WEAPON_KINDS),
+                from towr.domain.pc_changeling_models import DISGUISE_TALENTS, changeling_bands_allowed, changeling_support_allowed
+                support = tuple(row for row in space.allowed_support_sources if changeling_support_allowed(row))
+                weapons = tuple(kind for kind in space.weapon if WeaponKind(kind.value) not in MAGIC_WEAPON_KINDS)
+                if GeneratedWeapon.HOCHLAND_SHARPSHOOTER_RIFLE in weapons and not any(
+                        row.rapid_reload and row.snipers_nest for row in support):
+                    weapons = tuple(kind for kind in weapons if kind is not GeneratedWeapon.HOCHLAND_SHARPSHOOTER_RIFLE)
+                    if not weapons:
+                        raise ValueError('Changeling needs a compatible Sharpshooter rifle source')
+                space=replace(space,weapon=weapons,
                     armour=tuple(row for row in space.armour if row is None or row in MUNDANE_BODY_ARMOUR),secondary_armour=tuple(row for row in space.secondary_armour if row is None or row in MUNDANE_BODY_ARMOUR),
                     helmet=tuple(row for row in space.helmet if row in (None,HelmetKind.HELMET)),shield=tuple(row for row in space.shield if row in (None,ShieldKind.SHIELD)),
                     mount=tuple(row for row in mounts if row is None),barding=tuple(row for row in space.barding if not row),
-                    abilities=tuple(row for row in space.abilities if not row),allowed_talents=(),allowed_oath_sources=(),
+                    allowed_talents=tuple(t for t in space.allowed_talents if t in DISGUISE_TALENTS),allowed_oath_sources=(),
                     allowed_medical_sources=(),allowed_magic_sources=(),allowed_faith_sources=(),allowed_familiar_sources=(),
-                    allowed_voice_sources=(),allowed_scrutiny_sources=(),allowed_perception_sources=(),allowed_support_sources=(),
-                    allowed_group_sources=(),allowed_brute_wound_sources=(),allowed_hatred_sources=(),allowed_grooming_kits=(),
+                    allowed_voice_sources=(),allowed_scrutiny_sources=(),
+                    allowed_perception_sources=tuple(row for row in space.allowed_perception_sources
+                        if all(t.id in DISGUISE_TALENTS for t in row.talents)),
+                    allowed_support_sources=support,
+                    allowed_brute_wound_sources=tuple(row for row in space.allowed_brute_wound_sources if changeling_bands_allowed(row)),
+                    allowed_group_sources=(),allowed_hatred_sources=(),allowed_grooming_kits=(),
                     talisman=tuple(row for row in space.talisman if row is None),
                     enchanted_items=tuple(row for row in space.enchanted_items if row==EnchantedItems()),consumables=tuple(row for row in space.consumables if not row))
                 mounts=space.mount
@@ -3301,7 +3309,7 @@ class DynamicEncounterRequest:
             shields=tuple(shield for shield in shields if shield is not None)
         if not mounts or not shields:
             raise ValueError('declared mounted ability has no compatible generated components')
-        barding=(False,) if all(mount in MONSTROSITY_MOUNTS for mount in mounts) else space.barding
+        barding=(False,) if all(mount not in BARDING_MOUNTS for mount in mounts) else space.barding
         enchanted=tuple(row for row in space.enchanted_items if None in mounts or not row.flying_carpet)
         if not enchanted:
             raise ValueError('declared mounted ability has no compatible Enchanted Items choices')

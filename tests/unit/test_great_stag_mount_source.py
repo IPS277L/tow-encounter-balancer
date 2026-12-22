@@ -64,20 +64,20 @@ class GreatStagSourceTests(TestCase):
         for rider in (None,RiderKind.OTHER):
             with self.assertRaises(ValueError):validate_mount_rider(CombatMount.GREAT_STAG,rider)
         space=fixed_space(mount=(CombatMount.GREAT_STAG,),rider_kind=(RiderKind.HUMAN,RiderKind.ELF),
-            barding=(False,True))
+            barding=(False,))
         samples=tuple(space.sample(Random(seed)) for seed in range(16))
         self.assertEqual({row.rider_kind for row in samples},{RiderKind.HUMAN,RiderKind.ELF})
         self.assertTrue(all(space.contains(row) for row in samples))
         for actor in ('rider','enemy'):
             state=mounted_view(CombatMount.GREAT_STAG,rider_kind=RiderKind.ELF,actor=actor,
-                armour=ArmourLoadout((BodyArmour.FULL_PLATE,),BodyArmour.FULL_PLATE,barding=True))
-            self.assertEqual(mount_resilience_bonus(state,actor),3)
+                armour=ArmourLoadout((BodyArmour.FULL_PLATE,),BodyArmour.FULL_PLATE))
+            self.assertEqual(mount_resilience_bonus(state,actor),2)
             self.assertFalse(mounted_can_fly(state,actor))
             for context in ({},{'oppose_attack':True},{'control_mount':True}):
                 modifiers=armour_test_modifiers(state.source.participant(actor).armour if actor=='rider'
                     else state.enemy(actor).definition.generated_components.armour,Skill.ATHLETICS,
                     **mounted_armour_test_exemptions(state,actor,Skill.ATHLETICS,**context))
-                self.assertEqual(tuple(row.amount for row in modifiers),(-1,-1))
+                self.assertEqual(tuple(row.amount for row in modifiers),(-1,))
 
     def test_rider_charge_and_fearsome_retain_their_distinct_book_sources(self):
         from towr.domain.resolution_models import TargetInjuryPolicy
@@ -92,12 +92,12 @@ class GreatStagSourceTests(TestCase):
     def test_arrived_rider_initializer_retains_full_stag_source_on_either_actual_side(self):
         for side in CombatSide:
             npc=fixed_space(mount=(CombatMount.GREAT_STAG,),rider_kind=(RiderKind.ELF,),
-                barding=(True,)).sample(Random(1))
+                barding=(False,)).sample(Random(1))
             snapshot=npc.participant('actual:arrival',side=side)
             row=initial_npc_mount_companion_for_source(snapshot,initial_npc_mount_for_source(snapshot))
             self.assertIs(row.snapshot.state.side,side)
             self.assertEqual(row.snapshot.state.actor_id,'actual:arrival:mount')
-            self.assertEqual(row.snapshot.definition,mount_companion_profile(CombatMount.GREAT_STAG,barding=True).definition)
+            self.assertEqual(row.snapshot.definition,mount_companion_profile(CombatMount.GREAT_STAG).definition)
             self.assertEqual(row.snapshot.state.available_attack_ids,('antlers','trample'))
             self.assertEqual(row.snapshot.state.injury,ProfileInjuryState(0,3))
 

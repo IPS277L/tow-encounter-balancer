@@ -31,6 +31,11 @@ def pc_npc_source_snapshots(state)->tuple[NpcParticipantSnapshot,...]:
     Departed and dead actors retain their source for cold history and item
     provenance. Physical presence and own-turn eligibility are separate queries.
     """
+    from towr.domain._pc_runtime_frame import pc_owned_query
+    return pc_owned_query(state, 'npc-source-snapshots', (), lambda: _admit_sources(state))
+
+
+def _admit_sources(state) -> tuple[NpcParticipantSnapshot, ...]:
     originals=state.source.npc_sources
     if type(originals) is not tuple or any(type(row) is not NpcParticipantSnapshot for row in originals):
         raise TypeError('NPC sources require exact immutable descriptive snapshots')

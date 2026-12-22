@@ -28,9 +28,31 @@ def resolve_pc_water_hazard(state,rng,decisions=None):
     return PcWaterHazardProof(request,test,result,decline,glorious,water_hazard_disposition(request,result))
 
 
-def resolve_pc_water_route(state,rng,decisions=None):
-    from towr.domain.pc_water_route_models import execute_pc_water_continuation
-    return execute_pc_water_continuation(state,rng,decisions)
+def resolve_pc_water_route(state, rng, decisions=None):
+    from towr.domain.pc_water_route_models import (
+        PcWaterRouteContinuationProof, pending_pc_water_route,
+        prepare_water_continuation, water_continuation_cancelled,
+    )
+    from towr.domain.pc_portal_prayer_models import execute_pc_portal_segment
+    if state.pending or state.pending_wound is not None or state.magic_pending is not None:
+        return None
+    pending=pending_pc_water_route(state)
+    if pending is None:return None
+    index,segment=pending
+    if segment.paused_stand_and_shoot:
+        from towr.domain.pc_blunderbuss_models import current_pc_blunderbuss_wave
+        from towr.domain.pc_cleaving_blow_models import current_cleaving_wave, expected_cleaving_start
+        if (current_pc_blunderbuss_wave(state) is not None or current_cleaving_wave(state) is not None
+                or expected_cleaving_start(state) is not None):
+            return None
+        from towr.domain.pc_stand_and_shoot_models import build_stand_and_shoot
+        from towr.engine.pc_free_strike_execution import execute_immediate_strike
+        shot = build_stand_and_shoot(state)
+        if shot is not None:
+            return execute_immediate_strike(state, *shot, rng, decisions)
+    if water_continuation_cancelled(state,segment,index):return PcWaterRouteContinuationProof(state,index)
+    prepared=prepare_water_continuation(state,index,segment)
+    return PcWaterRouteContinuationProof(state,index,execute_pc_portal_segment(prepared,rng,decisions))
 
 
 def resolve_pc_water_rescue(state,rng,decisions=None):

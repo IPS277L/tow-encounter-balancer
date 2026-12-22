@@ -76,9 +76,19 @@ class MorrInventoryPreparation:
         changes=_project_pc_step_updates(self.source,self.proof)
         view=MorrPhysicalView(self.source,changes)
         before=self.previous_state;after=pc_actor_injury(view,self.target_id)
-        if type(after) is not type(before) or after.wounds!=before.wounds:
+        from towr.domain.pc_changeling_models import ChangelingTransformationProof
+        from towr.domain.injury_models import injury_is_defeated
+        if type(after) is not type(before):
+            # The projected change can exchange an empty counter for an empty
+            # Wound table (or vice versa). Neither can carry a mortality ledger.
+            if (type(self.proof) is not ChangelingTransformationProof
+                    or {type(before), type(after)} != {CharacterInjuryState, ProfileInjuryState}
+                    or before.wounds or after.wounds or injury_is_defeated(before) or injury_is_defeated(after)
+                    or any(row.target_id == self.target_id for row in self.source.morr_protections)):
+                raise ValueError('incidental equipment cannot change an injury family')
+        elif after.wounds!=before.wounds:
             raise ValueError('incidental equipment cannot create, replace or heal a Wound')
-        if type(before) is CharacterInjuryState and after.dead!=before.dead:
+        elif type(before) is CharacterInjuryState and after.dead!=before.dead:
             raise ValueError('incidental equipment cannot confirm or reverse a mortal cause')
         hands=set()
         if type(self.proof) is PcWeaponSwapProof:

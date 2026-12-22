@@ -129,9 +129,13 @@ def _used(state,actor):
 def _eligibility(state,trigger,actor):
     from towr.domain.pc_actor_models import pc_actor_side,pc_actor_injury,pc_opponent_ids
     from towr.domain.pc_battlefield_models import battlefield_range
+    from towr.domain.pc_changeling_models import latest_changeling_transformation
     from towr.domain.ranged_weapon_profiles import RangedWeaponRange
     talent=_talent(state,actor)
     if talent is None or actor not in _actors(state) or trigger.target_id not in _actors(state):return None
+    # Returning to a disguise cannot open a reaction to an earlier retreat.
+    if latest_changeling_transformation(state,actor,history=state.history[trigger.history_index+1:]) is not None:
+        return None
     before=trigger.ground.previous_state
     if actor not in tuple(row.entity_id for row in before.placements):return None
     if (state.battlefield.spatial.placement_for(actor).zone_id
@@ -512,12 +516,30 @@ def validate_pc_interceptor_state(state):
     stack=()
     class View:
         def __init__(self,stack):self.interceptions=stack
-    for entry in state.history:
+    scene = state.source.battlefield
+    changing = scene is not None and any(row.murder_aspect_round is not None for row in scene.changelings)
+    decisions: dict[str, PcInterceptorDecisionProof] = {}
+    for index, entry in enumerate(state.history):
         proof=_event(entry)
         if type(proof) in (*INTERCEPTOR_PROOFS,*INTERCEPTOR_MOVEMENT_PROOFS):
             if proof.source.interceptions!=stack:raise ValueError('Interceptor replaced its actual preceding stack')
+            if changing and (type(proof) is PcInterceptorOpenProof and type(proof.trigger) is DetachmentTrigger
+                    or type(proof) is PcInterceptorDecisionProof and stack
+                    and type(interceptor_opening(proof.source).trigger) is DetachmentTrigger):
+                # Reconstruct even an empty candidate bank: a spirit cannot
+                # nominate an ally or borrow the disguise's earlier weapon.
+                if (not _same(proof.source.source, state.source)
+                        or not _same(proof.source.history, state.history[:index])
+                        or not _same(proof, replace(proof))):
+                    raise ValueError('Changeling Detachment changed its movement, profile or preceding history')
+                if type(proof) is PcInterceptorDecisionProof and proof.grant is not None:
+                    decisions[proof.id] = proof
             stack=_stack_after(View(stack),proof)
         elif type(proof) is PcImmediateStrikeProof and type(proof.request.decision) is PcInterceptorDecisionProof:
+            if changing and type(proof.request.grant) is DetachmentPermission:
+                if (not stack or stack[-1].strike_id is not None or stack[-1].movement_id is None
+                        or not _same(decisions.pop(stack[-1].commit_id, None), proof.request.decision)):
+                    raise ValueError('Changeling Detachment requires its own unused decision and movement')
             stack=_stack_after(View(stack),proof)
     if stack!=state.interceptions:raise ValueError('Interceptor stack differs from its genuine phase receipts')
 

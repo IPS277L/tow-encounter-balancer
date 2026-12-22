@@ -80,12 +80,23 @@ class DetachmentPermission:
     def round_number(self):return self.source_round.round_number
 
 
-def _support_actors(state):
+def _support_actors(state, *, entry_index=None):
+    """Keep roster order. Returning to a disguise cannot revive an earlier entry."""
+    from towr.domain.pc_changeling_models import latest_changeling_transformation
     originals=state.source.npc_sources
     arrivals=tuple(row.source.initial_snapshot for row in state.reinforcements)
-    return {row.state.actor_id:support for row in (*originals,*arrivals)
-        if (support:=npc_support_source(row.definition)) is not None
-        and (support.supporting_action or support.detachment)}
+    sources = {}
+    for row in (*originals,*arrivals):
+        actor = row.state.actor_id
+        change = latest_changeling_transformation(state, actor)
+        support = npc_support_source((row if change is None else change.after).definition)
+        if support is None or not (support.supporting_action or support.detachment):
+            continue
+        if change is not None and entry_index is not None and latest_changeling_transformation(
+                state, actor, history=state.history[entry_index + 1:]) is not None:
+            continue
+        sources[actor] = support
+    return sources
 
 
 def _moving_actor(proof):
@@ -169,6 +180,7 @@ def new_detachment_trigger(state):
     troopers=tuple(actor for actor,support in sources.items() if support.supporting_action)
     if not troopers:return None
     from towr.domain.pc_interceptor_models import PcInterceptorOpenProof,_event
+    from towr.domain.pc_changeling_models import ChangelingTransformationProof
     from towr.domain.pc_actor_models import pc_combatant_actor_ids,pc_actor_side
     from towr.domain.pc_battlefield_models import battlefield_range
     from towr.domain.pc_turn_start_models import pc_turn_start_evidence
@@ -178,6 +190,10 @@ def new_detachment_trigger(state):
     for index in range(len(state.history)-1,-1,-1):
         proof=_event(state.history[index])
         if pc_turn_start_evidence(proof) is not None:break
+        if type(proof) is ChangelingTransformationProof:
+            troopers=tuple(actor for actor in troopers if actor!=proof.actor_id)
+            if not troopers:break
+            continue
         movement=_moving_actor(proof)
         if movement is None:continue
         mover,before,after=movement
@@ -216,8 +232,9 @@ def detachment_plan(state,trigger,actor):
     from towr.domain.pc_battlefield_manoeuvre_models import pc_battlefield_actor_speed
     from towr.domain.movement_models import MovementSpeed
     active=set(pc_combatant_actor_ids(state))
-    sources=_support_actors(state)
-    if (actor in (trigger.target_id,trigger.trooper_id) or actor not in sources or actor not in active
+    sources=_support_actors(state,entry_index=trigger.history_index)
+    if (trigger.trooper_id not in sources or not sources[trigger.trooper_id].supporting_action
+            or actor in (trigger.target_id,trigger.trooper_id) or actor not in sources or actor not in active
             or trigger.target_id not in active or trigger.trooper_id not in active
             or pc_actor_side(state,actor) is not pc_actor_side(state,trigger.trooper_id)
             or not _available_body(state,actor)):return None

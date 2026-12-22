@@ -408,7 +408,13 @@ def _npc_pickup_inventory(enemy,weapon_id,usable_hands):
         if any(hand not in usable_hands for hand in required):
             continue
         try:
-            return inventory.with_item(replace(unit,location=PcItemLocation.HELD,grip=grip))
+            held = inventory.with_item(replace(unit,location=PcItemLocation.HELD,grip=grip))
+            # A returned disguise has no selection. Its first recovered
+            # weapon is ready in hand even before the next own turn.
+            if inventory.active_item_id is None and not any(
+                    item.location is PcItemLocation.HELD for item in inventory.items):
+                return replace(held, active_item_id=weapon_id)
+            return held
         except ValueError:
             continue
     raise ValueError('NPC weapon pickup has no free legal grip without stowing another item')

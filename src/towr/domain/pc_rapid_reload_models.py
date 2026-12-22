@@ -20,6 +20,9 @@ from towr.domain.turn_models import (
 from towr.domain.weapon_inventory_models import WeaponItemLocation
 
 if TYPE_CHECKING:
+    from towr.domain.npc_roster_models import NpcDefinition
+    from towr.domain.npc_support_models import NpcSupportSource
+    from towr.domain.talent_models import AcquiredTalent
     from towr.domain.pc_melee_result_models import PcMeleeState
     from towr.domain.pc_tactical_models import PcTacticalChoice
     from towr.domain.reload_models import ReloadActionExecutionResult
@@ -77,14 +80,28 @@ def actor_moved_this_turn(state: PcMeleeState, actor: str) -> bool:
     raise ValueError('Rapid Reload requires its actual turn-start journal source')
 
 
-def rapid_reload_source(state,actor):
-    talent=next((row for row in actor_acquired_talents(state,actor) if row.id is TalentId.RAPID_RELOAD),None)
-    if talent is not None:return talent
-    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_current_source
+def _rapid_reload_talent(talents: tuple[AcquiredTalent, ...]) -> AcquiredTalent | None:
+    return next((row for row in talents if row.id is TalentId.RAPID_RELOAD), None)
+
+
+def _rapid_reload_ability(profile: NpcDefinition) -> NpcSupportSource | None:
     from towr.domain.npc_support_models import npc_support_source
-    if actor in pc_npc_actor_ids(state):
-        source=npc_support_source(pc_npc_current_source(state,actor).definition)
-        if source is not None and source.rapid_reload:return source
+    source = npc_support_source(profile)
+    return source if source is not None and source.rapid_reload else None
+
+
+def npc_rapid_reload_source(profile: NpcDefinition) -> AcquiredTalent | NpcSupportSource | None:
+    """Reconstruct the live choice from the form active at the time of the grant."""
+    return _rapid_reload_talent(profile.talents) or _rapid_reload_ability(profile)
+
+
+def rapid_reload_source(state: PcMeleeState, actor: str) -> AcquiredTalent | NpcSupportSource | None:
+    talent = _rapid_reload_talent(actor_acquired_talents(state, actor))
+    if talent is not None:
+        return talent
+    from towr.domain.pc_npc_source_registry import pc_npc_actor_ids,pc_npc_current_source
+    if actor not in state.source.pc_activation_order and actor in pc_npc_actor_ids(state):
+        return _rapid_reload_ability(pc_npc_current_source(state, actor).definition)
     return None
 
 

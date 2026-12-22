@@ -5,6 +5,7 @@ import pickle
 import unittest
 
 from tests.support.talent_sources import free_talent
+from tests.support.mount_cases import BARDABLE
 from towr.domain.armour_models import ArmourLoadout, BodyArmour
 from towr.domain.condition_models import Condition
 from towr.domain.movement_models import MovementSpeed
@@ -31,6 +32,9 @@ class MountCompanionSourceTests(unittest.TestCase):
             CombatMount.SKELETAL_STEED: ((3,0,3,3,3,4,2,1), 3,4,3,4,1),
             CombatMount.PEGASUS: ((3,0,4,3,4,4,2,1), 3,3,3,4,1),
             CombatMount.DEMIGRYPH: ((4,0,5,4,4,4,2,1), 4,4,3,3,2),
+            CombatMount.GIANT_WOLF: ((3,0,3,3,3,4,2,1), 3,3,3,4,3),
+            CombatMount.GIANT_SPIDER: ((3,0,3,3,4,4,2,1), 3,1,3,3,3),
+            CombatMount.GIANT_BOAR: ((3,0,3,3,4,3,1,1), 4,4,3,3,1),
             CombatMount.GREAT_STAG: ((4,0,5,5,4,5,2,2), 3,3,3,4,3),
         }
         self.assertEqual(set(expected), set(ORDINARY_MOUNTS))
@@ -44,8 +48,8 @@ class MountCompanionSourceTests(unittest.TestCase):
                 self.assertEqual((profile.skill_rating(Skill.MELEE), profile.skill_rating(Skill.BRAWN),
                     profile.skill_rating(Skill.ENDURANCE), profile.skill_rating(Skill.ATHLETICS),
                     profile.skill_rating(Skill.STEALTH)), (melee,brawn,endurance,athletics,stealth))
-                self.assertEqual(profile.skill_rating(Skill.AWARENESS), 4 if kind is CombatMount.GREAT_STAG else 3)
-                self.assertEqual(profile.skill_rating(Skill.WILLPOWER), 4 if kind is CombatMount.DEMIGRYPH else 3)
+                self.assertEqual(profile.skill_rating(Skill.AWARENESS), 4 if kind in (CombatMount.GREAT_STAG,CombatMount.GIANT_WOLF) else 3)
+                self.assertEqual(profile.skill_rating(Skill.WILLPOWER), 4 if kind in (CombatMount.DEMIGRYPH,CombatMount.GIANT_BOAR) else 3)
                 for skill in (Skill.DEFENCE,Skill.SHOOTING,Skill.THROWING,Skill.TOIL,Skill.SURVIVAL,
                         Skill.DEXTERITY,Skill.RECALL,Skill.LEADERSHIP,Skill.CHARM):
                     self.assertEqual(profile.skill_rating(skill), 1)
@@ -58,11 +62,12 @@ class MountCompanionSourceTests(unittest.TestCase):
                 definition = profile.definition
                 demigryph = kind is CombatMount.DEMIGRYPH
                 great_stag = kind is CombatMount.GREAT_STAG
-                self.assertEqual(definition.attacks[0].test_profile, InlineProfile(4,4) if demigryph else InlineProfile(4,3,8) if great_stag else InlineProfile(3,3))
+                boar = kind is CombatMount.GIANT_BOAR
+                self.assertEqual(definition.attacks[0].test_profile, InlineProfile(4,4) if demigryph else InlineProfile(4,3,8) if great_stag else InlineProfile(3,4 if boar else 3))
                 self.assertIs(definition.attacks[0].skill, Skill.MELEE)
                 self.assertIsNone(definition.attacks[0].hands)
                 self.assertEqual(definition.attacks[0].damage.base, 5 if demigryph else 6 if great_stag else 3)
-                self.assertEqual(definition.protection[0].test_profile, InlineProfile(5,4) if great_stag else InlineProfile(4,3 if demigryph else 4))
+                self.assertEqual(definition.protection[0].test_profile, InlineProfile(5,4) if great_stag else InlineProfile(3,3) if boar else InlineProfile(4,3 if demigryph or kind is CombatMount.GIANT_SPIDER else 4))
                 self.assertIs(definition.protection[0].skill, Skill.ATHLETICS)
                 brute = kind in (CombatMount.PEGASUS, CombatMount.DEMIGRYPH, CombatMount.GREAT_STAG)
                 self.assertIs(definition.injury_policy, TargetInjuryPolicy.BRUTE if brute else TargetInjuryPolicy.MINION)
@@ -70,11 +75,15 @@ class MountCompanionSourceTests(unittest.TestCase):
                 self.assertEqual(definition.talents, ())
                 self.assertIsNone(definition.generated_components)
                 self.assertEqual(profile.armour, ArmourLoadout())
-                self.assertEqual(definition.resilience.total, profile.characteristics.toughness)
+                self.assertEqual(definition.resilience.total, profile.characteristics.toughness + (2 if boar else 0))
 
     def test_barding_only_adds_own_resilience_and_retains_unmodified_printed_tests(self):
         for kind in ORDINARY_MOUNTS:
             with self.subTest(kind=kind):
+                if kind not in BARDABLE:
+                    with self.assertRaisesRegex(ValueError, 'Barding'):
+                        mount_companion_profile(kind, barding=True)
+                    continue
                 plain = mount_companion_profile(kind)
                 barded = mount_companion_profile(kind, barding=True)
                 self.assertEqual(barded.definition.id, 'mount-companion:'+kind.value+':true')
@@ -87,6 +96,14 @@ class MountCompanionSourceTests(unittest.TestCase):
                 self.assertEqual(barded.definition.protection, plain.definition.protection)
                 self.assertEqual(barded.skills, plain.skills)
                 self.assertEqual(barded.armour, ArmourLoadout(barding=True))
+
+    def test_draught_beasts_cannot_bypass_barding_restriction(self):
+        from towr.domain.pc_vehicle_source_models import VehicleTractionAnimal
+        for kind in (CombatMount.GIANT_BOAR, CombatMount.GIANT_WOLF):
+            self.assertIs(VehicleTractionAnimal('animal', kind).kind, kind)
+            with self.assertRaisesRegex(ValueError, 'Barding'):
+                VehicleTractionAnimal('animal', kind, barding=True)
+        self.assertTrue(VehicleTractionAnimal('horse', CombatMount.HORSE, barding=True).barding)
 
     def test_taxonomy_and_wound_band_are_intrinsic_and_skeletal_behavior_is_not_granted(self):
         for kind in ORDINARY_MOUNTS:
@@ -119,8 +136,8 @@ class MountCompanionSourceTests(unittest.TestCase):
         for side in CombatSide:
             for kind in ORDINARY_MOUNTS:
                 with self.subTest(side=side,kind=kind):
-                    one = initial_mount_companion_snapshot('animal:1', side, kind, barding=True)
-                    two = initial_mount_companion_snapshot('animal:2', side, kind, barding=True)
+                    one = initial_mount_companion_snapshot('animal:1', side, kind, barding=kind in BARDABLE)
+                    two = initial_mount_companion_snapshot('animal:2', side, kind, barding=kind in BARDABLE)
                     self.assertIs(one.state.side, side)
                     self.assertIs(one.turn_participant.side, side)
                     self.assertEqual(one.state.injury.wounds, 0)

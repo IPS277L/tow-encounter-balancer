@@ -187,6 +187,24 @@ class ArmourSearchSpaceTests(unittest.TestCase):
         self.assertTrue(all(member.rider_kind is RiderKind.HUMAN for member in samples
             if member.mount is CombatMount.DEMIGRYPH))
 
+    def test_mixed_mount_space_keeps_barding_on_eligible_animals_including_rust_targets(self):
+        from towr.domain.pc_rust_models import RustObjectKind
+        from tests.support.mount_cases import BARDABLE, RIDER_CASES
+        for kind, (rider, _) in RIDER_CASES.items():
+            if kind in BARDABLE:
+                continue
+            with self.subTest(kind=kind):
+                with self.assertRaisesRegex(ValueError, 'Barding'):
+                    npc(mount=kind, rider_kind=rider, armour=ArmourLoadout(barding=True))
+                space = fixed_space(mount=(kind,CombatMount.HORSE), rider_kind=(rider,), barding=(False,True))
+                members = tuple(space.sample(Random(seed)) for seed in range(12))
+                self.assertEqual({row.mount for row in members}, {kind, CombatMount.HORSE})
+                for row in members:
+                    self.assertFalse(row.mount is kind and row.armour.barding)
+                rust = space.sample(Random(2),required_rust_armour=frozenset((RustObjectKind.BARDING,)))
+                self.assertIs(rust.mount, CombatMount.HORSE)
+                self.assertTrue(rust.armour.barding)
+
     def test_invalid_joint_axes_fail_before_sampling(self):
         malformed=(dict(barding=(True,)),dict(mount=(None,CombatMount.HORSE),barding=(True,)),
             dict(mount=(CombatMount.DEMIGRYPH,),rider_kind=(RiderKind.OTHER,)),

@@ -27,6 +27,16 @@ class PcActorQueryAdmissionTests(TestCase):
             self.query()
         self.assertEqual(audit.call_count, 4)
 
+    def test_turn_order_reuses_each_snapshot_only_during_one_walk(self):
+        with patch.object(actors, '_readmit_npc_snapshot', wraps=_readmit_npc_snapshot) as audit:
+            self.assertIn(self.actor, actors.pc_active_actor_ids(self.state))
+            seen = [id(call.args[0]) for call in audit.call_args_list]
+            self.assertTrue(seen)
+            self.assertEqual(len(seen), len(set(seen)))
+        object.__setattr__(self.state.enemy(self.actor).state, 'side', True)
+        with self.assertRaises(TypeError):
+            actors.pc_active_actor_ids(self.state)
+
     def test_one_pure_calculation_audits_actual_snapshot_once(self):
         operation = actors._actor_query_operation(self.query)
         with patch.object(actors, '_readmit_npc_snapshot', wraps=_readmit_npc_snapshot) as audit:

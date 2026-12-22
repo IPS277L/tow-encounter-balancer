@@ -18,7 +18,9 @@ from towr.engine.pc_melee_runner import complete_pc_melee_step
 
 
 def support_battle(ability):
-    source = magic_battle('sword', count=2)
+    # Against a strong defender the weaker NPC gains more by helping than
+    # attacking. Leave the choice to the real controller.
+    source = magic_battle('sword', count=2, pc_ws=7)
     a,b = source.enemies
     weak=replace(a.definition.generated_components,weapon_skill=1,melee=2,strength=1,
         support=NpcSupportSource('gm:mob',ability))
@@ -114,7 +116,8 @@ class NobleServiceNativeTests(PcPreparedAssertions, TestCase):
         a,b=source.enemies
         helper,knight=source.enemy_activation_order
         squire=replace(a.definition.generated_components,support=NpcSupportSource('gm:squire',noble_service=True))
-        master=replace(b.definition.generated_components,weapon_skill=1,melee=6)
+        # Ordinary Help needs room below the knight's dice cap.
+        master=replace(b.definition.generated_components,weapon_skill=3,melee=6)
         link=NobleServiceLink(helper,knight,'gm:service')
         source=replace(source,enemies=(squire.participant(helper),master.participant(knight)),
             battlefield=replace(source.battlefield,noble_service_links=(link,)))
